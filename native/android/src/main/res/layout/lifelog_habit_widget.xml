@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_surface"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp"
+    android:background="@drawable/card_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="22dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/habit_color1" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginEnd="5dp"
+            android:text="●" android:textSize="12sp" android:textColor="#5B5FEF"
+            android:includeFontPadding="false" />
+        <TextView android:id="@+id/habit_heading" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/widget_habit_name" android:textSize="12sp"
+            android:textColor="#555C77" android:includeFontPadding="false"
+            android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/habit_config" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:paddingHorizontal="3dp"
+            android:contentDescription="@string/widget_habit_config" android:text="⚙"
+            android:textSize="10sp" android:textColor="#9294B0" android:includeFontPadding="false" />
+    </LinearLayout>
+    <TextView android:id="@+id/habit_empty" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical"
+        android:text="@string/widget_habit_empty" android:textSize="11sp" android:textColor="#858B9F"
+        android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
+    <LinearLayout android:id="@+id/habit_row1" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/habit_value" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textSize="24sp" android:textStyle="bold"
+                android:textColor="#5B5FEF" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/habit_unit" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="5dp"
+                android:textSize="10sp" android:textColor="#9294B0" android:includeFontPadding="false"
+                android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <TextView android:id="@+id/habit_progress1" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="9sp" android:textColor="#9294B0"
+            android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
+        <ProgressBar android:id="@+id/habit_bar" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginVertical="2dp"
+            android:progressTint="#7774EE" android:progressBackgroundTint="#EEEEFB" />
+        <TextView android:id="@+id/habit_action1" android:layout_width="match_parent"
+            android:layout_height="28dp" android:gravity="center" android:background="@drawable/card_secondary"
+            android:textSize="12sp" android:textColor="#6566C2" android:includeFontPadding="false"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="16dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/habit_brand" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:text="LifeLog"
+            android:textSize="9sp" android:textColor="#9294B0" android:includeFontPadding="false"
+            android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/habit_undo" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:paddingHorizontal="4dp"
+            android:text="@string/widget_habit_undo" android:textSize="10sp"
+            android:textColor="#6566C2" android:includeFontPadding="false" android:maxLines="1" />
+    </LinearLayout>
+</LinearLayout>

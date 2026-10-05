@@ -1,0 +1,12 @@
+<resources>
+    <string name="reminder_locked_title">LifeLog reminder</string>
+    <string name="reminder_locked_body">Unlock your phone to view this reminder.</string>
+    <string name="reminder_ack">Got it</string>
+    <string name="reminder_snooze">In 10 min</string>
+    <string name="reminder_complete">Complete to-do</string>
+    <string name="reminder_enhanced_title">Pending reminders</string>
+    <plurals name="reminder_enhanced_body">
+        <item quantity="one">%1$d reminder to review</item>
+        <item quantity="other">%1$d reminders to review</item>
+    </plurals>
+</resources>

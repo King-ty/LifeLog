@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">LifeLog 提醒实验</string>
+    <string name="intro">仅使用合成提醒，与 LifeLog 数据隔离，无网络权限。提示窗口最多持续一分钟，完成或稍后提醒会立即结束。</string>
+    <string name="permissions">通知权限</string>
+    <string name="exact">精确闹钟权限</string>
+    <string name="settings">系统通知设置</string>
+    <string name="schedule">15 秒后测试</string>
+    <string name="clear">取消并清理测试</string>
+    <string name="refresh">刷新状态</string>
+    <string name="title">LifeLog 强提醒测试</string>
+    <string name="body">一分钟提示窗口 · 合成数据</string>
+    <string name="done">完成</string>
+    <string name="snooze">1 分钟后提醒</string>
+    <string name="missed">提示窗口已结束 · 尚未确认</string>
+    <string name="status">通知：%1$s · 精确闹钟：%2$s\n状态：%3$s</string>
+    <string name="error">未能执行：%1$s</string>
+</resources>

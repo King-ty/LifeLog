@@ -1,0 +1,86 @@
+name: Windows targeted check
+
+on:
+  workflow_dispatch:
+  # Explicitly pushing this QA branch runs the initial check without changing main.
+  push:
+    branches: [ci/windows-cloud-qa, release/public-preview]
+    paths:
+      - .github/workflows/windows-check.yml
+      - scripts/**
+      - src-tauri/**
+      - cli/**
+      - lib/**
+      - components/**
+      - hooks/**
+      - desktop/**
+      - locales/**
+      - package*.json
+      - vite.desktop.config.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-targeted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      CARGO_TERM_COLOR: never
+      WRANGLER_SEND_METRICS: 'false'
+      QA_OUTPUT: ${{ github.workspace }}/outputs/windows-cloud
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.2'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build desktop frontend and check packaged resources
+        run: |
+          npm run desktop:web:build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:check -- dist-desktop
+      - name: Native Windows storage and recovery tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - name: Build and run standalone Windows CLI
+        run: |
+          git config --global user.name "LifeLog Windows QA"
+          git config --global user.email "lifelog-qa@example.invalid"
+          node scripts/build-cli.mjs windows-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          node scripts/smoke-cli.mjs "outputs/releases/$version/cli/timeflow-windows-x64.exe"
+      - name: Build isolated native WebView2 test app
+        run: npx tauri build --debug --no-bundle --config src-tauri/tauri.windows.conf.json -- --locked
+      - name: Run WebView2, credential vault, timer and CLI integration
+        timeout-minutes: 4
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop.exe "outputs/releases/$version/cli/timeflow-windows-x64.exe" "$env:QA_OUTPUT"
+      - name: Build release installer
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
+      - name: Check installation and release launch
+        timeout-minutes: 4
+        run: ./scripts/smoke-windows-install.ps1
+      - name: Save reports and installers
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-check-${{ github.run_number }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            outputs/windows-cloud/
+            outputs/releases/*/cli/timeflow-windows-x64.exe
+            outputs/releases/*/cli/timeflow-windows-x64.exe.sha256
+            src-tauri/target/release/bundle/nsis/*-setup.exe

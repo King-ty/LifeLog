@@ -1,0 +1,136 @@
+// Stable codes are for control flow/persistence; Chinese messages remain a
+// backwards-compatible fallback for CLI callers and older local metadata.
+export const ERROR_MESSAGES = {
+  'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',
+  'notification.unconfirmed':
+    '系统尚未确认提醒排队，请保持 App 运行并稍后重试；应用内提醒仍保留',
+  'notification.scheduleCode':
+    '系统提醒排队失败（错误代码 {{code}}），请保持 App 运行并稍后重试；应用内提醒仍保留',
+  'notification.schedule':
+    '系统提醒排队失败，请重开 App 后重试；应用内提醒仍保留',
+  'entryEdit.selection': '请选择 1 至 100 条不同的记录',
+  'entryEdit.finished': '只能整理未删除且已结束的记录',
+  'entryEdit.conflict': '所选记录有同步冲突，请先处理',
+  'entryEdit.changed': '所选记录已变化，请重新打开整理窗口',
+  'entryEdit.splitTime': '拆分点必须在这条记录的开始与结束之间',
+  'entryEdit.mergeCount': '请选择至少两条记录进行合并',
+  'entryEdit.attributes': '只能合并说明、分类、标签及任务归属相同的记录',
+  'entryEdit.adjacent': '只能合并首尾相接的记录，不能包含空白或重叠',
+  'entryEdit.empty': '请至少选择一项要修改的内容',
+  'entryEdit.category': '所选分类已归档或不存在',
+  'entryEdit.tags': '请填写有效标签；替换时留空表示清空标签',
+  'entryEdit.noChange': '所选记录已经是这些分类和标签，没有需要修改的内容',
+  'entryEdit.noUndo': '当前工作区没有可撤销的整理',
+  'entryEdit.undoChanged':
+    '整理后的记录已有修改或冲突，无法直接撤销；可查看本机历史备份',
+  'widget.cache': '桌面卡片操作失败，请重新打开 App；本机记录已保留',
+  'widget.unavailable': '此安装版本尚未启用系统桌面小组件',
+  'mobile.bridge': '手机系统接口未就绪，请重新打开 App；不会改用浏览器存储',
+  'mobile.operation': '手机系统操作失败，请重试；本机记录已保留',
+  'mobile.corrupt': '手机工作区文件损坏或版本不受支持，未覆盖现有记录',
+  'mobile.credential': '无法访问手机安全凭据存储，令牌未改存为明文',
+  'file.cancelled': '已取消文件操作，本机记录没有变化',
+  'file.importTooLarge':
+    '备份超过 64 MB 导入上限，请使用 CLI 恢复；本机记录没有变化',
+  'storage.open': '无法打开本地存储，请检查浏览器隐私模式或存储权限',
+  'storage.write': '保存失败：本机存储不足或事务被中断',
+  'storage.busy': 'CLI 正在频繁修改记录，请稍后重试；本次操作尚未保存',
+  'storage.path': '工作区数据路径不是普通文件或目录，已停止操作：{{path}}',
+  'storage.journal': '未完成事务无效，本次未写入数据，恢复文件已保留',
+  'backup.invalid': '备份 ID 无效',
+  'backup.missing': '历史备份不存在',
+  'sync.giteeCapacity':
+    '本次 Gitee 变更超过单次安全提交范围，请使用 CLI 同步；本机记录已保留',
+  'sync.offline': '离线中，本机记录已保存',
+  'sync.network': '网络连接失败或请求超时，本机记录已保留',
+  'sync.tokenRequired': '请填写令牌并保存连接',
+  'sync.revoked': '令牌已清除或更新，当前同步已停止',
+  'sync.connectionChanged': '连接已变化，请重新同步',
+  'sync.invalidConnection': '仓库配置无效，请检查所有者、仓库名称和分支',
+  'sync.unauthorized': '访问令牌无效或已过期，请更新令牌',
+  'sync.forbidden': '仓库权限不足，请检查令牌读写权限及仓库规则',
+  'sync.notFound': '找不到仓库或分支，请确认权限及至少已有一次提交',
+  'sync.rateLimited': '仓库服务暂时限流，稍后自动重试',
+  'sync.waiting': '等待网络重试',
+  'sync.busy': '另一标签页正在同步',
+  'sync.nativeBusy': '桌面 App 或 CLI 正在同步，稍后重试',
+  'sync.lockUnsupported': '此浏览器不支持安全同步锁，请使用其他浏览器或 CLI',
+  'sync.concurrent': '仓库持续发生并发修改，稍后重试',
+  'sync.treeTruncated': '仓库目录读取不完整，已停止同步，本机记录已保留',
+  'sync.invalidSnapshot': '仓库返回的数据不完整，已停止同步，本机记录已保留',
+  'sync.capacity':
+    '同步数据超过本机安全处理范围，本机记录已保留，可使用 CLI 同步',
+  'sync.readRejected': 'GitHub 暂未完成批量读取，稍后自动重试',
+  'sync.uploadInvalid': '上传进度无法核对，已保留本机记录，请检查连接与备份',
+  'sync.publishUncertain':
+    '提交结果待确认，本机记录已保留，下次同步会先核对仓库',
+  'sync.publishRejected':
+    'GitHub 未允许发布，请检查 Contents 写入权限及分支规则，上传进度已保留',
+  'sync.http': '仓库请求失败 ({{status}})',
+  'sync.conflicts':
+    '发现 {{count}} 处修改冲突，双方内容已保存在本机，请选择保留版本',
+  'sync.demo': '示例模式不连接仓库',
+  'notification.unavailable': '系统通知不可用，仍可在提醒中心查看',
+  'notification.unsupported': '当前浏览器不支持系统通知，可使用应用内提醒',
+  'notification.exactAlarm':
+    '请在系统设置中允许 TimeFlow 使用闹钟和提醒，然后返回应用',
+  'notification.denied': '未获得系统通知权限，可以继续使用应用内提醒',
+  'settings.write':
+    '语言已切换，但当前浏览器无法保存偏好，重新打开后可能恢复默认。',
+} as const;
+export type ErrorCode = keyof typeof ERROR_MESSAGES;
+export type ErrorParams = Record<string, string | number>;
+export type ErrorDescriptor = { code: ErrorCode; params: ErrorParams };
+export function isErrorCode(code: unknown): code is ErrorCode {
+  return typeof code === 'string' && Object.hasOwn(ERROR_MESSAGES, code);
+}
+// Only known placeholders are retained. Never persist arbitrary objects,
+// request headers or credentials alongside an error.
+export function errorDescriptor(value: unknown): ErrorDescriptor | null {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('code' in value) ||
+    !isErrorCode(value.code)
+  )
+    return null;
+  const input =
+    'params' in value && value.params && typeof value.params === 'object'
+      ? (value.params as ErrorParams)
+      : {};
+  const params: ErrorParams = {};
+  for (const [, name] of ERROR_MESSAGES[value.code].matchAll(
+    /\{\{(\w+)\}\}/g,
+  )) {
+    const v = input[name];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+    params[name] = v;
+  }
+  return { code: value.code, params };
+}
+export function errorText(code: ErrorCode, params: ErrorParams = {}) {
+  return ERROR_MESSAGES[code].replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+    String(params[name] ?? ''),
+  );
+}
+// Older clients only update the legacy message. Ignore a stale companion
+// descriptor instead of showing a different problem after a CLI/old-app write.
+export function storedError(
+  message: string,
+  value: unknown,
+): ErrorDescriptor | string {
+  const descriptor = errorDescriptor(value);
+  return descriptor && errorText(descriptor.code, descriptor.params) === message
+    ? descriptor
+    : message;
+}
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly params: ErrorParams;
+  constructor(code: ErrorCode, params: ErrorParams = {}) {
+    super(errorText(code, params));
+    this.name = 'AppError';
+    this.code = code;
+    this.params = errorDescriptor({ code, params })?.params || {};
+  }
+}

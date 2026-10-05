@@ -1,0 +1,1130 @@
+'use client';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  Archive,
+  CalendarDays,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Download,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Square,
+  Target,
+  Trash2,
+} from 'lucide-react';
+import { useI18n } from './i18n-provider';
+import { HabitEditor, useHabitLabels, type HabitChange } from './habit-editor';
+import { EditorDialog, EditorCancel } from './editor-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from './ui/dialog';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
+import { CategoryIcon, Field, Picker } from './timeflow-controls';
+import { LiveDuration } from './live-duration';
+import {
+  canonical,
+  clone,
+  dateKey,
+  shiftDate,
+  type Habit,
+  type Entry,
+} from '@/lib/core';
+import {
+  addHabitLog,
+  assertHabitEditable,
+  habitDay,
+  habitDayVersion,
+  habitIndex,
+  habitPaused,
+  habitPeriod,
+  habitStatistics,
+  habitWeek,
+  habitsCsv,
+  pauseHabit,
+  removeHabitLog,
+  setHabitTotal,
+  startHabit,
+  undoHabitLogs,
+  updateHabit,
+  type HabitUndo,
+} from '@/lib/habits';
+import type { LocalState } from '@/lib/local-state';
+import { getPlatform } from '@/lib/platform';
+
+function HabitLogEditor({
+  habit,
+  date: initialDate,
+  state,
+  zone,
+  change,
+  close,
+  onUndo,
+  today,
+}: {
+  habit: Habit;
+  date: string;
+  state: LocalState;
+  zone: string;
+  change: HabitChange;
+  close: () => void;
+  onUndo: (undo: HabitUndo) => void;
+  today: string;
+}) {
+  const { tr, message, number } = useI18n(),
+    { unit } = useHabitLabels();
+  const [date, setDate] = useState(initialDate),
+    [mode, setMode] = useState(habit.kind === 'check' ? 'set' : 'add');
+  const [amount, setAmount] = useState(
+      habit.kind === 'check' ? '1' : String(habit.step),
+    ),
+    [note, setNote] = useState('');
+  const [expected, setExpected] = useState(() =>
+    habitDayVersion(state.workspace, habit.id, initialDate),
+  );
+  const [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const day = useMemo(
+    () =>
+      habitDay(
+        habit,
+        date,
+        habitIndex(state.workspace, date, date, state.conflicts),
+      ),
+    [state, habit, date],
+  );
+  function selectMode(next: string) {
+    setMode(next);
+    setAmount(String(next === 'set' ? day.amount : habit.step));
+    setExpected(habitDayVersion(state.workspace, habit.id, date));
+  }
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      let undo: HabitUndo = [];
+      await change((w, s) => {
+        const current = assertHabitEditable(w, habit.id, s.conflicts);
+        if (canonical(current) !== canonical(habit))
+          throw new Error(tr('习惯已在其他位置修改，请重新打开'));
+        if (!amount.trim() || !Number.isFinite(Number(amount)))
+          throw new Error(tr('请输入有效数量'));
+        undo =
+          mode === 'set'
+            ? setHabitTotal(
+                w,
+                habit.id,
+                date,
+                zone,
+                Number(amount),
+                s.deviceId,
+                expected,
+                note || undefined,
+              )
+            : addHabitLog(
+                w,
+                habit.id,
+                { date, timeZone: zone, amount: Number(amount), note },
+                s.deviceId,
+              );
+      }, tr('打卡已保存'));
+      onUndo(undo);
+      close();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <EditorDialog
+      open
+      value={JSON.stringify([date, mode, amount, note])}
+      busy={busy}
+      onClose={close}
+    >
+      <DialogContent
+        closeLabel={tr('关闭')}
+        className="editor-dialog habit-log-editor"
+      >
+        <DialogTitle>
+          {tr('记录进度')} · {habit.name}
+        </DialogTitle>
+        <DialogDescription>
+          {tr('补记归入选择的日期，不会改变实际时间记录。')}
+        </DialogDescription>
+        <form
+          className="form-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <Field label={tr('日期')}>
+            <Input
+              type="date"
+              required
+              min={habit.startDate}
+              max={today}
+              value={date}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setDate(e.target.value);
+                setExpected(
+                  habitDayVersion(state.workspace, habit.id, e.target.value),
+                );
+              }}
+            />
+          </Field>
+          <p className="muted">
+            {tr('已记录 {{amount}} {{unit}}', {
+              amount: number(day.amount, { maximumFractionDigits: 2 }),
+              unit: unit(habit),
+            })}
+          </p>
+          {habit.kind !== 'check' && (
+            <Field label={tr('录入方式')}>
+              <Picker
+                label={tr('录入方式')}
+                value={mode}
+                onChange={selectMode}
+                options={[
+                  {
+                    value: 'add',
+                    label: tr('增加数量'),
+                    icon: <Plus size={16} />,
+                  },
+                  {
+                    value: 'set',
+                    label: tr('修改当日总量'),
+                    icon: <Pencil size={16} />,
+                  },
+                ]}
+              />
+            </Field>
+          )}
+          {habit.kind === 'check' ? (
+            <Picker
+              label={tr('完成状态')}
+              value={amount}
+              onChange={setAmount}
+              options={[
+                { value: '1', label: tr('已完成'), icon: <Check size={16} /> },
+                {
+                  value: '0',
+                  label: tr('撤销完成'),
+                  icon: <RotateCcw size={16} />,
+                },
+              ]}
+            />
+          ) : (
+            <Field label={unit(habit)}>
+              <Input
+                type="number"
+                step="any"
+                min={mode === 'set' ? day.recorded : 0.001}
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </Field>
+          )}
+          {day.recorded > 0 && (
+            <p className="muted">
+              {tr('其中 {{amount}} 分钟来自时间记录，需在原记录中修改。', {
+                amount: number(day.recorded, { maximumFractionDigits: 2 }),
+              })}
+            </p>
+          )}
+          <Field label={tr('备注（可选）')}>
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="form-actions">
+            <EditorCancel disabled={busy} />
+            <Button disabled={busy} type="submit">
+              {tr('保存打卡')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </EditorDialog>
+  );
+}
+
+export function HabitsWorkspace({
+  state,
+  zone,
+  now,
+  change,
+  stop,
+  openEntry,
+  showConflicts,
+  compact = false,
+  openHabits,
+  initialId,
+  schedule,
+}: {
+  state: LocalState;
+  zone: string;
+  now: number;
+  change: HabitChange;
+  schedule: (id: string) => void;
+  stop: (entry: Entry) => Promise<unknown>;
+  openEntry: (entry: Entry) => void;
+  showConflicts: (id?: string) => void;
+  compact?: boolean;
+  openHabits?: () => void;
+  initialId?: string;
+}) {
+  const { tr, number, duration, dateTime, message } = useI18n(),
+    { groups, states, unit } = useHabitLabels();
+  const today = dateKey(now, zone),
+    w = state.workspace;
+  const [date, setDate] = useState(today),
+    [group, setGroup] = useState('all'),
+    [status, setStatus] = useState('active');
+  const [editing, setEditing] = useState<Habit | null | undefined>();
+  const [selected, setSelected] = useState(initialId || ''),
+    [span, setSpan] = useState(28);
+  const [logging, setLogging] = useState<{ habit: Habit; date: string }>();
+  const [undo, setUndo] = useState<HabitUndo>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const busyRef = useRef(false);
+  const selectedDate = compact ? today : date;
+  const recentStart = shiftDate(selectedDate, -6),
+    reportStart = shiftDate(today, -(span - 1));
+  const indexFrom = selected
+    ? habitWeek(reportStart)
+    : habitWeek(shiftDate(selectedDate, -7));
+  const indexTo = shiftDate(habitWeek(selected ? today : selectedDate), 6);
+  const index = useMemo(
+    () => habitIndex(w, indexFrom, indexTo, state.conflicts),
+    [w, indexFrom, indexTo, state.conflicts],
+  );
+  const visible = useMemo(
+    () =>
+      (w.habits || [])
+        .filter(
+          (h) =>
+            !h.deletedAt &&
+            (status === 'archived' ? !!h.archivedAt : !h.archivedAt) &&
+            (group === 'all' || h.timeOfDay === group),
+        )
+        .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
+    [w.habits, status, group],
+  );
+  const selectedHabit = w.habits?.find((h) => h.id === selected);
+  const active = w.entries.find(
+    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
+  );
+  const details = useMemo(
+    () =>
+      selectedHabit
+        ? habitStatistics(selectedHabit, reportStart, today, index, today)
+        : null,
+    [selectedHabit, reportStart, today, index],
+  );
+  const displayAmount = (h: Habit, value: number) =>
+    h.kind === 'duration'
+      ? duration(value * 60000)
+      : `${number(value, { maximumFractionDigits: 2 })} ${unit(h)}`;
+  async function run(action: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  async function quick(h: Habit) {
+    if (h.kind === 'duration') {
+      if (active?.habitId === h.id) await stop(active);
+      else
+        await change((ws, s) => {
+          assertHabitEditable(ws, h.id, s.conflicts);
+          startHabit(ws, h.id, s.deviceId, zone);
+        }, tr('已开始计时，记录已保存到本机'));
+      return;
+    }
+    let result: HabitUndo = [];
+    await change((ws, s) => {
+      const current = assertHabitEditable(ws, h.id, s.conflicts);
+      const previous = ws.habitLogs.find(
+        (l) =>
+          l.id === `${h.id}-day-${selectedDate}` &&
+          l.status === 'progress' &&
+          !l.deletedAt,
+      );
+      result =
+        current.kind === 'check' && previous
+          ? removeHabitLog(ws, previous.id)
+          : addHabitLog(
+              ws,
+              h.id,
+              { date: selectedDate, timeZone: zone, amount: current.step },
+              s.deviceId,
+            );
+    }, tr('打卡已保存'));
+    setUndo(result);
+  }
+  async function skip(h: Habit, target: string) {
+    let result: HabitUndo = [];
+    await change((ws, s) => {
+      assertHabitEditable(ws, h.id, s.conflicts);
+      const existing = ws.habitLogs.find(
+        (l) =>
+          l.habitId === h.id &&
+          l.date === target &&
+          l.status === 'skipped' &&
+          !l.deletedAt,
+      );
+      result = existing
+        ? removeHabitLog(ws, existing.id)
+        : addHabitLog(
+            ws,
+            h.id,
+            { date: target, timeZone: zone, status: 'skipped' },
+            s.deviceId,
+          );
+    }, tr('打卡已保存'));
+    setUndo(result);
+  }
+  async function management(
+    h: Habit,
+    action: 'pause' | 'archive' | 'up' | 'down',
+  ) {
+    await change((ws, s) => {
+      const current = assertHabitEditable(ws, h.id, s.conflicts);
+      if (canonical(current) !== canonical(h))
+        throw new Error(tr('习惯已在其他位置修改，请重新打开'));
+      if (action === 'pause')
+        pauseHabit(ws, h.id, today, !habitPaused(current, today));
+      else if (action === 'archive') {
+        pauseHabit(ws, h.id, today, !h.archivedAt);
+        updateHabit(ws, h.id, {
+          archivedAt: h.archivedAt ? null : new Date().toISOString(),
+        });
+      } else {
+        const at = visible.findIndex((v) => v.id === h.id),
+          other = visible[at + (action === 'up' ? -1 : 1)];
+        if (!other) return;
+        assertHabitEditable(ws, other.id, s.conflicts);
+        // Normalize visible ordering to make ties after independent creations movable.
+        const ordered = [...visible];
+        [ordered[at], ordered[at + (action === 'up' ? -1 : 1)]] = [other, h];
+        for (const [i, item] of ordered.entries()) {
+          assertHabitEditable(ws, item.id, s.conflicts);
+          updateHabit(ws, item.id, { order: i });
+        }
+      }
+    }, tr('习惯已保存'));
+  }
+  function dayButtons(h: Habit, from: string, count: number, heatmap = false) {
+    return (
+      <div
+        className={heatmap ? 'habit-heatmap' : 'habit-week'}
+        aria-label={tr('打卡历史')}
+      >
+        {Array.from({ length: count }, (_, i) => shiftDate(from, i)).map(
+          (day) => {
+            const d = habitDay(h, day, index),
+              disabled =
+                busy ||
+                day > today ||
+                day < h.startDate ||
+                index.blocked.has(h.id);
+            return (
+              <button
+                type="button"
+                key={day}
+                className={`habit-day habit-day-${d.state}`}
+                disabled={disabled}
+                title={`${day} · ${states[d.state]} · ${displayAmount(h, d.amount)}`}
+                aria-label={`${h.name} ${day} ${states[d.state]}`}
+                onClick={() => setLogging({ habit: clone(h), date: day })}
+              >
+                {!heatmap && (
+                  <span className="habit-day-date">
+                    {dateTime(day + 'T12:00Z', 'UTC', { weekday: 'narrow' })}
+                  </span>
+                )}
+                <span className="habit-day-tile">
+                  {d.state === 'complete' ? (
+                    <Check size={heatmap ? 11 : 14} />
+                  ) : d.state === 'skipped' ? (
+                    <span>−</span>
+                  ) : d.state === 'partial' ? (
+                    <span className="habit-partial-dot" />
+                  ) : null}
+                </span>
+              </button>
+            );
+          },
+        )}
+      </div>
+    );
+  }
+  const limited = compact
+    ? visible.filter((h) => habitDay(h, today, index).due).slice(0, 3)
+    : visible;
+  return (
+    <section
+      className={'habits-workspace' + (compact ? ' habits-compact panel' : '')}
+    >
+      <div className="habit-toolbar">
+        <div>
+          <h2>{compact ? tr('今日习惯') : tr('习惯')}</h2>
+          {!compact && (
+            <p className="muted">{tr('一点一滴，留下持续的生活记录。')}</p>
+          )}
+        </div>
+        {compact ? (
+          <Button variant="ghost" onClick={openHabits}>
+            {tr('查看全部')}
+            <ChevronRight size={16} />
+          </Button>
+        ) : (
+          <Button onClick={() => setEditing(null)}>
+            <Plus size={17} />
+            {tr('新建习惯')}
+          </Button>
+        )}
+      </div>
+      {!compact && (
+        <div className="habit-filters">
+          <div className="habit-date-nav">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={tr('前一天')}
+              onClick={() => setDate(shiftDate(date, -1))}
+            >
+              <ChevronLeft size={18} />
+            </Button>
+            <Input
+              aria-label={tr('日期')}
+              type="date"
+              max={today}
+              value={date}
+              onChange={(e) => {
+                if (e.target.value) setDate(e.target.value);
+              }}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              disabled={date >= today}
+              aria-label={tr('后一天')}
+              onClick={() => setDate(shiftDate(date, 1))}
+            >
+              <ChevronRight size={18} />
+            </Button>
+            {date !== today && (
+              <Button size="sm" variant="ghost" onClick={() => setDate(today)}>
+                {tr('今天')}
+              </Button>
+            )}
+          </div>
+          <Picker
+            label={tr('时段分组')}
+            value={group}
+            onChange={setGroup}
+            options={[
+              { value: 'all', label: tr('全部时段') },
+              ...Object.entries(groups).map(([value, label]) => ({
+                value,
+                label,
+              })),
+            ]}
+          />
+          <Picker
+            label={tr('状态')}
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: 'active', label: tr('使用中') },
+              { value: 'archived', label: tr('已归档') },
+            ]}
+          />
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      {undo.length > 0 && (
+        <output className="habit-undo">
+          <Check size={16} />
+          {tr('打卡已保存')}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await change((ws, s) => {
+                  for (const c of undo)
+                    assertHabitEditable(ws, c.after.habitId, s.conflicts);
+                  undoHabitLogs(ws, undo);
+                }, tr('已撤销打卡'));
+                setUndo([]);
+              })
+            }
+          >
+            <RotateCcw size={14} />
+            {tr('撤销')}
+          </Button>
+        </output>
+      )}
+      {!limited.length && (
+        <div className="habit-empty">
+          <Target size={28} />
+          <strong>
+            {status === 'archived'
+              ? tr('暂无归档习惯')
+              : tr('给生活留下一点规律')}
+          </strong>
+          <p className="muted">{tr('阅读、运动或写日记，从一项习惯开始。')}</p>
+          {status !== 'archived' && (
+            <Button variant="outline" onClick={() => setEditing(null)}>
+              <Plus size={16} />
+              {tr('新建习惯')}
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="habit-list">
+        {limited.map((h) => {
+          const d = habitDay(h, selectedDate, index),
+            period = habitPeriod(h, selectedDate, index),
+            locked = index.blocked.has(h.id);
+          const running = active?.habitId === h.id;
+          return (
+            <article
+              key={h.id}
+              className={'habit-card' + (period.complete ? ' is-complete' : '')}
+              style={{ '--habit-color': h.color } as CSSProperties}
+            >
+              <div className="habit-card-top">
+                <button
+                  className="habit-heading"
+                  onClick={() => setSelected(h.id)}
+                >
+                  <CategoryIcon
+                    category={{ color: h.color, icon: h.icon, style: 'soft' }}
+                    size={21}
+                  />
+                  <span>
+                    <strong>{h.name}</strong>
+                    <small>
+                      {groups[h.timeOfDay]}
+                      {habitPaused(h, selectedDate) && <> · {tr('已暂停')}</>}
+                    </small>
+                  </span>
+                </button>
+                {!h.archivedAt && (
+                  <Button
+                    className="habit-primary"
+                    disabled={
+                      busy ||
+                      locked ||
+                      selectedDate > today ||
+                      selectedDate < h.startDate ||
+                      (h.kind === 'duration' &&
+                        ((!!active && !running) || selectedDate !== today))
+                    }
+                    variant={
+                      d.complete && h.kind === 'check' ? 'outline' : 'default'
+                    }
+                    onClick={() => void run(() => quick(h))}
+                  >
+                    {h.kind === 'duration' ? (
+                      running ? (
+                        <>
+                          <Square size={15} />
+                          {tr('结束')}
+                        </>
+                      ) : (
+                        <>
+                          <Play size={15} />
+                          {tr('计时')}
+                        </>
+                      )
+                    ) : h.kind === 'check' ? (
+                      <>
+                        <Check size={17} />
+                        {d.complete ? tr('已完成') : tr('完成')}
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={16} />
+                        {number(h.step)} {unit(h)}
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
+              <div className="habit-progress-label">
+                <span>
+                  {d.goal?.period === 'week' ? tr('本周进度') : tr('当日进度')}
+                </span>
+                <strong>
+                  {d.goal?.daysPerWeek !== null &&
+                  d.goal?.daysPerWeek !== undefined
+                    ? tr('{{done}} / {{target}} 天', {
+                        done: period.value,
+                        target: period.target,
+                      })
+                    : `${displayAmount(h, period.value)} / ${displayAmount(h, period.target)}`}
+                </strong>
+              </div>
+              <progress
+                aria-label={tr('习惯进度')}
+                max={period.target}
+                value={Math.min(period.value, period.target)}
+              />
+              {running && (
+                <p className="habit-running">
+                  <Clock3 size={14} />
+                  <LiveDuration starts={[active.startedAt]} />
+                  <span>{tr('结束计时后计入进度')}</span>
+                </p>
+              )}
+              {locked ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => showConflicts(h.id)}
+                >
+                  {tr('比较并解决')}
+                </Button>
+              ) : (
+                dayButtons(h, recentStart, 7)
+              )}
+              {!compact && (
+                <div className="habit-card-actions">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy || locked || selectedDate < h.startDate}
+                    onClick={() =>
+                      setLogging({ habit: clone(h), date: selectedDate })
+                    }
+                  >
+                    <Plus size={14} />
+                    {tr('记录进度')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelected(h.id)}
+                  >
+                    <MoreHorizontal size={16} />
+                    {tr('详情')}
+                  </Button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+      {editing !== undefined && (
+        <HabitEditor
+          habit={editing}
+          state={state}
+          today={today}
+          zone={zone}
+          change={change}
+          close={() => setEditing(undefined)}
+        />
+      )}
+      <Dialog
+        open={!!selectedHabit}
+        onOpenChange={(open) => {
+          if (!open) setSelected('');
+        }}
+      >
+        <DialogContent
+          closeLabel={tr('关闭')}
+          className="habit-detail-dialog"
+          style={
+            selectedHabit
+              ? ({ '--habit-color': selectedHabit.color } as CSSProperties)
+              : undefined
+          }
+        >
+          <DialogTitle>{selectedHabit?.name}</DialogTitle>
+          <DialogDescription>
+            {selectedHabit?.notes ||
+              tr('查看每一次投入，也可以补记过去的进度。')}
+          </DialogDescription>
+          {selectedHabit && details && (
+            <>
+              <div className="habit-detail-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || index.blocked.has(selectedHabit.id)}
+                  onClick={() => setEditing(clone(selectedHabit))}
+                >
+                  <Pencil size={15} />
+                  {tr('编辑')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || index.blocked.has(selectedHabit.id)}
+                  onClick={() => {
+                    setSelected('');
+                    schedule(selectedHabit.id);
+                  }}
+                >
+                  <CalendarDays size={15} />
+                  {tr('安排时间')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    busy ||
+                    !!selectedHabit.archivedAt ||
+                    index.blocked.has(selectedHabit.id)
+                  }
+                  onClick={() =>
+                    void run(() => management(selectedHabit, 'pause'))
+                  }
+                >
+                  {habitPaused(selectedHabit, today) ? (
+                    <Play size={15} />
+                  ) : (
+                    <Pause size={15} />
+                  )}
+                  {habitPaused(selectedHabit, today)
+                    ? tr('恢复习惯')
+                    : tr('暂停习惯')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || index.blocked.has(selectedHabit.id)}
+                  onClick={() =>
+                    void run(() => management(selectedHabit, 'archive'))
+                  }
+                >
+                  <Archive size={15} />
+                  {selectedHabit.archivedAt ? tr('取消归档') : tr('归档')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={tr('上移')}
+                  disabled={busy || visible[0]?.id === selectedHabit.id}
+                  onClick={() =>
+                    void run(() => management(selectedHabit, 'up'))
+                  }
+                >
+                  <ArrowUp size={16} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={tr('下移')}
+                  disabled={busy || visible.at(-1)?.id === selectedHabit.id}
+                  onClick={() =>
+                    void run(() => management(selectedHabit, 'down'))
+                  }
+                >
+                  <ArrowDown size={16} />
+                </Button>
+              </div>
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {index.blocked.has(selectedHabit.id) && (
+                <p className="form-error">
+                  {tr('统计暂不包含冲突中的打卡，请先比较并解决。')}
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      const id = selectedHabit.id;
+                      setSelected('');
+                      showConflicts(id);
+                    }}
+                  >
+                    {tr('比较并解决')}
+                  </Button>
+                </p>
+              )}
+              <div className="habit-detail-period">
+                <Picker
+                  label={tr('统计范围')}
+                  value={String(span)}
+                  onChange={(value) => setSpan(Number(value))}
+                  options={[
+                    { value: '28', label: tr('最近 28 天') },
+                    { value: '90', label: tr('最近 90 天') },
+                    { value: '365', label: tr('最近一年') },
+                  ]}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    void run(() =>
+                      getPlatform().exportFile(
+                        `LifeLog-habits-${reportStart}-${today}.csv`,
+                        habitsCsv(
+                          { ...w, habits: [selectedHabit] },
+                          reportStart,
+                          today,
+                          state.conflicts,
+                        ),
+                        'text/csv;charset=utf-8',
+                      ),
+                    )
+                  }
+                >
+                  <Download size={15} />
+                  CSV
+                </Button>
+              </div>
+              <div className="habit-stat-grid">
+                <div>
+                  <strong>
+                    {details.rate === null
+                      ? '—'
+                      : number(details.rate, {
+                          style: 'percent',
+                          maximumFractionDigits: 0,
+                        })}
+                  </strong>
+                  <span>{tr('已结束周期完成率')}</span>
+                </div>
+                <div>
+                  <strong>{displayAmount(selectedHabit, details.total)}</strong>
+                  <span>{tr('期间累计')}</span>
+                </div>
+                <div>
+                  <strong>{details.completedDays}</strong>
+                  <span>{tr('达标天数')}</span>
+                </div>
+              </div>
+              <p className="muted">
+                {tr(
+                  '已达标 {{done}} / {{total}} 个周期；当前未结束周期不计入完成率。',
+                  { done: details.completed, total: details.periods },
+                )}
+              </p>
+              {dayButtons(selectedHabit, reportStart, span, true)}
+              <div className="habit-legend">
+                <span>
+                  <i className="habit-key-empty" />
+                  {tr('未记录')}
+                </span>
+                <span>
+                  <i className="habit-key-partial" />
+                  {tr('部分完成')}
+                </span>
+                <span>
+                  <i className="habit-key-complete" />
+                  {tr('已达标')}
+                </span>
+                <span>− {tr('已跳过')}</span>
+              </div>
+              <p className="muted">
+                {tr('未记录 {{empty}} 天 · 跳过 {{skipped}} 天', {
+                  empty: details.unrecordedDays,
+                  skipped: details.skippedDays,
+                })}
+              </p>
+              <div className="habit-week-comparison">
+                {[habitWeek(today), shiftDate(habitWeek(today), -7)].map(
+                  (week, i) => {
+                    const rows = details.rows.filter(
+                      (d) => d.date >= week && d.date < shiftDate(week, 7),
+                    );
+                    return (
+                      <div key={week}>
+                        <span>
+                          {i === 0 ? tr('本周截至今天') : tr('上周整周')}
+                        </span>
+                        <strong>
+                          {displayAmount(
+                            selectedHabit,
+                            rows.reduce((sum, d) => sum + d.amount, 0),
+                          )}
+                        </strong>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+              <div className="habit-detail-actions">
+                <Button
+                  disabled={busy || index.blocked.has(selectedHabit.id)}
+                  onClick={() =>
+                    setLogging({ habit: clone(selectedHabit), date: today })
+                  }
+                >
+                  <Plus size={16} />
+                  {tr('记录进度')}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || index.blocked.has(selectedHabit.id)}
+                  onClick={() => void run(() => skip(selectedHabit, today))}
+                >
+                  <SkipForward size={15} />
+                  {habitDay(selectedHabit, today, index).skipped
+                    ? tr('撤销跳过')
+                    : tr('今天跳过')}
+                </Button>
+              </div>
+              <h3>{tr('最近的打卡')}</h3>
+              <div className="habit-history-list">
+                {details.rows
+                  .filter((d) => d.logs.length || d.entries.length)
+                  .reverse()
+                  .slice(0, 30)
+                  .map((d) => (
+                    <div key={d.date} className="habit-history-day">
+                      <button
+                        onClick={() =>
+                          setLogging({
+                            habit: clone(selectedHabit),
+                            date: d.date,
+                          })
+                        }
+                      >
+                        <strong>{d.date}</strong>
+                        <span>
+                          {displayAmount(selectedHabit, d.amount)} ·{' '}
+                          {states[d.state]}
+                        </span>
+                      </button>
+                      {d.logs.map((log) => (
+                        <div key={log.id} className="habit-history-log">
+                          <span>
+                            {log.status === 'skipped'
+                              ? tr('已跳过')
+                              : displayAmount(selectedHabit, log.amount)}
+                            {log.note && <small>{log.note}</small>}
+                          </span>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={tr('撤销这次打卡')}
+                            disabled={
+                              busy || index.blocked.has(selectedHabit.id)
+                            }
+                            onClick={() =>
+                              void run(async () => {
+                                let result: HabitUndo = [];
+                                await change((ws, s) => {
+                                  assertHabitEditable(
+                                    ws,
+                                    selectedHabit.id,
+                                    s.conflicts,
+                                  );
+                                  if (
+                                    canonical(
+                                      ws.habitLogs.find((l) => l.id === log.id),
+                                    ) !== canonical(log)
+                                  )
+                                    throw new Error(
+                                      tr('打卡已在其他位置修改，请重新打开'),
+                                    );
+                                  result = removeHabitLog(ws, log.id);
+                                }, tr('已撤销打卡'));
+                                setUndo(result);
+                              })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </Button>
+                        </div>
+                      ))}
+                      {d.entries.map((e) => (
+                        <button
+                          className="habit-linked-entry"
+                          key={e.id}
+                          onClick={() => {
+                            setSelected('');
+                            openEntry(e);
+                          }}
+                        >
+                          <Clock3 size={14} />
+                          <span>{e.description || tr('时间记录')}</span>
+                          <ChevronRight size={14} />
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+              </div>
+              {selectedHabit.goals.length > 1 && (
+                <details className="habit-extra">
+                  <summary>{tr('目标调整历史')}</summary>
+                  {selectedHabit.goals.map((goal) => (
+                    <p key={goal.effectiveFrom}>
+                      {goal.effectiveFrom} ·{' '}
+                      {goal.period === 'week' ? tr('每周') : tr('每天')} ·{' '}
+                      {displayAmount(selectedHabit, goal.target)}
+                      {goal.daysPerWeek && (
+                        <>
+                          {' '}
+                          ·{' '}
+                          {tr('每周 {{count}} 天', { count: goal.daysPerWeek })}
+                        </>
+                      )}
+                    </p>
+                  ))}
+                </details>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      {logging && (
+        <HabitLogEditor
+          habit={logging.habit}
+          date={logging.date}
+          state={state}
+          zone={zone}
+          change={change}
+          close={() => setLogging(undefined)}
+          onUndo={setUndo}
+          today={today}
+        />
+      )}
+    </section>
+  );
+}

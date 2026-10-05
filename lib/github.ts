@@ -1,0 +1,670 @@
+import {
+  clone,
+  mergeWorkspaces,
+  uid,
+  combineConflicts,
+  type Workspace,
+} from './core.ts';
+import {
+  readState,
+  transact,
+  integrate,
+  type RemoteConfig,
+  joinRemoteState,
+  workspaceDirty,
+  remoteKey,
+} from './browser-store.ts';
+import { SyncError } from './sync-error.ts';
+import {
+  readSnapshot,
+  repoRoot as root,
+  type GitCommit,
+  type GitRef,
+  type GraphResult,
+} from './github-snapshot.ts';
+import {
+  fileChangePlan,
+  needsStaging,
+  newUpload,
+  uploadSnapshot,
+  type UploadProgress,
+} from './github-upload.ts';
+import type { Flight } from './local-state.ts';
+import { getPlatform } from './platform/index.ts';
+import { AppError, errorDescriptor, storedError } from './errors.ts';
+const withSyncLock = <T>(work: (lock: object | null) => Promise<T>) =>
+  getPlatform().syncLock.run(work);
+
+const API = {
+  github: 'https://api.github.com',
+  gitee: 'https://gitee.com/api/v5',
+};
+type Auth =
+  | string
+  | { token: string; signal?: AbortSignal; check: () => Promise<void> };
+export async function recoverSyncOwnership() {
+  if (getPlatform().syncLock.supported())
+    await withSyncLock(async (lock) => {
+      if (lock) {
+        const s = await readState();
+        if (s.syncOwner)
+          await transact((current) => {
+            current.syncOwner = null;
+          });
+      }
+    });
+}
+async function providerRequest<T>(
+  path: string,
+  auth: Auth,
+  init: RequestInit = {},
+  provider: RemoteConfig['provider'] = 'github',
+): Promise<T> {
+  if (typeof auth !== 'string') {
+    if (auth.signal?.aborted) throw new SyncError('sync.revoked', 'blocked');
+    await auth.check();
+  }
+  const token = typeof auth === 'string' ? auth : auth.token;
+  const gitee = provider === 'gitee' ? await import('./gitee.ts') : null;
+  const signal =
+    typeof auth === 'string' || !auth.signal
+      ? AbortSignal.timeout(45000)
+      : AbortSignal.any([auth.signal, AbortSignal.timeout(45000)]);
+  let res: Response;
+  const headers = new Headers(init.headers);
+  headers.set(
+    'Accept',
+    provider === 'github' ? 'application/vnd.github+json' : 'application/json',
+  );
+  headers.set('Authorization', 'Bearer ' + token);
+  headers.set('Content-Type', 'application/json');
+  try {
+    res = await getPlatform().fetch(
+      API[provider] + (gitee ? gitee.mapGiteeRequest(path) : path),
+      {
+        ...init,
+        headers,
+        signal,
+        redirect: 'error',
+        credentials: 'omit',
+      },
+    );
+  } catch {
+    if (typeof auth !== 'string' && auth.signal?.aborted)
+      throw new SyncError('sync.revoked', 'blocked');
+    throw new SyncError('sync.network', 'retry');
+  }
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const limited =
+      res.status === 429 ||
+      (res.status === 403 &&
+        (res.headers.get('x-ratelimit-remaining') === '0' ||
+          /rate.?limit|abuse/i.test(
+            data &&
+              typeof data === 'object' &&
+              'message' in data &&
+              typeof data.message === 'string'
+              ? data.message
+              : '',
+          )));
+    if (limited) {
+      const retry = res.headers.get('retry-after');
+      const reset =
+        Number(res.headers.get('x-ratelimit-reset') || 0) * 1000 - Date.now();
+      const wait = retry
+        ? Number.isFinite(Number(retry))
+          ? Number(retry) * 1000
+          : Date.parse(retry) - Date.now()
+        : reset;
+      throw new SyncError(
+        'sync.rateLimited',
+        'retry',
+        Math.max(60000, Number.isFinite(wait) ? wait : 0),
+      );
+    }
+    throw new SyncError(
+      res.status === 401
+        ? 'sync.unauthorized'
+        : res.status === 403
+          ? 'sync.forbidden'
+          : res.status === 404
+            ? 'sync.notFound'
+            : 'sync.http',
+      res.status >= 500 ? 'retry' : 'blocked',
+      0,
+      { status: res.status },
+    );
+  }
+  return (gitee ? gitee.normalizeGiteeResponse(path, data) : data) as T;
+}
+function encode(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+export async function readRemote(
+  config: RemoteConfig,
+  token: Auth,
+  cached?: { head: string | null; workspace: Workspace | null },
+) {
+  if (!(typeof token === 'string' ? token : token.token).trim())
+    throw new Error('请填写仅用于此仓库的访问令牌');
+  if (!config.owner || !config.repo || !config.branch)
+    throw new Error('请填写仓库所有者、名称和分支');
+  const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
+    providerRequest<T>(path, auth, init, config.provider);
+  const ref = await request<GitRef>(
+    root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
+    token,
+    // Branch heads change after GraphQL writes or another device's sync.
+    // A cached REST response can falsely look like remote data was removed.
+    // Commit/tree/blob URLs remain cacheable because their SHAs are immutable.
+    { cache: 'no-store' },
+  );
+  const head = ref.object.sha;
+  return {
+    head,
+    workspace:
+      cached && cached.head === head && cached.workspace
+        ? clone(cached.workspace)
+        : await readSnapshot(
+            config,
+            (path, init) => request(path, token, init),
+            head,
+            async () => {
+              if (typeof token !== 'string') {
+                if (token.signal?.aborted)
+                  throw new SyncError('sync.revoked', 'blocked');
+                await token.check();
+              }
+            },
+          ),
+  };
+}
+export type SyncOptions = {
+  automatic?: boolean;
+  forceJoin?: boolean;
+  requestedAt?: number;
+  expectedRemoteKey?: string;
+  expectedConnectionRevision?: number;
+  signal?: AbortSignal;
+  credentialValid?: () => boolean;
+};
+export async function syncGithub(token: string, options: SyncOptions = {}) {
+  return withSyncLock(async (lock) => {
+    if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
+    const before = await readState();
+    if (options.automatic) {
+      if (before.autoSync === false) return before;
+      if (before.autoBlocked)
+        throw new SyncError(
+          storedError(before.autoBlocked, before.autoBlockedError),
+          'blocked',
+        );
+      if ((before.nextAutoAttemptAt || 0) > Date.now())
+        throw new SyncError(
+          'sync.waiting',
+          'retry',
+          before.nextAutoAttemptAt! - Date.now(),
+        );
+      const last = Date.parse(before.lastSyncedAt || '') || 0;
+      if (
+        !workspaceDirty(before) &&
+        last &&
+        (last >= (options.requestedAt || 0) || Date.now() - last < 30000)
+      )
+        return before;
+    }
+    const selectedKey = options.expectedRemoteKey ?? remoteKey(before.remote);
+    const selectedRevision =
+      options.expectedConnectionRevision ?? (before.connectionRevision || 0);
+    const owner = uid();
+    await transact((s) => {
+      if (
+        remoteKey(s.remote) !== selectedKey ||
+        (s.connectionRevision || 0) !== selectedRevision
+      )
+        throw new SyncError('sync.connectionChanged', 'blocked');
+      if (options.signal?.aborted || options.credentialValid?.() === false)
+        throw new SyncError('sync.revoked', 'blocked');
+      s.syncOwner = owner;
+    });
+    try {
+      return await syncUnlocked(token, owner, options);
+    } catch (error) {
+      const failure =
+        error instanceof SyncError
+          ? error
+          : new SyncError(
+              errorDescriptor(error) ||
+                (error instanceof Error ? error.message : '同步失败'),
+              'blocked',
+            );
+      await transact((s) => {
+        if (
+          s.syncOwner !== owner ||
+          options.signal?.aborted ||
+          options.credentialValid?.() === false ||
+          remoteKey(s.remote) !== selectedKey ||
+          (s.connectionRevision || 0) !== selectedRevision
+        )
+          return;
+        if (failure.kind === 'blocked') {
+          s.autoBlocked = failure.message;
+          s.autoBlockedError = errorDescriptor(failure);
+        } else if (failure.kind === 'retry') {
+          s.autoFailures = (s.autoFailures || 0) + 1;
+          failure.retryAfterMs = Math.max(
+            failure.retryAfterMs,
+            [5000, 15000, 30000, 60000, 120000, 300000][
+              Math.min(s.autoFailures - 1, 5)
+            ],
+          );
+          s.nextAutoAttemptAt = Date.now() + failure.retryAfterMs;
+        }
+      });
+      throw failure;
+    } finally {
+      await transact((s) => {
+        if (s.syncOwner === owner) s.syncOwner = null;
+      });
+    }
+  });
+}
+async function syncUnlocked(
+  token: string,
+  owner: string,
+  options: SyncOptions,
+) {
+  let original = await readState();
+  if (!original.remote) throw new Error('请先保存仓库配置');
+  if (original.conflicts.length) throw new Error('请先处理已保存的同步冲突');
+  const config = original.remote;
+  const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
+    providerRequest<T>(path, auth, init, config.provider);
+  const auth: Auth = {
+    token,
+    signal: options.signal,
+    check: async () => {
+      guard(await readState());
+    },
+  };
+  let workspaceId = original.workspace.manifest.workspaceId;
+  const connectionKey = remoteKey(config);
+  const connectionRevision = original.connectionRevision || 0;
+  const movingRepository =
+    !!original.linkedRemoteKey && original.linkedRemoteKey !== connectionKey;
+  if (movingRepository && !options.forceJoin)
+    throw new Error(
+      '已更换数据仓库，请确认后使用“合并本机与仓库”迁入当前工作区',
+    );
+  const guard = (s: Awaited<ReturnType<typeof readState>>) => {
+    if (
+      options.signal?.aborted ||
+      options.credentialValid?.() === false ||
+      s.syncOwner !== owner ||
+      (s.connectionRevision || 0) !== connectionRevision ||
+      s.workspace.manifest.workspaceId !== workspaceId ||
+      remoteKey(s.remote) !== connectionKey
+    )
+      throw new Error('工作区或连接在同步期间变化，已停止应用旧结果');
+  };
+  const saveUpload = (batchId: string) => async (progress: UploadProgress) => {
+    await transact((s) => {
+      guard(s);
+      if (s.flight?.batchId !== batchId)
+        throw new SyncError('sync.uploadInvalid', 'blocked');
+      s.flight.upload = progress;
+    });
+  };
+  if (original.flight) {
+    const current = await readRemote(config, auth, {
+      head: original.baselineHead,
+      workspace: original.baseline,
+    });
+    if (
+      original.flight.upload &&
+      current.head === original.flight.expectedHead
+    ) {
+      const flight = original.flight;
+      const oid = await uploadSnapshot(
+        config,
+        (path, init) => request(path, auth, init),
+        flight,
+        current.workspace,
+        saveUpload(flight.batchId),
+      );
+      if (oid)
+        return transact((s) => {
+          guard(s);
+          if (s.flight?.batchId !== flight.batchId)
+            throw new SyncError('sync.uploadInvalid', 'blocked');
+          integrate(s, flight.captured, flight.sent, oid, true);
+        });
+      // A competing writer won the final compare-and-swap. Start a fresh merge.
+      await transact((s) => {
+        guard(s);
+        s.flight = null;
+      });
+      original = await readState();
+    }
+  }
+  if (original.flight) {
+    let cursor = (
+      await readRemote(config, auth, {
+        head: original.baselineHead,
+        workspace: original.baseline,
+      })
+    ).head;
+    let found = false,
+      known = false;
+    for (let i = 0; i < 100; i++) {
+      if (cursor === original.flight.expectedHead) {
+        known = true;
+        break;
+      }
+      const c = await request<GitCommit>(
+        root(config) + '/git/commits/' + cursor,
+        auth,
+      );
+      if (c.message.includes('TimeFlow-Batch: ' + original.flight.batchId)) {
+        found = true;
+        known = true;
+        break;
+      }
+      if (!c.parents?.length) break;
+      cursor = c.parents[0].sha;
+    }
+    if (!known)
+      throw new Error(
+        '上次提交结果尚无法确认；已保留本地数据，请勿重复提交，先检查仓库历史',
+      );
+    if (found) {
+      const recovered =
+        config.provider === 'gitee'
+          ? await readSnapshot(
+              config,
+              (path, init) => request(path, auth, init),
+              cursor,
+              () => auth.check(),
+            )
+          : original.flight!.sent;
+      if (!recovered) throw new SyncError('sync.invalidSnapshot', 'blocked');
+      await transact((s) => {
+        guard(s);
+        integrate(s, original.flight!.captured, recovered, cursor, true);
+      });
+    } else
+      await transact((s) => {
+        guard(s);
+        s.flight = null;
+      });
+    original = await readState();
+  }
+  let captured = clone(original.workspace),
+    base = clone(original.baseline);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { head, workspace: remote } = await readRemote(config, auth, {
+      head: original.baselineHead,
+      workspace: original.baseline,
+    });
+    if (!remote && base)
+      throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
+    if (
+      remote &&
+      (remote.manifest.workspaceId !== captured.manifest.workspaceId ||
+        (movingRepository && attempt === 0))
+    ) {
+      await transact((s) => {
+        guard(s);
+        joinRemoteState(s, remote, head, options.forceJoin);
+      });
+      original = await readState();
+      workspaceId = original.workspace.manifest.workspaceId;
+      captured = clone(original.workspace);
+      base = clone(original.baseline);
+      if (original.conflicts.length)
+        throw new SyncError(
+          '已合并两个工作区并保留恢复副本；有内容冲突需要选择版本',
+          'blocked',
+        );
+    }
+    const merged = remote
+      ? mergeWorkspaces(base, captured, remote)
+      : { workspace: captured, conflicts: [] };
+    if (merged.conflicts.length) {
+      await transact((s) => {
+        guard(s);
+        const ongoing = mergeWorkspaces(
+          captured,
+          s.workspace,
+          merged.workspace,
+        );
+        s.workspace = ongoing.workspace;
+        s.conflicts = combineConflicts(
+          s.conflicts,
+          merged.conflicts,
+          ongoing.conflicts,
+        );
+        s.baseline = remote;
+        s.baselineHead = head;
+        s.revision++;
+      });
+      throw new AppError('sync.conflicts', { count: merged.conflicts.length });
+    }
+    const plan = fileChangePlan(remote, merged.workspace);
+    const { changes } = plan;
+    if (!changes.length) {
+      return transact((s) => {
+        guard(s);
+        integrate(s, captured, merged.workspace, head, true);
+      });
+    }
+    const gitee =
+      config.provider === 'gitee' ? await import('./gitee.ts') : null;
+    const batchId = uid();
+    const giteeUpload = gitee?.prepareGiteeUpload(config, batchId, plan);
+    const upload =
+      config.provider === 'github' && needsStaging(changes)
+        ? await newUpload(changes)
+        : undefined;
+    const flight: Flight = {
+      batchId,
+      expectedHead: head,
+      captured,
+      sent: merged.workspace,
+      ...(upload ? { upload } : {}),
+    };
+    await transact((s) => {
+      guard(s);
+      s.flight = flight;
+    });
+    if (upload) {
+      const oid = await uploadSnapshot(
+        config,
+        (path, init) => request(path, auth, init),
+        flight,
+        remote,
+        saveUpload(batchId),
+      );
+      if (!oid) {
+        await transact((s) => {
+          guard(s);
+          s.flight = null;
+        });
+        continue;
+      }
+      return transact((s) => {
+        guard(s);
+        if (s.flight?.batchId !== batchId)
+          throw new SyncError('sync.uploadInvalid', 'blocked');
+        integrate(s, captured, merged.workspace, oid, true);
+      });
+    }
+    if (gitee) {
+      const oid = await gitee.publishGitee(
+        config,
+        (path, init) => request(path, auth, init),
+        flight,
+        giteeUpload!,
+      );
+      if (!oid) {
+        await transact((s) => {
+          guard(s);
+          s.flight = null;
+        });
+        continue;
+      }
+      // Gitee guards every changed file. Unrelated concurrent commits can be
+      // retained by the server; integrate the actual immutable result, not our
+      // projected snapshot. If reading fails the persisted flight recovers it.
+      const committed = await readSnapshot(
+        config,
+        (path, init) => request(path, auth, init),
+        oid,
+        () => auth.check(),
+      );
+      if (!committed) throw new SyncError('sync.invalidSnapshot', 'blocked');
+      return transact((s) => {
+        guard(s);
+        integrate(s, captured, committed, oid, true);
+      });
+    }
+    const additions = changes.flatMap((change) =>
+      'content' in change
+        ? [{ path: change.path, contents: encode(change.content) }]
+        : [],
+    );
+    const deletions = changes
+      .filter((change) => 'sha' in change)
+      .map(({ path }) => ({ path }));
+    let data: GraphResult<{
+      createCommitOnBranch?: { commit?: { oid: string } };
+    }>;
+    try {
+      data = await request('/graphql', auth, {
+        method: 'POST',
+        body: JSON.stringify({
+          query:
+            'mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}',
+          variables: {
+            input: {
+              branch: {
+                repositoryNameWithOwner: config.owner + '/' + config.repo,
+                branchName: config.branch,
+              },
+              expectedHeadOid: head,
+              fileChanges: { additions, deletions },
+              message: {
+                headline: 'LifeLog · 更新时间记录',
+                body: 'TimeFlow-Batch: ' + batchId,
+              },
+            },
+          },
+        }),
+      });
+    } catch (error) {
+      const failure =
+        error instanceof SyncError ? error : new SyncError('请求中断', 'retry');
+      throw new SyncError(
+        '提交结果待确认，本地数据已保留。下次同步会先核对远端。' +
+          failure.message,
+        failure.kind,
+        failure.retryAfterMs,
+      );
+    }
+    if (data.errors?.length) {
+      const message = data.errors.map((e) => e.message).join('; ');
+      await transact((s) => {
+        guard(s);
+        if (s.flight?.batchId === batchId) s.flight = null;
+      });
+      if (/expected|head|changed|stale/i.test(message) && attempt < 2) continue;
+      throw new SyncError(
+        'GitHub 未接受提交：' + message,
+        /rate.?limit|timeout|temporarily/i.test(message) ? 'retry' : 'blocked',
+        /rate.?limit/i.test(message) ? 60000 : 0,
+      );
+    }
+    const oid = data.data?.createCommitOnBranch?.commit?.oid;
+    if (!oid) throw new Error('提交响应缺少确认信息；下次同步将核对远端');
+    return transact((s) => {
+      guard(s);
+      if (s.flight?.batchId !== batchId)
+        throw new Error('在途批次已变化，请重新核对');
+      integrate(s, captured, merged.workspace, oid, true);
+    });
+  }
+  throw new SyncError('sync.concurrent', 'retry');
+}
+export async function adoptRemote(
+  token: string,
+  onBackup: (s: Awaited<ReturnType<typeof readState>>) => void | Promise<void>,
+  options: SyncOptions = {},
+) {
+  return withSyncLock(async (lock) => {
+    if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
+    const state = await readState();
+    if (!state.remote) throw new Error('请先保存连接配置');
+    const key = options.expectedRemoteKey ?? remoteKey(state.remote);
+    const revision =
+      options.expectedConnectionRevision ?? (state.connectionRevision || 0);
+    const owner = uid();
+    const guard = (s: typeof state) => {
+      if (options.signal?.aborted || options.credentialValid?.() === false)
+        throw new SyncError('令牌已清除或更新，已取消载入', 'blocked');
+      if (
+        remoteKey(s.remote) !== key ||
+        (s.connectionRevision || 0) !== revision ||
+        s.revision !== state.revision ||
+        s.workspace.manifest.workspaceId !==
+          state.workspace.manifest.workspaceId
+      )
+        throw new Error(
+          '读取期间本机数据或连接发生变化，已取消替换。请重新备份后重试',
+        );
+    };
+    await transact((s) => {
+      guard(s);
+      s.syncOwner = owner;
+    });
+    try {
+      await onBackup(state);
+      const auth: Auth = {
+        token,
+        signal: options.signal,
+        check: async () => {
+          const s = await readState();
+          guard(s);
+          if (s.syncOwner !== owner)
+            throw new Error('同步锁已变化，已取消载入');
+        },
+      };
+      const remote = await readRemote(state.remote, auth);
+      if (!remote.workspace) throw new Error('远端还没有 TimeFlow 工作区');
+      return await transact((s) => {
+        guard(s);
+        if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
+        s.workspace = clone(remote.workspace!);
+        s.baseline = clone(remote.workspace);
+        s.baselineHead = remote.head;
+        s.linkedWorkspaceId = remote.workspace!.manifest.workspaceId;
+        s.linkedRemoteKey = remoteKey(s.remote);
+        s.connectionRevision = (s.connectionRevision || 0) + 1;
+        s.autoBlocked = null;
+        s.autoBlockedError = null;
+        s.nextAutoAttemptAt = 0;
+        s.conflicts = [];
+        s.flight = null;
+        s.lastSyncedAt = new Date().toISOString();
+        s.revision++;
+      });
+    } finally {
+      await transact((s) => {
+        if (s.syncOwner === owner) s.syncOwner = null;
+      });
+    }
+  });
+}

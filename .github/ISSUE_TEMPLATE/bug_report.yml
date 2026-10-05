@@ -1,0 +1,36 @@
+name: 报告问题 / Bug report
+description: 描述问题及复现步骤，请勿提交个人记录或密钥。
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。Issue 公开可见，请隐藏姓名、仓库私有地址、个人记录和设备标识。
+        不要上传访问令牌、签名文件或完整数据备份；优先使用合成记录复现。
+        Issues are public. Never include tokens, signing keys or personal backups.
+  - type: input
+    id: version
+    attributes:
+      label: LifeLog 版本 / Version
+      placeholder: 例如 0.2.0-preview.69
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 系统、设备和安装来源 / System and installation source
+      placeholder: 例如 Android 16 / realme / GitHub Release APK
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 期望发生什么，实际发生什么？可附脱敏截图。
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 补充信息 / Details
+      description: 是否离线、是否启用同步、能否用新建的合成记录复现？不要附完整备份。

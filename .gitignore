@@ -1,0 +1,81 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/.vinext/
+/out/
+
+# misc
+.DS_Store
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+*.provisionprofile
+*.p7b
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# local environment
+.env*
+
+# deployment and generated files
+.openai/hosting.json
+.vercel
+next-env.d.ts
+/dist/
+/.wrangler/
+/outputs/
+/work/
+*.tsbuildinfo
+
+# device-local time tracking and sync state
+.timeflow-local/
+
+# native desktop build products
+/src-tauri/target/
+/dist-desktop/
+/src-tauri/gen/
+
+# HarmonyOS local SDK, signing identities and generated packages
+/dist-mobile/
+/harmonyos/.idea/
+/harmonyos/.hvigor/
+/harmonyos/oh_modules/
+/harmonyos/build/
+/harmonyos/local.properties
+/harmonyos/build-profile.local.json5
+/harmonyos/**/build/
+/harmonyos/**/oh_modules/
+/harmonyos/entry/src/main/resources/rawfile/web/
+/harmonyos/entry/src/main/ets/generated/widget-runtime.js
+/harmonyos/*.p12
+/harmonyos/*.cer
+/harmonyos/*.p7b
+/harmonyos/*.hap
+
+# Reproducible mobile icon outputs
+/src-tauri/icons/mobile/
+/native/android/.gradle/
+/native/android/build/
+/native/.tauri/
+/native/ios/.build/
+
+/native/ios-widget-store/target/

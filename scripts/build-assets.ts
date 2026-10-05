@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import type { Plugin } from 'vite';
+import { version } from '../package.json';
+
+export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
+  return {
+    name: 'lifelog-build-assets',
+    apply: 'build',
+    enforce: 'post',
+    applyToEnvironment: (environment) => environment.name === 'client',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const files = Object.values(bundle)
+          .filter(
+            (output) =>
+              output.type === 'chunk' || output.fileName.endsWith('.css'),
+          )
+          .map((output) => {
+            const source =
+              output.type === 'chunk' ? output.code : output.source;
+            const bytes = Buffer.from(source);
+            return {
+              path: output.fileName,
+              bytes: bytes.length,
+              gzipBytes: gzipSync(bytes).length,
+              sha256: createHash('sha256').update(bytes).digest('hex'),
+              imports: output.type === 'chunk' ? output.imports : [],
+              dynamicImports:
+                output.type === 'chunk' ? output.dynamicImports : [],
+              entry: output.type === 'chunk' && output.isEntry,
+            };
+          })
+          .sort((a, b) => a.path.localeCompare(b.path));
+        const buildId = createHash('sha256')
+          .update(JSON.stringify(files))
+          .digest('hex')
+          .slice(0, 16);
+        this.emitFile({
+          type: 'asset',
+          fileName: 'lifelog-build.json',
+          source: JSON.stringify(
+            {
+              version,
+              target,
+              platform:
+                target === 'mobile'
+                  ? process.env.TIMEFLOW_MOBILE_TARGET || 'harmonyos'
+                  : undefined,
+              buildId,
+              files,
+            },
+            null,
+            2,
+          ),
+        });
+        if (target === 'web') {
+          const template = readFileSync(
+            new URL('../public/sw.js', import.meta.url),
+            'utf8',
+          );
+          this.emitFile({
+            type: 'asset',
+            fileName: 'sw.js',
+            source: template
+              .replace('__LIFELOG_BUILD__', buildId)
+              .replace(
+                '/* LIFELOG_PRECACHE */ []',
+                JSON.stringify(files.map((file) => '/' + file.path)),
+              ),
+          });
+        }
+      },
+    },
+  };
+}
+
+// Cache the framework separately across releases; feature panels remain lazy.
+export const nativeChunks = {
+  codeSplitting: {
+    groups: [
+      {
+        name: 'react-runtime',
+        test: /node_modules\/(?:react|react-dom|scheduler)\//,
+        priority: 20,
+      },
+      {
+        name: 'ui-controls',
+        test: /node_modules\/@base-ui\//,
+        // Leave controls with fewer shared consumers in their feature chunks.
+        minShareCount: 3,
+        priority: 10,
+      },
+    ],
+  },
+};

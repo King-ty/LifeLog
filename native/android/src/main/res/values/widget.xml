@@ -1,0 +1,37 @@
+<resources>
+    <string name="widget_name">LifeLog · Statistics &amp; record</string>
+    <string name="widget_description">Time distribution, timer and manual entry</string>
+    <string name="widget_open">Open LifeLog to get started</string>
+    <string name="widget_quick">Quick record</string>
+    <string name="widget_note">Quick note</string>
+    <string name="widget_hint">Opens the app to save · syncs while the app runs</string>
+    <string name="widget_stats_name">LifeLog Statistics</string>
+    <string name="widget_stats_unit">Effort (h:mm)</string>
+    <string name="widget_stats_hint">Open to refresh · Finished records only</string>
+    <string name="widget_stats_empty">No records for this day</string>
+    <string name="widget_start_short">Start</string>
+    <string name="widget_stop_short">Stop</string>
+    <string name="widget_start">Start timer</string>
+    <string name="widget_stop">Stop timer</string>
+    <string name="widget_manual">Add time</string>
+    <string name="widget_agenda_name">LifeLog · Agenda</string>
+    <string name="widget_agenda_title">Today’s agenda</string>
+    <string name="widget_agenda_empty">No more plans for today</string>
+    <string name="widget_calendar">Calendar ›</string>
+    <string name="widget_new_plan">New event</string>
+    <string name="widget_new_task">New to-do</string>
+    <string name="widget_note_name">LifeLog · Notes</string>
+    <string name="widget_note_title">Notes</string>
+    <string name="widget_note_empty">Capture a thought</string>
+    <string name="widget_note_write">Write a note</string>
+  <string name="widget_habits_name">Today’s habits</string>
+  <string name="widget_habit_name">Single habit</string>
+  <string name="widget_habit_choose_one">Choose one habit</string>
+  <string name="widget_habit_choose_three">Choose up to three habits</string>
+  <string name="widget_habit_empty">Open LifeLog to choose habits</string>
+  <string name="widget_habit_undo">Undo</string>
+  <string name="widget_habit_config">Choose habits</string>
+  <string name="widget_habit_save">Save</string>
+  <string name="widget_habit_stale">This card has changed. Review the habit in LifeLog.</string>
+    <string name="widget_background_failed">Could not finish the widget action. Open LifeLog to retry.</string>
+</resources>

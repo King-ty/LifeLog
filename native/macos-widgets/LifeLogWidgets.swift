@@ -1,0 +1,321 @@
+import Foundation
+import SwiftUI
+import WidgetKit
+
+struct Labels: Decodable {
+  var manual: String?
+  var start: String?
+  var stop: String?
+  var title: String?
+  var empty: String?
+  var unit: String?
+  var calendar: String?
+  var newPlan: String?
+  var newTask: String?
+  var write: String?
+}
+struct CategoryRow: Decodable {
+  let name: String
+  let color: String
+  let duration: String
+  let fraction: Double
+}
+struct Statistics: Decodable {
+  let totalText: String
+  let rows: [CategoryRow]
+  let labels: Labels
+  var updated: String?
+}
+struct AgendaRow: Decodable, Identifiable {
+  let id: String
+  let title: String
+  let color: String
+  let time: String
+  let badge: String
+}
+struct Agenda: Decodable {
+  let dateText: String
+  let rows: [AgendaRow]
+  let remaining: String
+  let labels: Labels
+}
+struct Note: Decodable {
+  let text: String
+  let timestamp: String
+  let labels: Labels
+}
+struct WidgetView: Decodable {
+  var workspaceId: String?
+  var habits: HabitCardsData?
+  var entryId: String?
+  var statistics: Statistics?
+  var agenda: Agenda?
+  var latestNote: Note?
+  var labels: Labels?
+}
+struct Snapshot: Decodable {
+  var view: WidgetView
+  var token: String
+  var scheme: String
+  var workspaceToken: String?
+  static func read() -> Snapshot? {
+#if os(iOS)
+    IOSWidgetRuntime.refresh()
+#endif
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "LifeLogWidgetGroup") as? String,
+      let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+      let data = try? Data(contentsOf: root.appendingPathComponent("lifelog-widget-snapshot.json")),
+      data.count <= 65536
+    else { return nil }
+    return try? JSONDecoder().decode(Snapshot.self, from: data)
+  }
+}
+struct CardEntry: TimelineEntry {
+  let date: Date
+  let snapshot: Snapshot?
+}
+struct CardsProvider: TimelineProvider {
+  func placeholder(in context: Context) -> CardEntry { CardEntry(date: Date(), snapshot: nil) }
+  func getSnapshot(in context: Context, completion: @escaping (CardEntry) -> Void) {
+    completion(CardEntry(date: Date(), snapshot: Snapshot.read()))
+  }
+  func getTimeline(in context: Context, completion: @escaping (Timeline<CardEntry>) -> Void) {
+    let snapshot = Snapshot.read()
+    #if os(iOS)
+    let policy = TimelineReloadPolicy.after(nextCardRefresh(snapshot))
+    #else
+    let policy = TimelineReloadPolicy.never
+    #endif
+    completion(Timeline(entries: [CardEntry(date: Date(), snapshot: snapshot)], policy: policy))
+  }
+}
+func nextCardRefresh(_ snapshot: Snapshot?) -> Date {
+  var calendar = Calendar(identifier: .gregorian)
+  if let zone = snapshot?.view.habits?.timeZone, let tz = TimeZone(identifier: zone) { calendar.timeZone = tz }
+  return min(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date().addingTimeInterval(3600), Date().addingTimeInterval(1800))
+}
+let accent = Color(red: 0.37, green: 0.35, blue: 0.93)
+let ink = Color(red: 0.43, green: 0.45, blue: 0.55)
+let cardBackground = Color(red: 0.98, green: 0.98, blue: 1)
+var zh: Bool { Locale.current.language.languageCode?.identifier == "zh" }
+func copy(_ cn: String, _ en: String) -> String { zh ? cn : en }
+func color(_ hex: String) -> Color {
+  guard hex.count == 7, hex.first == "#", let n = UInt32(hex.dropFirst(), radix: 16) else {
+    return accent
+  }
+  return Color(
+    red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255,
+    blue: Double(n & 255) / 255)
+}
+func link(_ entry: CardEntry, _ action: String) -> URL {
+  var url = URLComponents()
+  url.scheme =
+    entry.snapshot?.scheme
+    ?? (Bundle.main.object(forInfoDictionaryKey: "LifeLogWidgetScheme") as? String) ?? "lifelog"
+  url.host = "widget"
+  // Before the first snapshot, open the host instead of issuing an untargeted timer action.
+  url.path = "/" + (action == "toggle" && entry.snapshot == nil ? "quick" : action)
+  if action == "toggle", let snapshot = entry.snapshot {
+    url.queryItems = [URLQueryItem(name: "token", value: snapshot.token)]
+  }
+  return url.url!
+}
+struct Action: View {
+  let entry: CardEntry
+  let action: String
+  let title: String
+  let icon: String
+  var primary = false
+  private var content: some View {
+    HStack(spacing: 4) {
+      Image(systemName: icon)
+      Text(title).lineLimit(1).minimumScaleFactor(0.8)
+    }
+    .font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
+    .foregroundStyle(primary ? .white : accent)
+    .background(primary ? accent : accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+  }
+  @ViewBuilder var body: some View {
+#if os(iOS)
+    if action == "toggle", let snapshot = entry.snapshot {
+      Button(intent: TimerActionIntent(snapshot: snapshot)) { content }.buttonStyle(.plain)
+    } else { Link(destination: link(entry, action)) { content }.buttonStyle(.plain) }
+#else
+    Link(destination: link(entry, action)) { content }.buttonStyle(.plain)
+#endif
+  }
+}
+
+struct Ring: View {
+  let stats: Statistics?
+  var body: some View {
+    ZStack {
+      Circle().stroke(accent.opacity(0.09), lineWidth: 9)
+      ForEach(Array((stats?.rows.prefix(4) ?? []).enumerated()), id: \.offset) { i, row in
+        let start = (stats?.rows.prefix(i).reduce(0) { $0 + min(1, max(0, $1.fraction)) } ?? 0)
+        Circle().trim(from: start, to: min(1, start + max(0, row.fraction))).stroke(
+          color(row.color), lineWidth: 9
+        ).rotationEffect(.degrees(-90))
+      }
+      VStack(spacing: 3) {
+        Text(stats?.totalText ?? "—").font(.system(size: 23, weight: .semibold)).minimumScaleFactor(
+          0.5
+        ).lineLimit(1).foregroundStyle(accent)
+        Text(stats?.labels.unit ?? copy("累计投入", "Recorded")).font(.system(size: 7)).foregroundStyle(
+          ink
+        ).lineLimit(1)
+      }.padding(8)
+    }.frame(width: 108, height: 108).padding(5)
+  }
+}
+struct CombinedCard: View {
+  let entry: CardEntry
+  var body: some View {
+    let data = entry.snapshot?.view
+    let stats = data?.statistics
+    HStack(spacing: 8) {
+      Link(destination: link(entry, "statistics")) {
+        HStack(spacing: 7) {
+          Ring(stats: stats)
+          VStack(alignment: .leading, spacing: 7) {
+            if let rows = stats?.rows, !rows.isEmpty {
+              ForEach(Array(rows.prefix(4).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 3) {
+                  Circle().fill(color(row.color)).frame(width: 5, height: 5)
+                  Text(row.name).lineLimit(1).truncationMode(.tail).frame(
+                    maxWidth: .infinity, alignment: .leading)
+                }.font(.system(size: 11)).foregroundStyle(ink)
+              }
+            } else {
+              Text(stats?.labels.empty ?? copy("打开 LifeLog 开始记录", "Open LifeLog to begin")).font(
+                .system(size: 10)
+              ).foregroundStyle(ink)
+            }
+          }
+        }.frame(maxWidth: .infinity)
+      }.buttonStyle(.plain)
+      VStack(spacing: 7) {
+        Action(
+          entry: entry, action: "toggle",
+          title: data?.entryId == nil
+            ? (data?.labels?.start ?? copy("开始计时", "Start timer"))
+            : (data?.labels?.stop ?? copy("结束计时", "Stop timer")),
+          icon: data?.entryId == nil ? "play.fill" : "stop.fill", primary: true)
+        Action(
+          entry: entry, action: "manual", title: data?.labels?.manual ?? copy("补记", "Add time"),
+          icon: "clock")
+      }.frame(width: 102)
+    }.padding(12).containerBackground(cardBackground, for: .widget)
+  }
+}
+struct AgendaCard: View {
+  let entry: CardEntry
+  var body: some View {
+    let agenda = entry.snapshot?.view.agenda
+    VStack(spacing: 5) {
+      HStack {
+        Text(agenda?.labels.title ?? copy("今日日程", "Today’s agenda")).foregroundStyle(accent)
+          .fontWeight(.medium)
+        Text(agenda?.dateText ?? "").font(.system(size: 10)).foregroundStyle(ink)
+        Spacer()
+      }.font(.system(size: 12)).lineLimit(1)
+      Link(destination: link(entry, "calendar")) {
+        VStack(spacing: 7) {
+          if let rows = agenda?.rows, !rows.isEmpty {
+            ForEach(Array(rows.prefix(2))) { row in
+              HStack(spacing: 6) {
+                Circle().fill(color(row.color)).frame(width: 5, height: 5)
+                Text(row.time).font(.system(size: 10)).monospacedDigit().frame(
+                  width: 75, alignment: .leading)
+                Text(row.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(row.badge).font(.system(size: 9)).foregroundStyle(accent)
+              }
+            }
+          } else {
+            Text(agenda?.labels.empty ?? copy("今天暂无后续安排", "No more plans today")).frame(
+              maxWidth: .infinity, alignment: .leading)
+          }
+        }.font(.system(size: 11)).foregroundStyle(ink).frame(
+          maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+      }.buttonStyle(.plain)
+      HStack {
+        Text(agenda?.remaining ?? "").foregroundStyle(ink)
+        Spacer()
+        Link(
+          agenda?.labels.calendar ?? copy("查看日历", "Calendar"), destination: link(entry, "calendar")
+        ).buttonStyle(.plain).foregroundStyle(accent)
+      }.font(.system(size: 9))
+      HStack(spacing: 8) {
+        Action(
+          entry: entry, action: "new-plan",
+          title: agenda?.labels.newPlan ?? copy("新建日程", "New event"), icon: "calendar.badge.plus")
+        Action(
+          entry: entry, action: "new-task",
+          title: agenda?.labels.newTask ?? copy("新建待办", "New to-do"), icon: "checkmark.circle")
+      }
+    }.padding(12).containerBackground(cardBackground, for: .widget)
+  }
+}
+struct NoteCard: View {
+  let entry: CardEntry
+  var body: some View {
+    let note = entry.snapshot?.view.latestNote
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(note?.labels.title ?? copy("随记", "Notes")).foregroundStyle(accent)
+        Spacer()
+        Text("LifeLog").foregroundStyle(ink.opacity(0.7)).font(.system(size: 10))
+      }.font(.system(size: 12, weight: .medium))
+      Link(destination: link(entry, "notes")) {
+        Text(
+          note?.text.isEmpty == false
+            ? note!.text : (note?.labels.empty ?? copy("记下此刻的想法", "Capture a thought"))
+        ).lineLimit(3).font(.system(size: 12)).foregroundStyle(ink).frame(
+          maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      }.buttonStyle(.plain)
+      Text(note?.timestamp ?? "").font(.system(size: 9)).foregroundStyle(ink.opacity(0.7))
+      Action(
+        entry: entry, action: "note", title: note?.labels.write ?? copy("写一条", "Write a note"),
+        icon: "square.and.pencil")
+    }.padding(12).containerBackground(cardBackground, for: .widget)
+  }
+}
+struct StatisticsWidget: Widget {
+  let kind = "LifeLogStatisticsRecord"
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: kind, provider: CardsProvider()) { CombinedCard(entry: $0) }
+      .configurationDisplayName(copy("统计与记录", "Statistics & record")).description(
+        copy("圆环与分类、计时和补记", "Time distribution, timer and manual entry")
+      ).supportedFamilies([.systemMedium]).contentMarginsDisabled()
+  }
+}
+struct AgendaWidget: Widget {
+  let kind = "LifeLogAgenda"
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: kind, provider: CardsProvider()) { AgendaCard(entry: $0) }
+      .configurationDisplayName(copy("日程", "Agenda")).description(
+        copy("查看安排，新建日程或待办", "View plans, add an event or a to-do")
+      ).supportedFamilies([.systemMedium]).contentMarginsDisabled()
+  }
+}
+struct NoteWidget: Widget {
+  let kind = "LifeLogNotes"
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: kind, provider: CardsProvider()) { NoteCard(entry: $0) }
+      .configurationDisplayName(copy("随记", "Notes")).description(
+        copy("查看最近的随记，写下一句话", "Your latest note and a quick way to write")
+      ).supportedFamilies([.systemSmall]).contentMarginsDisabled()
+  }
+}
+#if !WIDGET_PREVIEW
+  @main struct LifeLogWidgetBundle: WidgetBundle {
+    var body: some Widget {
+      StatisticsWidget()
+      AgendaWidget()
+      NoteWidget()
+      HabitsWidget()
+      SingleHabitWidget()
+    }
+  }
+
+#endif

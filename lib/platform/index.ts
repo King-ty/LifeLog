@@ -1,0 +1,152 @@
+import { reminderTransaction } from './reminder-store.ts';
+import { syncCache } from './sync-cache.ts';
+import { observeWorkspace } from './workspace-events.ts';
+import { nativeStore } from './native-store.ts';
+import { webStore } from './web-store.ts';
+import { isDesktop, invokeDesktop, onDesktopEvent } from './native-bridge.ts';
+import { createLifecycle } from './lifecycle.ts';
+import { nativeNotifications, webNotifications } from './notifications.ts';
+import {
+  webCredentials,
+  nativeCredentials,
+  type CredentialPort,
+} from './credentials.ts';
+import { SyncError } from '../sync-error.ts';
+import type { LocalState } from '../local-state.ts';
+import type { BackupInfo } from '../local-backup.ts';
+import { isHarmonyOS } from './harmony-bridge.ts';
+import { harmonyPlatform } from './harmony.ts';
+import type { NativeNavigation } from './navigation.ts';
+import { mobileKind, androidPlatform, iosPlatform } from './mobile.ts';
+import type { QuickEntryPort } from './quick-entry.ts';
+import { desktopWidgets } from './desktop-widgets.ts';
+export type WorkspaceStore = {
+  read(): Promise<LocalState>;
+  transact(
+    change: (state: LocalState) => void,
+    options?: { forceBackup?: boolean },
+  ): Promise<LocalState>;
+  backups: {
+    list(): Promise<BackupInfo[]>;
+    read(id: string): Promise<string>;
+    create(): Promise<void>;
+  };
+};
+export const desktopHost = {
+  listen: onDesktopEvent,
+  show: () => invokeDesktop<void>('show_window'),
+  compact: (enabled: boolean) =>
+    invokeDesktop<void>('window_set_compact', { enabled }),
+  quit: () => invokeDesktop<void>('app_quit'),
+  dataPath: async () =>
+    (await invokeDesktop<{ path: string }>('workspace_read')).path,
+  openExternal: (url: string) => invokeDesktop<void>('open_external', { url }),
+  setLanguage: (labels: Record<string, string>) =>
+    invokeDesktop<void>('desktop_set_language', { labels }),
+  updateTray: (state: { running: boolean; label: string; status: string }) =>
+    invokeDesktop<void>('tray_update', state),
+};
+export type Platform = {
+  kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
+  workspace: WorkspaceStore;
+  credentials: CredentialPort;
+  observeWorkspace: typeof observeWorkspace;
+  reminderTransaction: typeof reminderTransaction;
+  syncCache: typeof syncCache;
+  prepare(): void;
+  lifecycle: ReturnType<typeof createLifecycle>;
+  notifications: typeof webNotifications;
+  host?: typeof desktopHost;
+  navigation?: NativeNavigation;
+  quickEntry?: QuickEntryPort;
+  fetch(url: string, init?: RequestInit): Promise<Response>;
+  openExternal?: (url: string) => Promise<void>;
+  importFile?: () => Promise<string | null>;
+  exportFile(name: string, contents: string, type?: string): Promise<void>;
+  syncLock: {
+    supported(): boolean;
+    run<T>(work: (lock: object | null) => Promise<T>): Promise<T>;
+  };
+};
+const web: Platform = {
+  kind: 'web',
+  fetch: (url, init) => fetch(url, init),
+  workspace: webStore,
+  credentials: webCredentials,
+  observeWorkspace,
+  reminderTransaction,
+  syncCache,
+  prepare() {
+    if ('serviceWorker' in navigator && location.hostname !== 'localhost')
+      void navigator.serviceWorker.register('/sw.js').catch(() => {});
+  },
+  lifecycle: createLifecycle(false),
+  notifications: webNotifications,
+  async exportFile(name, contents, type = 'application/json') {
+    const url = URL.createObjectURL(new Blob([contents], { type }));
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  },
+  syncLock: {
+    supported: () => typeof navigator !== 'undefined' && !!navigator.locks,
+    async run(work) {
+      if (!web.syncLock.supported())
+        throw new SyncError('sync.lockUnsupported', 'blocked');
+      return navigator.locks.request(
+        'timeflow-github-sync',
+        { mode: 'exclusive', ifAvailable: true },
+        work,
+      );
+    },
+  },
+};
+const native: Platform = {
+  kind: 'desktop',
+  get quickEntry() {
+    return typeof navigator !== 'undefined' &&
+      /Macintosh|Mac OS X/.test(navigator.userAgent)
+      ? desktopWidgets
+      : undefined;
+  },
+  fetch: (url, init) => fetch(url, init),
+  workspace: nativeStore,
+  credentials: nativeCredentials,
+  host: desktopHost,
+  observeWorkspace,
+  reminderTransaction,
+  syncCache,
+  prepare() {},
+  lifecycle: createLifecycle(true, onDesktopEvent),
+  notifications: nativeNotifications,
+  exportFile: (name, contents) =>
+    invokeDesktop('export_file', { name, contents }),
+  syncLock: {
+    supported: () => true,
+    async run(work) {
+      let token: string;
+      try {
+        token = await invokeDesktop<string>('sync_acquire');
+      } catch {
+        throw new SyncError('sync.nativeBusy', 'busy', 2000);
+      }
+      try {
+        return await work({});
+      } finally {
+        await invokeDesktop('sync_release', { token });
+      }
+    },
+  },
+};
+// Only selection reads the host marker. Importing this module is SSR-safe.
+export function getPlatform(): Platform {
+  const mobile = mobileKind();
+  if (mobile === 'android') return androidPlatform;
+  if (mobile === 'ios') return iosPlatform;
+  return isHarmonyOS() ? harmonyPlatform : isDesktop() ? native : web;
+}

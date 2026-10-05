@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+export async function checkBuild(directory, version, platform) {
+  const root = resolve(directory);
+  const manifest = JSON.parse(
+    await readFile(resolve(root, 'lifelog-build.json'), 'utf8'),
+  );
+  assert.equal(
+    manifest.version,
+    version,
+    'The frontend version must match the candidate',
+  );
+  assert.ok(['web', 'desktop', 'mobile'].includes(manifest.target));
+  assert.ok(
+    manifest.files?.length && manifest.files.some((file) => file.entry),
+    'Missing entry graph',
+  );
+  const files = new Map(manifest.files.map((file) => [file.path, file]));
+  assert.equal(files.size, manifest.files.length, 'Duplicate asset paths');
+  for (const file of manifest.files) {
+    const filename = resolve(root, file.path);
+    assert.ok(
+      filename.startsWith(root + sep),
+      'Asset path escapes build directory',
+    );
+    const bytes = await readFile(filename);
+    assert.equal(bytes.length, file.bytes, `Size mismatch: ${file.path}`);
+    assert.equal(
+      gzipSync(bytes).length,
+      file.gzipBytes,
+      `Compression mismatch: ${file.path}`,
+    );
+    assert.equal(
+      createHash('sha256').update(bytes).digest('hex'),
+      file.sha256,
+      `Hash mismatch: ${file.path}`,
+    );
+    assert.ok(
+      file.bytes <= 500000,
+      `Chunk budget exceeded: ${file.path} (${file.bytes} bytes)`,
+    );
+    for (const imported of [...file.imports, ...file.dynamicImports])
+      assert.ok(files.has(imported), `Missing imported chunk ${imported}`);
+  }
+  if (manifest.target === 'web') {
+    const worker = await readFile(resolve(root, 'sw.js'), 'utf8');
+    assert.ok(
+      worker.includes(manifest.buildId),
+      'Worker and application build differ',
+    );
+    assert.ok(
+      !worker.includes('__LIFELOG_BUILD__') &&
+        !worker.includes('/* LIFELOG_PRECACHE */'),
+      'Unprocessed worker template',
+    );
+    for (const file of manifest.files)
+      assert.ok(
+        worker.includes(JSON.stringify('/' + file.path)),
+        `Uncached offline asset: ${file.path}`,
+      );
+  }
+  if (platform) {
+    assert.equal(manifest.target, 'mobile');
+    assert.equal(
+      manifest.platform,
+      platform,
+      'Incorrect native platform build',
+    );
+    const html = await readFile(resolve(root, 'index.html'), 'utf8');
+    assert.ok(
+      html.includes(`name="timeflow-platform" content="${platform}"`),
+      'Incorrect native platform marker',
+    );
+  }
+  const initial = new Set();
+  const visit = (path) => {
+    if (initial.has(path)) return;
+    initial.add(path);
+    for (const dependency of files.get(path).imports) visit(dependency);
+  };
+  manifest.files
+    .filter((file) => file.entry)
+    .forEach((file) => visit(file.path));
+  const initialBytes = [...initial].reduce(
+    (sum, path) => sum + files.get(path).bytes,
+    0,
+  );
+  const initialGzip = [...initial].reduce(
+    (sum, path) => sum + files.get(path).gzipBytes,
+    0,
+  );
+  // Native entry closure is measurable; RSC injects additional Web entry points.
+  if (manifest.target !== 'web') {
+    assert.ok(initialBytes <= 1000000, 'Native entry graph exceeds 1 MB');
+    assert.ok(initialGzip <= 315000, 'Native entry graph exceeds 315 KB gzip');
+  }
+  return {
+    target: platform || manifest.target,
+    version,
+    buildId: manifest.buildId,
+    chunks: manifest.files.length,
+    maxBytes: Math.max(...manifest.files.map((file) => file.bytes)),
+    entryBytes: initialBytes,
+    entryGzipBytes: initialGzip,
+  };
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  const { version } = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  console.log(
+    JSON.stringify(
+      await checkBuild(
+        process.argv[2] || 'dist/client',
+        version,
+        process.argv[3],
+      ),
+    ),
+  );
+}

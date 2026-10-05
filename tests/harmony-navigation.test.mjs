@@ -1,0 +1,208 @@
+// Actual host + JS bridge under SDK mocks. Physical gestures require device QA.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { createNativeNavigation } from '../lib/platform/navigation.ts';
+import { invokeHarmony } from '../lib/platform/harmony-bridge.ts';
+import { createQuickEntry } from '../lib/platform/quick-entry.ts';
+import { harmonyNotifications } from '../lib/platform/harmony-notifications.ts';
+
+const source = fs.readFileSync(
+  new URL(
+    '../harmonyos/entry/src/main/ets/host/MobileHost.ets',
+    import.meta.url,
+  ),
+  'utf8',
+);
+const compiled = ts.transpileModule(
+  source.replace(/^import .*;\n/gm, '').replaceAll('export ', ''),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  },
+).outputText;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+async function fixture(run) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const target = new EventTarget();
+  globalThis.window = target;
+  const calls = { background: 0, url: 'https://timeflow.local/index.html' };
+  const Host = vm.runInNewContext(compiled + '\nMobileHost;', {
+    WorkspaceFiles: class {},
+    Reminders: class {},
+    Credentials: class {},
+    QuickCards: class {
+      request = null;
+      accept(value) {
+        this.request = {
+          id: 'synthetic',
+          kind: value,
+          at: '2025-01-01T00:00Z',
+          timeZone: 'UTC',
+        };
+        return true;
+      }
+      peek() {
+        return this.request;
+      }
+      acknowledge(id) {
+        if (this.request?.id === id) this.request = null;
+      }
+    },
+    NetworkState: class {
+      start() {}
+      stop() {}
+    },
+    Object,
+    JSON,
+    Error,
+  });
+  Host.initialize({
+    filesDir: '/synthetic',
+    async moveAbilityToBackground() {
+      calls.background++;
+    },
+  });
+  const host = Host.current;
+  target.TimeFlowNative = host;
+  host.attach({
+    getUrl: () => calls.url,
+    async runJavaScript(script) {
+      return String(
+        vm.runInNewContext(script, { window: target, Event, CustomEvent }),
+      );
+    },
+  });
+  const navigation = createNativeNavigation(() =>
+    invokeHarmony('app_background'),
+  );
+  try {
+    await run({ host, navigation, calls });
+  } finally {
+    host.detach();
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else delete globalThis.window;
+  }
+}
+
+void test('native back consumes a handled overlay, then allows background without a page listener', async () =>
+  fixture(async ({ host, navigation, calls }) => {
+    let handled = 0;
+    const stop = navigation.onBack(
+      async () => {
+        handled++;
+      },
+      (error) => assert.fail(String(error)),
+    );
+    assert.equal(host.back(), true);
+    await settle();
+    assert.equal(handled, 1);
+    assert.equal(calls.background, 0);
+    stop();
+    host.back();
+    await settle();
+    assert.equal(calls.background, 1);
+  }));
+
+void test('root back waits for draft persistence and coalesces repeated presses', async () =>
+  fixture(async ({ host, navigation, calls }) => {
+    let release,
+      saves = 0;
+    const saved = new Promise((resolve) => {
+      release = resolve;
+    });
+    const stop = navigation.onBack(
+      async () => {
+        saves++;
+        await saved;
+        await navigation.background();
+      },
+      (error) => assert.fail(String(error)),
+    );
+    host.back();
+    await settle();
+    host.back();
+    await settle();
+    assert.equal(saves, 1);
+    assert.equal(calls.background, 0);
+    release();
+    await settle();
+    assert.equal(calls.background, 1);
+    stop();
+  }));
+
+void test('draft failure keeps the app visible and permits retry', async () =>
+  fixture(async ({ host, navigation, calls }) => {
+    const errors = [];
+    let fail = true;
+    const stop = navigation.onBack(
+      async () => {
+        if (fail) throw new Error('save failed');
+        await navigation.background();
+      },
+      (error) => errors.push(error.message),
+    );
+    host.back();
+    await settle();
+    assert.deepEqual(errors, ['save failed']);
+    assert.equal(calls.background, 0);
+    fail = false;
+    host.back();
+    await settle();
+    assert.equal(calls.background, 1);
+    stop();
+  }));
+
+void test('untrusted or replaced documents cannot complete a stale back fallback', async () =>
+  fixture(async ({ host, calls }) => {
+    calls.url = 'https://other.invalid/';
+    assert.equal(host.back(), false);
+    calls.url = 'https://timeflow.local/index.html';
+    host.back();
+    host.newDocument();
+    await settle();
+    assert.equal(calls.background, 0);
+  }));
+
+void test('notification clicks survive cold launch and listener remount, then open on warm launch', async () =>
+  fixture(async ({ host }) => {
+    host.notificationOpened();
+    let opened = 0;
+    const first = harmonyNotifications.onOpen(
+      () => opened++,
+      (error) => assert.fail(String(error)),
+    );
+    first();
+    await settle();
+    assert.equal(opened, 0);
+    const stop = harmonyNotifications.onOpen(
+      () => opened++,
+      (error) => assert.fail(String(error)),
+    );
+    await settle();
+    assert.equal(opened, 1);
+    assert.equal(await invokeHarmony('reminder_open_request'), false);
+    host.notificationOpened();
+    await settle();
+    assert.equal(opened, 2);
+    stop();
+  }));
+
+void test('Harmony service-card event and bridge deliver then acknowledge an operation', async () =>
+  fixture(async ({ host }) => {
+    const port = createQuickEntry((name, args) => invokeHarmony(name, args));
+    let wakes = 0;
+    const stop = port.onOpen(() => wakes++);
+    host.quickOpened('note');
+    await settle();
+    assert.equal(wakes, 2);
+    assert.equal((await port.peek()).kind, 'note');
+    await port.acknowledge('synthetic');
+    assert.equal(await port.peek(), null);
+    stop();
+  }));

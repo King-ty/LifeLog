@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addEntry,
+  canonical,
+  clone,
+  createWorkspace,
+  report,
+  toFiles,
+  fromFiles,
+  uid,
+} from '../lib/core.ts';
+import { applyQuickAction } from '../lib/quick-actions.ts';
+import { createNativeStore } from '../lib/platform/native-store.ts';
+import { initialState } from '../lib/local-state.ts';
+import {
+  encodeDesktopState,
+  decodeDesktopState,
+} from '../lib/desktop-state.ts';
+
+const at = '2026-09-01T09:00:00.000Z';
+const state = () => ({ deviceId: uid(), conflicts: [] });
+const start = (w, extra = {}) => ({
+  id: uid(),
+  workspaceId: w.manifest.workspaceId,
+  kind: 'start',
+  input: {
+    startedAt: at,
+    endedAt: null,
+    timeZone: 'UTC',
+    description: 'synthetic quick',
+    ...extra,
+  },
+});
+
+void test('creation request IDs prevent duplicates after restart, edits and soft deletion', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w);
+  applyQuickAction(w, s, cmd);
+  const loaded = fromFiles(toFiles(w));
+  loaded.entries[0].description = 'edited later';
+  loaded.entries[0].deletedAt = '2026-09-01T10:00Z';
+  const before = canonical(loaded);
+  assert.equal(applyQuickAction(loaded, s, cmd).changed, false);
+  assert.equal(canonical(loaded), before);
+  assert.equal(loaded.entries.length, 1);
+});
+void test('atomic switch joins exact instants and leaves other device timers alone', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w);
+  applyQuickAction(w, s, cmd);
+  const other = addEntry(
+    w,
+    { startedAt: at, endedAt: null, timeZone: 'UTC' },
+    uid(),
+  );
+  const switcher = {
+    ...start(w, { startedAt: '2026-09-01T10:00:00.250Z' }),
+    kind: 'switch',
+    stopId: cmd.id,
+  };
+  applyQuickAction(w, s, switcher);
+  assert.equal(
+    w.entries.find((e) => e.id === cmd.id).endedAt,
+    switcher.input.startedAt,
+  );
+  assert.equal(
+    w.entries.find((e) => e.id === switcher.id).startedAt,
+    switcher.input.startedAt,
+  );
+  assert.equal(w.entries.find((e) => e.id === other.id).endedAt, null);
+  assert.equal(applyQuickAction(w, s, switcher).changed, false);
+  assert.equal(w.entries.length, 3);
+  assert.equal(report(w, '2026-09-01', '2026-09-01', 'UTC').totalMs, 3600250);
+});
+void test('invalid switch does not stop current timer or leak newly created tags', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w);
+  applyQuickAction(w, s, cmd);
+  const before = canonical(w);
+  assert.throws(() =>
+    applyQuickAction(w, s, {
+      ...start(w, {
+        startedAt: '2026-09-01T10:00Z',
+        categoryId: uid(),
+        tags: ['must not leak'],
+      }),
+      kind: 'switch',
+      stopId: cmd.id,
+    }),
+  );
+  assert.equal(canonical(w), before);
+});
+void test('stop reads latest content, preserves it and is safe to replay after another stop', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w);
+  applyQuickAction(w, s, cmd);
+  w.entries[0].description = 'changed in main';
+  const stop = {
+    id: uid(),
+    workspaceId: w.manifest.workspaceId,
+    kind: 'stop',
+    entryId: cmd.id,
+    at: '2026-09-01T10:00Z',
+    timeZone: 'UTC',
+  };
+  applyQuickAction(w, s, stop);
+  const before = canonical(w);
+  assert.equal(
+    applyQuickAction(w, s, { ...stop, at: '2026-09-01T11:00Z' }).changed,
+    false,
+  );
+  assert.equal(canonical(w), before);
+  assert.equal(w.entries[0].description, 'changed in main');
+});
+void test('workspace changes, conflicts, invalid IDs and stale switches are refused without mutation', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w);
+  applyQuickAction(w, s, cmd);
+  const next = {
+    ...start(w, { startedAt: '2026-09-01T10:00Z' }),
+    kind: 'switch',
+    stopId: cmd.id,
+  };
+  const before = canonical(w);
+  assert.throws(
+    () => applyQuickAction(w, s, { ...next, workspaceId: uid() }),
+    /工作区/,
+  );
+  assert.throws(() => applyQuickAction(w, s, { ...next, id: 'bad' }), /标识/);
+  assert.throws(
+    () =>
+      applyQuickAction(
+        w,
+        { ...s, conflicts: [{ collection: 'entries', entityId: cmd.id }] },
+        next,
+      ),
+    /冲突/,
+  );
+  assert.equal(canonical(w), before);
+  w.entries[0].endedAt = '2026-09-01T09:30Z';
+  const ended = canonical(w);
+  assert.throws(() => applyQuickAction(w, s, next), /已变化/);
+  assert.equal(canonical(w), ended);
+});
+void test('plain quick note preserves chosen date and request ID through portable files', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = {
+      id: uid(),
+      workspaceId: w.manifest.workspaceId,
+      kind: 'note',
+      date: '2026-09-01',
+      text: 'line one\nline two',
+    };
+  applyQuickAction(w, s, cmd);
+  const reloaded = fromFiles(toFiles(w));
+  assert.equal(applyQuickAction(reloaded, s, cmd).changed, false);
+  assert.equal(reloaded.notes[0].text, cmd.text);
+  assert.equal(reloaded.notes[0].date, cmd.date);
+  assert.equal(reloaded.notes.length, 1);
+  assert.equal(report(reloaded, cmd.date, cmd.date, 'UTC').totalMs, 0);
+});
+void test('native optimistic retry rebases quick actions onto the latest workspace and keeps concurrent notes', async () => {
+  const saved = globalThis.window;
+  globalThis.window = new EventTarget();
+  try {
+    const s = initialState(),
+      cmd = start(s.workspace);
+    let snap = {
+        ...encodeDesktopState(s, null),
+        version: '0',
+        path: '/synthetic',
+      },
+      attempts = 0;
+    const invoke = async (name, args) => {
+      if (name === 'workspace_read') return clone(snap);
+      assert.equal(name, 'workspace_commit');
+      if (attempts++ === 0) {
+        const concurrent = decodeDesktopState(snap, initialState);
+        applyQuickAction(concurrent.workspace, concurrent, {
+          id: uid(),
+          workspaceId: s.workspace.manifest.workspaceId,
+          kind: 'note',
+          date: '2026-09-01',
+          text: 'concurrent main note',
+        });
+        snap = {
+          ...encodeDesktopState(concurrent, snap.meta),
+          version: '1',
+          path: '/synthetic',
+        };
+        return null;
+      }
+      assert.equal(args.expected, '1');
+      snap = {
+        files: args.files,
+        meta: args.meta,
+        version: '2',
+        path: '/synthetic',
+      };
+      return clone(snap);
+    };
+    const store = createNativeStore(invoke);
+    const result = await store.transact((local) =>
+      applyQuickAction(local.workspace, local, cmd),
+    );
+    assert.equal(attempts, 2);
+    assert.equal(result.workspace.entries.length, 1);
+    assert.equal(result.workspace.entries[0].id, cmd.id);
+    assert.equal(result.workspace.notes[0].text, 'concurrent main note');
+  } finally {
+    globalThis.window = saved;
+  }
+});

@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+  <LinearLayout android:id="@+id/widget_surface" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:padding="10dp" android:background="@drawable/card_background">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:id="@+id/card_stats" android:layout_weight="1">
+      <FrameLayout android:layout_width="72dp" android:layout_height="72dp">
+        <ImageView android:id="@+id/card_ring" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:paddingHorizontal="8dp">
+          <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textSize="20sp" android:textColor="#5657B2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_total" android:gravity="center" android:textStyle="bold" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="20sp" android:autoSizeStepGranularity="1sp" />
+          <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_stats_unit" android:textSize="7sp" android:textColor="#959BB0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_unit" android:layout_marginTop="3dp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6sp" android:autoSizeMaxTextSize="7sp" android:autoSizeStepGranularity="1sp" />
+        </LinearLayout>
+      </FrameLayout>
+      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1" android:layout_marginStart="4dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="22dp" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:id="@+id/card_line1">
+          <TextView android:layout_width="8dp" android:layout_height="wrap_content" android:text="●" android:textSize="7sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_dot1" />
+          <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_name1" android:layout_weight="1" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="22dp" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:id="@+id/card_line2">
+          <TextView android:layout_width="8dp" android:layout_height="wrap_content" android:text="●" android:textSize="7sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_dot2" />
+          <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_name2" android:layout_weight="1" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="22dp" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:id="@+id/card_line3">
+          <TextView android:layout_width="8dp" android:layout_height="wrap_content" android:text="●" android:textSize="7sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_dot3" />
+          <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_name3" android:layout_weight="1" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="22dp" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:id="@+id/card_line4">
+          <TextView android:layout_width="8dp" android:layout_height="wrap_content" android:text="●" android:textSize="7sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_dot4" />
+          <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#73798F" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_name4" android:layout_weight="1" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_stats_empty" android:textSize="10sp" android:textColor="#9298AD" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_empty" />
+      </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="64dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="6dp">
+      <LinearLayout android:id="@+id/card_action_button" android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:gravity="center" android:background="@drawable/card_primary" android:paddingHorizontal="6dp" android:baselineAligned="false">
+        <ImageView android:id="@+id/card_action_icon" android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/card_play" android:layout_marginEnd="4dp" android:importantForAccessibility="no" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/widget_start_short" android:textSize="11sp" android:textColor="#FFFFFF" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_action" android:maxWidth="110dp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp" android:layout_weight="1" android:gravity="center" />
+      </LinearLayout>
+      <LinearLayout android:id="@+id/card_manual_button" android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal" android:gravity="center" android:background="@drawable/card_secondary" android:paddingHorizontal="6dp" android:baselineAligned="false" android:layout_marginTop="8dp">
+        <ImageView android:id="@+id/card_manual_icon" android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/card_clock" android:layout_marginEnd="4dp" android:importantForAccessibility="no" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_manual" android:textSize="11sp" android:textColor="#6566C2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:id="@+id/card_manual" android:maxWidth="110dp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp" />
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+  <TextView android:id="@+id/widget_caption" style="@style/LifeLogWidgetCaption" android:layout_width="match_parent" android:layout_height="20dp" android:layout_marginTop="4dp" />
+</LinearLayout>

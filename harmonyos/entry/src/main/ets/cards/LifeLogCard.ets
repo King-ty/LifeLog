@@ -1,0 +1,71 @@
+import { WidgetStatistics, StatisticsRow } from '../host/QuickCards';
+let storage: LocalStorage = new LocalStorage();
+
+@Entry(storage)
+@Component
+struct LifeLogCard {
+  @LocalStorageProp('statistics') @Watch('paint') statistics: WidgetStatistics | null = null;
+  @LocalStorageProp('token') token: string = '';
+  @LocalStorageProp('error') error: string = '';
+  private act(): void { if (this.token) postCardAction(this, { action: 'message', params: { lifelogQuick: this.token } }); else this.open('quick'); }
+  @LocalStorageProp('primary') primary: string = '';
+  @LocalStorageProp('manual') manual: string = '';
+  @LocalStorageProp('startedAt') startedAt: number = 0;
+  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private ready: boolean = false;
+  private paint(): void {
+    if (!this.ready) return;
+    const c = this.context, size = Math.min(c.width, c.height), center = size / 2, radius = center - 6;
+    c.clearRect(0, 0, c.width, c.height);
+    c.lineWidth = 11; c.strokeStyle = '#EBEDF6'; c.beginPath(); c.arc(center, center, radius, 0, Math.PI * 2); c.stroke();
+    let start = -Math.PI / 2;
+    if (!this.statistics) return;
+    this.statistics.rows.forEach((row: StatisticsRow) => {
+      const end = start + Math.max(0, Math.min(1, row.fraction)) * Math.PI * 2;
+      const gap = this.statistics && this.statistics.rows.length > 1 ? Math.min(0.02, (end - start) / 4) : 0;
+      c.strokeStyle = row.color; c.beginPath(); c.arc(center, center, radius, start + gap, end - gap); c.stroke(); start = end;
+    });
+  }
+  private open(action: string): void {
+    postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { lifelogQuick: action } });
+  }
+  build() {
+    Row({ space: 10 }) {
+      Row({ space: 8 }) {
+        Stack() {
+          Canvas(this.context).width(112).height(112).onReady(() => { this.ready = true; this.paint(); })
+          Column({ space: 3 }) {
+            Text(this.statistics?.totalText || '—').fontSize(27).minFontSize(12).maxFontSize(27).fontColor('#5657B2').fontWeight(FontWeight.Medium).maxLines(1).width('100%').textAlign(TextAlign.Center)
+            Text(this.statistics?.labels.unit || $r('app.string.card_stats_unit')).fontSize(9).fontColor('#959BB0').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.width(86)
+        }.width(112).height(112)
+        Column({ space: 7 }) {
+          if (this.statistics && this.statistics.rows.length > 0) {
+            ForEach(this.statistics.rows, (row: StatisticsRow) => {
+              Row({ space: 4 }) {
+                Circle().width(5).height(5).fill(row.color)
+                Text(row.name).fontSize(12).fontColor('#73798F').layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.width('100%').height(20)
+            }, (row: StatisticsRow) => JSON.stringify(row))
+          } else {
+            Text(this.statistics?.labels.empty || $r('app.string.card_stats_empty')).fontSize(10).fontColor('#9298AD').maxLines(3)
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.layoutWeight(1).onClick(() => this.open('statistics'))
+      Column({ space: 10 }) {
+        Button() {
+          Row({ space: 4 }) {
+            Image(this.startedAt > 0 ? $r('app.media.card_stop') : $r('app.media.card_play')).width(16).height(16)
+            Text(this.error || this.primary || $r('app.string.card_start')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor('#FFFFFF').maxLines(1).layoutWeight(1)
+          }.padding({ left: 9, right: 7 }).width('100%')
+        }.width('100%').height(48).backgroundColor('#5B5FEF').borderRadius(12).onClick(() => this.act())
+        Button() {
+          Row({ space: 5 }) {
+            Image($r('app.media.card_clock')).width(16).height(16)
+            Text(this.manual || $r('app.string.card_manual')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor('#6566C2').maxLines(1)
+          }
+        }.width('100%').height(44).backgroundColor('#EEEEFB').borderRadius(12).onClick(() => this.open('manual'))
+      }.width(104)
+    }.width('100%').height('100%').padding(12).borderRadius(24).backgroundColor('#FAFAFF')
+  }
+}

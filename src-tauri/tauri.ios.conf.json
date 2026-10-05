@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.timeflow.mobile",
+  "version": "0.2.0",
+  "build": {
+    "beforeDevCommand": "node scripts/build-mobile.mjs ios --dev",
+    "beforeBuildCommand": "node scripts/build-mobile.mjs ios",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist-mobile"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "LifeLog"
+      }
+    ]
+  },
+  "bundle": {
+    "targets": "all",
+    "iOS": {
+      "bundleVersion": "70",
+      "minimumSystemVersion": "16.4"
+    }
+  }
+}

@@ -1,0 +1,148 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Local-first time tracking and planning"
+    },
+    {
+      "name": "card_name",
+      "value": "LifeLog Stats & Record"
+    },
+    {
+      "name": "card_description",
+      "value": "Daily effort, timer and manual time entries"
+    },
+    {
+      "name": "card_quick",
+      "value": "Quick record"
+    },
+    {
+      "name": "card_note",
+      "value": "Note"
+    },
+    {
+      "name": "card_hint",
+      "value": "Open the app to save and sync"
+    },
+    {
+      "name": "card_stats_name",
+      "value": "LifeLog Statistics"
+    },
+    {
+      "name": "card_stats_unit",
+      "value": "Effort (h:mm)"
+    },
+    {
+      "name": "card_stats_hint",
+      "value": "Open to refresh · Finished records only"
+    },
+    {
+      "name": "card_stats_empty",
+      "value": "No records for this day"
+    },
+    {
+      "name": "card_start",
+      "value": "Start timer"
+    },
+    {
+      "name": "card_manual",
+      "value": "Log time"
+    },
+    {
+      "name": "card_agenda_title",
+      "value": "Today’s agenda"
+    },
+    {
+      "name": "card_agenda_empty",
+      "value": "No more plans today"
+    },
+    {
+      "name": "card_calendar",
+      "value": "Calendar"
+    },
+    {
+      "name": "card_new_plan",
+      "value": "New event"
+    },
+    {
+      "name": "card_new_task",
+      "value": "New to-do"
+    },
+    {
+      "name": "card_note_title",
+      "value": "Notes"
+    },
+    {
+      "name": "card_note_empty",
+      "value": "Capture a thought"
+    },
+    {
+      "name": "card_write",
+      "value": "Write a note"
+    },
+    {
+      "name": "card_schedule_name",
+      "value": "LifeLog Agenda"
+    },
+    {
+      "name": "card_schedule_description",
+      "value": "View today’s agenda and add events or to-dos"
+    },
+    {
+      "name": "card_note_name",
+      "value": "LifeLog Notes"
+    },
+    {
+      "name": "card_note_description",
+      "value": "Latest note and quick capture"
+    },
+    {
+      "name": "card_habits_name",
+      "value": "Today’s habits"
+    },
+    {
+      "name": "card_habit_name",
+      "value": "Single habit"
+    },
+    {
+      "name": "card_habits_description",
+      "value": "Three habits with quick check-in"
+    },
+    {
+      "name": "card_habit_description",
+      "value": "Progress and quick actions for one habit"
+    },
+    {
+      "name": "card_habit_config",
+      "value": "Choose habits"
+    },
+    {
+      "name": "card_habit_choose_one",
+      "value": "Choose one habit"
+    },
+    {
+      "name": "card_habit_choose_three",
+      "value": "Choose up to three habits"
+    },
+    {
+      "name": "card_habit_empty",
+      "value": "Open LifeLog to choose habits"
+    },
+    {
+      "name": "card_habit_undo",
+      "value": "Undo"
+    },
+    {
+      "name": "card_habit_save",
+      "value": "Save"
+    },
+    {
+      "name": "card_habit_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "card_habit_retry",
+      "value": "Unable to save. Please retry."
+    }
+  ]
+}

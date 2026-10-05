@@ -1,0 +1,63 @@
+import type { ErrorDescriptor } from './errors.ts';
+import { createWorkspace, uid, type Workspace, type Conflict } from './core.ts';
+export type RemoteConfig = {
+  provider: 'github' | 'gitee';
+  owner: string;
+  repo: string;
+  branch: string;
+};
+export type Flight = {
+  batchId: string;
+  expectedHead: string;
+  captured: Workspace;
+  sent: Workspace;
+  upload?: import('./github-upload.ts').UploadProgress;
+};
+export type LocalState = {
+  version: 1;
+  revision: number;
+  syncOwner?: string | null;
+  workspace: Workspace;
+  deviceId: string;
+  entryUndo?: import('./entry-organizer.ts').EntryUndo | null;
+  habitWidgetReceipts?: import('./widget-habits.ts').HabitWidgetReceipt[];
+  remote: RemoteConfig | null;
+  nativeRemoteUrl?: string;
+  baseline: Workspace | null;
+  baselineHead: string | null;
+  conflicts: Conflict[];
+  lastSyncedAt: string | null;
+  flight: Flight | null;
+  autoSync?: boolean;
+  localRevision?: number;
+  linkedWorkspaceId?: string | null;
+  linkedRemoteKey?: string | null;
+  connectionRevision?: number;
+  nextAutoAttemptAt?: number;
+  autoBlocked?: string | null;
+  autoBlockedError?: ErrorDescriptor | null;
+  autoFailures?: number;
+  joinBackups?: {
+    id: string;
+    createdAt: string;
+    workspace: Workspace;
+    baseline: Workspace | null;
+    targetWorkspaceId: string;
+  }[];
+};
+export function initialState(): LocalState {
+  return {
+    version: 1,
+    revision: 0,
+    workspace: createWorkspace(),
+    deviceId: uid(),
+    remote: null,
+    baseline: null,
+    baselineHead: null,
+    conflicts: [],
+    lastSyncedAt: null,
+    flight: null,
+    autoSync: true,
+    localRevision: 0,
+  };
+}

@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+if (!process.argv[2])
+  throw new Error('Usage: node scripts/smoke-cli.mjs PATH_TO_EXECUTABLE');
+const executable = resolve(process.argv[2]);
+const scratch = await mkdtemp(join(tmpdir(), 'timeflow-compiled-cli-'));
+const a = join(scratch, '中文 path A'),
+  b = join(scratch, '中文 path B');
+function run(path, ...args) {
+  const result = spawnSync(executable, ['--path', path, ...args, '--json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  return result.stdout.trim() ? JSON.parse(result.stdout) : null;
+}
+try {
+  run(a, 'init');
+  const entry = run(
+    a,
+    'add',
+    '--from',
+    '2026-01-01T09:00:00Z',
+    '--to',
+    '2026-01-01T10:30:00Z',
+    '--text',
+    '原生 CLI 归档',
+  );
+  assert.equal(
+    run(a, 'report', '--date', '2026-01-01', '--timezone', 'UTC').totalMs,
+    90 * 60000,
+  );
+  const backup = join(scratch, '备份.json');
+  run(a, 'export', '--output', backup);
+  assert.ok(!(await readFile(backup, 'utf8')).includes('token'));
+  run(b, 'init');
+  run(b, 'import', backup, '--replace');
+  assert.equal(run(b, 'list')[0].id, entry.id);
+  const remote = join(scratch, 'remote.git');
+  const git = spawnSync('git', ['init', '--bare', remote], {
+    encoding: 'utf8',
+  });
+  assert.equal(git.status, 0, git.stderr);
+  run(a, 'remote', 'set', remote);
+  run(a, 'sync');
+  run(b, 'remote', 'set', remote);
+  run(b, 'sync');
+  run(a, 'edit', entry.id, '--text', '同步后的中文记录');
+  run(a, 'sync');
+  run(b, 'sync');
+  assert.equal(run(b, 'list')[0].description, '同步后的中文记录');
+  run(a, 'doctor');
+  run(b, 'doctor');
+  console.log(
+    'Compiled CLI passed: Unicode paths, recording, analysis, backup restore and two-client Git sync.',
+  );
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}

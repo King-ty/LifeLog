@@ -1,0 +1,96 @@
+import { widgetStatistics } from './widget-statistics.ts';
+import { widgetOverview } from './widget-overview.ts';
+import { widgetHabits } from './widget-habits.ts';
+import type { LocalState } from './local-state.ts';
+import type { WidgetView } from './platform/quick-entry.ts';
+import type { createI18n } from './i18n/index.ts';
+
+export function widgetSnapshot(
+  state: LocalState,
+  zone: string,
+  minute: number,
+  includeOverview: boolean,
+  {
+    tr,
+    duration,
+    dateTime,
+  }: Pick<ReturnType<typeof createI18n>, 'tr' | 'duration' | 'dateTime'>,
+  includeHabits = false,
+): WidgetView {
+  const statistics = widgetStatistics(
+    state.workspace,
+    state.conflicts,
+    zone,
+    minute,
+    { none: tr('未分类'), other: tr('其他分类') },
+    {
+      title: tr('每日统计'),
+      unit: tr('投入（时:分）'),
+      shortUnit: tr('累计投入'),
+      hint: tr('打开刷新 · 仅统计已结束记录'),
+      empty: tr('这一天还没有记录'),
+      detail: tr('已排除冲突；重叠记录按投入累加'),
+    },
+    duration,
+  );
+  const overview = includeOverview
+    ? widgetOverview(state.workspace, state.conflicts, zone, minute, {
+        agenda: {
+          title: tr('今日日程'),
+          empty: tr('今天暂无后续安排'),
+          calendar: tr('查看日历'),
+          newPlan: tr('新建日程'),
+          newTask: tr('新建任务'),
+        },
+        note: {
+          title: tr('随记'),
+          empty: tr('记下此刻的想法'),
+          write: tr('写一条'),
+        },
+        allDay: tr('全天'),
+        next: tr('下一项'),
+        ongoing: tr('进行中'),
+        todo: tr('待办'),
+        remaining: (count) => tr('还有 {{count}} 项安排', { count }),
+        dateTime,
+      })
+    : undefined;
+  const w = state.workspace;
+  const running = w.entries.filter(
+    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
+  );
+  const active = running[0];
+  const category = w.categories.find((c) => c.id === active?.categoryId);
+  const view = {
+    statistics,
+    ...overview,
+    ...(includeHabits ? { habits: widgetHabits(state, zone, minute, tr) } : {}),
+    revision: state.revision,
+    workspaceId: w.manifest.workspaceId,
+    entryId: active?.id || null,
+    startedAt: active?.startedAt || null,
+    title: active
+      ? active.description.trim().slice(0, 120) || tr('正在计时')
+      : tr('随时开始，记录此刻'),
+    subtitle:
+      running.length > 1
+        ? tr('本机有 {{count}} 条计时，显示其中一条', {
+            count: running.length,
+          })
+        : active
+          ? category?.name || tr('未分类')
+          : tr('点击开始，说明和分类可随后补充'),
+    color: category?.color || '#5B5FEF',
+    labels: {
+      manual: tr('补记'),
+      shortStart: tr('开始'),
+      shortStop: tr('结束'),
+      start: tr('开始计时'),
+      stop: tr('结束计时'),
+      note: tr('随手记'),
+      quick: tr('快捷记录'),
+      hint: tr('点击后打开 App 保存 · 联网同步需运行 App'),
+    },
+  };
+  return view;
+}

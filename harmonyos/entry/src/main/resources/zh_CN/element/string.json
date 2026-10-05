@@ -1,0 +1,148 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "本地优先的时间记录与日程管理"
+    },
+    {
+      "name": "card_name",
+      "value": "LifeLog 统计与记录"
+    },
+    {
+      "name": "card_description",
+      "value": "每日投入、快捷计时与补记"
+    },
+    {
+      "name": "card_quick",
+      "value": "快捷记录"
+    },
+    {
+      "name": "card_note",
+      "value": "随手记"
+    },
+    {
+      "name": "card_hint",
+      "value": "点击打开 App 保存和同步"
+    },
+    {
+      "name": "card_stats_name",
+      "value": "LifeLog 统计"
+    },
+    {
+      "name": "card_stats_unit",
+      "value": "投入（时:分）"
+    },
+    {
+      "name": "card_stats_hint",
+      "value": "打开刷新 · 仅统计已结束记录"
+    },
+    {
+      "name": "card_stats_empty",
+      "value": "这一天还没有记录"
+    },
+    {
+      "name": "card_start",
+      "value": "开始计时"
+    },
+    {
+      "name": "card_manual",
+      "value": "补记"
+    },
+    {
+      "name": "card_agenda_title",
+      "value": "今日日程"
+    },
+    {
+      "name": "card_agenda_empty",
+      "value": "今天暂无后续安排"
+    },
+    {
+      "name": "card_calendar",
+      "value": "查看日历"
+    },
+    {
+      "name": "card_new_plan",
+      "value": "新建日程"
+    },
+    {
+      "name": "card_new_task",
+      "value": "新建待办"
+    },
+    {
+      "name": "card_note_title",
+      "value": "随记"
+    },
+    {
+      "name": "card_note_empty",
+      "value": "记下此刻的想法"
+    },
+    {
+      "name": "card_write",
+      "value": "写一条"
+    },
+    {
+      "name": "card_schedule_name",
+      "value": "LifeLog 日程"
+    },
+    {
+      "name": "card_schedule_description",
+      "value": "查看日程，快速新建日程与待办"
+    },
+    {
+      "name": "card_note_name",
+      "value": "LifeLog 随记"
+    },
+    {
+      "name": "card_note_description",
+      "value": "最近随记与快速记录"
+    },
+    {
+      "name": "card_habits_name",
+      "value": "今日习惯"
+    },
+    {
+      "name": "card_habit_name",
+      "value": "单个习惯"
+    },
+    {
+      "name": "card_habits_description",
+      "value": "三个习惯，快速打卡"
+    },
+    {
+      "name": "card_habit_description",
+      "value": "单个习惯的进度和快捷操作"
+    },
+    {
+      "name": "card_habit_config",
+      "value": "选择习惯"
+    },
+    {
+      "name": "card_habit_choose_one",
+      "value": "选择一个习惯"
+    },
+    {
+      "name": "card_habit_choose_three",
+      "value": "最多选择三个习惯"
+    },
+    {
+      "name": "card_habit_empty",
+      "value": "打开 LifeLog 选择习惯"
+    },
+    {
+      "name": "card_habit_undo",
+      "value": "撤销"
+    },
+    {
+      "name": "card_habit_save",
+      "value": "保存"
+    },
+    {
+      "name": "card_habit_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "card_habit_retry",
+      "value": "保存失败，请重试。"
+    }
+  ]
+}

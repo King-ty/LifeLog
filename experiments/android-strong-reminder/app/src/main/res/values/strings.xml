@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">LifeLog Reminder Lab</string>
+    <string name="intro">Synthetic reminders only. Separate from LifeLog data. No network access. The visible reminder window lasts at most one minute; completion or snooze ends it immediately.</string>
+    <string name="permissions">Notification permission</string>
+    <string name="exact">Exact alarm permission</string>
+    <string name="settings">System notification settings</string>
+    <string name="schedule">Test in 15 seconds</string>
+    <string name="clear">Cancel and clear test</string>
+    <string name="refresh">Refresh status</string>
+    <string name="title">LifeLog strong reminder test</string>
+    <string name="body">One-minute reminder window · synthetic data</string>
+    <string name="done">Done</string>
+    <string name="snooze">Remind in 1 minute</string>
+    <string name="missed">Reminder window ended · not acknowledged</string>
+    <string name="status">Notification: %1$s · Exact alarm: %2$s\nState: %3$s</string>
+    <string name="error">Unable to proceed: %1$s</string>
+</resources>

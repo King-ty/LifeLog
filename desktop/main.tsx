@@ -1,0 +1,41 @@
+import { createI18n } from '../lib/i18n';
+import { browserLanguage } from '../lib/i18n/locale';
+import { LanguageProvider } from '../components/i18n-provider';
+import { createRoot } from 'react-dom/client';
+import TimeFlowApp from '../components/timeflow-app';
+import '../app/globals.css';
+import { bootstrapDesktopCredential } from '../lib/github-credential';
+import { getPlatform } from '../lib/platform';
+
+const { tr } = createI18n(browserLanguage().locale);
+async function main() {
+  const host = getPlatform().host;
+  if (host) {
+    document.getElementById('startup-status')!.textContent = tr(
+      '正在读取保存的连接。如果系统弹出钥匙串提示，请在系统窗口中允许或拒绝；拒绝后仍可使用本地记录。',
+    );
+    await bootstrapDesktopCredential();
+    await host.listen('desktop-data-changed', () =>
+      window.dispatchEvent(new Event('timeflow-changed')),
+    );
+    document.addEventListener('click', (event) => {
+      const link = (event.target as Element | null)?.closest('a[href]');
+      if (!link) return;
+      const href = link.getAttribute('href') || '';
+      if (/^https?:\/\//.test(href)) {
+        event.preventDefault();
+        void host.openExternal(href);
+      }
+    });
+  }
+  createRoot(document.getElementById('root')!).render(
+    <LanguageProvider>
+      <TimeFlowApp />
+    </LanguageProvider>,
+  );
+}
+void main().catch(() => {
+  document.getElementById('root')!.textContent = tr(
+    'TimeFlow 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。',
+  );
+});

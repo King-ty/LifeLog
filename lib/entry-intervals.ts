@@ -1,0 +1,92 @@
+import { localInput, zonedInputToISO, type Entry } from './core.ts';
+
+export type TimeInterval = { start: number; end: number };
+
+/** Retain a known instant when a wall-clock hour occurs twice during DST. */
+export function resolveEntryInput(
+  value: string,
+  zone: string,
+  original?: string | number | null,
+) {
+  if (
+    original != null &&
+    localInput(original, zone, value.length > 16) === value
+  )
+    return new Date(original).toISOString();
+  return zonedInputToISO(value, zone);
+}
+
+/** Union of recorded time, clipped to a range. Running timers occupy time up to now. */
+export function recordedIntervals(
+  entries: Entry[],
+  start: number,
+  end: number,
+  now: number,
+  excludeId?: string,
+): TimeInterval[] {
+  const intervals = entries
+    .filter((e) => !e.deletedAt && e.id !== excludeId)
+    .map((e) => ({
+      start: Math.max(start, Date.parse(e.startedAt)),
+      end: Math.min(end, e.endedAt ? Date.parse(e.endedAt) : now),
+    }))
+    .filter((i) => i.end > i.start)
+    .sort((a, b) => a.start - b.start);
+  const merged: TimeInterval[] = [];
+  for (const interval of intervals) {
+    const last = merged.at(-1);
+    if (last && interval.start <= last.end)
+      last.end = Math.max(last.end, interval.end);
+    else merged.push({ ...interval });
+  }
+  return merged;
+}
+
+export function unrecordedIntervals(
+  entries: Entry[],
+  start: number,
+  end: number,
+  now: number,
+): TimeInterval[] {
+  const limit = Math.min(end, now);
+  if (limit <= start) return [];
+  const gaps: TimeInterval[] = [];
+  let cursor = start;
+  for (const interval of recordedIntervals(entries, start, limit, now)) {
+    if (interval.start > cursor)
+      gaps.push({ start: cursor, end: interval.start });
+    cursor = interval.end;
+  }
+  if (cursor < limit) gaps.push({ start: cursor, end: limit });
+  return gaps;
+}
+
+/** Inward rounding avoids including recorded seconds in minute-based inputs. */
+export function wholeMinuteInterval(
+  interval: TimeInterval,
+): TimeInterval | null {
+  const start = Math.ceil(interval.start / 60000) * 60000;
+  const end = Math.floor(interval.end / 60000) * 60000;
+  return end > start ? { start, end } : null;
+}
+
+export function overlapDetails(
+  entries: Entry[],
+  start: number,
+  end: number,
+  now: number,
+  excludeId?: string,
+) {
+  const matches = entries.filter(
+    (e) =>
+      !e.deletedAt &&
+      e.id !== excludeId &&
+      Date.parse(e.startedAt) < end &&
+      (e.endedAt ? Date.parse(e.endedAt) : now) > start,
+  );
+  const totalMs = recordedIntervals(matches, start, end, now).reduce(
+    (sum, i) => sum + i.end - i.start,
+    0,
+  );
+  return { count: matches.length, totalMs };
+}

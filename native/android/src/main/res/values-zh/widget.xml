@@ -1,0 +1,37 @@
+<resources>
+    <string name="widget_name">LifeLog · 统计与记录</string>
+    <string name="widget_description">圆环与分类、计时和补记</string>
+    <string name="widget_open">打开 LifeLog 开始使用</string>
+    <string name="widget_quick">快捷记录</string>
+    <string name="widget_note">随手记</string>
+    <string name="widget_hint">点击后打开 App 保存 · 联网同步需运行 App</string>
+    <string name="widget_stats_name">LifeLog 统计</string>
+    <string name="widget_stats_unit">投入（时:分）</string>
+    <string name="widget_stats_hint">打开刷新 · 仅统计已结束记录</string>
+    <string name="widget_stats_empty">这一天还没有记录</string>
+    <string name="widget_start_short">开始</string>
+    <string name="widget_stop_short">结束</string>
+    <string name="widget_start">开始计时</string>
+    <string name="widget_stop">结束计时</string>
+    <string name="widget_manual">补记</string>
+    <string name="widget_agenda_name">LifeLog · 日程</string>
+    <string name="widget_agenda_title">今日日程</string>
+    <string name="widget_agenda_empty">今天暂无后续安排</string>
+    <string name="widget_calendar">查看日历 ›</string>
+    <string name="widget_new_plan">新建日程</string>
+    <string name="widget_new_task">新建待办</string>
+    <string name="widget_note_name">LifeLog · 随记</string>
+    <string name="widget_note_title">随记</string>
+    <string name="widget_note_empty">记下此刻的想法</string>
+    <string name="widget_note_write">写一条</string>
+  <string name="widget_habits_name">今日习惯</string>
+  <string name="widget_habit_name">单个习惯</string>
+  <string name="widget_habit_choose_one">选择一个习惯</string>
+  <string name="widget_habit_choose_three">最多选择三个习惯</string>
+  <string name="widget_habit_empty">打开 LifeLog 选择习惯</string>
+  <string name="widget_habit_undo">撤销</string>
+  <string name="widget_habit_config">选择习惯</string>
+  <string name="widget_habit_save">保存</string>
+  <string name="widget_habit_stale">卡片已变化，请在 LifeLog 中查看习惯。</string>
+    <string name="widget_background_failed">小组件操作暂未完成，请打开 LifeLog 重试。</string>
+</resources>

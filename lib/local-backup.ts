@@ -1,0 +1,105 @@
+import { clone, validateWorkspace, type Workspace } from './core.ts';
+import type { LocalState } from './local-state.ts';
+import { AppError } from './errors.ts';
+
+/** Shared with src-tauri/src/backups.rs. Snapshots never enter the Git tree. */
+export const BACKUP_INTERVAL_MS = 15 * 60 * 1000;
+export const BACKUP_LIMIT = 30;
+export type BackupInfo = {
+  id: string;
+  createdAt: string;
+  entries: number;
+  bytes: number;
+};
+
+const ID_PATTERN =
+  /^\d{13}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
+export function isBackupId(id: unknown): id is string {
+  return typeof id === 'string' && ID_PATTERN.test(id);
+}
+
+export function nextBackupTimestamp(
+  backups: Pick<BackupInfo, 'id'>[],
+  now = Date.now(),
+) {
+  // Keep creation order in the existing ID format, including multiple backups
+  // in one millisecond and corrected clocks. Older clients sort these IDs too.
+  const latest = backups.reduce(
+    (time, snapshot) =>
+      isBackupId(snapshot.id)
+        ? Math.max(time, Number(snapshot.id.slice(0, 13)))
+        : time,
+    -1,
+  );
+  const timestamp = Math.max(now, latest + 1);
+  if (
+    !Number.isSafeInteger(timestamp) ||
+    timestamp < 0 ||
+    timestamp > 9_999_999_999_999
+  )
+    throw new AppError('backup.invalid');
+  return timestamp;
+}
+
+export function shouldCreateBackup(
+  backups: Pick<BackupInfo, 'id'>[],
+  timestamp: number,
+  force = false,
+) {
+  const latest = backups.reduce(
+    (time, snapshot) => Math.max(time, Number(snapshot.id.slice(0, 13))),
+    0,
+  );
+  // A corrected system clock must not disable backups indefinitely.
+  return (
+    force ||
+    !latest ||
+    timestamp < latest ||
+    timestamp - latest >= BACKUP_INTERVAL_MS
+  );
+}
+
+export function expiredBackupIds(backups: Pick<BackupInfo, 'id'>[]) {
+  return backups
+    .map(({ id }) => id)
+    .sort()
+    .reverse()
+    .slice(BACKUP_LIMIT);
+}
+
+export function localBackup(
+  workspace: Workspace,
+  metadata: Partial<
+    Pick<
+      LocalState,
+      | 'baseline'
+      | 'baselineHead'
+      | 'conflicts'
+      | 'flight'
+      | 'joinBackups'
+      | 'linkedWorkspaceId'
+      | 'linkedRemoteKey'
+    >
+  > | null,
+  exportedAt = new Date().toISOString(),
+) {
+  validateWorkspace(workspace);
+  const meta = metadata || {};
+  // Deliberate allowlist: no device IDs, credentials, remote URLs or sync locks.
+  return clone({
+    format: 'timeflow-backup',
+    version: 1,
+    exportedAt,
+    workspace,
+    recovery: {
+      baseline: meta.baseline || null,
+      baselineHead: meta.baselineHead || null,
+      conflicts: meta.conflicts || [],
+      flight: meta.flight || null,
+      joinBackups: meta.joinBackups || [],
+      linkedWorkspaceId:
+        meta.linkedWorkspaceId || meta.baseline?.manifest.workspaceId || null,
+      linkedRemoteKey: meta.linkedRemoteKey || null,
+    },
+  });
+}

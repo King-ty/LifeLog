@@ -1,0 +1,97 @@
+# LifeLog
+
+从记录时间开始，保存自己的生活。
+
+LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具，原名 TimeFlow。支持简体中文和英文；可以离线计时、补记、安排日程、写随手记和习惯打卡，再通过自己的 Git 仓库同步。项目采用 [MIT 许可证](LICENSE)。
+
+**当前为源码预览候选，尚未发布安装包。** 只有 Releases 中明确列出的产物才是正式提供的下载。iOS／鸿蒙不能把设备调试包直接当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
+
+## 功能
+
+- **时间记录**：开始／结束计时、补记、编辑、分类颜色与图标、多标签；重叠时提示并允许继续。
+- **计划与投入**：待办的计划时间和截止时间、可选提醒、重复日程、日／周／月日历；从待办或日程计时，计划和真实投入分别保存。
+- **长期任务与习惯**：周预算、完成／数量／时长目标、打卡／撤销、历史热力图、周对比；时长习惯关联真实记录。
+- **生活回顾**：每日纯文字随手记、全局搜索、每日回顾、往年今日。
+- **统计**：分类圆环、日时钟、趋势和堆叠图、时间分布、年度热力图、周期比较；从图表查看对应记录。
+- **桌面入口**：Mac／Android／鸿蒙及 iOS 17+ 提供系统卡片；计时、日程、随记与习惯卡的可用范围受平台和签名方式影响。Mac 另有菜单栏与快捷小窗。
+- **数据自由**：完整 JSON 备份和恢复、CSV／TXT 导出、本机历史快照、回收站、Git 同步与独立冲突列表。
+- **CLI**：无图形界面也可记录、查询、管理待办／日程／习惯、分析、备份和 Git 同步。
+
+当前不提供图片、WebDAV、内容端到端加密、Outlook 接入或多人权限管理。Git 数据仓库内是可读 JSON，不应视为加密存储；请使用私有仓库保存个人记录。
+
+## 平台
+
+| 平台 | 当前工程与验证 | 分发说明 |
+| --- | --- | --- |
+| Web | 浏览器与离线保存；桌面／移动布局 | 可本地运行或自行部署 |
+| macOS 14+ | Apple Silicon 实测；通用构建支持 Intel | 系统小组件需要匹配的 Apple 签名；公开包见 Release |
+| Android 8+，arm64 | realme Android 16 真机与模拟器通过核心流程 | 公开 APK 使用独立发布密钥，旧调试版须先备份再迁移 |
+| Windows x64 | Windows Server 2022 云端安装、WebView2、凭据与 CLI 检查通过 | Windows 11 实机的通知／睡眠等场景仍需验证 |
+| HarmonyOS NEXT | P70 实测，支持系统卡片与代理提醒 | 通用分发需华为发布签名；设备绑定调试 HAP 不公开 |
+| iOS 16.4+ | 模拟器核心记录／凭据流程通过；iOS 17+ 系统小组件已编译，真机未验收 | TestFlight／App Store 需 Apple 付费会员及签名审核 |
+| Linux | CLI 优先 | 桌面图形包尚未作为重点维护和验收 |
+
+“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)及[平台说明](docs/ALL-PLATFORMS.zh-CN.md)。
+
+## 本地开发
+
+需要 Node.js 22.13+ 和 npm；桌面／手机构建还需 Rust 与对应平台 SDK。
+
+```sh
+npm ci
+npm run dev
+```
+
+打开终端显示的网址。Web 使用 React、TypeScript 和 vinext；桌面／Android／iOS 使用 Tauri，鸿蒙使用 ArkTS 原生宿主。共享时间计算、开放数据格式、事务、合并及业务界面。
+
+```sh
+npm run desktop:dev
+npm run android:prepare
+npm run android:build
+npm run ios:prepare
+npm run ios:build
+npm run harmony:prepare
+```
+
+手机原生工具检查：`npm run mobile:doctor -- --target android`（也可选 `ios` 或 `harmonyos`）。SDK 许可、签名和设备权限由构建者配置；不将开发密钥放进源码。完整检查用 `npm run verify`，原生编译与真机验收另列。详见 [贡献指南](CONTRIBUTING.md)。源码导出与隐私检查见 [源码检查](docs/SOURCE-CHECKS.zh-CN.md)。
+
+## 数据与 Git 同步
+
+源码仓库与个人记录的数据仓库是两个不同的仓库。图形界面可直接连接自己的 GitHub 或 Gitee 仓库，设置中有默认折叠的配置教程；Gitee 真实账号联测仍待完成。CLI 通过标准 Git 连接 GitHub、Gitee 或自建远端。
+
+- 本机先保存，打开应用、恢复网络及重要操作后自动同步；关闭应用或系统挂起时不持续执行网络同步。
+- 新设备可以自动合并本机已有内容与仓库；合并前保存恢复副本。
+- 使用稳定 ID、软删除和共同基础版本做三方合并。无冲突变化自动合并；有冲突保留双方候选，可稍后在冲突列表逐项、逐字段选择或手动合并。
+- 令牌不进入记录、备份和 Git 数据仓库。原生端使用平台安全存储；浏览器记住的令牌存在站点存储中，可随时清除。
+- 隐私边界和权限用途见 [隐私说明](docs/PRIVACY.zh-CN.md)。请定期另存一份完整 JSON 备份。
+
+备份使用已有 `format: "timelog"` 协议标识；产品更名不会改包名或数据路径。Git 仓库将记录、分类、标签、待办、日程、随记、长期任务、习惯和打卡分别保存为 JSON 文件。请通过应用／CLI 删除已同步内容，避免直接删除文件破坏同步语义。
+
+## CLI
+
+```sh
+npm run cli -- init
+npm run cli -- start --text "阅读" --category 学习
+npm run cli -- stop --text "阅读并整理笔记"
+npm run cli -- list --date 2026-10-02
+npm run cli -- report --week
+npm run cli -- export --output backup.json
+npm run cli -- note add --text "今天想到的小点子"
+npm run cli -- help
+```
+
+默认目录 `~/.local/share/timeflow`；可用 `TIMEFLOW_DIR` 或 `--path` 指定。桌面 App 与 CLI 默认共用本机数据；手机、浏览器有各自存储。CLI 同步还需安装 Git，使用 Git 的 SSH／凭证助手。
+
+```sh
+npm run cli -- remote set git@github.com:YOUR_NAME/my-life-data.git --branch main
+npm run cli -- sync
+npm run cli -- conflicts list
+```
+
+用 `npm run cli:build` 可生成不依赖 Node.js 的 CLI 可执行文件（构建时需要 Bun）。
+
+## 反馈与许可
+
+使用中遇到问题，可提交 [Issue](https://github.com/King-ty/LifeLog/issues)，写明版本、系统、复现步骤和预期结果。公开 Issue 中不要上传访问令牌、个人完整备份、签名资料或带隐私的截图。
+
+LifeLog 源码采用 MIT；第三方依赖遵循各自许可证，见 [依赖与素材声明](THIRD_PARTY_NOTICES.md)。欢迎提交改进，见 [CONTRIBUTING.md](CONTRIBUTING.md)。

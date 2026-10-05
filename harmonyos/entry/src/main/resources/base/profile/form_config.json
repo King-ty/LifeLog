@@ -1,0 +1,104 @@
+{
+  "forms": [
+    {
+      "name": "LifeLogTimer",
+      "displayName": "$string:card_name",
+      "description": "$string:card_description",
+      "src": "./ets/cards/LifeLogCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 360,
+        "autoDesignWidth": true
+      },
+      "colorMode": "light",
+      "isDefault": true,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*4"
+      ],
+      "defaultDimension": "2*4",
+      "updateEnabled": false,
+      "updateDuration": 0
+    },
+    {
+      "name": "LifeLogSchedule",
+      "displayName": "$string:card_schedule_name",
+      "description": "$string:card_schedule_description",
+      "src": "./ets/cards/ScheduleCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 360,
+        "autoDesignWidth": true
+      },
+      "colorMode": "light",
+      "isDefault": false,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*4"
+      ],
+      "defaultDimension": "2*4",
+      "updateEnabled": false,
+      "updateDuration": 0
+    },
+    {
+      "name": "LifeLogNote",
+      "displayName": "$string:card_note_name",
+      "description": "$string:card_note_description",
+      "src": "./ets/cards/NoteCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 360,
+        "autoDesignWidth": true
+      },
+      "colorMode": "light",
+      "isDefault": false,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*2"
+      ],
+      "defaultDimension": "2*2",
+      "updateEnabled": false,
+      "updateDuration": 0
+    },
+    {
+      "name": "LifeLogHabits",
+      "displayName": "$string:card_habits_name",
+      "description": "$string:card_habits_description",
+      "src": "./ets/cards/HabitsCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 360,
+        "autoDesignWidth": true
+      },
+      "colorMode": "light",
+      "isDefault": false,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*2"
+      ],
+      "defaultDimension": "2*2",
+      "updateEnabled": false,
+      "updateDuration": 0
+    },
+    {
+      "name": "LifeLogHabit",
+      "displayName": "$string:card_habit_name",
+      "description": "$string:card_habit_description",
+      "src": "./ets/cards/HabitCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 360,
+        "autoDesignWidth": true
+      },
+      "colorMode": "light",
+      "isDefault": false,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*2"
+      ],
+      "defaultDimension": "2*2",
+      "updateEnabled": false,
+      "updateDuration": 0
+    }
+  ]
+}

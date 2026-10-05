@@ -1,0 +1,16 @@
+name: 功能建议 / Feature request
+description: 说明你想完成的事情及目前遇到的困难。
+title: "[Feature] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 使用场景 / Use case
+      description: 希望完成什么？当前操作有什么不便？
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 建议 / Suggestion
+      description: 可描述想法或参考；不必先设计完整方案。

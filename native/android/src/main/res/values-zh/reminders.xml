@@ -1,0 +1,12 @@
+<resources>
+    <string name="reminder_locked_title">LifeLog 提醒</string>
+    <string name="reminder_locked_body">解锁手机后查看提醒内容。</string>
+    <string name="reminder_ack">知道了</string>
+    <string name="reminder_snooze">10 分钟后</string>
+    <string name="reminder_complete">完成待办</string>
+    <string name="reminder_enhanced_title">待处理提醒</string>
+    <plurals name="reminder_enhanced_body">
+        <item quantity="one">%1$d 条提醒待查看</item>
+        <item quantity="other">%1$d 条提醒待查看</item>
+    </plurals>
+</resources>

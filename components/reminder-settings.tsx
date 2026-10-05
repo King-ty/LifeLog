@@ -1,0 +1,218 @@
+'use client';
+import {
+  Bell,
+  Clock3,
+  BellRing,
+  ChevronRight,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useI18n } from '@/components/i18n-provider';
+import { ReminderSetupGuide } from '@/components/reminder-setup-guide';
+import { getPlatform } from '@/lib/platform';
+import { localInput } from '@/lib/core';
+import type { ScheduleStatus } from '@/lib/reminder-scheduler';
+
+export type ReminderSettingsProps = {
+  demo: boolean;
+  busy: boolean;
+  enabled: boolean;
+  enhanced?: boolean;
+  precision?: 'standard' | 'precise';
+  scheduleStatus?: ScheduleStatus;
+  zone: string;
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+  toggle: () => Promise<void>;
+  testNotification: () => Promise<void>;
+  testScheduledNotification: () => Promise<void>;
+  setMessage: (message: string) => void;
+};
+export function ReminderSettings({
+  demo,
+  busy,
+  enabled,
+  enhanced,
+  precision,
+  scheduleStatus,
+  zone,
+  run,
+  toggle,
+  testNotification,
+  testScheduledNotification,
+  setMessage,
+}: ReminderSettingsProps) {
+  const { tr } = useI18n();
+  const notifications = getPlatform().notifications;
+  return (
+    <div className="reminder-settings">
+      <section className="reminder-setting-card">
+        <div className="reminder-setting-row">
+          <Bell size={20} />
+          <div>
+            <strong>{tr('本机系统通知')}</strong>
+            <p>{enabled ? tr('已开启') : tr('未开启')}</p>
+          </div>
+          <Button
+            variant="outline"
+            disabled={busy || demo}
+            onClick={() => void run(toggle)}
+          >
+            {enabled ? tr('关闭') : tr('开启')}
+          </Button>
+        </div>
+        {demo && <p className="muted">{tr('示例模式仅展示应用内提醒')}</p>}
+        {notifications.openSettings && (
+          <Button
+            variant="ghost"
+            disabled={busy || demo}
+            onClick={() => void run(() => notifications.openSettings!())}
+          >
+            {tr('系统通知设置')}
+            <ChevronRight size={15} />
+          </Button>
+        )}
+      </section>
+      {notifications.precision && !demo && (
+        <section className="reminder-setting-card">
+          <div className="reminder-setting-row">
+            <Clock3 size={20} />
+            <div>
+              <strong>{tr('准时优先')}</strong>
+              <p>{tr('改善锁屏时的准时性')}</p>
+            </div>
+            <Button
+              variant="outline"
+              disabled={busy || precision === undefined}
+              aria-pressed={precision === 'precise'}
+              onClick={() =>
+                void run(async () => {
+                  await notifications.precision!.set(
+                    precision === 'precise' ? 'standard' : 'precise',
+                  );
+                })
+              }
+            >
+              {precision === 'precise' ? tr('关闭') : tr('开启')}
+            </Button>
+          </div>
+          <p className="muted">
+            {tr(
+              '准时优先可改善锁屏提醒，系统可能显示闹钟标记并增加唤醒耗电；通知声音和亮屏仍由系统设置决定。只影响本机已开启的提醒。',
+            )}
+          </p>
+        </section>
+      )}
+      {notifications.enhanced && !demo && (
+        <section className="reminder-setting-card">
+          <div className="reminder-setting-row">
+            <BellRing size={20} />
+            <div>
+              <strong>{tr('增强提醒')}</strong>
+              <p>{tr('到点后短时维持提示')}</p>
+            </div>
+            <Button
+              variant="outline"
+              disabled={busy || enhanced === undefined || !enabled}
+              aria-pressed={enhanced === true}
+              onClick={() =>
+                void run(async () => {
+                  await notifications.enhanced!.set(!enhanced);
+                })
+              }
+            >
+              {enhanced ? tr('关闭') : tr('开启')}
+            </Button>
+          </div>
+          <p className="muted">
+            {tr(
+              '默认关闭。到点后短时维持提示，约一分钟内自动结束；等待期间不常驻。可能增加耗电，需要系统允许通知、精确闹钟和后台运行。通知长期保留仍受系统限制。',
+            )}
+          </p>
+        </section>
+      )}
+      <ReminderSetupGuide />
+      <details className="reminder-advanced">
+        <summary>
+          <SlidersHorizontal size={17} />
+          {tr('测试与诊断')}
+          <ChevronRight size={15} />
+        </summary>
+        <p className="muted">{tr('仅在排查未收到提醒时使用。')}</p>
+        <div className="reminder-controls">
+          <Button
+            variant="outline"
+            disabled={busy || demo || !enabled}
+            onClick={() => void run(testNotification)}
+          >
+            {tr('立即发送测试通知')}
+          </Button>
+          {notifications.testScheduled && (
+            <Button
+              variant="outline"
+              disabled={busy || demo || !enabled}
+              onClick={() => void run(testScheduledNotification)}
+            >
+              {tr('1 分钟后测试提醒')}
+            </Button>
+          )}
+          {notifications.precision && (
+            <Button
+              variant="ghost"
+              disabled={busy || demo}
+              onClick={() =>
+                void run(async () => {
+                  const contents = await notifications.precision!.diagnostics();
+                  await getPlatform().exportFile(
+                    'lifelog-reminder-diagnostics.json',
+                    contents,
+                  );
+                  setMessage(tr('已导出本机提醒诊断，不含记录正文或令牌。'));
+                })
+              }
+            >
+              {tr('导出提醒诊断')}
+            </Button>
+          )}
+        </div>
+        {enabled && scheduleStatus?.supported && (
+          <p className="muted">
+            {tr('已交给系统 ')}
+            {scheduleStatus.queued}
+            {tr(' 条提醒')}
+            {scheduleStatus.through
+              ? tr('，最晚至 {{value0}}', {
+                  value0: localInput(scheduleStatus.through, zone).replace(
+                    'T',
+                    ' ',
+                  ),
+                })
+              : ''}
+            {scheduleStatus.remaining > 0
+              ? tr(
+                  '另有 {{value0}} 条尚未排队，请保持应用运行或稍后重新打开。',
+                  { value0: scheduleStatus.remaining },
+                )
+              : ''}
+          </p>
+        )}
+        <p className="muted">
+          {scheduleStatus?.supported
+            ? getPlatform().kind === 'harmonyos'
+              ? tr(
+                  '鸿蒙会通过系统发送已排队的提醒。每次打开会补排未来 8 天内最近 30 条；日程修改和稍后提醒会更新队列。关机、重启和勿扰模式可能影响送达，请定期打开 App 检查队列。',
+                )
+              : tr(
+                  '系统会发送已排队的提醒。每次打开会补排未来 8 天内最近 60 条；日程修改和稍后提醒会更新队列。关机、专注模式或系统限制可能延迟展示。',
+                )
+            : tr(
+                '应用运行期间检查提醒；网页关闭或浏览器暂停期间不能保证准时送达。',
+              )}
+        </p>
+        <p className="muted">
+          {tr('App 退出后无法获取其他设备上的日程修改；下次打开并同步后更新。')}
+          {tr('重新打开或唤醒后会补列最近 30 天内未处理的提醒。')}
+        </p>
+      </details>
+    </div>
+  );
+}

@@ -1,0 +1,153 @@
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
+use windows::{
+    core::HSTRING,
+    Data::Xml::Dom::XmlDocument,
+    Foundation::DateTime,
+    Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
+    UI::Notifications::{
+        NotificationSetting, ScheduledToastNotification, ToastNotification,
+        ToastNotificationManager,
+    },
+};
+
+fn escape(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+        .collect::<String>()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+fn content(item: &Value) -> windows::core::Result<XmlDocument> {
+    let xml = XmlDocument::new()?;
+    xml.LoadXml(&HSTRING::from(format!(
+        "<toast activationType=\"protocol\" launch=\"timeflow://reminders\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        escape(item["title"].as_str().unwrap_or("LifeLog")), escape(item["body"].as_str().unwrap_or(""))
+    )))?;
+    Ok(xml)
+}
+fn short_id(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value))[..16].into()
+}
+
+pub fn perform(input: Value) -> Result<Value, String> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = SERIAL.lock().map_err(|_| "系统提醒队列不可用")?;
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() }
+        }
+    }
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| "系统提醒初始化失败")?;
+    let _apartment = Apartment;
+    let result = (|| -> windows::core::Result<Value> {
+        let application_id = HSTRING::from("app.timeflow.desktop");
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&application_id)?;
+        let authorized = notifier.Setting()? == NotificationSetting::Enabled;
+        match input["operation"].as_str().unwrap_or("") {
+            "status" | "authorize" => return Ok(json!({"supported":true,"authorized":authorized})),
+            "send" => {
+                if !authorized {
+                    return Ok(json!({"error":"系统通知权限未开启"}));
+                }
+                notifier.Show(&ToastNotification::CreateToastNotification(&content(
+                    &input,
+                )?)?)?;
+                return Ok(json!({"supported":true,"authorized":true}));
+            }
+            "reconcile" => {}
+            _ => return Ok(json!({"error":"系统提醒操作无效"})),
+        }
+        let group = short_id(input["prefix"].as_str().unwrap_or("timeflow"));
+        let desired = input["items"].as_array().cloned().unwrap_or_default();
+        let retained = input["retain"].as_array().cloned().unwrap_or_default();
+        let wanted: HashSet<_> = desired
+            .iter()
+            .chain(retained.iter())
+            .map(|x| short_id(x["id"].as_str().unwrap_or("")))
+            .collect();
+        let pending = notifier.GetScheduledToastNotifications()?;
+        let mut existing = BTreeMap::new();
+        for i in 0..pending.Size()? {
+            let item = pending.GetAt(i)?;
+            if item.Group()?.to_string() != group {
+                continue;
+            }
+            let id = item.Id()?.to_string();
+            if !authorized || !wanted.contains(&id) {
+                notifier.RemoveFromSchedule(&item)?;
+            } else {
+                existing.insert(id, item);
+            }
+        }
+        // Completed/deleted reminders should also leave Action Center. Both the
+        // group and tag are scoped to this workspace, so another QA root and the
+        // separate test notification remain untouched.
+        let history = ToastNotificationManager::History()?;
+        let delivered = history.GetHistoryWithId(&application_id)?;
+        for i in 0..delivered.Size()? {
+            let item = delivered.GetAt(i)?;
+            if item.Group()?.to_string() != group {
+                continue;
+            }
+            let tag = item.Tag()?;
+            if !tag.is_empty() && (!authorized || !wanted.contains(&tag.to_string())) {
+                history.RemoveGroupedTagWithId(&tag, &HSTRING::from(&group), &application_id)?;
+            }
+        }
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut accepted = Vec::new();
+        let mut failure = None;
+        if authorized {
+            for item in desired {
+                let due = item["due"].as_i64().unwrap_or_default();
+                if due <= now {
+                    continue;
+                }
+                let id = short_id(item["id"].as_str().unwrap_or(""));
+                let xml = content(&item)?;
+                if let Some(old) = existing.get(&id) {
+                    if old.Content()?.GetXml()? == xml.GetXml()? && old.Tag()?.to_string() == id {
+                        accepted.push(item["key"].clone());
+                        continue;
+                    }
+                    notifier.RemoveFromSchedule(old)?;
+                }
+                let Some(ticks) = due
+                    .checked_add(11_644_473_600_000)
+                    .and_then(|n| n.checked_mul(10_000))
+                else {
+                    continue;
+                };
+                let queued = (|| -> windows::core::Result<()> {
+                    let scheduled = ScheduledToastNotification::CreateScheduledToastNotification(
+                        &xml,
+                        DateTime {
+                            UniversalTime: ticks,
+                        },
+                    )?;
+                    scheduled.SetId(&HSTRING::from(&id))?;
+                    scheduled.SetTag(&HSTRING::from(&id))?;
+                    scheduled.SetGroup(&HSTRING::from(&group))?;
+                    notifier.AddToSchedule(&scheduled)
+                })();
+                if queued.is_ok() {
+                    accepted.push(item["key"].clone());
+                } else {
+                    failure = Some("系统提醒排队失败，请重开 App 后重试；应用内提醒仍保留");
+                }
+            }
+        }
+        let mut out = json!({"supported":true,"authorized":authorized,"accepted":accepted});
+        if let Some(error) = failure {
+            out["error"] = json!(error);
+        }
+        Ok(out)
+    })();
+    result.map_err(|_| "系统提醒操作失败，请检查 Windows 通知设置".into())
+}
