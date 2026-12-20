@@ -49,7 +49,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -132,7 +131,6 @@ import {
   dateKey,
   timeLabel,
   localInput,
-  periodRange,
   rangeBounds,
   shiftDate,
   systemZone,
@@ -171,6 +169,8 @@ import {
   type TimeInterval,
 } from '@/lib/entry-intervals';
 import { floorMinute, planTimerStop, runningTimers } from '@/lib/entry-time';
+import { useAnalytics } from '@/hooks/use-analytics';
+import { StatCards } from '@/components/stat-cards';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -262,13 +262,13 @@ const PlanReview = deferredPanel<
     default: module.PlanReview,
   })),
 );
-const InsightCharts = deferredPanel<
+const AnalyticsWorkspace = deferredPanel<
   import('react').ComponentProps<
-    typeof import('@/components/insight-charts').InsightCharts
+    typeof import('@/components/analytics-workspace').AnalyticsWorkspace
   >
 >(() =>
-  import('@/components/insight-charts').then((module) => ({
-    default: module.InsightCharts,
+  import('@/components/analytics-workspace').then((module) => ({
+    default: module.AnalyticsWorkspace,
   })),
 );
 const DailyReview = deferredPanel<
@@ -335,7 +335,7 @@ const pagePanels = {
   projects: ProjectsWorkspace,
   categories: CategoriesWorkspace,
   habits: HabitsWorkspace,
-  analytics: InsightCharts,
+  analytics: AnalyticsWorkspace,
   review: PlanReview,
   'day-review': DailyReview,
   quick: QuickRecord,
@@ -445,7 +445,6 @@ export default function TimeFlowApp() {
     quickDirty.current = value;
   }, []);
   const [pendingReminders, setPendingReminders] = useState(0);
-  const [analysisView, setAnalysisView] = useState('stack');
   const [reviewConflict, setReviewConflict] = useState<
     import('@/lib/core').Conflict | null
   >(null);
@@ -563,12 +562,7 @@ export default function TimeFlowApp() {
   const recordsParent =
     recordsReturn.scope === navigationScope ? recordsReturn.page : 'today';
   const [search, setSearch] = useState(''),
-    [filterCategory, setFilterCategory] = useState('all'),
-    [filterTag, setFilterTag] = useState('all'),
-    [recordMode, setRecordMode] = useState('active'),
-    [period, setPeriod] = useState('week'),
-    [customFrom, setCustomFrom] = useState(''),
-    [customTo, setCustomTo] = useState('');
+    [recordMode, setRecordMode] = useState('active');
   const [recordRange, setRecordRange] = useState<{
     from: string;
     to: string;
@@ -735,6 +729,15 @@ export default function TimeFlowApp() {
       : sysZone;
   const today = dateKey(now, zone);
   if (w && !selectedDate) setSelectedDate(today);
+  const analyticsState = useAnalytics({
+    workspace: w,
+    conflicts: state?.conflicts,
+    zone,
+    today,
+    now,
+    active: page === 'analytics',
+    clockKey: page,
+  });
   const connectionKey = JSON.stringify([
     remoteKey(state?.remote || null),
     state?.linkedRemoteKey,
@@ -1337,12 +1340,7 @@ export default function TimeFlowApp() {
       }
       if (request.kind === 'statistics') {
         const day = dateKey(Date.now(), zone);
-        setAnalysisView('distribution');
-        setFilterCategory('all');
-        setFilterTag('all');
-        setPeriod('custom');
-        setCustomFrom(day);
-        setCustomTo(day);
+        analyticsState.openDistribution(day, day);
         setPage('analytics');
         return true;
       }
@@ -1541,84 +1539,6 @@ export default function TimeFlowApp() {
         : null,
     [w, selectedDate, today, zone, state?.conflicts],
   );
-  const analysisNow = Math.floor(now / 60000) * 60000;
-  const analysisExcludedIds = useMemo(
-    () =>
-      state?.conflicts
-        .filter((c) => c.collection === 'entries')
-        .map((c) => c.entityId) || [],
-    [state?.conflicts],
-  );
-  const analysisRange =
-    period === 'custom'
-      ? { from: customFrom || today, to: customTo || today }
-      : periodRange(period, zone, new Date(now));
-  const analysisTaskKey = JSON.stringify([
-    w?.manifest.workspaceId,
-    analysisRange.from,
-    analysisRange.to,
-    zone,
-    filterCategory,
-    filterTag,
-  ]);
-  const [shownAnalysisTasks, setShownAnalysisTasks] = useState({
-    key: analysisTaskKey,
-    limit: 50,
-  });
-  const analysisTaskLimit =
-    shownAnalysisTasks.key === analysisTaskKey ? shownAnalysisTasks.limit : 50;
-  const analysisClockKey = page + ':' + analysisTaskKey;
-  const [analysisClock, setAnalysisClock] = useState({
-    workspace: w,
-    minute: analysisNow,
-    key: analysisClockKey,
-    value: now,
-  });
-  const resampleAnalysis =
-    analysisClock.workspace !== w ||
-    analysisClock.minute !== analysisNow ||
-    analysisClock.key !== analysisClockKey;
-  if (resampleAnalysis)
-    setAnalysisClock({
-      workspace: w,
-      minute: analysisNow,
-      key: analysisClockKey,
-      value: now,
-    });
-  const analysisSnapshotAt = resampleAnalysis ? now : analysisClock.value;
-  const { analytics, analysisError } = useMemo(() => {
-    try {
-      return {
-        analytics:
-          w && page === 'analytics'
-            ? report(w, analysisRange.from, analysisRange.to, zone, {
-                categoryId:
-                  filterCategory === 'all' ? undefined : filterCategory,
-                tagId: filterTag === 'all' ? undefined : filterTag,
-                excludedIds: analysisExcludedIds,
-                endAt: analysisSnapshotAt,
-              })
-            : null,
-        analysisError: '',
-      };
-    } catch (e) {
-      return {
-        analytics: null,
-        analysisError: localizeMessage(e),
-      };
-    }
-  }, [
-    w,
-    page,
-    analysisRange.from,
-    analysisRange.to,
-    zone,
-    filterCategory,
-    filterTag,
-    analysisSnapshotAt,
-    analysisExcludedIds,
-    localizeMessage,
-  ]);
   const categoryOptions = [
     { value: 'none', label: tr('未分类'), icon: <Folder size={16} /> },
     ...(w?.categories.filter((c) => !c.archivedAt) || []).map((c) => ({
@@ -2163,49 +2083,11 @@ export default function TimeFlowApp() {
     );
   const cat = (id: string | null) => w.categories.find((c) => c.id === id);
   const selectedEntryPlan = getPlan(w, entryForm.planId);
-  const statCards = (
-    r: ReturnType<typeof report>,
-    labels = [tr('已记录时间'), tr('记录片段'), tr('时间覆盖')],
-  ) => (
-    <div className="stats-grid">
-      {[
-        { label: labels[0], value: duration(r.totalMs), icon: Clock3 },
-        {
-          label: labels[1],
-          value: tr('记录数量', { count: r.count }),
-          icon: List,
-        },
-        { label: labels[2], value: duration(r.coveredMs), icon: CircleCheck },
-      ].map((s) => (
-        <div className="stat" key={s.label}>
-          <div className="flex justify-between muted">
-            {s.label}
-            <s.icon size={17} />
-          </div>
-          <strong>{s.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
   const distribution = (r: ReturnType<typeof report>) => (
     <TimeDistribution
       report={r}
-      onSelect={(id) =>
-        openRecords(
-          page === 'analytics' && filterCategory !== 'all'
-            ? filterCategory
-            : id,
-          page === 'analytics' ? filterTag : 'all',
-          { from: r.from, to: r.to },
-        )
-      }
-      onAll={() =>
-        openRecords(
-          page === 'analytics' ? filterCategory : 'all',
-          page === 'analytics' ? filterTag : 'all',
-          { from: r.from, to: r.to },
-        )
-      }
+      onSelect={(id) => openRecords(id, 'all', { from: r.from, to: r.to })}
+      onAll={() => openRecords('all', 'all', { from: r.from, to: r.to })}
     />
   );
   const entryActions = (e: Entry): EntryAction[] =>
@@ -2586,12 +2468,11 @@ export default function TimeFlowApp() {
               focusNoteRequest={quickNoteFocus}
               openStatistics={async (category) => {
                 await getPlatform().host?.compact(false);
-                setAnalysisView('distribution');
-                setFilterCategory(category || 'all');
-                setFilterTag('all');
-                setPeriod('custom');
-                setCustomFrom(today);
-                setCustomTo(today);
+                analyticsState.openDistribution(
+                  today,
+                  today,
+                  category || 'all',
+                );
                 setPage('analytics');
               }}
             />
@@ -2911,7 +2792,7 @@ export default function TimeFlowApp() {
             date={selectedDate || today}
             today={today}
             zone={zone}
-            now={analysisSnapshotAt}
+            now={analyticsState.snapshotAt}
             setDate={setSelectedDate}
             openEntry={openEntry}
             showConflicts={openConflicts}
@@ -3309,13 +3190,18 @@ export default function TimeFlowApp() {
                   openTasks={() => openTask()}
                 />
               )}
-              {!isMobile &&
-                todayReport &&
-                statCards(todayReport, [
-                  selectedDate === today ? tr('今日已记录') : tr('当日已记录'),
-                  tr('记录片段'),
-                  tr('时间覆盖'),
-                ])}
+              {!isMobile && todayReport && (
+                <StatCards
+                  report={todayReport}
+                  labels={[
+                    selectedDate === today
+                      ? tr('今日已记录')
+                      : tr('当日已记录'),
+                    tr('记录片段'),
+                    tr('时间覆盖'),
+                  ]}
+                />
+              )}
               <Button
                 variant="outline"
                 className="daily-review-entry-link"
@@ -3920,191 +3806,21 @@ export default function TimeFlowApp() {
           </>
         )}
         {page === 'analytics' && (
-          <>
-            <div className="section-toolbar">
-              <Tabs
-                className="analysis-period-tabs"
-                hidden={analysisView === 'year'}
-                value={period}
-                onValueChange={(v) => setPeriod(String(v))}
-              >
-                <TabsList>
-                  <TabsTrigger value="day">{tr('今天')}</TabsTrigger>
-                  <TabsTrigger value="week">{tr('本周')}</TabsTrigger>
-                  <TabsTrigger value="month">{tr('本月')}</TabsTrigger>
-                  <TabsTrigger value="custom">{tr('自定义')}</TabsTrigger>
-                </TabsList>
-              </Tabs>
-              {analysisView !== 'year' && period === 'custom' && (
-                <>
-                  <Input
-                    type="date"
-                    aria-label={tr('分析开始日期')}
-                    value={customFrom || today}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                  />
-                  <span>{tr('至')}</span>
-                  <Input
-                    type="date"
-                    aria-label={tr('分析结束日期')}
-                    value={customTo || today}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                  />
-                </>
-              )}
-              <Picker
-                label={tr('分析分类')}
-                value={filterCategory}
-                onChange={setFilterCategory}
-                options={[
-                  {
-                    value: 'all',
-                    label: tr('所有分类'),
-                    icon: <Shapes size={16} />,
-                  },
-                  ...categoryFilterOptions.filter((x) => x.value !== 'all'),
-                ]}
-              />
-              <Picker
-                label={tr('分析标签')}
-                icon={<TagIcon size={16} />}
-                value={filterTag}
-                onChange={setFilterTag}
-                options={[
-                  { value: 'all', label: tr('所有标签') },
-                  ...w.tags.map((t) => ({ value: t.id, label: '#' + t.name })),
-                ]}
-              />
-              <Button
-                variant="outline"
-                hidden={analysisView === 'year'}
-                onClick={() =>
-                  analytics &&
-                  exportFile(
-                    'lifelog-report.json',
-                    JSON.stringify(
-                      {
-                        ...analytics,
-                        entries: undefined,
-                        definitionVersion: 1,
-                        generatedAt: new Date().toISOString(),
-                        filters: {
-                          categoryId: filterCategory,
-                          tagId: filterTag,
-                        },
-                      },
-                      null,
-                      2,
-                    ),
-                  )
-                }
-              >
-                <Download size={16} />
-                {tr('导出分析')}
-              </Button>
-            </div>
-            {analysisError ? (
-              <div className="notice error">
-                {localizeMessage(analysisError)}
-              </div>
-            ) : (
-              analytics && (
-                <>
-                  {analysisView !== 'year' && statCards(analytics)}
-                  <InsightCharts
-                    view={analysisView}
-                    setView={setAnalysisView}
-                    workspace={w}
-                    current={analytics}
-                    period={period}
-                    now={analysisSnapshotAt}
-                    category={filterCategory}
-                    tag={filterTag}
-                    excludedIds={analysisExcludedIds}
-                    openEntry={openEntry}
-                    openDay={(date) => {
-                      setSelectedDate(date);
-                      setPage('day-review');
-                    }}
-                    exportFile={exportFile}
-                  />
-                  <details
-                    className="panel insight-secondary"
-                    hidden={analysisView === 'year'}
-                  >
-                    <summary>{tr('标签与任务投入')}</summary>
-                    <h3>{tr('标签投入')}</h3>
-                    {analytics.tags
-                      .filter((t) => t.totalMs)
-                      .map((t) => (
-                        <button
-                          className="tag-stat"
-                          key={t.id}
-                          onClick={() =>
-                            openRecords(filterCategory, t.id, analysisRange)
-                          }
-                        >
-                          <span>#{t.name}</span>
-                          <strong>{duration(t.totalMs)}</strong>
-                        </button>
-                      ))}
-                    <p className="microcopy">
-                      {tr('多标签可重复归属，各标签时长不可直接相加。')}
-                    </p>
-                    {!!analytics.tasks.length && (
-                      <section className="panel task-analysis">
-                        <div className="panel-title">
-                          <h2>{tr('任务投入')}</h2>
-                          <span className="muted">
-                            {tr('所选时段内的实际用时')}
-                          </span>
-                        </div>
-                        {analytics.tasks
-                          .slice(0, analysisTaskLimit)
-                          .map((t) => (
-                            <div className="task-analysis-row" key={t.id}>
-                              <button onClick={() => openTask(t.id)}>
-                                {t.title}
-                                {t.deletedAt ? tr('（已删除）') : ''}
-                              </button>
-                              <strong>{duration(t.totalMs)}</strong>
-                            </div>
-                          ))}
-                        {analytics.tasks.length > analysisTaskLimit && (
-                          <Button
-                            variant="outline"
-                            className="mt-4"
-                            onClick={() =>
-                              setShownAnalysisTasks({
-                                key: analysisTaskKey,
-                                limit: analysisTaskLimit + 50,
-                              })
-                            }
-                          >
-                            {tr('查看更多，剩余 {{count}} 条', {
-                              count: analytics.tasks.length - analysisTaskLimit,
-                            })}
-                          </Button>
-                        )}
-                      </section>
-                    )}
-                  </details>
-                  <div
-                    className="analysis-footnote"
-                    hidden={analysisView === 'year'}
-                  >
-                    <CircleCheck size={16} />
-                    <span>
-                      {tr('按 ')}
-                      {zone} {tr(' 统计已结束记录。重叠时长')}{' '}
-                      {duration(analytics.overlapMs)}
-                      {tr('，时间覆盖已去重。进行中与未解决冲突不计入。')}
-                    </span>
-                  </div>
-                </>
-              )
-            )}
-          </>
+          <AnalyticsWorkspace
+            workspace={w}
+            zone={zone}
+            today={today}
+            analytics={analyticsState}
+            categoryOptions={categoryFilterOptions}
+            openEntry={openEntry}
+            openRecords={openRecords}
+            openTask={openTask}
+            openDay={(date) => {
+              setSelectedDate(date);
+              setPage('day-review');
+            }}
+            exportFile={exportFile}
+          />
         )}
         {page === 'categories' && (
           <CategoriesWorkspace
