@@ -110,11 +110,12 @@ export function TimeDistribution({
         <div className="distribution-center">
           <span>{tr('累计投入')}</span>
           <strong>
-            {duration(r.totalMs)
-              .match(/[\d,]+ \S+/g)
-              ?.map((part) => (
-                <span key={part}>{part}</span>
-              ))}
+            {(r.totalMs > 0 && r.totalMs < 60000
+              ? [duration(r.totalMs)]
+              : duration(r.totalMs).match(/[\d,]+ \S+/g)
+            )?.map((part) => (
+              <span key={part}>{part}</span>
+            ))}
           </strong>
           <button onClick={onAll}>{tr('查看记录')}</button>
         </div>

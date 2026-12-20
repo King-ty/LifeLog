@@ -79,7 +79,7 @@ void test('CLI previews, saves and reopens structural edits, backups and undo; g
     assert.ok(ok(a, ['list']).every((e) => e.tagIds.length === 0));
     const timer = ok(a, ['repeat', pieces[0].id]);
     assert.equal(timer.endedAt, null);
-    ok(a, ['stop']);
+    ok(a, ['stop', '--round-up']);
     ok(a, ['remote', 'set', remote, '--branch', 'main']);
     ok(a, ['sync']);
     ok(b, ['init']);

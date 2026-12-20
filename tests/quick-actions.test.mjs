@@ -46,7 +46,7 @@ void test('creation request IDs prevent duplicates after restart, edits and soft
   assert.equal(canonical(loaded), before);
   assert.equal(loaded.entries.length, 1);
 });
-void test('atomic switch joins exact instants and leaves other device timers alone', () => {
+void test('atomic switch joins whole minutes and leaves other device timers alone', () => {
   const w = createWorkspace(),
     s = state(),
     cmd = start(w);
@@ -64,16 +64,42 @@ void test('atomic switch joins exact instants and leaves other device timers alo
   applyQuickAction(w, s, switcher);
   assert.equal(
     w.entries.find((e) => e.id === cmd.id).endedAt,
-    switcher.input.startedAt,
+    '2026-09-01T10:00:00.000Z',
   );
   assert.equal(
     w.entries.find((e) => e.id === switcher.id).startedAt,
-    switcher.input.startedAt,
+    '2026-09-01T10:00:00.000Z',
   );
   assert.equal(w.entries.find((e) => e.id === other.id).endedAt, null);
   assert.equal(applyQuickAction(w, s, switcher).changed, false);
   assert.equal(w.entries.length, 3);
-  assert.equal(report(w, '2026-09-01', '2026-09-01', 'UTC').totalMs, 3600250);
+  assert.equal(report(w, '2026-09-01', '2026-09-01', 'UTC').totalMs, 3600000);
+});
+void test('quick switch and stop within one minute round up without overlapping the next timer', () => {
+  const w = createWorkspace(),
+    s = state(),
+    cmd = start(w, { startedAt: '2026-09-01T09:00:40.000Z' });
+  applyQuickAction(w, s, cmd);
+  assert.equal(w.entries[0].startedAt, '2026-09-01T09:00:00.000Z');
+  const switcher = {
+      ...start(w, { startedAt: '2026-09-01T09:00:50.000Z' }),
+      kind: 'switch',
+      stopId: cmd.id,
+    },
+    prev = () => w.entries.find((e) => e.id === cmd.id),
+    next = () => w.entries.find((e) => e.id === switcher.id);
+  applyQuickAction(w, s, switcher);
+  assert.equal(prev().endedAt, '2026-09-01T09:01:00.000Z');
+  assert.equal(next().startedAt, '2026-09-01T09:01:00.000Z');
+  applyQuickAction(w, s, {
+    id: uid(),
+    workspaceId: w.manifest.workspaceId,
+    kind: 'stop',
+    entryId: switcher.id,
+    at: '2026-09-01T09:01:20.000Z',
+    timeZone: 'UTC',
+  });
+  assert.equal(next().endedAt, '2026-09-01T09:02:00.000Z');
 });
 void test('invalid switch does not stop current timer or leak newly created tags', () => {
   const w = createWorkspace(),

@@ -106,19 +106,19 @@ void test('statistics deep link is navigation only and never changes records', (
   assert.equal(JSON.stringify(s), before);
 });
 
-void test('short widget totals and categories show seconds, including nonzero subsecond records', () => {
-  assert.equal(widgetDuration(0), '0 sec');
-  assert.equal(widgetDuration(250), '1 sec');
-  assert.equal(widgetDuration(59999), '59 sec');
+void test('short widget totals and categories stay at minute granularity', () => {
+  assert.equal(widgetDuration(0), '0:00');
+  assert.equal(widgetDuration(250), '<1 min');
+  assert.equal(widgetDuration(59999), '<1 min');
   assert.equal(widgetDuration(60000), '0:01');
   assert.equal(
-    widgetDuration(4250, (ms) => `${Math.floor(ms / 1000)} 秒`),
-    '4 秒',
+    widgetDuration(4250, () => '不足 1 分钟'),
+    '不足 1 分钟',
   );
   const s = initialState();
   add(s, '2026-09-20T10:00:00Z', '2026-09-20T10:00:04Z');
   const r = stats(s);
-  assert.equal(r.totalText, '4 sec');
-  assert.equal(r.rows[0].duration, '4 sec');
+  assert.equal(r.totalText, '<1 min');
+  assert.equal(r.rows[0].duration, '<1 min');
   assert.equal(r.labels.unit, 'Total time');
 });

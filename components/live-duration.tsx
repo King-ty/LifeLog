@@ -35,14 +35,20 @@ export function LiveClock({ start }: { start: string }) {
     </>
   );
 }
-export function LiveDuration({ starts }: { starts: string[] }) {
+export function LiveDuration({
+  starts,
+  seconds = false,
+}: {
+  starts: string[];
+  seconds?: boolean;
+}) {
   const { duration } = useI18n();
   const now = useClock();
   return (
     <>
       {duration(
         starts.reduce((sum, at) => sum + Math.max(0, now - Date.parse(at)), 0),
-        true,
+        seconds,
       )}
     </>
   );

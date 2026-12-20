@@ -171,6 +171,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { planTimerStop } from '@/lib/entry-time';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -610,6 +611,7 @@ export default function TimeFlowApp() {
       actionLabel?: string;
       run: () => Promise<void>;
     } | null>(null),
+    [shortStop, setShortStop] = useState<Entry | null>(null),
     [token, setToken] = useState(''),
     [rememberToken, setRememberToken] = useState(true),
     [remoteForm, setRemoteForm] = useState({
@@ -1006,9 +1008,46 @@ export default function TimeFlowApp() {
       });
     }, tr('已开始计时，记录已保存到本机'));
   }
-  async function stop(entry = active) {
+  function clearRunningInputs() {
+    draftRef.current = null;
+    setDraftId(null);
+    setDescription('');
+    setCategoryId('none');
+    setProjectId('none');
+    setTagsInput('');
+  }
+  async function stop(entry = active, shortChoice?: 'round-up' | 'discard') {
     if (!entry) return;
-    const endedAt = new Date().toISOString();
+    const nowMs = Date.now();
+    const plan = planTimerStop(entry, nowMs);
+    if (plan.kind === 'short' && !shortChoice) {
+      setShortStop(entry);
+      void getPlatform()
+        .host?.show()
+        .catch(() => {});
+      return;
+    }
+    if (shortChoice === 'discard') {
+      if (entry.id === active?.id && activeSave.current) {
+        clearTimeout(activeSave.current);
+        activeSave.current = null;
+      }
+      if (draftRef.current?.id === entry.id) draftRef.current = null;
+      await change((ws) => {
+        const current = ws.entries.find((e) => e.id === entry.id);
+        if (!current || current.endedAt || current.deletedAt)
+          throw new Error(tr('记录已在其他位置结束或删除，请刷新'));
+        updateEntry(ws, entry.id, { deletedAt: new Date().toISOString() });
+      }, tr('已放弃这段不足 1 分钟的计时'));
+      if (entry.id === active?.id) clearRunningInputs();
+      return;
+    }
+    const endedAt =
+      plan.kind === 'stop'
+        ? plan.endedAt
+        : plan.kind === 'short'
+          ? plan.roundUpAt
+          : new Date(nowMs).toISOString();
     await flushRunningDraft();
     const draft = draftRef.current;
     const stopped = await change((ws) => {
@@ -1033,12 +1072,7 @@ export default function TimeFlowApp() {
       }
       updateEntry(ws, entry.id, patch);
     }, tr('计时已结束，可随时继续编辑内容'));
-    draftRef.current = null;
-    setDraftId(null);
-    setDescription('');
-    setCategoryId('none');
-    setProjectId('none');
-    setTagsInput('');
+    if (entry.id === active?.id) clearRunningInputs();
     return stopped.workspace.entries.find((e) => e.id === entry.id);
   }
   async function finishCurrent() {
@@ -1326,6 +1360,8 @@ export default function TimeFlowApp() {
               formZone,
               editing?.endedAt ?? editorInterval?.end,
             );
+      if (to && Date.parse(from) === Date.parse(to))
+        throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
       await change((ws, s) => {
         const overlap = overlapDetails(
           ws.entries,
@@ -3056,7 +3092,7 @@ export default function TimeFlowApp() {
                 </div>
                 <div className="timer-digits timer-clock">
                   {active ? (
-                    <LiveDuration starts={[active.startedAt]} />
+                    <LiveDuration starts={[active.startedAt]} seconds />
                   ) : (
                     duration(0, true)
                   )}
@@ -4743,7 +4779,7 @@ export default function TimeFlowApp() {
                   <span className="mobile-record-label">
                     {active && (
                       <small>
-                        <LiveDuration starts={[active.startedAt]} />
+                        <LiveDuration starts={[active.startedAt]} seconds />
                       </small>
                     )}
                     <span>{active ? tr('结束计时') : tr('开始计时')}</span>
@@ -5378,6 +5414,54 @@ export default function TimeFlowApp() {
                 }
               >
                 {confirm?.actionLabel || tr('备份并继续')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <AlertDialog
+          open={!!shortStop}
+          onOpenChange={(open) => {
+            if (!open) setShortStop(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogTitle>{tr('记录时间太短')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tr(
+                '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。',
+              )}
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy}>
+                {tr('继续计时')}
+              </AlertDialogCancel>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const target = shortStop;
+                    setShortStop(null);
+                    if (target) await stop(target, 'discard');
+                  })
+                }
+              >
+                {tr('放弃记录')}
+              </Button>
+              <AlertDialogAction
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const target = shortStop;
+                    setShortStop(null);
+                    if (!target) return;
+                    const ended = await stop(target, 'round-up');
+                    if (isMobile && ended && !ended.description.trim())
+                      openEntry(ended);
+                  })
+                }
+              >
+                {tr('补足到 1 分钟')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -93,9 +93,9 @@ export function createI18n(locale: Locale) {
   const duration = (ms: number, seconds = false): string => {
     if (seconds) return legacyDuration(ms, true);
     if (locale === 'zh-CN') return legacyDuration(ms);
-    const wholeSeconds = Math.max(0, Math.floor(ms / 1000));
-    if (wholeSeconds < 60) return `${number(wholeSeconds)} sec`;
-    const minutes = Math.floor(wholeSeconds / 60);
+    if (ms <= 0) return '0 min';
+    if (ms < 60000) return '<1 min';
+    const minutes = Math.floor(ms / 60000);
     return minutes >= 60
       ? `${number(Math.floor(minutes / 60))} hr ${number(minutes % 60)} min`
       : `${number(minutes)} min`;

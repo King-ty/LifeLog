@@ -2208,4 +2208,15 @@ export const en = {
     'The widget action failed. Reopen the app; local records are safe.',
   此安装版本尚未启用系统桌面小组件:
     'System desktop widgets are not enabled in this installation.',
+  '已放弃这段不足 1 分钟的计时': 'Discarded the timer under 1 minute',
+  记录时间太短: 'Time entry is too short',
+  '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。':
+    'This timer is under 1 minute. LifeLog records time in whole minutes to reduce overlaps caused by clock differences between devices. You can keep timing, round it up to 1 minute, or discard this entry.',
+  继续计时: 'Keep timing',
+  放弃记录: 'Discard entry',
+  '补足到 1 分钟': 'Round up to 1 min',
+  '记录时间太短，结束时间至少要比开始时间晚 1 分钟':
+    'Time entry is too short. End time must be at least 1 minute after start time.',
+  '这段计时不足 1 分钟，未结束；可加 --round-up 补足到 1 分钟，或用 --discard 放弃这条记录':
+    'This timer is under 1 minute and was not stopped. Use --round-up to round up to 1 minute, or --discard to discard this entry.',
 } satisfies Record<keyof typeof zhCN, string>;

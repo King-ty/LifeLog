@@ -95,7 +95,10 @@ void test('CLI long-term tasks, inherited recording, weekly default/override, po
     ]);
     assert.equal(plan.projectId, a.id);
     const running = ok(['start', '--project', a.id]);
-    assert.equal(ok(['stop', '--id', running.id]).projectId, a.id);
+    assert.equal(
+      ok(['stop', '--id', running.id, '--round-up']).projectId,
+      a.id,
+    );
     const found = ok(['search', 'thesis', '--type', 'project']);
     assert.equal(found.items[0].id, a.id);
     const data = ok(['export', '--format', 'json']);
