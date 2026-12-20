@@ -6,7 +6,12 @@ import {
   observeWorkspace,
   broadcastWorkspace,
 } from '../lib/platform/workspace-events.ts';
-import { readState, transact, mutateWorkspace } from '../lib/browser-store.ts';
+import {
+  readState,
+  transact,
+  mutateWorkspace,
+  workspaceDirty,
+} from '../lib/browser-store.ts';
 import { sameContent } from '../lib/content-equal.ts';
 import { canonical, clone, addEntry } from '../lib/core.ts';
 import { mixedWorkspace } from '../scripts/fixtures/mixed-workspace.mjs';
@@ -243,4 +248,73 @@ void test('failed broadcasts close their channel and leave committed state reada
   } finally {
     globalThis.BroadcastChannel = undefined;
   }
+});
+
+void test('deferred draft writes persist locally without bumping localRevision, while validation and conflict guards still hold', async () => {
+  globalThis.window = new EventTarget();
+  globalThis.BroadcastChannel = undefined;
+  const created = await mutateWorkspace((w, s) =>
+    addEntry(
+      w,
+      {
+        description: '',
+        timeZone: 'UTC',
+        startedAt: '2026-09-18T03:00:00Z',
+        endedAt: '2026-09-18T03:05:00Z',
+        source: 'timer',
+      },
+      s.deviceId,
+    ),
+  );
+  const id = created.workspace.entries.at(-1).id;
+  const synced = await transact((s) => {
+    s.baseline = clone(s.workspace);
+  });
+  assert.equal(workspaceDirty(synced), false);
+  const draft = await mutateWorkspace(
+    (w) => {
+      w.entries.find((e) => e.id === id).description = 'typing a note';
+    },
+    { deferSync: true },
+  );
+  assert.equal(draft.revision, synced.revision + 1);
+  assert.equal(draft.localRevision, synced.localRevision);
+  assert.equal(workspaceDirty(draft), true);
+  assert.equal(
+    (await readState()).workspace.entries.find((e) => e.id === id).description,
+    'typing a note',
+  );
+  await assert.rejects(
+    mutateWorkspace(
+      (w) => {
+        w.entries.find((e) => e.id === id).startedAt = 'not-a-date';
+      },
+      { deferSync: true },
+    ),
+  );
+  await transact((s) => {
+    s.conflicts = [
+      {
+        id: 'entries:' + id,
+        collection: 'entries',
+        entityId: id,
+        base: null,
+        local: null,
+        remote: null,
+      },
+    ];
+  });
+  await assert.rejects(
+    mutateWorkspace(
+      (w) => {
+        w.entries.find((e) => e.id === id).description = 'overwrite conflict';
+      },
+      { deferSync: true },
+    ),
+    /冲突/,
+  );
+  assert.equal(
+    (await readState()).workspace.entries.find((e) => e.id === id).description,
+    'typing a note',
+  );
 });

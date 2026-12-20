@@ -94,7 +94,6 @@ import {
   Sparkles,
   Target,
   Folder,
-  Archive,
   RotateCcw,
   AlertCircle,
   Check,
@@ -171,6 +170,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { floorMinute, planTimerStop } from '@/lib/entry-time';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -242,6 +242,15 @@ const ProjectsWorkspace = deferredPanel<
 >(() =>
   import('@/components/projects-workspace').then((module) => ({
     default: module.ProjectsWorkspace,
+  })),
+);
+const CategoriesWorkspace = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/categories-workspace').CategoriesWorkspace
+  >
+>(() =>
+  import('@/components/categories-workspace').then((module) => ({
+    default: module.CategoriesWorkspace,
   })),
 );
 const PlanReview = deferredPanel<
@@ -324,6 +333,7 @@ const pagePanels = {
   tasks: TasksWorkspace,
   notes: DailyNotes,
   projects: ProjectsWorkspace,
+  categories: CategoriesWorkspace,
   habits: HabitsWorkspace,
   analytics: InsightCharts,
   review: PlanReview,
@@ -610,6 +620,7 @@ export default function TimeFlowApp() {
       actionLabel?: string;
       run: () => Promise<void>;
     } | null>(null),
+    [shortStop, setShortStop] = useState<Entry | null>(null),
     [token, setToken] = useState(''),
     [rememberToken, setRememberToken] = useState(true),
     [remoteForm, setRemoteForm] = useState({
@@ -618,8 +629,7 @@ export default function TimeFlowApp() {
       repo: '',
       branch: 'main',
     }),
-    [fixedZone, setFixedZone] = useState('Asia/Shanghai'),
-    [newTag, setNewTag] = useState('');
+    [fixedZone, setFixedZone] = useState('Asia/Shanghai');
   const credentialKey = JSON.stringify([
     githubSync.credential.key,
     githubSync.credential.remembered,
@@ -673,7 +683,12 @@ export default function TimeFlowApp() {
     };
     refresh();
     const interval = setInterval(() => {
-      if (getPlatform().lifecycle.active()) setNow(Date.now());
+      if (getPlatform().lifecycle.active())
+        setNow((previous) =>
+          floorMinute(Date.now()) === floorMinute(previous)
+            ? previous
+            : Date.now(),
+        );
     }, 15000);
     const foreground = () => {
       if (!getPlatform().lifecycle.active()) return;
@@ -778,6 +793,7 @@ export default function TimeFlowApp() {
     fn: (workspace: Workspace, state: LocalState) => void,
     message?: string,
     forceBackup = false,
+    deferSync = false,
   ) {
     try {
       let next: LocalState;
@@ -788,7 +804,7 @@ export default function TimeFlowApp() {
         next.revision++;
         setState(next);
       } else {
-        next = await mutateWorkspace(fn, { forceBackup });
+        next = await mutateWorkspace(fn, { forceBackup, deferSync });
         setState(next);
       }
       if (message) notify(message);
@@ -829,23 +845,28 @@ export default function TimeFlowApp() {
       while (draftWrite.current) await draftWrite.current;
       const draft = draftRef.current;
       if (!draft) return;
-      const write = change((ws) => {
-        const current = ws.entries.find((x) => x.id === draft.id);
-        if (!current || current.endedAt || current.deletedAt)
-          throw new Error(tr('记录已在其他位置结束，草稿尚未覆盖原记录'));
-        if (canonical(current) !== canonical(draft.expected))
-          throw new Error(
-            tr(
-              '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
-            ),
-          );
-        updateEntry(ws, draft.id, {
-          projectId: draft.projectId === 'none' ? null : draft.projectId,
-          description: draft.text,
-          categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
-          tagIds: ensureTags(ws, tagNames(draft.tags)),
-        });
-      }).then((saved) => {
+      const write = change(
+        (ws) => {
+          const current = ws.entries.find((x) => x.id === draft.id);
+          if (!current || current.endedAt || current.deletedAt)
+            throw new Error(tr('记录已在其他位置结束，草稿尚未覆盖原记录'));
+          if (canonical(current) !== canonical(draft.expected))
+            throw new Error(
+              tr(
+                '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
+              ),
+            );
+          updateEntry(ws, draft.id, {
+            projectId: draft.projectId === 'none' ? null : draft.projectId,
+            description: draft.text,
+            categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
+            tagIds: ensureTags(ws, tagNames(draft.tags)),
+          });
+        },
+        undefined,
+        false,
+        true,
+      ).then((saved) => {
         const latestDraft = draftRef.current;
         if (latestDraft?.version === draft.version) {
           draftRef.current = null;
@@ -1006,9 +1027,46 @@ export default function TimeFlowApp() {
       });
     }, tr('已开始计时，记录已保存到本机'));
   }
-  async function stop(entry = active) {
+  function clearRunningInputs() {
+    draftRef.current = null;
+    setDraftId(null);
+    setDescription('');
+    setCategoryId('none');
+    setProjectId('none');
+    setTagsInput('');
+  }
+  async function stop(entry = active, shortChoice?: 'round-up' | 'discard') {
     if (!entry) return;
-    const endedAt = new Date().toISOString();
+    const nowMs = Date.now();
+    const plan = planTimerStop(entry, nowMs);
+    if (plan.kind === 'short' && !shortChoice) {
+      setShortStop(entry);
+      void getPlatform()
+        .host?.show()
+        .catch(() => {});
+      return;
+    }
+    if (shortChoice === 'discard') {
+      if (entry.id === active?.id && activeSave.current) {
+        clearTimeout(activeSave.current);
+        activeSave.current = null;
+      }
+      if (draftRef.current?.id === entry.id) draftRef.current = null;
+      await change((ws) => {
+        const current = ws.entries.find((e) => e.id === entry.id);
+        if (!current || current.endedAt || current.deletedAt)
+          throw new Error(tr('记录已在其他位置结束或删除，请刷新'));
+        updateEntry(ws, entry.id, { deletedAt: new Date().toISOString() });
+      }, tr('已放弃这段不足 1 分钟的计时'));
+      if (entry.id === active?.id) clearRunningInputs();
+      return;
+    }
+    const endedAt =
+      plan.kind === 'stop'
+        ? plan.endedAt
+        : plan.kind === 'short'
+          ? plan.roundUpAt
+          : new Date(nowMs).toISOString();
     await flushRunningDraft();
     const draft = draftRef.current;
     const stopped = await change((ws) => {
@@ -1033,12 +1091,7 @@ export default function TimeFlowApp() {
       }
       updateEntry(ws, entry.id, patch);
     }, tr('计时已结束，可随时继续编辑内容'));
-    draftRef.current = null;
-    setDraftId(null);
-    setDescription('');
-    setCategoryId('none');
-    setProjectId('none');
-    setTagsInput('');
+    if (entry.id === active?.id) clearRunningInputs();
     return stopped.workspace.entries.find((e) => e.id === entry.id);
   }
   async function finishCurrent() {
@@ -1326,6 +1379,8 @@ export default function TimeFlowApp() {
               formZone,
               editing?.endedAt ?? editorInterval?.end,
             );
+      if (to && Date.parse(from) === Date.parse(to))
+        throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
       await change((ws, s) => {
         const overlap = overlapDetails(
           ws.entries,
@@ -3056,7 +3111,7 @@ export default function TimeFlowApp() {
                 </div>
                 <div className="timer-digits timer-clock">
                   {active ? (
-                    <LiveDuration starts={[active.startedAt]} />
+                    <LiveDuration starts={[active.startedAt]} seconds />
                   ) : (
                     duration(0, true)
                   )}
@@ -3992,169 +4047,33 @@ export default function TimeFlowApp() {
           </>
         )}
         {page === 'categories' && (
-          <>
-            <div className="taxonomy-guide">
-              <p>
-                <strong>{tr('分类')}</strong>
-                {tr(
-                  '表示主要归属，例如工作、学习；一条记录选择一个分类，可设置颜色、图标和层级。',
-                )}
-              </p>
-              <p>
-                <strong>{tr('标签')}</strong>
-                {tr(
-                  '表示多个维度，例如项目名、阅读、会议；一条记录可以有多个标签。记录时选择或填写，点击下方分类／标签可查看对应记录。',
-                )}
-              </p>
-            </div>
-            <div className="section-toolbar">
-              <span className="muted">
-                {w.categories.filter((c) => !c.archivedAt).length}{' '}
-                {tr('个使用中的分类')}
-              </span>
-              <Button
-                className="primary ml-auto"
-                onClick={() => openCategory()}
-              >
-                <Plus size={16} />
-                {tr('新建分类')}
-              </Button>
-            </div>
-            <div className="category-grid">
-              {w.categories.map((c) => (
-                <article
-                  className={
-                    'category-card ' + (c.archivedAt ? 'archived' : '')
-                  }
-                  key={c.id}
-                >
-                  <div className="flex justify-between">
-                    <CategoryIcon category={c} size={24} />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={tr('编辑分类 ') + c.name}
-                      onClick={() => openCategory(c)}
-                    >
-                      <Pencil size={16} />
-                    </Button>
-                  </div>
-                  <h2>
-                    <button
-                      className="category-title-link"
-                      onClick={() => openRecords(c.id)}
-                    >
-                      {c.name}
-                    </button>
-                    {c.archivedAt && (
-                      <span className="subtle-count">{tr('已归档')}</span>
-                    )}
-                  </h2>
-                  <p className="muted">
-                    {
-                      w.entries.filter(
-                        (e) =>
-                          categoryIncludes(w, c.id, e.categoryId) &&
-                          !e.deletedAt,
-                      ).length
-                    }{' '}
-                    {tr('条记录（含子分类）')}
-                    {c.parentId ? ' · ' + categoryPath(w, c.parentId) : ''}
-                  </p>
-                  <div className="category-card-footer">
-                    <Button variant="link" onClick={() => openRecords(c.id)}>
-                      {tr('查看记录')}
-                      <ArrowRight size={14} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto"
-                      onClick={() =>
-                        void action(() =>
-                          change(
-                            (ws) => {
-                              const target = ws.categories.find(
-                                (x) => x.id === c.id,
-                              )!;
-                              target.archivedAt = target.archivedAt
-                                ? null
-                                : new Date().toISOString();
-                              target.updatedAt = new Date().toISOString();
-                            },
-                            c.archivedAt
-                              ? tr('分类已恢复')
-                              : tr('分类已归档，历史记录保留'),
-                          ),
-                        )
-                      }
-                    >
-                      {c.archivedAt ? (
-                        <RotateCcw size={14} />
-                      ) : (
-                        <Archive size={14} />
-                      )}{' '}
-                      {c.archivedAt ? tr('恢复') : tr('归档')}
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <section className="panel tags-panel">
-              <div className="panel-title">
-                <h2>{tr('标签')}</h2>
-                <span className="muted">{tr('一个记录可以有多个标签')}</span>
-              </div>
-              <div className="tag-cloud">
-                {w.tags.map((t) => (
-                  <button
-                    className="large-tag"
-                    key={t.id}
-                    onClick={() => openRecords('all', t.id)}
-                    aria-label={tr('查看标签') + t.name + tr('的记录')}
-                  >
-                    #{t.name}
-                    <small>
-                      {
-                        w.entries.filter(
-                          (e) => !e.deletedAt && e.tagIds.includes(t.id),
-                        ).length
-                      }
-                    </small>
-                  </button>
-                ))}
-                {!w.tags.length && (
-                  <span className="muted">
-                    {tr('记录时添加标签，或在这里新建。')}
-                  </span>
-                )}
-              </div>
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void action(async () => {
-                    if (!newTag.trim()) return;
-                    await change((ws) => {
-                      ensureTags(ws, [newTag]);
-                    }, tr('标签已添加'));
-                    setNewTag('');
-                  });
-                }}
-              >
-                <Input
-                  aria-label={tr('新标签名称')}
-                  placeholder={tr('新标签名称')}
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                />
-                <Button type="submit" variant="outline">
-                  <Plus size={16} />
-                  {tr('添加标签')}
-                </Button>
-              </form>
-            </section>
-          </>
+          <CategoriesWorkspace
+            workspace={w}
+            onEditCategory={openCategory}
+            onOpenRecords={(category, tag) => openRecords(category, tag)}
+            onToggleArchive={(c) =>
+              void action(() =>
+                change(
+                  (ws) => {
+                    const target = ws.categories.find((x) => x.id === c.id);
+                    if (!target) return;
+                    target.archivedAt = target.archivedAt
+                      ? null
+                      : new Date().toISOString();
+                    target.updatedAt = new Date().toISOString();
+                  },
+                  c.archivedAt
+                    ? tr('分类已恢复')
+                    : tr('分类已归档，历史记录保留'),
+                ),
+              )
+            }
+            onAddTag={(name) =>
+              change((ws) => {
+                ensureTags(ws, [name]);
+              }, tr('标签已添加'))
+            }
+          />
         )}
         {page === 'settings' && (
           <div className="settings-grid">
@@ -4743,7 +4662,7 @@ export default function TimeFlowApp() {
                   <span className="mobile-record-label">
                     {active && (
                       <small>
-                        <LiveDuration starts={[active.startedAt]} />
+                        <LiveDuration starts={[active.startedAt]} seconds />
                       </small>
                     )}
                     <span>{active ? tr('结束计时') : tr('开始计时')}</span>
@@ -5378,6 +5297,54 @@ export default function TimeFlowApp() {
                 }
               >
                 {confirm?.actionLabel || tr('备份并继续')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <AlertDialog
+          open={!!shortStop}
+          onOpenChange={(open) => {
+            if (!open) setShortStop(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogTitle>{tr('记录时间太短')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tr(
+                '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。',
+              )}
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy}>
+                {tr('继续计时')}
+              </AlertDialogCancel>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const target = shortStop;
+                    setShortStop(null);
+                    if (target) await stop(target, 'discard');
+                  })
+                }
+              >
+                {tr('放弃记录')}
+              </Button>
+              <AlertDialogAction
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const target = shortStop;
+                    setShortStop(null);
+                    if (!target) return;
+                    const ended = await stop(target, 'round-up');
+                    if (isMobile && ended && !ended.description.trim())
+                      openEntry(ended);
+                  })
+                }
+              >
+                {tr('补足到 1 分钟')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -73,7 +73,7 @@ export const ERROR_MESSAGES = {
   'notification.unavailable': '系统通知不可用，仍可在提醒中心查看',
   'notification.unsupported': '当前浏览器不支持系统通知，可使用应用内提醒',
   'notification.exactAlarm':
-    '请在系统设置中允许 TimeFlow 使用闹钟和提醒，然后返回应用',
+    '请在系统设置中允许 LifeLog 使用闹钟和提醒，然后返回应用',
   'notification.denied': '未获得系统通知权限，可以继续使用应用内提醒',
   'settings.write':
     '语言已切换，但当前浏览器无法保存偏好，重新打开后可能恢复默认。',

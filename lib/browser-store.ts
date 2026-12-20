@@ -4,6 +4,7 @@ import {
   validateWorkspace,
   mergeWorkspaces,
   type Workspace,
+  type Conflict,
   combineConflicts,
   workspaceFingerprint,
 } from './core.ts';
@@ -30,23 +31,41 @@ export const readLocalBackup = (id: string) =>
 export const createLocalBackup = () => getPlatform().workspace.backups.create();
 export async function mutateWorkspace(
   change: (w: Workspace, state: LocalState) => void,
-  options: { forceBackup?: boolean } = {},
+  options: { forceBackup?: boolean; deferSync?: boolean } = {},
 ) {
-  return transact((s) => {
-    const before = clone(s.workspace);
-    change(s.workspace, s);
-    for (const c of s.conflicts) {
-      if (c.collection === 'preferences') continue;
-      const previous = before[c.collection].find((e) => e.id === c.entityId),
-        next = s.workspace[c.collection].find((e) => e.id === c.entityId);
-      if (!sameContent(previous, next))
-        throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
-    }
-    validateWorkspace(s.workspace);
-    s.revision++;
-    if (!sameContent(before, s.workspace))
-      s.localRevision = (s.localRevision || 0) + 1;
-  }, options);
+  return transact(
+    (s) => {
+      const guarded: {
+        collection: Exclude<Conflict['collection'], 'preferences'>;
+        entityId: string;
+        previous: unknown;
+      }[] = [];
+      for (const c of s.conflicts) {
+        if (c.collection === 'preferences') continue;
+        guarded.push({
+          collection: c.collection,
+          entityId: c.entityId,
+          previous: clone(
+            s.workspace[c.collection].find((e) => e.id === c.entityId),
+          ),
+        });
+      }
+      // Running-timer drafts persist locally without requesting a sync per
+      // keystroke pause; the next sync still sees them via workspaceDirty().
+      const before = options.deferSync ? null : clone(s.workspace);
+      change(s.workspace, s);
+      for (const g of guarded) {
+        const next = s.workspace[g.collection].find((e) => e.id === g.entityId);
+        if (!sameContent(g.previous, next))
+          throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
+      }
+      // Every platform store validates the mutated workspace before committing.
+      s.revision++;
+      if (before && !sameContent(before, s.workspace))
+        s.localRevision = (s.localRevision || 0) + 1;
+    },
+    { forceBackup: options.forceBackup },
+  );
 }
 export function integrate(
   s: LocalState,

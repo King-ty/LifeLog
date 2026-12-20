@@ -162,16 +162,16 @@ void test('formatter reuse preserves changed options, DST, locale and invalid-op
   );
 });
 
-void test('short efforts display whole seconds across languages without rounding into the next minute', () => {
+void test('durations display whole minutes across languages; seconds stay timer-only', () => {
   const en = createI18n('en'),
     zh = createI18n('zh-CN');
   for (const [ms, chinese, english] of [
-    [-1000, '0 秒', '0 sec'],
-    [0, '0 秒', '0 sec'],
-    [999, '0 秒', '0 sec'],
-    [1000, '1 秒', '1 sec'],
-    [8900, '8 秒', '8 sec'],
-    [59999, '59 秒', '59 sec'],
+    [-1000, '0 分钟', '0 min'],
+    [0, '0 分钟', '0 min'],
+    [999, '不足 1 分钟', '<1 min'],
+    [1000, '不足 1 分钟', '<1 min'],
+    [8900, '不足 1 分钟', '<1 min'],
+    [59999, '不足 1 分钟', '<1 min'],
     [60000, '1 分钟', '1 min'],
     [119999, '1 分钟', '1 min'],
     [3599999, '59 分钟', '59 min'],

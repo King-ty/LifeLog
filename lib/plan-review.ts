@@ -1,4 +1,4 @@
-import { dateKey, duration, type Workspace, type Conflict } from './core.ts';
+import { dateKey, type Workspace, type Conflict } from './core.ts';
 import { planList, planEffort } from './plans.ts';
 import { effortIndex } from './effort.ts';
 export function planReview(
@@ -125,14 +125,6 @@ export function reviewCsv(review: ReturnType<typeof planReview>) {
     '\r\n'
   );
 }
-export function deltaLabel(ms: number | null) {
-  return ms === null
-    ? '全天，无时长预算'
-    : ms === 0
-      ? '与计划一致'
-      : `${ms > 0 ? '多' : '少'} ${duration(Math.abs(ms))}`;
-}
-
 export type ReviewFilter =
   | 'all'
   | 'unlogged'

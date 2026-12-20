@@ -378,7 +378,7 @@ void test('CLI tasks retain estimates, linked sessions, deletion history and por
     run(a, ['task', 'start', task.id]);
     run(a, ['task', 'done', task.id]);
     assert.equal(report().running.length, 1);
-    run(a, ['stop']);
+    run(a, ['stop', '--round-up']);
     assert.equal(report().task.completedAt !== null, true);
     assert.equal(run(a, ['task', 'start', task.id], false).status, 2);
     run(a, ['task', 'delete', task.id]);
@@ -603,7 +603,7 @@ void test('CLI plans support future dates, overlaps, actual links and two-client
     run(a, ['plan', 'restore', p.id]);
     const running = JSON.parse(run(a, ['plan', 'start', p.id]).stdout);
     assert.equal(running.planId, p.id);
-    run(a, ['stop']);
+    run(a, ['stop', '--round-up']);
     const file = join(root, 'backup.json');
     run(a, ['export', '--output', file]);
     const c = join(root, 'c');

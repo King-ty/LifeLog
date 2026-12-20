@@ -6,6 +6,7 @@ import {
   type EntryInput,
 } from './core.ts';
 import { addNote } from './notes.ts';
+import { autoTimerStop } from './entry-time.ts';
 import type { LocalState } from './local-state.ts';
 
 type Identity = { id: string; workspaceId: string };
@@ -75,7 +76,7 @@ export function applyQuickAction(
   };
   if (action.kind === 'stop') {
     updateEntry(next, action.entryId, {
-      endedAt: action.at,
+      endedAt: autoTimerStop(target!, Date.parse(action.at), action.at),
       endTimeZone: action.timeZone,
     });
   } else if (action.kind === 'note') {
@@ -83,14 +84,20 @@ export function applyQuickAction(
     note.id = action.id;
   } else {
     if (action.input.endedAt) throw new Error('快捷计时必须从进行中开始');
-    if (action.kind === 'switch')
+    let startedAt = action.input.startedAt;
+    if (action.kind === 'switch') {
+      const atMs = Date.parse(action.input.startedAt);
+      const endedAt = autoTimerStop(target!, atMs, action.input.startedAt);
       updateEntry(next, stopId!, {
-        endedAt: action.input.startedAt,
+        endedAt,
         endTimeZone: action.input.timeZone,
       });
+      if (Number.isFinite(atMs) && Date.parse(endedAt) > atMs)
+        startedAt = endedAt;
+    }
     const entry = addEntry(
       next,
-      { ...action.input, endedAt: null, source: 'timer' },
+      { ...action.input, startedAt, endedAt: null, source: 'timer' },
       state.deviceId,
     );
     entry.id = action.id;

@@ -39,11 +39,8 @@ export function widgetDuration(
   ms: number,
   shortDuration?: (ms: number) => string,
 ) {
-  if (ms < 60000)
-    return (
-      shortDuration?.(ms) ??
-      `${ms > 0 ? Math.max(1, Math.floor(ms / 1000)) : 0} sec`
-    );
+  if (ms <= 0) return '0:00';
+  if (ms < 60000) return shortDuration?.(ms) ?? '<1 min';
   const m = Math.floor(ms / 60000);
   return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
 }
