@@ -2413,6 +2413,38 @@ textarea:focus-visible {
   font-size: 0.875rem;
   margin-bottom: 12px;
 }
+.remote-running {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.remote-running-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #f59e0b 12%, var(--card, #fff));
+  border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+}
+.remote-running-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.remote-running-text strong {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--card-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-running-text small {
+  font-size: 0.75rem;
+  color: var(--muted-foreground, #65718a);
+}
 .task-analysis {
   margin-top: 20px;
 }

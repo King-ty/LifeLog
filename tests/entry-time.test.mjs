@@ -16,6 +16,7 @@ import {
   autoTimerStop,
   floorMinute,
   planTimerStop,
+  runningTimers,
 } from '../lib/entry-time.ts';
 import { applyWidgetRequest } from '../lib/widget-actions.ts';
 import { initialState } from '../lib/local-state.ts';
@@ -159,6 +160,49 @@ void test('stop earlier than start stays invalid instead of rounding into a vali
       at: '2026-09-19T01:00:00.000Z',
     }),
   );
+});
+
+void test('runningTimers separates this device from synced timers, newest remote first', () => {
+  const w = createWorkspace(),
+    otherA = uid(),
+    otherB = uid();
+  const mine = startTimer(w, '2026-09-01T09:00:00Z');
+  const older = addEntry(
+    w,
+    { startedAt: '2026-09-01T08:00:00Z', endedAt: null, timeZone: 'UTC' },
+    otherA,
+  );
+  const newer = addEntry(
+    w,
+    { startedAt: '2026-09-01T08:30:00Z', endedAt: null, timeZone: 'UTC' },
+    otherB,
+  );
+  const finished = addEntry(
+    w,
+    {
+      startedAt: '2026-09-01T07:00:00Z',
+      endedAt: '2026-09-01T07:30:00Z',
+      timeZone: 'UTC',
+    },
+    otherA,
+  );
+  const removed = addEntry(
+    w,
+    { startedAt: '2026-09-01T07:40:00Z', endedAt: null, timeZone: 'UTC' },
+    uid(),
+  );
+  removed.deletedAt = '2026-09-01T07:50:00Z';
+  const split = runningTimers(w.entries, device);
+  assert.equal(split.local?.id, mine.id);
+  assert.deepEqual(
+    split.remote.map((e) => e.id),
+    [newer.id, older.id],
+  );
+  assert.ok(!split.remote.some((e) => e.id === finished.id));
+  assert.deepEqual(runningTimers(w.entries, undefined), {
+    local: undefined,
+    remote: [],
+  });
 });
 
 void test('CLI refuses to stop under one minute unless --round-up or --discard is given', async () => {
