@@ -171,7 +171,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
-import { planTimerStop } from '@/lib/entry-time';
+import { floorMinute, planTimerStop } from '@/lib/entry-time';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -675,7 +675,12 @@ export default function TimeFlowApp() {
     };
     refresh();
     const interval = setInterval(() => {
-      if (getPlatform().lifecycle.active()) setNow(Date.now());
+      if (getPlatform().lifecycle.active())
+        setNow((previous) =>
+          floorMinute(Date.now()) === floorMinute(previous)
+            ? previous
+            : Date.now(),
+        );
     }, 15000);
     const foreground = () => {
       if (!getPlatform().lifecycle.active()) return;
@@ -780,6 +785,7 @@ export default function TimeFlowApp() {
     fn: (workspace: Workspace, state: LocalState) => void,
     message?: string,
     forceBackup = false,
+    deferSync = false,
   ) {
     try {
       let next: LocalState;
@@ -790,7 +796,7 @@ export default function TimeFlowApp() {
         next.revision++;
         setState(next);
       } else {
-        next = await mutateWorkspace(fn, { forceBackup });
+        next = await mutateWorkspace(fn, { forceBackup, deferSync });
         setState(next);
       }
       if (message) notify(message);
@@ -831,23 +837,28 @@ export default function TimeFlowApp() {
       while (draftWrite.current) await draftWrite.current;
       const draft = draftRef.current;
       if (!draft) return;
-      const write = change((ws) => {
-        const current = ws.entries.find((x) => x.id === draft.id);
-        if (!current || current.endedAt || current.deletedAt)
-          throw new Error(tr('记录已在其他位置结束，草稿尚未覆盖原记录'));
-        if (canonical(current) !== canonical(draft.expected))
-          throw new Error(
-            tr(
-              '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
-            ),
-          );
-        updateEntry(ws, draft.id, {
-          projectId: draft.projectId === 'none' ? null : draft.projectId,
-          description: draft.text,
-          categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
-          tagIds: ensureTags(ws, tagNames(draft.tags)),
-        });
-      }).then((saved) => {
+      const write = change(
+        (ws) => {
+          const current = ws.entries.find((x) => x.id === draft.id);
+          if (!current || current.endedAt || current.deletedAt)
+            throw new Error(tr('记录已在其他位置结束，草稿尚未覆盖原记录'));
+          if (canonical(current) !== canonical(draft.expected))
+            throw new Error(
+              tr(
+                '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
+              ),
+            );
+          updateEntry(ws, draft.id, {
+            projectId: draft.projectId === 'none' ? null : draft.projectId,
+            description: draft.text,
+            categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
+            tagIds: ensureTags(ws, tagNames(draft.tags)),
+          });
+        },
+        undefined,
+        false,
+        true,
+      ).then((saved) => {
         const latestDraft = draftRef.current;
         if (latestDraft?.version === draft.version) {
           draftRef.current = null;
