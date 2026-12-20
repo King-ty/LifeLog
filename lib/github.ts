@@ -643,7 +643,7 @@ export async function adoptRemote(
         },
       };
       const remote = await readRemote(state.remote, auth);
-      if (!remote.workspace) throw new Error('远端还没有 TimeFlow 工作区');
+      if (!remote.workspace) throw new Error('远端还没有 LifeLog 工作区');
       return await transact((s) => {
         guard(s);
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');

@@ -4,7 +4,9 @@ import { zhCN } from '../../locales/zh-CN.ts';
 import { en } from '../../locales/en.ts';
 import {
   categoryPath as storedCategoryPath,
+  clockDuration,
   duration as legacyDuration,
+  durationParts,
   type Workspace,
 } from '../core.ts';
 import type { Locale } from './locale.ts';
@@ -91,14 +93,14 @@ export function createI18n(locale: Locale) {
   const number = (value: number, options: Intl.NumberFormatOptions = {}) =>
     numbers(options).format(value);
   const duration = (ms: number, seconds = false): string => {
-    if (seconds) return legacyDuration(ms, true);
+    if (seconds) return clockDuration(ms);
     if (locale === 'zh-CN') return legacyDuration(ms);
-    if (ms <= 0) return '0 min';
-    if (ms < 60000) return '<1 min';
-    const minutes = Math.floor(ms / 60000);
-    return minutes >= 60
-      ? `${number(Math.floor(minutes / 60))} hr ${number(minutes % 60)} min`
-      : `${number(minutes)} min`;
+    const p = durationParts(ms);
+    if (p.kind === 'zero') return '0 min';
+    if (p.kind === 'subMinute') return '<1 min';
+    return p.hours > 0
+      ? `${number(p.hours)} hr ${number(p.minutes)} min`
+      : `${number(p.minutes)} min`;
   };
   const dateTime = (
     value: string | number | Date,

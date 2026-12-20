@@ -748,7 +748,7 @@ export const en = {
   不关联任务: 'No linked task',
   不关联日程: 'No linked event',
   不提醒: 'No reminder',
-  '不是受支持的 TimeFlow 数据格式': 'Unsupported LifeLog data format',
+  '不是受支持的 LifeLog 数据格式': 'Unsupported LifeLog data format',
   不重复: 'Does not repeat',
   '与 ': 'Overlaps ',
   '与已有日程重叠；可调整时间，或勾选允许重叠后保存':
@@ -1293,7 +1293,7 @@ export const en = {
   未填写内容: 'No description',
   未安排: 'Unscheduled',
   '未来 8 天内还有': 'More reminders in the next 8 days: ',
-  '请在系统设置中允许 TimeFlow 使用闹钟和提醒，然后返回应用':
+  '请在系统设置中允许 LifeLog 使用闹钟和提醒，然后返回应用':
     'Allow LifeLog to schedule alarms and reminders in system settings, then return to the app.',
   '未获得系统通知权限，可以继续使用应用内提醒':
     'System notifications are not allowed. In-app reminders still work.',
@@ -1624,7 +1624,7 @@ export const en = {
   进行时段: 'Time in progress',
   '远端工作区清单被移除，已停止同步，请恢复数据文件':
     'The remote workspace manifest was removed. Sync stopped; restore the data files.',
-  '远端还没有 TimeFlow 工作区': 'No LifeLog workspace on the remote yet',
+  '远端还没有 LifeLog 工作区': 'No LifeLog workspace on the remote yet',
   连接仓库: 'Connect repository',
   '连接失败时，检查这几项': 'If the connection fails, check these',
   '连接已保存；开启自动同步且令牌可用时将自动连接':

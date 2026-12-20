@@ -398,18 +398,34 @@ export function periodRange(period: string, zone: string, now = new Date()) {
   if (period === 'month') return { from: today.slice(0, 8) + '01', to: today };
   return { from: today, to: today };
 }
-export function duration(ms: number, seconds = false) {
+export type DurationParts =
+  | { kind: 'zero' }
+  | { kind: 'subMinute' }
+  | { kind: 'minutes'; hours: number; minutes: number };
+export function durationParts(ms: number): DurationParts {
+  if (ms <= 0) return { kind: 'zero' };
+  if (ms < 60000) return { kind: 'subMinute' };
+  const total = Math.floor(ms / 60000);
+  return {
+    kind: 'minutes',
+    hours: Math.floor(total / 60),
+    minutes: total % 60,
+  };
+}
+export function clockDuration(ms: number) {
   const t = Math.max(0, Math.floor(ms / 1000));
-  if (seconds)
-    return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
-      .map((n) => String(n).padStart(2, '0'))
-      .join(':');
-  if (ms <= 0) return '0 分钟';
-  if (ms < 60000) return '不足 1 分钟';
-  const m = Math.floor(t / 60);
-  return m >= 60
-    ? Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分钟'
-    : m + ' 分钟';
+  return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+}
+export function duration(ms: number, seconds = false) {
+  if (seconds) return clockDuration(ms);
+  const p = durationParts(ms);
+  if (p.kind === 'zero') return '0 分钟';
+  if (p.kind === 'subMinute') return '不足 1 分钟';
+  return p.hours > 0
+    ? p.hours + ' 小时 ' + p.minutes + ' 分钟'
+    : p.minutes + ' 分钟';
 }
 export function ensureTags(w: Workspace, names: string[]) {
   const now = new Date().toISOString();
@@ -911,7 +927,7 @@ export function validateWorkspace(input: unknown): Workspace {
     !Array.isArray(w.categories) ||
     !Array.isArray(w.tags)
   )
-    throw new Error('不是受支持的 TimeFlow 数据格式');
+    throw new Error('不是受支持的 LifeLog 数据格式');
   if (!Array.isArray(w.manifest.requiredFeatures))
     throw new Error('工作区能力声明无效');
   if (
