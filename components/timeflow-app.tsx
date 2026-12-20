@@ -170,7 +170,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
-import { floorMinute, planTimerStop } from '@/lib/entry-time';
+import { floorMinute, planTimerStop, runningTimers } from '@/lib/entry-time';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -759,10 +759,18 @@ export default function TimeFlowApp() {
     setPreviousWorkspaceZone(workspaceZone);
     if (workspaceZone) setFixedZone(workspaceZone);
   }
-  const active = w?.entries.find(
-    (e) =>
-      !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state?.deviceId,
+  const { local: active, remote: remoteRunning } = useMemo(
+    () => runningTimers(w?.entries || [], state?.deviceId),
+    [w?.entries, state?.deviceId],
   );
+  function remoteEntryName(entry: Entry) {
+    return (
+      entry.description.trim() ||
+      (entry.categoryId && w
+        ? categoryPath(w, entry.categoryId)
+        : tr('待补充内容'))
+    );
+  }
   const activeSnapshot = JSON.stringify([
     active?.id,
     active?.description,
@@ -1026,6 +1034,28 @@ export default function TimeFlowApp() {
         },
       });
     }, tr('已开始计时，记录已保存到本机'));
+  }
+  function requestStart(): Promise<unknown> {
+    const other = remoteRunning[0];
+    if (!other) return start();
+    setConfirm({
+      title: tr('另一台设备正在计时'),
+      text: tr(
+        '另一台设备正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
+        {
+          name: remoteEntryName(other),
+          time: timeLabel(other.startedAt, zone),
+        },
+      ),
+      actionLabel: tr('仍然开始'),
+      run: async () => {
+        await start();
+      },
+    });
+    void getPlatform()
+      .host?.show()
+      .catch(() => {});
+    return Promise.resolve();
   }
   function clearRunningInputs() {
     draftRef.current = null;
@@ -2011,7 +2041,7 @@ export default function TimeFlowApp() {
         // render. Stop the current timer while preserving any unsaved UI draft.
         const current = await readState();
         setState(current);
-        if (command === 'start') await start();
+        if (command === 'start') await requestStart();
         if (command === 'stop') {
           const entry = current.workspace.entries.find(
             (e) =>
@@ -3176,6 +3206,36 @@ export default function TimeFlowApp() {
                     />
                   </div>
                 </div>
+                {remoteRunning.length > 0 && (
+                  <output className="remote-running">
+                    {remoteRunning.map((entry) => (
+                      <div className="remote-running-row" key={entry.id}>
+                        <span className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse" />
+                        <div className="remote-running-text">
+                          <strong>
+                            {tr('另一台设备正在计时') +
+                              ' · ' +
+                              remoteEntryName(entry)}
+                          </strong>
+                          <small>
+                            {timeLabel(entry.startedAt, zone) +
+                              tr(' 开始') +
+                              ' · '}
+                            <LiveDuration starts={[entry.startedAt]} />
+                          </small>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => void action(() => stop(entry))}
+                        >
+                          {tr('结束')}
+                        </Button>
+                      </div>
+                    ))}
+                  </output>
+                )}
                 <div className="timer-bottom">
                   <div className="timer-actions">
                     <Button
@@ -3194,7 +3254,7 @@ export default function TimeFlowApp() {
                       className="primary"
                       disabled={busy}
                       onClick={() =>
-                        void action(active ? finishCurrent : start)
+                        void action(active ? finishCurrent : requestStart)
                       }
                     >
                       {active ? (
@@ -4652,7 +4712,9 @@ export default function TimeFlowApp() {
                   className="mobile-record-primary"
                   disabled={busy}
                   aria-label={active ? tr('结束计时') : tr('开始计时')}
-                  onClick={() => void action(active ? finishCurrent : start)}
+                  onClick={() =>
+                    void action(active ? finishCurrent : requestStart)
+                  }
                 >
                   {active ? (
                     <Square size={16} fill="currentColor" />

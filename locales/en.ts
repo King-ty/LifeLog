@@ -2219,4 +2219,8 @@ export const en = {
     'Time entry is too short. End time must be at least 1 minute after start time.',
   '这段计时不足 1 分钟，未结束；可加 --round-up 补足到 1 分钟，或用 --discard 放弃这条记录':
     'This timer is under 1 minute and was not stopped. Use --round-up to round up to 1 minute, or --discard to discard this entry.',
+  另一台设备正在计时: 'Another device is timing',
+  '另一台设备正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？':
+    'Another device is recording “{{name}}” (started at {{time}}). Starting a new timer now will overlap with it. Start anyway?',
+  仍然开始: 'Start anyway',
 } satisfies Record<keyof typeof zhCN, string>;

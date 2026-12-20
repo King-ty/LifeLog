@@ -6,6 +6,25 @@ export function floorMinute(ms: number) {
   return Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS;
 }
 
+/** Split running timers into this device's timer (at most one) and timers
+ * synced from other devices, newest first. */
+export function runningTimers<
+  T extends Pick<
+    Entry,
+    'endedAt' | 'deletedAt' | 'createdOnDeviceId' | 'startedAt'
+  >,
+>(entries: T[], deviceId: string | undefined) {
+  if (!deviceId)
+    return { local: undefined as T | undefined, remote: [] as T[] };
+  const running = entries.filter((e) => !e.deletedAt && !e.endedAt);
+  return {
+    local: running.find((e) => e.createdOnDeviceId === deviceId),
+    remote: running
+      .filter((e) => e.createdOnDeviceId !== deviceId)
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)),
+  };
+}
+
 /** Whole-minute start for a new timer. When an entry already ends later in the
  * same whole minute (for example a short timer rounded up to one minute), start
  * at that end so consecutive timers stay back-to-back instead of overlapping. */
