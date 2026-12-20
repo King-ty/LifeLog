@@ -94,7 +94,6 @@ import {
   Sparkles,
   Target,
   Folder,
-  Archive,
   RotateCcw,
   AlertCircle,
   Check,
@@ -245,6 +244,15 @@ const ProjectsWorkspace = deferredPanel<
     default: module.ProjectsWorkspace,
   })),
 );
+const CategoriesWorkspace = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/categories-workspace').CategoriesWorkspace
+  >
+>(() =>
+  import('@/components/categories-workspace').then((module) => ({
+    default: module.CategoriesWorkspace,
+  })),
+);
 const PlanReview = deferredPanel<
   import('react').ComponentProps<
     typeof import('@/components/plan-review').PlanReview
@@ -325,6 +333,7 @@ const pagePanels = {
   tasks: TasksWorkspace,
   notes: DailyNotes,
   projects: ProjectsWorkspace,
+  categories: CategoriesWorkspace,
   habits: HabitsWorkspace,
   analytics: InsightCharts,
   review: PlanReview,
@@ -620,8 +629,7 @@ export default function TimeFlowApp() {
       repo: '',
       branch: 'main',
     }),
-    [fixedZone, setFixedZone] = useState('Asia/Shanghai'),
-    [newTag, setNewTag] = useState('');
+    [fixedZone, setFixedZone] = useState('Asia/Shanghai');
   const credentialKey = JSON.stringify([
     githubSync.credential.key,
     githubSync.credential.remembered,
@@ -4039,169 +4047,33 @@ export default function TimeFlowApp() {
           </>
         )}
         {page === 'categories' && (
-          <>
-            <div className="taxonomy-guide">
-              <p>
-                <strong>{tr('分类')}</strong>
-                {tr(
-                  '表示主要归属，例如工作、学习；一条记录选择一个分类，可设置颜色、图标和层级。',
-                )}
-              </p>
-              <p>
-                <strong>{tr('标签')}</strong>
-                {tr(
-                  '表示多个维度，例如项目名、阅读、会议；一条记录可以有多个标签。记录时选择或填写，点击下方分类／标签可查看对应记录。',
-                )}
-              </p>
-            </div>
-            <div className="section-toolbar">
-              <span className="muted">
-                {w.categories.filter((c) => !c.archivedAt).length}{' '}
-                {tr('个使用中的分类')}
-              </span>
-              <Button
-                className="primary ml-auto"
-                onClick={() => openCategory()}
-              >
-                <Plus size={16} />
-                {tr('新建分类')}
-              </Button>
-            </div>
-            <div className="category-grid">
-              {w.categories.map((c) => (
-                <article
-                  className={
-                    'category-card ' + (c.archivedAt ? 'archived' : '')
-                  }
-                  key={c.id}
-                >
-                  <div className="flex justify-between">
-                    <CategoryIcon category={c} size={24} />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={tr('编辑分类 ') + c.name}
-                      onClick={() => openCategory(c)}
-                    >
-                      <Pencil size={16} />
-                    </Button>
-                  </div>
-                  <h2>
-                    <button
-                      className="category-title-link"
-                      onClick={() => openRecords(c.id)}
-                    >
-                      {c.name}
-                    </button>
-                    {c.archivedAt && (
-                      <span className="subtle-count">{tr('已归档')}</span>
-                    )}
-                  </h2>
-                  <p className="muted">
-                    {
-                      w.entries.filter(
-                        (e) =>
-                          categoryIncludes(w, c.id, e.categoryId) &&
-                          !e.deletedAt,
-                      ).length
-                    }{' '}
-                    {tr('条记录（含子分类）')}
-                    {c.parentId ? ' · ' + categoryPath(w, c.parentId) : ''}
-                  </p>
-                  <div className="category-card-footer">
-                    <Button variant="link" onClick={() => openRecords(c.id)}>
-                      {tr('查看记录')}
-                      <ArrowRight size={14} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto"
-                      onClick={() =>
-                        void action(() =>
-                          change(
-                            (ws) => {
-                              const target = ws.categories.find(
-                                (x) => x.id === c.id,
-                              )!;
-                              target.archivedAt = target.archivedAt
-                                ? null
-                                : new Date().toISOString();
-                              target.updatedAt = new Date().toISOString();
-                            },
-                            c.archivedAt
-                              ? tr('分类已恢复')
-                              : tr('分类已归档，历史记录保留'),
-                          ),
-                        )
-                      }
-                    >
-                      {c.archivedAt ? (
-                        <RotateCcw size={14} />
-                      ) : (
-                        <Archive size={14} />
-                      )}{' '}
-                      {c.archivedAt ? tr('恢复') : tr('归档')}
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <section className="panel tags-panel">
-              <div className="panel-title">
-                <h2>{tr('标签')}</h2>
-                <span className="muted">{tr('一个记录可以有多个标签')}</span>
-              </div>
-              <div className="tag-cloud">
-                {w.tags.map((t) => (
-                  <button
-                    className="large-tag"
-                    key={t.id}
-                    onClick={() => openRecords('all', t.id)}
-                    aria-label={tr('查看标签') + t.name + tr('的记录')}
-                  >
-                    #{t.name}
-                    <small>
-                      {
-                        w.entries.filter(
-                          (e) => !e.deletedAt && e.tagIds.includes(t.id),
-                        ).length
-                      }
-                    </small>
-                  </button>
-                ))}
-                {!w.tags.length && (
-                  <span className="muted">
-                    {tr('记录时添加标签，或在这里新建。')}
-                  </span>
-                )}
-              </div>
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void action(async () => {
-                    if (!newTag.trim()) return;
-                    await change((ws) => {
-                      ensureTags(ws, [newTag]);
-                    }, tr('标签已添加'));
-                    setNewTag('');
-                  });
-                }}
-              >
-                <Input
-                  aria-label={tr('新标签名称')}
-                  placeholder={tr('新标签名称')}
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                />
-                <Button type="submit" variant="outline">
-                  <Plus size={16} />
-                  {tr('添加标签')}
-                </Button>
-              </form>
-            </section>
-          </>
+          <CategoriesWorkspace
+            workspace={w}
+            onEditCategory={openCategory}
+            onOpenRecords={(category, tag) => openRecords(category, tag)}
+            onToggleArchive={(c) =>
+              void action(() =>
+                change(
+                  (ws) => {
+                    const target = ws.categories.find((x) => x.id === c.id);
+                    if (!target) return;
+                    target.archivedAt = target.archivedAt
+                      ? null
+                      : new Date().toISOString();
+                    target.updatedAt = new Date().toISOString();
+                  },
+                  c.archivedAt
+                    ? tr('分类已恢复')
+                    : tr('分类已归档，历史记录保留'),
+                ),
+              )
+            }
+            onAddTag={(name) =>
+              change((ws) => {
+                ensureTags(ws, [name]);
+              }, tr('标签已添加'))
+            }
+          />
         )}
         {page === 'settings' && (
           <div className="settings-grid">
