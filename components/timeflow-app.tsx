@@ -105,6 +105,7 @@ import {
   Languages,
   Bell,
   Database,
+  Smartphone,
 } from 'lucide-react';
 import {
   readState,
@@ -171,6 +172,11 @@ import {
 import { floorMinute, planTimerStop, runningTimers } from '@/lib/entry-time';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { StatCards } from '@/components/stat-cards';
+import {
+  entryDeviceName,
+  readDeviceName,
+  saveDeviceName,
+} from '@/lib/device-settings';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -623,7 +629,8 @@ export default function TimeFlowApp() {
       repo: '',
       branch: 'main',
     }),
-    [fixedZone, setFixedZone] = useState('Asia/Shanghai');
+    [fixedZone, setFixedZone] = useState('Asia/Shanghai'),
+    [deviceName, setDeviceName] = useState('');
   const credentialKey = JSON.stringify([
     githubSync.credential.key,
     githubSync.credential.remembered,
@@ -676,6 +683,10 @@ export default function TimeFlowApp() {
       if (!demoRef.current) loader.refresh(saved);
     };
     refresh();
+    let disposed = false;
+    queueMicrotask(() => {
+      if (!disposed) setDeviceName(readDeviceName());
+    });
     const interval = setInterval(() => {
       if (getPlatform().lifecycle.active())
         setNow((previous) =>
@@ -700,6 +711,7 @@ export default function TimeFlowApp() {
       .catch(reportWorkspaceError);
     getPlatform().prepare();
     return () => {
+      disposed = true;
       loader.dispose();
       clearInterval(interval);
       stopWorkspace();
@@ -773,6 +785,10 @@ export default function TimeFlowApp() {
         ? categoryPath(w, entry.categoryId)
         : tr('待补充内容'))
     );
+  }
+  function timerExtensions() {
+    const name = readDeviceName();
+    return name ? { extensions: { deviceName: name } } : {};
   }
   const activeSnapshot = JSON.stringify([
     active?.id,
@@ -926,6 +942,7 @@ export default function TimeFlowApp() {
             endedAt: null,
             timeZone: zone,
             source: 'timer',
+            ...timerExtensions(),
           },
           local.deviceId,
         );
@@ -984,6 +1001,7 @@ export default function TimeFlowApp() {
           endedAt: null,
           timeZone: zone,
           source: 'timer',
+          ...timerExtensions(),
         },
         local.deviceId,
       );
@@ -1004,6 +1022,7 @@ export default function TimeFlowApp() {
           endedAt: null,
           timeZone: zone,
           source: 'timer',
+          ...timerExtensions(),
         },
         s.deviceId,
       );
@@ -1061,6 +1080,7 @@ export default function TimeFlowApp() {
           categoryId: categoryId === 'none' ? null : categoryId,
           tags: tagNames(tagsInput),
           source: 'timer',
+          ...timerExtensions(),
         },
       });
     }, tr('已开始计时，记录已保存到本机'));
@@ -1068,15 +1088,22 @@ export default function TimeFlowApp() {
   function confirmRemoteStart(run: () => Promise<unknown>): Promise<unknown> {
     const other = remoteRunning[0];
     if (active || !other) return run();
+    const device = entryDeviceName(other),
+      name = remoteEntryName(other),
+      time = timeLabel(other.startedAt, zone);
     setConfirm({
-      title: tr('另一台设备正在计时'),
-      text: tr(
-        '另一台设备正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
-        {
-          name: remoteEntryName(other),
-          time: timeLabel(other.startedAt, zone),
-        },
-      ),
+      title: device
+        ? tr('{{device}} 正在计时', { device })
+        : tr('另一台设备正在计时'),
+      text: device
+        ? tr(
+            '{{device}} 正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
+            { device, name, time },
+          )
+        : tr(
+            '另一台设备正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
+            { name, time },
+          ),
       actionLabel: tr('仍然开始'),
       run: async () => {
         await run();
@@ -3104,7 +3131,11 @@ export default function TimeFlowApp() {
                         <span className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse" />
                         <div className="remote-running-text">
                           <strong>
-                            {tr('另一台设备正在计时') +
+                            {(entryDeviceName(entry)
+                              ? tr('{{device}} 正在计时', {
+                                  device: entryDeviceName(entry),
+                                })
+                              : tr('另一台设备正在计时')) +
                               ' · ' +
                               remoteEntryName(entry)}
                           </strong>
@@ -4330,6 +4361,40 @@ export default function TimeFlowApp() {
                 <p className="microcopy">
                   {tr(
                     '返回应用时重新检测系统时区。显示时间自动换算，原始时间点和实际时长不变。',
+                  )}
+                </p>
+              </section>
+              <section className="panel">
+                <div className="panel-title">
+                  <h2>{tr('本机设备')}</h2>
+                  <Smartphone size={19} />
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    try {
+                      setDeviceName(saveDeviceName(deviceName));
+                      notify(tr('设备名称已保存'));
+                    } catch (error) {
+                      notify(localizeMessage(error), true);
+                    }
+                  }}
+                >
+                  <Field label={tr('设备名称（可选）')}>
+                    <Input
+                      value={deviceName}
+                      maxLength={40}
+                      placeholder={tr('例如：iPhone、公司电脑')}
+                      onChange={(e) => setDeviceName(e.target.value)}
+                    />
+                  </Field>
+                  <Button type="submit" variant="outline" className="mt-3">
+                    {tr('保存设备名称')}
+                  </Button>
+                </form>
+                <p className="microcopy">
+                  {tr(
+                    '名称只保存在这台设备上；开始计时时会写入该条记录，方便其他设备认出是哪台设备在计时。留空则显示“另一台设备”。',
                   )}
                 </p>
               </section>
