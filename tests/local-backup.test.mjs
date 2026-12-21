@@ -45,6 +45,38 @@ void test('backup policy is every 15 minutes, bounded, strict about IDs and robu
   }));
   assert.equal(expiredBackupIds(snapshots).length, 5);
   assert.ok(expiredBackupIds(snapshots).includes(snapshots[0].id));
+  // Same vector as src-tauri/src/backups.rs::tiered_retention_keeps_daily_and_weekly_snapshots.
+  const day = 24 * 60 * 60 * 1000;
+  const latest = now + 34 * BACKUP_INTERVAL_MS;
+  const tiered = [
+    ...Array.from({ length: 35 }, (_, i) => now + i * BACKUP_INTERVAL_MS),
+    latest - 2 * day,
+    latest - 2 * day - 3600000,
+    latest - 10 * day,
+    latest - 10 * day - 3600000,
+    latest - 25 * day,
+    latest - 26 * day,
+    latest - 45 * day,
+    latest - 80 * day,
+  ].map((value) => ({ id: id(value) }));
+  const expired = new Set(expiredBackupIds(tiered));
+  assert.equal(expired.size, 9);
+  for (const kept of [
+    latest,
+    latest - 2 * day,
+    latest - 10 * day,
+    latest - 25 * day,
+    latest - 45 * day,
+  ])
+    assert.equal(expired.has(id(kept)), false, `should keep ${kept}`);
+  for (const dropped of [
+    now,
+    latest - 2 * day - 3600000,
+    latest - 10 * day - 3600000,
+    latest - 26 * day,
+    latest - 80 * day,
+  ])
+    assert.equal(expired.has(id(dropped)), true, `should expire ${dropped}`);
   assert.equal(isBackupId(id(now)), true);
   for (const invalid of [
     '../snapshot.json',

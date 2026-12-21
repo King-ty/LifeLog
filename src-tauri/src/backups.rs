@@ -8,6 +8,9 @@ use uuid::Uuid;
 
 pub const INTERVAL_MS: i64 = 15 * 60 * 1000;
 pub const LIMIT: usize = 30;
+pub const DAILY_DAYS: i64 = 14;
+pub const WEEKLY_WEEKS: i64 = 8;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,10 +40,46 @@ pub fn due(backups: &[BackupInfo], now: i64, force: bool) -> bool {
     force || latest.is_none_or(|time| now < time || now - time >= INTERVAL_MS)
 }
 
+fn backup_time(id: &str) -> Option<i64> {
+    valid_id(id).then(|| id[..13].parse::<i64>().ok())?
+}
+
+/// Keep the newest LIMIT snapshots, plus the newest snapshot of each UTC day
+/// for DAILY_DAYS and of each 7-day bucket for the next WEEKLY_WEEKS, relative
+/// to the newest snapshot. Pure in the ID list so clock rollback stays safe.
 pub fn expired_ids(backups: &[BackupInfo]) -> Vec<String> {
     let mut ids: Vec<_> = backups.iter().map(|b| b.id.clone()).collect();
     ids.sort_by(|a, b| b.cmp(a));
-    ids.into_iter().skip(LIMIT).collect()
+    if ids.len() <= LIMIT {
+        return Vec::new();
+    }
+    let newest = ids.first().and_then(|id| backup_time(id));
+    let weekly_days = DAILY_DAYS + WEEKLY_WEEKS * 7;
+    let mut keep = std::collections::HashSet::new();
+    let mut buckets = std::collections::HashSet::new();
+    for (index, id) in ids.iter().enumerate() {
+        if index < LIMIT {
+            keep.insert(id.clone());
+        }
+        let (Some(newest), Some(time)) = (newest, backup_time(id)) else {
+            continue;
+        };
+        let day = time.div_euclid(DAY_MS);
+        let age = newest.div_euclid(DAY_MS) - day;
+        let bucket = if age < DAILY_DAYS {
+            Some(('d', day))
+        } else if age < weekly_days {
+            Some(('w', day.div_euclid(7)))
+        } else {
+            None
+        };
+        if let Some(bucket) = bucket {
+            if buckets.insert(bucket) {
+                keep.insert(id.clone());
+            }
+        }
+    }
+    ids.into_iter().filter(|id| !keep.contains(id)).collect()
 }
 
 pub fn next_timestamp(backups: &[BackupInfo], now: i64) -> i64 {
@@ -166,6 +205,49 @@ mod tests {
             next_timestamp(&[info(now)], now + INTERVAL_MS),
             now + INTERVAL_MS
         );
+    }
+
+    #[test]
+    fn tiered_retention_keeps_daily_and_weekly_snapshots() {
+        // Same vector as tests/local-backup.test.mjs.
+        let mut now = 1_800_000_000_000_i64;
+        let mut backups: Vec<_> = (0..35).map(|i| info(now + i * INTERVAL_MS)).collect();
+        now += 34 * INTERVAL_MS;
+        let day = DAY_MS;
+        for offset in [
+            2 * day,
+            2 * day + 3_600_000,
+            10 * day,
+            10 * day + 3_600_000,
+            25 * day,
+            26 * day,
+            45 * day,
+            80 * day,
+        ] {
+            backups.push(info(now - offset));
+        }
+        let expired = expired_ids(&backups);
+        assert_eq!(expired.len(), 9);
+        for kept in [
+            now,
+            now - 2 * day,
+            now - 10 * day,
+            now - 25 * day,
+            now - 45 * day,
+        ] {
+            assert!(!expired.contains(&info(kept).id), "should keep {kept}");
+        }
+        for dropped in [
+            now - 2 * day - 3_600_000,
+            now - 10 * day - 3_600_000,
+            now - 26 * day,
+            now - 80 * day,
+        ] {
+            assert!(
+                expired.contains(&info(dropped).id),
+                "should expire {dropped}"
+            );
+        }
     }
 
     #[test]
