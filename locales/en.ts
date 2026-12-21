@@ -2229,4 +2229,6 @@ export const en = {
   '{{device}} 正在计时': '{{device}} is timing',
   '{{device}} 正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？':
     '{{device}} is recording “{{name}}” (started at {{time}}). Starting a new timer now will overlap with it. Start anyway?',
+  '这段计时刚开始，还不足 1 分钟。你可以继续计时，或放弃这条记录。':
+    'This timer just started and is under 1 minute. You can keep timing or discard this entry.',
 } satisfies Record<keyof typeof zhCN, string>;
