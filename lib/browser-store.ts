@@ -6,7 +6,6 @@ import {
   type Workspace,
   type Conflict,
   combineConflicts,
-  workspaceFingerprint,
 } from './core.ts';
 import { joinWorkspace } from './join-workspace.ts';
 import { sameContent } from './content-equal.ts';
@@ -140,10 +139,53 @@ export function joinRemoteState(
   s.revision++;
   return joined;
 }
+const WORKSPACE_COLLECTIONS = new Set([
+  'entries',
+  'tasks',
+  'notes',
+  'plans',
+  'planSeries',
+  'projects',
+  'projectBudgets',
+  'habits',
+  'habitLogs',
+  'categories',
+  'tags',
+]);
+const byId = (a: { id: string }, b: { id: string }) =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+function sameCollection(a: { id: string }[], b: { id: string }[]) {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  // Local edits keep both sides in the same order; sort only when a merge or
+  // import reordered a collection.
+  for (let i = 0; i < a.length; i++)
+    if (a[i].id !== b[i].id)
+      return sameContent([...a].sort(byId), [...b].sort(byId));
+  return sameContent(a, b);
+}
+/** Same result as comparing workspaceFingerprint() on both sides (ignores
+ * updatedAt, collection order and object key order) without serializing. */
+function sameWorkspaceContent(a: Workspace, b: Workspace) {
+  if (a === b) return true;
+  const left = a as Record<string, unknown>,
+    right = b as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    if (key === 'updatedAt') continue;
+    if (WORKSPACE_COLLECTIONS.has(key)) {
+      if (
+        !sameCollection(
+          (left[key] as { id: string }[] | undefined) || [],
+          (right[key] as { id: string }[] | undefined) || [],
+        )
+      )
+        return false;
+    } else if (!sameContent(left[key], right[key])) return false;
+  }
+  return true;
+}
 export const workspaceDirty = (s: LocalState) =>
-  !!s.flight ||
-  !s.baseline ||
-  workspaceFingerprint(s.workspace) !== workspaceFingerprint(s.baseline);
+  !!s.flight || !s.baseline || !sameWorkspaceContent(s.workspace, s.baseline);
 export function remoteKey(c: RemoteConfig | null) {
   return c
     ? `${c.provider}:${c.owner.toLowerCase()}/${c.repo.toLowerCase()}:${c.branch}`
