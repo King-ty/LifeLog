@@ -1147,6 +1147,8 @@ export default function TimeFlowApp() {
       },
     ];
     for (const tool of tools) {
+      // Experimental browser API: partial implementations may throw either
+      // synchronously or via rejection; tool registration is best-effort.
       try {
         void Promise.resolve(
           context.registerTool(tool, { signal: controller.signal }),

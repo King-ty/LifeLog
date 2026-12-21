@@ -103,7 +103,7 @@ export async function checkBuild(directory, version, platform) {
     0,
   );
   assert.ok(initialBytes <= 1000000, 'Entry graph exceeds 1 MB');
-  assert.ok(initialGzip <= 315000, 'Entry graph exceeds 315 KB gzip');
+  assert.ok(initialGzip <= 280000, 'Entry graph exceeds 280 KB gzip');
   // Chinese keys are the fallback catalog; English must stay a lazy chunk.
   for (const path of initial)
     assert.ok(
