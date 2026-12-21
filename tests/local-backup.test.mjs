@@ -218,7 +218,9 @@ void test('CLI retention caps snapshots and leaves unrelated files alone', async
     run(root, ['backup', 'list']);
     const directory = join(root, '.timeflow-local', 'backups');
     const workspace = JSON.parse(run(root, ['export']).stdout).workspace;
-    const start = Date.now() - 40 * BACKUP_INTERVAL_MS;
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const start = now - 40 * BACKUP_INTERVAL_MS;
     for (let i = 0; i < 35; i++) {
       const timestamp = start + i * BACKUP_INTERVAL_MS;
       await writeFile(
@@ -230,7 +232,20 @@ void test('CLI retention caps snapshots and leaves unrelated files alone', async
     }
     await writeFile(join(directory, 'keep.txt'), 'unrelated');
     run(root, ['backup', 'create']);
-    assert.equal(JSON.parse(run(root, ['backup', 'list']).stdout).length, 30);
+    const items = JSON.parse(run(root, ['backup', 'list']).stdout);
+    // Tiered retention keeps the newest 30 (the new snapshot plus i=6..34)
+    // plus, when the 10-hour history crosses a UTC midnight and the previous
+    // day's last snapshot is older than that (index <= 5), that daily snapshot.
+    const lastBeforeMidnight = Math.floor(now / dayMs) * dayMs - 1;
+    const lastPrevIndex = Math.floor(
+      (lastBeforeMidnight - start) / BACKUP_INTERVAL_MS,
+    );
+    const dailyExtra =
+      lastPrevIndex >= 0 && lastPrevIndex <= 5
+        ? id(start + lastPrevIndex * BACKUP_INTERVAL_MS)
+        : null;
+    assert.equal(items.length, dailyExtra ? 31 : 30);
+    if (dailyExtra) assert.ok(items.some((item) => item.id === dailyExtra));
     assert.equal(
       await readFile(join(directory, 'keep.txt'), 'utf8'),
       'unrelated',
