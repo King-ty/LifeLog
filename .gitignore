@@ -11,9 +11,6 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/.vinext/
 /out/
 
 # misc
@@ -39,9 +36,8 @@ yarn-error.log*
 # deployment and generated files
 .openai/hosting.json
 .vercel
-next-env.d.ts
 /dist/
-/.wrangler/
+/dist-web/
 /outputs/
 /work/
 *.tsbuildinfo

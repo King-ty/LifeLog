@@ -16,9 +16,6 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 | 包 | 版本 | 声明许可证 | 随附原文 |
 | --- | --- | --- | --- |
 | @base-ui/react | 1.7.0 | MIT | [LICENSE](third-party/notices/base-ui__react__LICENSE) |
-| @cloudflare/vite-plugin | 1.37.1 | MIT | 包内未单列许可文件；发布元数据无对应提交标识，分发前需补核 |
-| @cloudflare/workers-types | 4.20260515.1 | MIT OR Apache-2.0 | [上游许可](third-party/notices/cloudflare__workers-types__UPSTREAM-LICENSE)（[对应提交](https://github.com/cloudflare/workerd/blob/e8c16f4875b5228047f081beadbfe5d7aadb5b5d/LICENSE)） |
-| @openai/sites-vite-plugin | 0.2.0 | MIT | [LICENSE](third-party/notices/openai__sites-vite-plugin__LICENSE) |
 | @tailwindcss/postcss | 4.2.1 | MIT | [LICENSE](third-party/notices/tailwindcss__postcss__LICENSE) |
 | @tauri-apps/api | 2.12.1 | Apache-2.0 OR MIT | [LICENSE-APACHE-2.0](third-party/notices/tauri-apps__api__LICENSE-APACHE-2.0) / [LICENSE-MIT](third-party/notices/tauri-apps__api__LICENSE-MIT) / [LICENSE.spdx](third-party/notices/tauri-apps__api__LICENSE.spdx) |
 | @tauri-apps/cli | 2.12.1 | Apache-2.0 OR MIT | [LICENSE-APACHE-2.0](third-party/notices/tauri-apps__cli__LICENSE-APACHE-2.0) / [LICENSE-MIT](third-party/notices/tauri-apps__cli__LICENSE-MIT) |
@@ -27,7 +24,6 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 | @types/react | 19.2.14 | MIT | [LICENSE](third-party/notices/types__react__LICENSE) |
 | @types/react-dom | 19.2.3 | MIT | [LICENSE](third-party/notices/types__react-dom__LICENSE) |
 | @vitejs/plugin-react | 6.0.2 | MIT | [LICENSE](third-party/notices/vitejs__plugin-react__LICENSE) |
-| @vitejs/plugin-rsc | 0.5.26 | MIT | [上游许可](third-party/notices/vitejs__plugin-rsc__UPSTREAM-LICENSE)（[对应提交](https://github.com/vitejs/vite-plugin-react/blob/65d378fc4d9bd8d383dc7598817261b3bdcb0861/LICENSE)） |
 | class-variance-authority | 0.7.1 | Apache-2.0 | [LICENSE](third-party/notices/class-variance-authority__LICENSE) |
 | clsx | 2.1.1 | MIT | [license](third-party/notices/clsx__license) |
 | date-fns | 4.1.0 | MIT | [LICENSE.md](third-party/notices/date-fns__LICENSE.md) |
@@ -40,15 +36,12 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 | oxlint-tsgolint | 7.0.2001 | MIT | [LICENSE](third-party/notices/oxlint-tsgolint__LICENSE) |
 | react | 19.2.6 | MIT | [LICENSE](third-party/notices/react__LICENSE) |
 | react-dom | 19.2.6 | MIT | [LICENSE](third-party/notices/react-dom__LICENSE) |
-| react-server-dom-webpack | 19.2.6 | MIT | [LICENSE](third-party/notices/react-server-dom-webpack__LICENSE) |
 | shadcn | 4.18.0 | MIT | [LICENSE.md](third-party/notices/shadcn__LICENSE.md) |
 | tailwind-merge | 3.6.0 | MIT | [LICENSE.md](third-party/notices/tailwind-merge__LICENSE.md) |
 | tailwindcss | 4.2.1 | MIT | [LICENSE](third-party/notices/tailwindcss__LICENSE) |
 | tw-animate-css | 1.4.0 | MIT | [LICENSE](third-party/notices/tw-animate-css__LICENSE) |
 | typescript | 5.9.3 | Apache-2.0 | [LICENSE.txt](third-party/notices/typescript__LICENSE.txt) |
-| vinext | 1.0.0-beta.5 | MIT | [LICENSE](third-party/notices/vinext__LICENSE) |
 | vite | 8.0.13 | MIT | [LICENSE.md](third-party/notices/vite__LICENSE.md) |
-| wrangler | 4.92.0 | MIT OR Apache-2.0 | 包内未单列许可文件；发布元数据无对应提交标识，分发前需补核 |
 
 ## 间接依赖与原生平台
 

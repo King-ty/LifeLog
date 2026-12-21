@@ -68,7 +68,7 @@ export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
               .replace('__LIFELOG_BUILD__', buildId)
               .replace(
                 '/* LIFELOG_PRECACHE */ []',
-                JSON.stringify(files.map((file) => '/' + file.path)),
+                JSON.stringify(files.map((file) => file.path)),
               ),
           });
         }

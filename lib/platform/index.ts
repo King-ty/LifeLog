@@ -78,7 +78,9 @@ const web: Platform = {
   syncCache,
   prepare() {
     if ('serviceWorker' in navigator && location.hostname !== 'localhost')
-      void navigator.serviceWorker.register('/sw.js').catch(() => {});
+      void navigator.serviceWorker
+        .register(new URL('sw.js', document.baseURI).href, { scope: './' })
+        .catch(() => {});
   },
   lifecycle: createLifecycle(false),
   notifications: webNotifications,

@@ -23,13 +23,11 @@
     "typeCheck": true
   },
   "ignorePatterns": [
-    ".next/**",
-    ".vinext/**",
     "out/**",
     "build/**",
     "dist/**",
+    "dist-web/**",
     "coverage/**",
-    "next-env.d.ts",
     "harmonyos/**/hvigorfile.ts",
     "dist-desktop/**",
     "dist-mobile/**",

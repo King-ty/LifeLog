@@ -14,7 +14,7 @@
 
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。
 
-Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
+Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
 
 - [Android／iOS 宿主](../native/README.md)
 - [iOS 构建和系统卡片](../native/ios/README.md)
@@ -23,4 +23,6 @@ Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist`、`dist-des
 - [安装与迁移](INSTALL.zh-CN.md)
 - [实际验证边界](STATUS.zh-CN.md)
 
-普通 Web 构建不要求任何私人部署配置。可选 Sites 环境仅在明确设置 `TIMEFLOW_SITES=1` 时读取本机 `.openai/hosting.json`；从示例复制后自行填写配置。构建命令不会授予发布权限，不要将该文件或带部署标识的构建目录作为通用源码包上传。
+Web 构建是纯静态单页应用（输出到 `dist-web`），可部署到 GitHub Pages 或任意静态托管，不依赖服务端。默认使用相对路径 `./`；部署到项目子路径（如 `https://<用户名>.github.io/<仓库名>/`）时设置 `TIMEFLOW_WEB_BASE=/<仓库名>/ npm run build`，离线缓存与图标会按所在目录解析。仓库设置中将 Pages 来源选为 GitHub Actions 后，可手动运行 `Deploy static web app to GitHub Pages` 工作流发布；该工作流只支持手动触发。
+
+注意：同一 `*.github.io` 域名下的所有项目页共享浏览器存储（包括站点内记住的令牌）。公开使用时建议绑定独立域名，或不要在共享域名下勾选记住令牌。

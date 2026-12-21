@@ -48,6 +48,14 @@ export async function checkBuild(directory, version, platform) {
       assert.ok(files.has(imported), `Missing imported chunk ${imported}`);
   }
   if (manifest.target === 'web') {
+    const html = await readFile(resolve(root, 'index.html'), 'utf8');
+    assert.ok(html.includes('id="root"'), 'Missing web entry HTML');
+    assert.ok(
+      !/(?:src|href)="\/(?:assets\/|manifest\.webmanifest|favicon\.svg|apple-touch-icon\.png)/.test(
+        html,
+      ),
+      'Web HTML must respect the configured base path',
+    );
     const worker = await readFile(resolve(root, 'sw.js'), 'utf8');
     assert.ok(
       worker.includes(manifest.buildId),
@@ -60,7 +68,7 @@ export async function checkBuild(directory, version, platform) {
     );
     for (const file of manifest.files)
       assert.ok(
-        worker.includes(JSON.stringify('/' + file.path)),
+        worker.includes(JSON.stringify(file.path)),
         `Uncached offline asset: ${file.path}`,
       );
   }
@@ -94,11 +102,8 @@ export async function checkBuild(directory, version, platform) {
     (sum, path) => sum + files.get(path).gzipBytes,
     0,
   );
-  // Native entry closure is measurable; RSC injects additional Web entry points.
-  if (manifest.target !== 'web') {
-    assert.ok(initialBytes <= 1000000, 'Native entry graph exceeds 1 MB');
-    assert.ok(initialGzip <= 315000, 'Native entry graph exceeds 315 KB gzip');
-  }
+  assert.ok(initialBytes <= 1000000, 'Entry graph exceeds 1 MB');
+  assert.ok(initialGzip <= 315000, 'Entry graph exceeds 315 KB gzip');
   return {
     target: platform || manifest.target,
     version,
@@ -118,11 +123,7 @@ if (
   );
   console.log(
     JSON.stringify(
-      await checkBuild(
-        process.argv[2] || 'dist/client',
-        version,
-        process.argv[3],
-      ),
+      await checkBuild(process.argv[2] || 'dist-web', version, process.argv[3]),
     ),
   );
 }
