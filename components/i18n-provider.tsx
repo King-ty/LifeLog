@@ -84,6 +84,6 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 }
 export function useI18n() {
   const context = useContext(Context);
-  if (!context) throw new Error('TimeFlow requires LanguageProvider');
+  if (!context) throw new Error('LifeLog requires LanguageProvider');
   return context;
 }
