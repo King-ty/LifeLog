@@ -1195,8 +1195,8 @@ export const en = {
   数据与设置: 'Data & settings',
   数据出口: 'Export your data',
   '数据包含无效或重复 ID': 'Data contains invalid or duplicate IDs',
-  '数据发生修改时，在写入前每 15 分钟最多自动保留一份快照，最近 30 份保存在本机。恢复前会再保存当前版本。备份不包含令牌，也不会同步进数据仓库。':
-    'When data changes, a snapshot is saved before writing, at most once every 15 minutes. The latest 30 snapshots stay on this device. Restoring first saves the current version. Backups exclude tokens and are not synced to your data repository.',
+  '数据发生修改时，在写入前每 15 分钟最多自动保留一份快照：保留最近 30 份，并额外保留近 14 天每天最后 1 份、近 8 周每周最后 1 份。恢复前会再保存当前版本。备份不包含令牌，也不会同步进数据仓库。':
+    'When data changes, a snapshot is saved before writing, at most once every 15 minutes. LifeLog keeps the latest 30 snapshots plus the last snapshot of each day for 14 days and of each week for 8 weeks. Restoring first saves the current version. Backups exclude tokens and are not synced to your data repository.',
   '数据目录：': 'Data directory: ',
   整组已恢复: 'Series restored',
   整组日程: 'Entire series',

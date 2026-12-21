@@ -5,6 +5,9 @@ import { AppError } from './errors.ts';
 /** Shared with src-tauri/src/backups.rs. Snapshots never enter the Git tree. */
 export const BACKUP_INTERVAL_MS = 15 * 60 * 1000;
 export const BACKUP_LIMIT = 30;
+export const BACKUP_DAILY_DAYS = 14;
+export const BACKUP_WEEKLY_WEEKS = 8;
+const DAY_MS = 24 * 60 * 60 * 1000;
 export type BackupInfo = {
   id: string;
   createdAt: string;
@@ -59,12 +62,44 @@ export function shouldCreateBackup(
   );
 }
 
+function backupTime(id: string) {
+  if (!isBackupId(id)) return NaN;
+  const time = Number(id.slice(0, 13));
+  return Number.isSafeInteger(time) ? time : NaN;
+}
+
+/** Keep the newest BACKUP_LIMIT snapshots, plus the newest snapshot of each UTC
+ * day for 14 days and of each 7-day bucket for the next 8 weeks, relative to
+ * the newest snapshot. Pure in the ID list so clock rollback stays safe. */
 export function expiredBackupIds(backups: Pick<BackupInfo, 'id'>[]) {
-  return backups
+  const sorted = backups
     .map(({ id }) => id)
     .sort()
-    .reverse()
-    .slice(BACKUP_LIMIT);
+    .reverse();
+  if (sorted.length <= BACKUP_LIMIT) return [];
+  const newest = backupTime(sorted[0]);
+  const newestDay = Math.floor(newest / DAY_MS);
+  const weeklyDays = BACKUP_DAILY_DAYS + BACKUP_WEEKLY_WEEKS * 7;
+  const keep = new Set<string>();
+  const buckets = new Set<string>();
+  sorted.forEach((id, index) => {
+    if (index < BACKUP_LIMIT) keep.add(id);
+    const time = backupTime(id);
+    if (!Number.isFinite(time) || !Number.isFinite(newest)) return;
+    const day = Math.floor(time / DAY_MS);
+    const age = newestDay - day;
+    const bucket =
+      age < BACKUP_DAILY_DAYS
+        ? 'd' + day
+        : age < weeklyDays
+          ? 'w' + Math.floor(day / 7)
+          : null;
+    if (bucket && !buckets.has(bucket)) {
+      buckets.add(bucket);
+      keep.add(id);
+    }
+  });
+  return sorted.filter((id) => !keep.has(id));
 }
 
 export function localBackup(
