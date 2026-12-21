@@ -1,0 +1,374 @@
+// Zero-dependency browser smoke test for the built static web app (dist-web).
+// Drives headless Chrome over the DevTools protocol using synthetic data only.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const root = resolve(process.argv[2] || 'dist-web');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    ...(process.platform === 'darwin'
+      ? [
+          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Applications/Chromium.app/Contents/MacOS/Chromium',
+        ]
+      : []),
+    ...(process.platform === 'win32'
+      ? [
+          join(
+            process.env['PROGRAMFILES'] || 'C:\\Program Files',
+            'Google\\Chrome\\Application\\chrome.exe',
+          ),
+        ]
+      : []),
+  ].filter(Boolean);
+  for (const path of candidates) if (existsSync(path)) return path;
+  for (const name of [
+    'google-chrome',
+    'google-chrome-stable',
+    'chromium',
+    'chromium-browser',
+  ]) {
+    const found = spawnSync('which', [name], { encoding: 'utf8' });
+    if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+  }
+  throw new Error(
+    'Chrome/Chromium not found. Install Google Chrome or set CHROME_PATH.',
+  );
+}
+
+async function serveStatic(directory) {
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      let path = resolve(directory, '.' + decodeURIComponent(url.pathname));
+      if (path !== directory && !path.startsWith(directory + sep)) {
+        res.writeHead(403).end();
+        return;
+      }
+      if ((await stat(path).catch(() => null))?.isDirectory())
+        path = join(path, 'index.html');
+      const body = await readFile(path);
+      res.writeHead(200, {
+        'Content-Type': MIME[extname(path)] || 'application/octet-stream',
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('Not found');
+    }
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { server, port: server.address().port };
+}
+
+async function launchChrome() {
+  const profile = await mkdtemp(join(tmpdir(), 'lifelog-web-smoke-'));
+  const args = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+    'about:blank',
+  ];
+  const child = spawn(findChrome(), args, {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const wsUrl = await new Promise((done, fail) => {
+    let log = '';
+    const timer = setTimeout(
+      () => fail(new Error('Chrome did not start:\n' + log)),
+      20000,
+    );
+    child.stderr.on('data', (chunk) => {
+      log += chunk;
+      const match = log.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (match) {
+        clearTimeout(timer);
+        done(match[1]);
+      }
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      fail(new Error(`Chrome exited early (${code}):\n` + log));
+    });
+  });
+  const { port } = new URL(wsUrl);
+  let page;
+  for (let i = 0; i < 50 && !page; i++) {
+    const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(
+      (r) => r.json(),
+    );
+    page = targets.find((t) => t.type === 'page');
+    if (!page) await delay(100);
+  }
+  assert.ok(page, 'No Chrome page target');
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((done, fail) => {
+    socket.addEventListener('open', done, { once: true });
+    socket.addEventListener('error', fail, { once: true });
+  });
+  let nextId = 1;
+  const pending = new Map();
+  const exceptions = [];
+  socket.addEventListener('message', (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { done, fail } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) fail(new Error(msg.error.message));
+      else done(msg.result);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      exceptions.push(
+        msg.params.exceptionDetails.exception?.description ||
+          msg.params.exceptionDetails.text,
+      );
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((done, fail) => {
+      const id = nextId++;
+      pending.set(id, { done, fail });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const evaluate = async (expression) => {
+    const result = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails)
+      throw new Error(
+        result.exceptionDetails.exception?.description ||
+          result.exceptionDetails.text,
+      );
+    return result.result.value;
+  };
+  return {
+    send,
+    evaluate,
+    exceptions,
+    async close() {
+      socket.close();
+      child.kill();
+      await new Promise((done) => child.once('close', done));
+      await rm(profile, { recursive: true, force: true });
+    },
+  };
+}
+
+const pageHelpers = `
+  const visible = (el) => !!el && el.getClientRects().length > 0 && !el.closest('[hidden]');
+  const button = (label) => [...document.querySelectorAll('button')].find((b) => {
+    const name = (b.getAttribute('aria-label') || b.textContent || '').replace(/\\s+/g, ' ').trim();
+    return visible(b) && !b.disabled && (name === label || name.endsWith(' ' + label));
+  });
+  const text = () => document.body.innerText;
+  const setValue = (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+`;
+
+async function run() {
+  await stat(join(root, 'index.html')).catch(() => {
+    throw new Error(`Missing ${root}/index.html; run npm run build first.`);
+  });
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+  const { server, port } = await serveStatic(root);
+  const browser = await launchChrome();
+  const passed = [];
+  const step = async (name, fn) => {
+    await fn();
+    passed.push(name);
+    console.log(`ok - ${name}`);
+  };
+  const waitFor = async (expression, description, timeout = 10000) => {
+    const until = Date.now() + timeout;
+    while (Date.now() < until) {
+      if (
+        await browser.evaluate(
+          `(() => { ${pageHelpers} return (${expression}); })()`,
+        )
+      )
+        return;
+      await delay(100);
+    }
+    const body = await browser.evaluate(
+      'document.body.innerText.slice(0, 800)',
+    );
+    throw new Error(`Timed out waiting for ${description}.\nPage:\n${body}`);
+  };
+  const click = async (label) => {
+    const clicked = await browser.evaluate(
+      `(() => { ${pageHelpers} const b = button(${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`,
+    );
+    assert.ok(clicked, `Button not found or disabled: ${label}`);
+  };
+  // Minute-aligned starts near the end of a minute could cross the boundary
+  // before the test clicks stop; start with enough room left in the minute.
+  const waitForMinuteRoom = () =>
+    waitFor(
+      `new Date().getSeconds() < 50`,
+      'room in the current minute',
+      65000,
+    );
+
+  try {
+    await step('boots the built web app on Today', async () => {
+      await browser.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+      await waitFor(`text().includes('每日时间分布')`, 'Today page');
+      assert.ok(
+        await browser.evaluate(
+          `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.body.innerText)`,
+        ),
+        'Footer version mismatch',
+      );
+    });
+
+    await step(
+      'stopping a timer under 1 minute asks to keep, discard or round up',
+      async () => {
+        await waitForMinuteRoom();
+        await click('开始计时');
+        await waitFor(
+          `!!button('结束计时') && text().includes('正在记录')`,
+          'running timer',
+        );
+        await delay(1200);
+        await click('结束计时');
+        await waitFor(
+          `text().includes('记录时间太短') && !!button('继续计时') && !!button('放弃记录') && !!button('补足到 1 分钟')`,
+          'short-timer dialog',
+        );
+        await click('继续计时');
+        await waitFor(
+          `!text().includes('记录时间太短') && !!button('结束计时')`,
+          'timer keeps running',
+        );
+        await click('结束计时');
+        await waitFor(`!!button('补足到 1 分钟')`, 'short-timer dialog again');
+        await click('补足到 1 分钟');
+        await waitFor(`!!button('开始计时')`, 'timer stopped after round-up');
+      },
+    );
+
+    await step(
+      'rounded-up timer is stored as one whole minute without seconds',
+      async () => {
+        await click('所有记录');
+        await waitFor(
+          `text().includes('记录明细') && text().includes('1 分钟')`,
+          'record list with 1 minute',
+        );
+        const table = await browser.evaluate(
+          `document.querySelector('table')?.innerText || ''`,
+        );
+        assert.match(table, /1 分钟/);
+        assert.doesNotMatch(table, /\d+ 秒/);
+      },
+    );
+
+    await step(
+      'discarding a short timer removes it from active records',
+      async () => {
+        await click('今天');
+        await waitFor(`!!button('开始计时')`, 'Today timer');
+        await waitForMinuteRoom();
+        await click('开始计时');
+        await waitFor(`!!button('结束计时')`, 'running timer');
+        await click('结束计时');
+        await waitFor(`!!button('放弃记录')`, 'short-timer dialog');
+        await click('放弃记录');
+        await waitFor(
+          `text().includes('已放弃这段不足 1 分钟的计时')`,
+          'discard notice',
+        );
+        await click('所有记录');
+        await waitFor(`text().includes('记录明细')`, 'record list');
+        const rows = await browser.evaluate(
+          `document.querySelectorAll('table tbody tr').length`,
+        );
+        assert.equal(rows, 1);
+      },
+    );
+
+    await step(
+      'manual entry rejects same-minute ranges and saves valid ones',
+      async () => {
+        await click('补记');
+        await waitFor(`text().includes('补记一段时间')`, 'manual entry dialog');
+        const setRange = (start, end) =>
+          browser.evaluate(`(() => { ${pageHelpers}
+          const inputs = [...document.querySelectorAll('[role="dialog"] input[type="datetime-local"]')];
+          if (inputs.length < 2) return false;
+          setValue(inputs[0], ${JSON.stringify(start)});
+          setValue(inputs[1], ${JSON.stringify(end)});
+          return true;
+        })()`);
+        assert.ok(await setRange('2026-09-18T09:00', '2026-09-18T09:00'));
+        await click('保存记录');
+        await waitFor(
+          `document.querySelector('.form-error')?.textContent.includes('记录时间太短')`,
+          'same-minute error',
+        );
+        assert.ok(await setRange('2026-09-18T09:00', '2026-09-18T09:30'));
+        await click('保存记录');
+        await waitFor(
+          `!text().includes('补记一段时间')`,
+          'dialog closed after save',
+        );
+        await click('所有记录');
+        await waitFor(
+          `text().includes('记录明细') && text().includes('30 分钟')`,
+          'saved manual entry in list',
+        );
+        const rows = await browser.evaluate(
+          `document.querySelectorAll('table tbody tr').length`,
+        );
+        assert.equal(rows, 2);
+      },
+    );
+
+    assert.deepEqual(
+      browser.exceptions,
+      [],
+      'Uncaught page exceptions during smoke run',
+    );
+    console.log(`\nWeb UI smoke passed (${passed.length} checks).`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+await run();
