@@ -403,6 +403,25 @@ async function run() {
       },
     );
 
+    await step('category editor creates a new category', async () => {
+      await click('分类与标签');
+      await waitFor(`text().includes('个使用中的分类')`, 'categories page');
+      await click('新建分类');
+      await waitFor(`text().includes('分类外观')`, 'category dialog');
+      const typed = await browser.evaluate(`(() => { ${pageHelpers}
+        const input = [...document.querySelectorAll('[role="dialog"] input')].find((el) => el.required);
+        if (!input) return false;
+        setValue(input, '合成新分类');
+        return true;
+      })()`);
+      assert.ok(typed, 'category name input not found');
+      await click('保存分类');
+      await waitFor(
+        `!text().includes('分类外观') && text().includes('合成新分类') && text().includes('5 个使用中的分类')`,
+        'new category card',
+      );
+    });
+
     assert.deepEqual(
       browser.exceptions,
       [],

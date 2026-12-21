@@ -1,5 +1,4 @@
 'use client';
-import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { useI18n } from '@/components/i18n-provider';
 import { LanguageSettings } from '@/components/language-settings';
 import { BrandMark } from '@/components/brand-mark';
@@ -37,7 +36,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { useGithubSync } from '@/hooks/use-github-sync';
 import { useDesktop } from '@/hooks/use-desktop';
 import { getPlatform } from '@/lib/platform';
@@ -92,7 +90,6 @@ import {
   Folder,
   RotateCcw,
   AlertCircle,
-  Check,
   GitCompareArrows,
   X,
   ArrowRight,
@@ -127,16 +124,11 @@ import {
   categoryIncludes,
   canonical,
   csv,
-  COLORS,
-  ICONS,
   type Workspace,
   type Entry,
-  type Category,
 } from '@/lib/core';
-import { CategoryIcon, Picker, Field } from '@/components/timeflow-controls';
-import { ColorPicker } from '@/components/color-picker';
+import { CategoryIcon, Picker } from '@/components/timeflow-controls';
 import { TimeDistribution } from '@/components/time-distribution';
-import { materializePlan, getPlan } from '@/lib/recurrence';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import { recordPlan } from '@/lib/plans';
 import type { Plan } from '@/lib/core';
@@ -154,8 +146,6 @@ import { dismissOverlayOnBack } from '@/lib/ui-back';
 import {
   unrecordedIntervals,
   wholeMinuteInterval,
-  overlapDetails,
-  resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
 import { floorMinute, planTimerStop, runningTimers } from '@/lib/entry-time';
@@ -163,6 +153,11 @@ import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { StatCards } from '@/components/stat-cards';
+import { useEntryEditor } from '@/hooks/use-entry-editor';
+import { EntryEditorDialog } from '@/components/entry-editor-dialog';
+import { useCategoryEditor } from '@/hooks/use-category-editor';
+import { CategoryEditorDialog } from '@/components/category-editor-dialog';
+import { tagNames } from '@/lib/tag-names';
 import { entryDeviceName, readDeviceName } from '@/lib/device-settings';
 
 const ConflictReview = deferredPanel<
@@ -370,20 +365,6 @@ export default function TimeFlowApp() {
     message: localizeMessage,
   } = useI18n();
 
-  const iconNames: Record<string, string> = {
-    code: tr('代码'),
-    book: tr('书本'),
-    heart: tr('生活'),
-    coffee: tr('咖啡'),
-    briefcase: tr('工作'),
-    pencil: tr('写作'),
-    dumbbell: tr('运动'),
-    music: tr('音乐'),
-    plane: tr('旅行'),
-    sparkles: tr('灵感'),
-    target: tr('目标'),
-    folder: tr('文件夹'),
-  };
   const nav = [
     { id: 'today', icon: Clock3, label: tr('今天') },
     { id: 'records', icon: List, label: tr('所有记录') },
@@ -404,7 +385,6 @@ export default function TimeFlowApp() {
   const [lastPlanPage, setLastPlanPage] = useState('calendar');
   const [retainedPages, setRetainedPages] = useState<string[]>([]);
   const [timerDetails, setTimerDetails] = useState(false);
-  const [entryDetails, setEntryDetails] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
   const [calendarMemory, setCalendarMemory] = useState(
     new Map<string, CalendarNavigation>(),
@@ -553,7 +533,6 @@ export default function TimeFlowApp() {
     from: string;
     to: string;
   } | null>(null);
-  const [allowOverlap, setAllowOverlap] = useState(false);
   const [entrySelection, setEntrySelection] = useState<string[]>([]);
   const [organizer, setOrganizer] = useState<OrganizerRequest | null>(null);
   const [organizerScope, setOrganizerScope] = useState(navigationScope);
@@ -578,22 +557,6 @@ export default function TimeFlowApp() {
     setSelectingRecords(false);
   }
   const [showAllGaps, setShowAllGaps] = useState(false);
-  const [editing, setEditing] = useState<Entry | null | undefined>(undefined),
-    [entryForm, setEntryForm] = useState({
-      projectId: 'none',
-      displayZone: 'UTC',
-      description: '',
-      start: '',
-      end: '',
-      categoryId: 'none',
-      tags: '',
-      taskId: 'none',
-      planId: 'none',
-      habitId: 'none',
-    });
-  const [categoryForm, setCategoryForm] = useState<Category | null>(null),
-    [categoryOpen, setCategoryOpen] = useState(false),
-    [formError, setFormError] = useState('');
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null),
     [shortStop, setShortStop] = useState<{
       entry: Entry;
@@ -610,10 +573,6 @@ export default function TimeFlowApp() {
     } | null>(null),
     draftVersion = useRef(0);
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [editorZone, setEditorZone] = useState('UTC');
-  const [editorInterval, setEditorInterval] = useState<TimeInterval | null>(
-    null,
-  );
   const dragStart = useRef<number | null>(null),
     activeSave = useRef<ReturnType<typeof setTimeout> | null>(null),
     draftWrite = useRef<Promise<void> | null>(null);
@@ -788,14 +747,28 @@ export default function TimeFlowApp() {
       setBusy(false);
     }
   }
+  const entryEditor = useEntryEditor({
+    workspace: w,
+    zone,
+    today,
+    now,
+    page,
+    selectedDate,
+    busy,
+    setBusy,
+    change,
+    action,
+    notify,
+    clearRunningDraft: () => {
+      draftRef.current = null;
+    },
+  });
+  const { openEntry } = entryEditor;
+  const categoryEditor = useCategoryEditor({ busy, setBusy, change });
+  const { openCategory } = categoryEditor;
   function exportFile(name: string, contents: string, type?: string) {
     void action(() => download(name, contents, type));
   }
-  const tagNames = (s: string) =>
-    s
-      .split(/[,，]/)
-      .map((t) => t.trim())
-      .filter(Boolean);
   const flushRunningDraft = async (): Promise<void> => {
     if (activeSave.current) {
       clearTimeout(activeSave.current);
@@ -1197,86 +1170,6 @@ export default function TimeFlowApp() {
       ),
     [],
   );
-  function openEntry(
-    entry?: Entry,
-    start?: string,
-    end?: string,
-    interval?: TimeInterval,
-    taskId?: string,
-    planId?: string,
-    projectId?: string,
-    recordDate?: string,
-  ) {
-    setEntryDetails(false);
-    const selectedPlan = w ? getPlan(w, planId) : undefined;
-    let selectedInterval = interval || null;
-    if (!entry && !start && !end && w) {
-      const date =
-        recordDate || (page === 'today' ? selectedDate || today : today);
-      const bounds = rangeBounds(date, date, zone);
-      if (bounds.start >= now) {
-        notify(tr('请选择已经发生的日期和时间'), true);
-        return;
-      }
-      const gap = unrecordedIntervals(w.entries, bounds.start, bounds.end, now)
-        .map(wholeMinuteInterval)
-        .filter((i): i is TimeInterval => !!i)
-        .at(-1);
-      const until =
-        gap?.end ?? Math.floor(Math.min(bounds.end, now) / 60000) * 60000;
-      const from = Math.max(gap?.start ?? bounds.start, until - 3600000);
-      selectedInterval = { start: from, end: until };
-      start = localInput(from, zone);
-      end = localInput(until, zone);
-    }
-    setEditorZone(zone);
-    setEditorInterval(selectedInterval);
-    setFormError('');
-    setAllowOverlap(false);
-    setEditing(entry || null);
-    setEntryForm({
-      projectId:
-        (entry
-          ? entry.projectId
-          : (projectId ??
-            (selectedPlan
-              ? selectedPlan.projectId
-              : w?.tasks.find((t) => t.id === taskId)?.projectId))) || 'none',
-      displayZone: zone,
-      description:
-        entry?.description ||
-        selectedPlan?.title ||
-        (taskId ? w?.tasks.find((t) => t.id === taskId)?.title : '') ||
-        '',
-      taskId: entry?.taskId || taskId || 'none',
-      planId: entry?.planId || planId || 'none',
-      habitId:
-        entry?.habitId ||
-        (w?.habits?.some(
-          (h) => h.id === selectedPlan?.habitId && h.kind === 'duration',
-        )
-          ? selectedPlan?.habitId
-          : undefined) ||
-        'none',
-      start: start || localInput(entry?.startedAt || now - 3600000, zone),
-      end: end || localInput(entry?.endedAt || now, zone),
-      categoryId:
-        entry?.categoryId ||
-        selectedPlan?.categoryId ||
-        (taskId ? w?.tasks.find((t) => t.id === taskId)?.categoryId : null) ||
-        'none',
-      tags:
-        (
-          entry?.tagIds ||
-          selectedPlan?.tagIds ||
-          w?.tasks.find((t) => t.id === taskId)?.tagIds ||
-          []
-        )
-          .map((id) => w?.tags.find((t) => t.id === id)?.name)
-          .filter(Boolean)
-          .join(', ') || '',
-    });
-  }
   useNativeQuickEntry(
     state,
     demo,
@@ -1371,151 +1264,6 @@ export default function TimeFlowApp() {
     (error) => notify(localizeMessage(error), true),
     busy,
   );
-  async function saveEntry() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const formZone = editorZone;
-      const startChanged =
-        !editing || entryForm.start !== localInput(editing.startedAt, formZone);
-      const endChanged =
-        !editing ||
-        (!!editing.endedAt &&
-          entryForm.end !== localInput(editing.endedAt, formZone));
-      const from = resolveEntryInput(
-        entryForm.start,
-        formZone,
-        editing?.startedAt ?? editorInterval?.start,
-      );
-      const to =
-        editing && !editing.endedAt
-          ? null
-          : resolveEntryInput(
-              entryForm.end,
-              formZone,
-              editing?.endedAt ?? editorInterval?.end,
-            );
-      if (to && Date.parse(from) === Date.parse(to))
-        throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
-      await change((ws, s) => {
-        const overlap = overlapDetails(
-          ws.entries,
-          Date.parse(from),
-          to ? Date.parse(to) : Date.now(),
-          Date.now(),
-          editing?.id,
-        );
-        if (
-          overlap.totalMs &&
-          (!editing || startChanged || endChanged) &&
-          !allowOverlap
-        )
-          throw new Error(
-            tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
-          );
-        if (entryForm.planId !== 'none') materializePlan(ws, entryForm.planId);
-        if (editing) {
-          const current = ws.entries.find((e) => e.id === editing.id);
-          if (canonical(current) !== canonical(editing))
-            throw new Error(
-              tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
-            );
-          updateEntry(ws, editing.id, {
-            projectId:
-              entryForm.projectId === 'none' ? null : entryForm.projectId,
-            description: entryForm.description,
-            taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-            planId: entryForm.planId === 'none' ? null : entryForm.planId,
-            habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
-            startedAt: from,
-            endedAt: to,
-            startTimeZone: startChanged ? formZone : editing.startTimeZone,
-            endTimeZone: to
-              ? endChanged
-                ? formZone
-                : editing.endTimeZone
-              : null,
-            categoryId:
-              entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-            tagIds: ensureTags(ws, tagNames(entryForm.tags)),
-          });
-        } else
-          addEntry(
-            ws,
-            {
-              projectId:
-                entryForm.projectId === 'none' ? null : entryForm.projectId,
-              description: entryForm.description,
-              taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-              planId: entryForm.planId === 'none' ? null : entryForm.planId,
-              habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
-              startedAt: from,
-              endedAt: to,
-              timeZone: formZone,
-              categoryId:
-                entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-              tags: tagNames(entryForm.tags),
-            },
-            s.deviceId,
-          );
-      }, tr('记录已保存'));
-      draftRef.current = null;
-      setEditing(undefined);
-    } catch (e) {
-      setFormError(localizeMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  function openCategory(category?: Category) {
-    setFormError('');
-    const at = new Date().toISOString();
-    setCategoryForm(
-      category
-        ? clone(category)
-        : {
-            id: uid(),
-            name: '',
-            color: COLORS[0],
-            icon: ICONS[0],
-            style: 'soft',
-            parentId: null,
-            createdAt: at,
-            updatedAt: at,
-            archivedAt: null,
-          },
-    );
-    setCategoryOpen(true);
-  }
-  async function saveCategory() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (!categoryForm?.name.trim()) throw new Error(tr('请填写分类名称'));
-      const c = {
-        ...categoryForm,
-        name: categoryForm.name.trim(),
-        updatedAt: new Date().toISOString(),
-      };
-      await change((ws) => {
-        if (
-          ws.categories.some(
-            (x) =>
-              x.id !== c.id && x.name === c.name && x.parentId === c.parentId,
-          )
-        )
-          throw new Error(tr('该层级已经有同名分类'));
-        const i = ws.categories.findIndex((x) => x.id === c.id);
-        if (i < 0) ws.categories.push(c);
-        else ws.categories[i] = c;
-      }, tr('分类已保存'));
-      setCategoryOpen(false);
-    } catch (e) {
-      setFormError(localizeMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   const todayReport = useMemo(
     () =>
       w
@@ -1594,69 +1342,11 @@ export default function TimeFlowApp() {
       clipped,
     );
   }
-  let editorOverlap = { count: 0, totalMs: 0 };
-  const editorTimeChanged =
-    !editing ||
-    entryForm.start !== localInput(editing.startedAt, editorZone) ||
-    (!!editing.endedAt &&
-      entryForm.end !== localInput(editing.endedAt, editorZone));
-  if (editing !== undefined && w) {
-    try {
-      const from = resolveEntryInput(
-          entryForm.start,
-          editorZone,
-          editing?.startedAt ?? editorInterval?.start,
-        ),
-        to =
-          editing && !editing.endedAt
-            ? now
-            : Date.parse(
-                resolveEntryInput(
-                  entryForm.end,
-                  editorZone,
-                  editing?.endedAt ?? editorInterval?.end,
-                ),
-              );
-      editorOverlap = overlapDetails(
-        w.entries,
-        Date.parse(from),
-        to,
-        now,
-        editing?.id,
-      );
-    } catch {
-      /* Input validation is shown on save. */
-    }
-  }
   const recordBounds = useMemo(
     () =>
       recordRange ? rangeBounds(recordRange.from, recordRange.to, zone) : null,
     [recordRange, zone],
   );
-  let editorOffsetNote = '';
-  if (
-    editing === null &&
-    editorInterval &&
-    entryForm.start === localInput(editorInterval.start, editorZone) &&
-    entryForm.end === localInput(editorInterval.end, editorZone)
-  ) {
-    const format = new Intl.DateTimeFormat(locale, {
-      timeZone: editorZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'shortOffset',
-      hourCycle: 'h23',
-    });
-    const offset = (value: number) =>
-      format.formatToParts(value).find((p) => p.type === 'timeZoneName')?.value;
-    if (offset(editorInterval.start) !== offset(editorInterval.end))
-      editorOffsetNote =
-        tr('此时段跨越夏令时变化，实际起止为 ') +
-        format.format(editorInterval.start) +
-        ' → ' +
-        format.format(editorInterval.end) +
-        '。';
-  }
   const dayEntries = useMemo(
     () =>
       w?.entries
@@ -1927,7 +1617,6 @@ export default function TimeFlowApp() {
       </main>
     );
   const cat = (id: string | null) => w.categories.find((c) => c.id === id);
-  const selectedEntryPlan = getPlan(w, entryForm.planId);
   const distribution = (r: ReturnType<typeof report>) => (
     <TimeDistribution
       report={r}
@@ -3796,396 +3485,12 @@ export default function TimeFlowApp() {
             <LanguageSettings />
           </DialogContent>
         </Dialog>
-        <EditorDialog
-          open={editing !== undefined && !editing?.deletedAt}
-          value={JSON.stringify(entryForm)}
+        <EntryEditorDialog
+          workspace={w}
           busy={busy}
-          onClose={() => setEditing(undefined)}
-        >
-          <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
-            <DialogTitle>
-              {editing ? tr('编辑记录') : tr('补记一段时间')}
-            </DialogTitle>
-            <DialogDescription>
-              {tr('时间按 ')}
-              {editorZone}{' '}
-              {tr(
-                '输入。默认优先选择未记录时段；重叠可确认后保存。内容、分类和标签都可以随时补充。',
-              )}
-            </DialogDescription>
-            {editorOffsetNote && (
-              <p className="microcopy">{editorOffsetNote}</p>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveEntry();
-              }}
-            >
-              <fieldset disabled={busy} aria-busy={busy}>
-                <Field label={tr('做了什么')}>
-                  <Textarea
-                    // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the primary field only inside a user-opened dialog; the dialog restores prior focus.
-                    autoFocus
-                    placeholder={tr('例如：阅读论文，整理研究笔记')}
-                    value={entryForm.description}
-                    onChange={(e) =>
-                      setEntryForm({
-                        ...entryForm,
-                        description: e.target.value,
-                      })
-                    }
-                  />
-                </Field>
-                <div className="form-grid">
-                  <Field label={tr('开始时间')}>
-                    <Input
-                      type="datetime-local"
-                      value={entryForm.start}
-                      onChange={(e) =>
-                        setEntryForm({ ...entryForm, start: e.target.value })
-                      }
-                      required
-                    />
-                  </Field>
-                  <Field
-                    label={
-                      editing && !editing.endedAt
-                        ? tr('正在计时')
-                        : tr('结束时间')
-                    }
-                  >
-                    <Input
-                      type="datetime-local"
-                      value={entryForm.end}
-                      disabled={!!editing && !editing.endedAt}
-                      onChange={(e) =>
-                        setEntryForm({ ...entryForm, end: e.target.value })
-                      }
-                      required
-                    />
-                  </Field>
-                </div>
-                {editorOverlap.totalMs > 0 && (
-                  <div
-                    className="overlap-notice"
-                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This status contains block paragraphs; output only permits phrasing content.
-                    role="status"
-                  >
-                    <p>
-                      {tr('与 ')}
-                      {editorOverlap.count} {tr(' 条已有记录重叠')}{' '}
-                      {duration(editorOverlap.totalMs)}。
-                      {editorTimeChanged
-                        ? tr('可以调整时间，或确认这是同时进行的活动。')
-                        : tr('仅编辑内容会保留原有重叠时段。')}
-                    </p>
-                    {editorTimeChanged && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={allowOverlap}
-                          onChange={(e) => setAllowOverlap(e.target.checked)}
-                        />
-                        {tr('允许重叠记录（累计时长会分别计入）')}
-                      </label>
-                    )}
-                  </div>
-                )}
-                <Field label={tr('分类')}>
-                  <div className="category-quick-picks">
-                    <button
-                      type="button"
-                      aria-pressed={entryForm.categoryId === 'none'}
-                      className={
-                        entryForm.categoryId === 'none' ? 'selected' : ''
-                      }
-                      onClick={() =>
-                        setEntryForm({ ...entryForm, categoryId: 'none' })
-                      }
-                    >
-                      {tr('未分类')}
-                    </button>
-                    {w.categories
-                      .filter(
-                        (c) => !c.archivedAt || c.id === entryForm.categoryId,
-                      )
-                      .map((c) => (
-                        <button
-                          type="button"
-                          key={c.id}
-                          style={
-                            { '--category-color': c.color } as CSSProperties
-                          }
-                          aria-pressed={entryForm.categoryId === c.id}
-                          className={
-                            entryForm.categoryId === c.id ? 'selected' : ''
-                          }
-                          onClick={() =>
-                            setEntryForm({ ...entryForm, categoryId: c.id })
-                          }
-                        >
-                          <CategoryIcon category={c} size={16} />
-                          {categoryPath(w, c.id)}
-                        </button>
-                      ))}
-                  </div>
-                </Field>
-                <button
-                  type="button"
-                  className="entry-details-toggle"
-                  aria-expanded={entryDetails}
-                  aria-controls="entry-extra-fields"
-                  onClick={() => setEntryDetails(!entryDetails)}
-                >
-                  {tr('标签与关联')}
-                  <ChevronDown size={16} />
-                </button>
-                <div
-                  id="entry-extra-fields"
-                  className="entry-extra-fields"
-                  hidden={isMobile && !entryDetails}
-                >
-                  <Field label={tr('关联任务（可选）')}>
-                    <Picker
-                      value={entryForm.taskId}
-                      onChange={(taskId) =>
-                        setEntryForm({
-                          ...entryForm,
-                          taskId,
-                          ...(!editing && taskId !== 'none'
-                            ? {
-                                projectId:
-                                  w.tasks.find((t) => t.id === taskId)
-                                    ?.projectId || 'none',
-                              }
-                            : {}),
-                        })
-                      }
-                      label={tr('记录关联任务')}
-                      icon={<CircleCheck size={16} />}
-                      options={[
-                        { value: 'none', label: tr('不关联任务') },
-                        ...w.tasks
-                          .filter(
-                            (t) => !t.deletedAt || t.id === entryForm.taskId,
-                          )
-                          .map((t) => ({
-                            value: t.id,
-                            label:
-                              t.title +
-                              (t.deletedAt
-                                ? tr('（已删除）')
-                                : t.completedAt
-                                  ? tr('（已完成）')
-                                  : ''),
-                          })),
-                      ]}
-                    />
-                  </Field>
-                  <Field label={tr('长期任务')}>
-                    <ProjectPicker
-                      workspace={w}
-                      value={entryForm.projectId}
-                      onChange={(projectId) =>
-                        setEntryForm({ ...entryForm, projectId })
-                      }
-                    />
-                  </Field>
-                  {!!w.habits?.length && (
-                    <Field label={tr('关联习惯')}>
-                      <Picker
-                        label={tr('关联习惯')}
-                        value={entryForm.habitId}
-                        onChange={(habitId) =>
-                          setEntryForm({ ...entryForm, habitId })
-                        }
-                        icon={<Target size={16} />}
-                        options={[
-                          { value: 'none', label: tr('不关联习惯') },
-                          ...w.habits
-                            .filter(
-                              (h) =>
-                                h.kind === 'duration' &&
-                                ((!h.deletedAt && !h.archivedAt) ||
-                                  h.id === entryForm.habitId),
-                            )
-                            .map((h) => ({
-                              value: h.id,
-                              label: h.name,
-                              icon: (
-                                <CategoryIcon
-                                  category={{
-                                    icon: h.icon,
-                                    color: h.color,
-                                    style: 'soft',
-                                  }}
-                                  size={16}
-                                />
-                              ),
-                            })),
-                        ]}
-                      />
-                    </Field>
-                  )}
-                  <Field label={tr('关联日程（可选）')}>
-                    <Picker
-                      value={entryForm.planId}
-                      label={tr('记录关联日程')}
-                      icon={<CalendarDays size={16} />}
-                      onChange={(planId) => {
-                        const plan = getPlan(w, planId);
-                        setEntryForm({
-                          ...entryForm,
-                          planId,
-                          ...(!editing && plan
-                            ? { projectId: plan.projectId || 'none' }
-                            : {}),
-                          ...(plan?.taskId && entryForm.taskId === 'none'
-                            ? { taskId: plan.taskId }
-                            : {}),
-                        });
-                      }}
-                      options={[
-                        { value: 'none', label: tr('不关联日程') },
-                        ...[
-                          ...w.plans,
-                          ...(selectedEntryPlan &&
-                          !w.plans.some((p) => p.id === selectedEntryPlan.id)
-                            ? [selectedEntryPlan]
-                            : []),
-                        ]
-                          .filter(
-                            (p) => !p.deletedAt || p.id === entryForm.planId,
-                          )
-                          .map((p) => ({
-                            value: p.id,
-                            label:
-                              p.title + (p.deletedAt ? tr('（已取消）') : ''),
-                          })),
-                      ]}
-                    />
-                  </Field>
-                  <Field label={tr('标签')}>
-                    <Input
-                      placeholder={tr('用逗号分隔，如：阅读, 研究')}
-                      value={entryForm.tags}
-                      onChange={(e) =>
-                        setEntryForm({ ...entryForm, tags: e.target.value })
-                      }
-                    />
-                    <small className="muted">
-                      {tr('可以填写多个标签，按项目、活动等维度筛选和分析。')}
-                    </small>
-                    {w.tags.length > 0 && (
-                      <div className="tag-suggestions">
-                        {w.tags.slice(0, 12).map((tag) => (
-                          <button
-                            type="button"
-                            key={tag.id}
-                            aria-pressed={tagNames(entryForm.tags).includes(
-                              tag.name,
-                            )}
-                            onClick={() => {
-                              const names = tagNames(entryForm.tags);
-                              setEntryForm({
-                                ...entryForm,
-                                tags: (names.includes(tag.name)
-                                  ? names.filter((name) => name !== tag.name)
-                                  : [...names, tag.name]
-                                ).join(', '),
-                              });
-                            }}
-                          >
-                            #{tag.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </Field>
-                </div>
-                {formError && (
-                  <p role="alert" className="form-error">
-                    {localizeMessage(formError)}
-                  </p>
-                )}
-                <div className="form-footer">
-                  <EditorCancel disabled={busy} />
-                  <Button type="submit" className="primary">
-                    <Check size={17} />
-                    {busy ? tr('正在保存…') : tr('保存记录')}
-                  </Button>
-                </div>
-              </fieldset>
-            </form>
-          </DialogContent>
-        </EditorDialog>
-        <Dialog
-          open={!!editing?.deletedAt}
-          onOpenChange={(open) => {
-            if (!open) setEditing(undefined);
-          }}
-        >
-          <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
-            <DialogTitle>{tr('回收站')}</DialogTitle>
-            <DialogDescription>
-              {tr('这条时间记录已删除，恢复后可继续编辑。')}
-              {!!editing?.extensions?.['timeflow.entryEdit'] && (
-                <span className="overlap-notice">
-                  {tr(
-                    '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”或历史备份。',
-                  )}
-                </span>
-              )}
-            </DialogDescription>
-            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {editing?.description || tr('未填写说明')}
-            </p>
-            <p className="muted">
-              {entryForm.start.replace('T', ' ')} —{' '}
-              {editing?.endedAt
-                ? entryForm.end.replace('T', ' ')
-                : tr('计时中')}{' '}
-              · {entryForm.displayZone}
-            </p>
-            <p className="muted">
-              {categoryPath(w, editing?.categoryId || null)} {entryForm.tags}
-            </p>
-            {formError && (
-              <p role="alert" className="form-error">
-                {formError}
-              </p>
-            )}
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void action(async () => {
-                  if (!editing) return;
-                  try {
-                    await change((ws) => {
-                      const current = ws.entries.find(
-                        (e) => e.id === editing.id,
-                      );
-                      if (canonical(current) !== canonical(editing))
-                        throw new Error(
-                          tr(
-                            '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
-                          ),
-                        );
-                      updateEntry(ws, editing.id, { deletedAt: null });
-                    }, tr('记录已恢复'));
-                    setEditing(undefined);
-                  } catch (e) {
-                    setFormError(localizeMessage(e));
-                  }
-                })
-              }
-            >
-              <RotateCcw size={16} />
-              {tr('恢复记录')}
-            </Button>
-          </DialogContent>
-        </Dialog>
+          isMobile={isMobile}
+          editor={entryEditor}
+        />
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer
             key={organizer.entries.map((e) => e.id).join(',') + organizer.kind}
@@ -4209,156 +3514,11 @@ export default function TimeFlowApp() {
             }}
           />
         )}
-        <EditorDialog
-          open={categoryOpen}
-          value={JSON.stringify(categoryForm)}
+        <CategoryEditorDialog
+          workspace={w}
           busy={busy}
-          onClose={() => setCategoryOpen(false)}
-        >
-          <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
-            <DialogTitle>{tr('分类外观')}</DialogTitle>
-            <DialogDescription>
-              {tr('颜色、图标和样式会同步用于选择器、时间轴及分析。')}
-            </DialogDescription>
-            {categoryForm && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveCategory();
-                }}
-              >
-                <fieldset disabled={busy} aria-busy={busy}>
-                  <div className="category-preview">
-                    <CategoryIcon category={categoryForm} size={26} />
-                    <strong>{categoryForm.name || tr('新分类')}</strong>
-                  </div>
-                  <Field label={tr('分类名称')}>
-                    <Input
-                      value={categoryForm.name}
-                      onChange={(e) =>
-                        setCategoryForm({
-                          ...categoryForm,
-                          name: e.target.value,
-                        })
-                      }
-                      required
-                    />
-                  </Field>
-                  <div className="form-grid">
-                    <ColorPicker
-                      value={categoryForm.color}
-                      onChange={(color) =>
-                        setCategoryForm({ ...categoryForm, color })
-                      }
-                    />
-                    <Field label={tr('图标')}>
-                      <Picker
-                        value={categoryForm.icon}
-                        onChange={(v) =>
-                          setCategoryForm({ ...categoryForm, icon: v })
-                        }
-                        options={ICONS.map((icon) => ({
-                          value: icon,
-                          label: iconNames[icon],
-                          icon: (
-                            <CategoryIcon
-                              category={{ ...categoryForm, icon }}
-                              size={17}
-                            />
-                          ),
-                        }))}
-                        label={tr('分类图标')}
-                      />
-                    </Field>
-                  </div>
-                  <div className="form-grid">
-                    <Field label={tr('样式')}>
-                      <Picker
-                        value={categoryForm.style}
-                        onChange={(v) =>
-                          setCategoryForm({
-                            ...categoryForm,
-                            style: v as Category['style'],
-                          })
-                        }
-                        options={[
-                          {
-                            value: 'soft',
-                            label: tr('柔和背景'),
-                            icon: (
-                              <CategoryIcon
-                                category={{ ...categoryForm, style: 'soft' }}
-                                size={17}
-                              />
-                            ),
-                          },
-                          {
-                            value: 'outline',
-                            label: tr('描边'),
-                            icon: (
-                              <CategoryIcon
-                                category={{ ...categoryForm, style: 'outline' }}
-                                size={17}
-                              />
-                            ),
-                          },
-                          {
-                            value: 'solid',
-                            label: tr('实心'),
-                            icon: (
-                              <CategoryIcon
-                                category={{ ...categoryForm, style: 'solid' }}
-                                size={17}
-                              />
-                            ),
-                          },
-                        ]}
-                        label={tr('分类样式')}
-                      />
-                    </Field>
-                    <Field label={tr('上级分类')}>
-                      <Picker
-                        value={categoryForm.parentId || 'none'}
-                        onChange={(v) =>
-                          setCategoryForm({
-                            ...categoryForm,
-                            parentId: v === 'none' ? null : v,
-                          })
-                        }
-                        options={[
-                          {
-                            value: 'none',
-                            label: tr('无上级分类'),
-                            icon: <Folder size={16} />,
-                          },
-                          ...w.categories
-                            .filter((c) => c.id !== categoryForm.id)
-                            .map((c) => ({
-                              value: c.id,
-                              label: c.name,
-                              icon: <CategoryIcon category={c} size={16} />,
-                            })),
-                        ]}
-                        label={tr('上级分类')}
-                      />
-                    </Field>
-                  </div>
-                  {formError && (
-                    <p role="alert" className="form-error">
-                      {localizeMessage(formError)}
-                    </p>
-                  )}
-                  <div className="form-footer">
-                    <EditorCancel disabled={busy} />
-                    <Button type="submit" className="primary">
-                      {busy ? tr('正在保存…') : tr('保存分类')}
-                    </Button>
-                  </div>
-                </fieldset>
-              </form>
-            )}
-          </DialogContent>
-        </EditorDialog>
+          editor={categoryEditor}
+        />
         <AlertDialog
           open={!!confirm}
           onOpenChange={(open) => {
