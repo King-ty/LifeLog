@@ -373,6 +373,36 @@ async function run() {
       );
     });
 
+    await step(
+      'success and error notices float inside the viewport when scrolled down',
+      async () => {
+        const inViewport = (selector, includes) => `(() => {
+        const n = [...document.querySelectorAll(${JSON.stringify(selector)})].find((el) => el.textContent.includes(${JSON.stringify(includes)}));
+        if (!n) return false;
+        const r = n.getBoundingClientRect();
+        return getComputedStyle(n).position === 'fixed' && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth && r.height > 0;
+      })()`;
+        await browser.evaluate(
+          `document.querySelector('input[maxlength="40"]')?.scrollIntoView({ block: 'center' })`,
+        );
+        await click('保存设备名称');
+        await waitFor(
+          inViewport('.notice', '设备名称已保存'),
+          'floating success notice in viewport',
+        );
+        await click('保存连接');
+        await waitFor(
+          inViewport('.notice.error', '请完整填写连接配置'),
+          'floating error notice in viewport',
+        );
+        await click('关闭提示');
+        await waitFor(
+          `!document.querySelector('.notice.error')`,
+          'error notice dismissed',
+        );
+      },
+    );
+
     assert.deepEqual(
       browser.exceptions,
       [],
