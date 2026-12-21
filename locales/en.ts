@@ -2239,4 +2239,12 @@ export const en = {
     'Sync finished. {{count}} synced entries overlap existing time. Review them in “All entries”.',
   '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。':
     'This site is on a shared github.io domain, where other sites on the same domain can read browser storage. Avoid remembering the token here, or use a custom domain.',
+  界面出现异常: 'Something went wrong',
+  '本机记录仍保存在此设备上，没有丢失。你可以重新加载应用，或先导出一份完整 JSON 备份。':
+    'Your local records are still safe on this device. Reload the app, or export a full JSON backup first.',
+  重新加载: 'Reload',
+  '导出完整 JSON 备份': 'Export full JSON backup',
+  '正在导出…': 'Exporting…',
+  已导出本机完整备份: 'Local backup exported',
+  错误详情: 'Error details',
 } satisfies Record<keyof typeof zhCN, string>;

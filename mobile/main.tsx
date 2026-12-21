@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import TimeFlowApp from '../components/timeflow-app';
 import { LanguageProvider } from '../components/i18n-provider';
+import { AppErrorBoundary } from '../components/app-error-boundary';
 import { createI18n } from '../lib/i18n';
 import { browserLanguage } from '../lib/i18n/locale';
 import { AppError } from '../lib/errors';
@@ -26,7 +27,9 @@ async function main() {
   });
   createRoot(document.getElementById('root')!).render(
     <LanguageProvider>
-      <TimeFlowApp />
+      <AppErrorBoundary>
+        <TimeFlowApp />
+      </AppErrorBoundary>
     </LanguageProvider>,
   );
 }
