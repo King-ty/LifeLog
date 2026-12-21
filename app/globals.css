@@ -4876,8 +4876,9 @@ textarea:focus-visible {
   height: auto;
 }
 
-/* Transient feedback does not move the page or disturb a restored position. */
-.notice-transient {
+/* Feedback notices float above the viewport so scrolling never hides them or
+ * shifts the page. Transient successes auto-dismiss; errors stay until closed. */
+.notice-floating {
   position: fixed;
   z-index: 60;
   right: 24px;
@@ -5020,14 +5021,14 @@ textarea:focus-visible {
   accent-color: #605ce6;
 }
 @media (max-width: 767px) {
-  .notice-transient {
+  .notice-floating {
     right: 16px;
     left: 16px;
     width: auto;
     max-width: none;
     bottom: calc(86px + env(safe-area-inset-bottom));
   }
-  .has-mobile-timer .notice-transient {
+  .has-mobile-timer .notice-floating {
     bottom: calc(164px + env(safe-area-inset-bottom));
   }
   .records-toolbar {

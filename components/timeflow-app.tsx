@@ -2403,7 +2403,7 @@ export default function TimeFlowApp() {
         {notice && (
           <div
             className={
-              'notice ' +
+              'notice notice-floating ' +
               (notice.error
                 ? 'error'
                 : notice.calendarDate
