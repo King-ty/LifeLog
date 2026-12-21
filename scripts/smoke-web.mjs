@@ -422,6 +422,22 @@ async function run() {
       );
     });
 
+    await step('mobile More page renders navigation entries', async () => {
+      await browser.send('Emulation.setDeviceMetricsOverride', {
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 2,
+        mobile: true,
+      });
+      await browser.send('Page.reload');
+      await waitFor(`!!button('更多')`, 'mobile bottom navigation');
+      await click('更多');
+      await waitFor(
+        `text().includes('计时与随手记，集中在一个入口') && text().includes('中英双语，可跟随系统') && text().includes('从记录时间开始，保存自己的生活')`,
+        'More workspace content',
+      );
+    });
+
     assert.deepEqual(
       browser.exceptions,
       [],

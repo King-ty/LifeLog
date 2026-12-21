@@ -26,7 +26,6 @@ import {
   useMemo,
   useCallback,
   type CSSProperties,
-  type ReactNode,
 } from 'react';
 import {
   Sidebar,
@@ -35,7 +34,6 @@ import {
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
-import { Input } from '@/components/ui/input';
 import { useGithubSync } from '@/hooks/use-github-sync';
 import { useDesktop } from '@/hooks/use-desktop';
 import { getPlatform } from '@/lib/platform';
@@ -55,14 +53,6 @@ import {
   AlertDialogFooter,
 } from '@/components/ui/alert-dialog';
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
-import {
   NotebookPen,
   CalendarDays,
   Clock3,
@@ -77,14 +67,11 @@ import {
   CircleCheck,
   ArrowUpRight,
   ChevronLeft,
-  ChevronRight,
   Trash2,
   Pencil,
   Scissors,
-  Download,
   RefreshCw,
   Search,
-  Tag as TagIcon,
   Sparkles,
   Target,
   Folder,
@@ -93,10 +80,6 @@ import {
   GitCompareArrows,
   X,
   ArrowRight,
-  ChevronDown,
-  Languages,
-  Bell,
-  Database,
 } from 'lucide-react';
 import {
   readState,
@@ -114,47 +97,35 @@ import {
   validateWorkspace,
   report,
   dateKey,
-  timeLabel,
   localInput,
   rangeBounds,
-  shiftDate,
   systemZone,
-  categoryIncludes,
-  csv,
   type Workspace,
   type Entry,
 } from '@/lib/core';
-import { CategoryIcon, Picker } from '@/components/timeflow-controls';
-import { TimeDistribution } from '@/components/time-distribution';
+import { CategoryIcon } from '@/components/timeflow-controls';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
 import { LiveDuration } from '@/components/live-duration';
-import { TodayAgenda } from '@/components/today-agenda';
 import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
-import { ProjectPicker } from '@/components/project-picker';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
 import { completeReminderTask } from '@/lib/reminder-actions';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
-import {
-  unrecordedIntervals,
-  wholeMinuteInterval,
-  type TimeInterval,
-} from '@/lib/entry-intervals';
+import { wholeMinuteInterval, type TimeInterval } from '@/lib/entry-intervals';
 import { floorMinute } from '@/lib/entry-time';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
-import { StatCards } from '@/components/stat-cards';
 import { useEntryEditor } from '@/hooks/use-entry-editor';
 import { EntryEditorDialog } from '@/components/entry-editor-dialog';
 import { useCategoryEditor } from '@/hooks/use-category-editor';
 import { CategoryEditorDialog } from '@/components/category-editor-dialog';
 import { useRunningTimer } from '@/hooks/use-running-timer';
+import { useRecordsView } from '@/hooks/use-records-view';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
-import { entryDeviceName } from '@/lib/device-settings';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -199,6 +170,33 @@ const TasksWorkspace = deferredPanel<
 >(() =>
   import('@/components/tasks-workspace').then((module) => ({
     default: module.TasksWorkspace,
+  })),
+);
+const MoreWorkspace = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/more-workspace').MoreWorkspace
+  >
+>(() =>
+  import('@/components/more-workspace').then((module) => ({
+    default: module.MoreWorkspace,
+  })),
+);
+const RecordsWorkspace = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/records-workspace').RecordsWorkspace
+  >
+>(() =>
+  import('@/components/records-workspace').then((module) => ({
+    default: module.RecordsWorkspace,
+  })),
+);
+const TodayWorkspace = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/today-workspace').TodayWorkspace
+  >
+>(() =>
+  import('@/components/today-workspace').then((module) => ({
+    default: module.TodayWorkspace,
   })),
 );
 const SettingsWorkspace = deferredPanel<
@@ -312,6 +310,8 @@ const pagePanels = {
   notes: DailyNotes,
   projects: ProjectsWorkspace,
   categories: CategoriesWorkspace,
+  more: MoreWorkspace,
+  today: TodayWorkspace,
   settings: SettingsWorkspace,
   habits: HabitsWorkspace,
   analytics: AnalyticsWorkspace,
@@ -332,24 +332,6 @@ async function download(
   type = 'application/json',
 ) {
   return getPlatform().exportFile(name, contents, type);
-}
-function Empty({
-  title,
-  text,
-  action,
-}: {
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="empty-state">
-      <Clock3 size={31} />
-      <strong>{title}</strong>
-      <p>{text}</p>
-      {action}
-    </div>
-  );
 }
 export default function TimeFlowApp() {
   const {
@@ -509,47 +491,19 @@ export default function TimeFlowApp() {
     return () => clearTimeout(timer);
   }, [notice]);
   const [selectedDate, setSelectedDate] = useState('');
-  const [recordCategory, setRecordCategory] = useState('all');
-  const [recordTag, setRecordTag] = useState('all');
-  const [selectingRecords, setSelectingRecords] = useState(false);
   const [recordsReturn, setRecordsReturn] = useState({
     page: 'today',
     scope: navigationScope,
   });
   const recordsParent =
     recordsReturn.scope === navigationScope ? recordsReturn.page : 'today';
-  const [search, setSearch] = useState(''),
-    [recordMode, setRecordMode] = useState('active');
-  const [recordRange, setRecordRange] = useState<{
-    from: string;
-    to: string;
-  } | null>(null);
-  const [entrySelection, setEntrySelection] = useState<string[]>([]);
   const [organizer, setOrganizer] = useState<OrganizerRequest | null>(null);
   const [organizerScope, setOrganizerScope] = useState(navigationScope);
   if (organizerScope !== navigationScope) {
     setOrganizerScope(navigationScope);
     setOrganizer(null);
   }
-  const selectionScope = JSON.stringify([
-    search,
-    recordCategory,
-    recordTag,
-    recordMode,
-    recordRange,
-    page,
-    navigationScope,
-  ]);
-  const [previousSelectionScope, setPreviousSelectionScope] =
-    useState(selectionScope);
-  if (previousSelectionScope !== selectionScope) {
-    setPreviousSelectionScope(selectionScope);
-    setEntrySelection([]);
-    setSelectingRecords(false);
-  }
-  const [showAllGaps, setShowAllGaps] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const dragStart = useRef<number | null>(null);
   function notify(text: string, error = false) {
     setNotice({ text, error });
   }
@@ -631,6 +585,13 @@ export default function TimeFlowApp() {
       : sysZone;
   const today = dateKey(now, zone);
   if (w && !selectedDate) setSelectedDate(today);
+  const recordsView = useRecordsView({
+    workspace: w,
+    conflicts: state?.conflicts,
+    zone,
+    page,
+    navigationScope,
+  });
   const analyticsState = useAnalytics({
     workspace: w,
     conflicts: state?.conflicts,
@@ -690,21 +651,9 @@ export default function TimeFlowApp() {
   });
   const {
     active,
-    remoteRunning,
-    remoteEntryName,
     description,
-    setDescription,
-    categoryId,
-    setCategoryId,
-    projectId,
-    setProjectId,
-    tagsInput,
-    setTagsInput,
-    timerDetails,
-    setTimerDetails,
     draftId,
     shortStop,
-    saveRunning,
     flushRunningDraft,
     requestStart,
     confirmRemoteStart,
@@ -966,17 +915,6 @@ export default function TimeFlowApp() {
     (error) => notify(localizeMessage(error), true),
     busy,
   );
-  const todayReport = useMemo(
-    () =>
-      w
-        ? report(w, selectedDate || today, selectedDate || today, zone, {
-            excludedIds: state?.conflicts
-              .filter((c) => c.collection === 'entries')
-              .map((c) => c.entityId),
-          })
-        : null,
-    [w, selectedDate, today, zone, state?.conflicts],
-  );
   const categoryOptions = [
     { value: 'none', label: tr('未分类'), icon: <Folder size={16} /> },
     ...(w?.categories.filter((c) => !c.archivedAt) || []).map((c) => ({
@@ -1001,33 +939,9 @@ export default function TimeFlowApp() {
   ) {
     if (isMobile) void preloadPage('records');
     if (page !== 'records') setRecordsReturn({ page, scope: navigationScope });
-    setRecordCategory(category);
-    setRecordTag(tag);
-    setSearch('');
-    setRecordMode('active');
-    setRecordRange(range);
+    recordsView.applyFilter(category, tag, range);
     setPage('records');
   }
-  const dayBounds = useMemo(
-    () => rangeBounds(selectedDate || today, selectedDate || today, zone),
-    [selectedDate, today, zone],
-  );
-  const gaps = useMemo(
-    () =>
-      w && page === 'today'
-        ? unrecordedIntervals(w.entries, dayBounds.start, dayBounds.end, now)
-            .map(wholeMinuteInterval)
-            .filter((i): i is TimeInterval => !!i)
-        : [],
-    [w, page, dayBounds, now],
-  );
-  const hourSlots = Array.from(
-    { length: Math.ceil((dayBounds.end - dayBounds.start) / 3600000) },
-    (_, i) => ({
-      start: dayBounds.start + i * 3600000,
-      end: Math.min(dayBounds.end, dayBounds.start + (i + 1) * 3600000),
-    }),
-  );
   function openInterval(interval: TimeInterval) {
     const clipped = wholeMinuteInterval({
       ...interval,
@@ -1044,80 +958,11 @@ export default function TimeFlowApp() {
       clipped,
     );
   }
-  const recordBounds = useMemo(
-    () =>
-      recordRange ? rangeBounds(recordRange.from, recordRange.to, zone) : null,
-    [recordRange, zone],
-  );
-  const dayEntries = useMemo(
-    () =>
-      w?.entries
-        .filter(
-          (e) =>
-            !e.deletedAt &&
-            Date.parse(e.startedAt) < dayBounds.end &&
-            (e.endedAt ? Date.parse(e.endedAt) : now) > dayBounds.start,
-        )
-        .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)) ||
-      [],
-    [w?.entries, dayBounds, now],
-  );
-  const records = useMemo(
-    () =>
-      page === 'records'
-        ? w?.entries
-            .filter(
-              (e) =>
-                (recordMode === 'trash' ? !!e.deletedAt : !e.deletedAt) &&
-                (recordMode !== 'incomplete' || !e.description.trim()) &&
-                (!search ||
-                  e.description.toLowerCase().includes(search.toLowerCase())) &&
-                (recordCategory === 'all' ||
-                  categoryIncludes(w, recordCategory, e.categoryId)) &&
-                (recordTag === 'all' || e.tagIds.includes(recordTag)) &&
-                (!recordBounds ||
-                  (e.endedAt &&
-                    Date.parse(e.startedAt) < recordBounds.end &&
-                    Date.parse(e.endedAt) > recordBounds.start &&
-                    !state?.conflicts.some(
-                      (c) => c.collection === 'entries' && c.entityId === e.id,
-                    ))),
-            )
-            .sort(
-              (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt),
-            ) || []
-        : [],
-    [
-      w,
-      page,
-      recordMode,
-      search,
-      recordCategory,
-      recordTag,
-      recordBounds,
-      state?.conflicts,
-    ],
-  );
-  const recordFilterKey = JSON.stringify([
-    w?.manifest.workspaceId,
-    recordMode,
-    search,
-    recordCategory,
-    recordTag,
-    recordBounds,
-    zone,
-  ]);
   usePageScroll(
     page,
     navigationScope,
-    page === 'records' ? recordFilterKey : '',
+    page === 'records' ? recordsView.recordFilterKey : '',
   );
-  const [shownRecords, setShownRecords] = useState({
-    key: recordFilterKey,
-    limit: 100,
-  });
-  const recordLimit =
-    shownRecords.key === recordFilterKey ? shownRecords.limit : 100;
   const demoLoading = useRef(false);
   async function toggleDemo() {
     if (demoLoading.current) return;
@@ -1319,13 +1164,6 @@ export default function TimeFlowApp() {
       </main>
     );
   const cat = (id: string | null) => w.categories.find((c) => c.id === id);
-  const distribution = (r: ReturnType<typeof report>) => (
-    <TimeDistribution
-      report={r}
-      onSelect={(id) => openRecords(id, 'all', { from: r.from, to: r.to })}
-      onAll={() => openRecords('all', 'all', { from: r.from, to: r.to })}
-    />
-  );
   const entryActions = (e: Entry): EntryAction[] =>
     e.deletedAt
       ? [
@@ -1863,102 +1701,16 @@ export default function TimeFlowApp() {
           />
         )}
         {page === 'more' && (
-          <div className="more-workspace">
-            <section className="more-panel" aria-label={tr('快捷记录')}>
-              <button
-                className="more-row"
-                onClick={() => void action(() => showQuick(false))}
-              >
-                <ArrowUpRight size={21} />
-                <span>
-                  <strong>{tr('快捷记录')}</strong>
-                  <small>{tr('计时与随手记，集中在一个入口')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            </section>
-            <section className="more-panel" aria-label={tr('管理')}>
-              <button
-                className="more-row"
-                onClick={() => setPage('categories')}
-              >
-                <Shapes size={21} />
-                <span>
-                  <strong>{tr('分类与标签')}</strong>
-                  <small>{tr('颜色、图标与常用分类')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-              <button className="more-row" onClick={() => setPage('settings')}>
-                <Database size={21} />
-                <span>
-                  <strong>{tr('同步与数据')}</strong>
-                  <small>{tr('仓库连接、导出与备份恢复')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-              <button className="more-row" onClick={() => openConflicts()}>
-                <GitCompareArrows size={21} />
-                <span>
-                  <strong>{tr('冲突列表')}</strong>
-                  <small>{tr('保留不同版本，随时比较和处理')}</small>
-                </span>
-                {conflictItems.length > 0 && (
-                  <b
-                    className="conflict-count"
-                    aria-label={tr('待处理 {{count}} 项', {
-                      count: conflictItems.length,
-                    })}
-                  >
-                    {conflictItems.length}
-                  </b>
-                )}
-                <ChevronRight size={18} />
-              </button>
-            </section>
-            <section className="more-panel" aria-label={tr('偏好设置')}>
-              <button
-                className="more-row"
-                onClick={() => setLanguageOpen(true)}
-              >
-                <Languages size={21} />
-                <span>
-                  <strong>{tr('界面语言')}</strong>
-                  <small>{tr('中英双语，可跟随系统')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-              <button
-                className="more-row"
-                onClick={() => setReminderRequest((n) => n + 1)}
-              >
-                <Bell size={21} />
-                <span>
-                  <strong>{tr('提醒中心')}</strong>
-                  <small>{tr('通知权限与提醒记录')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            </section>
-            <section className="more-panel">
-              <button className="more-row" onClick={() => void toggleDemo()}>
-                <Sparkles size={21} />
-                <span>
-                  <strong>
-                    {demo ? tr('返回我的数据') : tr('体验示例数据')}
-                  </strong>
-                  <small>{tr('示例与真实记录独立保存')}</small>
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            </section>
-            <div className="more-about">
-              <BrandMark size={38} />
-              <strong>LifeLog</strong>
-              <span>{appVersion}</span>
-              <p>{tr('本地优先 · 自由流动')}</p>
-            </div>
-          </div>
+          <MoreWorkspace
+            demo={demo}
+            conflictCount={conflictItems.length}
+            navigate={setPage}
+            openQuick={() => void action(() => showQuick(false))}
+            openConflicts={() => openConflicts()}
+            openLanguage={() => setLanguageOpen(true)}
+            openReminders={() => setReminderRequest((n) => n + 1)}
+            toggleDemo={() => void toggleDemo()}
+          />
         )}
         {page === 'habits' && (
           <HabitsWorkspace
@@ -2155,878 +1907,59 @@ export default function TimeFlowApp() {
           />
         )}
         {page === 'today' && (
-          <div className="dashboard home-dashboard">
-            <aside className="side-stack today-analysis">
-              <section className="panel">
-                <div className="panel-title">
-                  <h2>{tr('每日时间分布')}</h2>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={tr('管理分类')}
-                    onClick={() => setPage('categories')}
-                  >
-                    <ArrowUpRight size={18} />
-                  </Button>
-                </div>
-                <div className="date-nav">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={tr('前一天')}
-                    onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}
-                  >
-                    <ChevronLeft size={16} />
-                  </Button>
-                  <Input
-                    type="date"
-                    aria-label={tr('统计日期')}
-                    max={today}
-                    value={selectedDate}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedDate(e.target.value);
-                    }}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={tr('后一天')}
-                    disabled={selectedDate >= today}
-                    onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}
-                  >
-                    <ChevronRight size={16} />
-                  </Button>
-                  {selectedDate !== today && (
-                    <Button
-                      className="home-return-today"
-                      variant="ghost"
-                      onClick={() => setSelectedDate(today)}
-                    >
-                      {tr('今天')}
-                    </Button>
-                  )}
-                </div>
-                <p className="home-chart-caption">{tr('仅统计已结束的记录')}</p>
-                {todayReport && distribution(todayReport)}
-              </section>
-              <div className="small-note">
-                <Globe2 size={17} />
-                <p>
-                  {tr('时间随你转换')}
-                  <br />
-                  <span>{tr('当前按 {{zone}} 显示', { zone })}</span>
-                </p>
-              </div>
-            </aside>
-            <div>
-              <section className={'timer-card ' + (active ? 'is-running' : '')}>
-                <div className="timer-label">
-                  <span
-                    className={
-                      'size-2 rounded-full ' +
-                      (active
-                        ? 'bg-emerald-500 animate-pulse'
-                        : 'bg-indigo-400')
-                    }
-                  />
-                  {active
-                    ? tr('正在记录 · ') +
-                      timeLabel(active.startedAt, zone) +
-                      tr(' 开始')
-                    : tr('准备开始一段新的投入')}
-                  <span className="timer-shortcut">
-                    {active ? tr('已自动保存') : tr('随时记录')}
-                  </span>
-                </div>
-                <div className="timer-digits timer-clock">
-                  {active ? (
-                    <LiveDuration starts={[active.startedAt]} seconds />
-                  ) : (
-                    duration(0, true)
-                  )}
-                </div>
-                <input
-                  className="timer-input"
-                  aria-label={tr('正在做什么')}
-                  placeholder={tr('正在做什么？也可以稍后填写')}
-                  value={description}
-                  onChange={(e) => {
-                    setDescription(e.target.value);
-                    saveRunning(e.target.value, categoryId, tagsInput);
-                  }}
-                />
-                {(active?.taskId || active?.planId) && (
-                  <p className="task-timer-link">{taskLink(active)}</p>
-                )}
-                <div className="timer-meta">
-                  <Picker
-                    value={categoryId}
-                    onChange={(v) => {
-                      setCategoryId(v);
-                      saveRunning(description, v, tagsInput);
-                    }}
-                    options={categoryOptions}
-                    label={tr('计时分类')}
-                    icon={<Folder size={16} />}
-                  />
-                  <button
-                    className="timer-details-toggle"
-                    aria-expanded={timerDetails}
-                    aria-controls="timer-details"
-                    onClick={() => setTimerDetails(!timerDetails)}
-                  >
-                    {tr('标签与关联')}
-                    <ChevronDown size={15} />
-                  </button>
-                </div>
-                <div
-                  id="timer-details"
-                  className="timer-details"
-                  hidden={isMobile && !timerDetails}
-                >
-                  <ProjectPicker
-                    workspace={w}
-                    value={projectId}
-                    onChange={(v) => {
-                      setProjectId(v);
-                      saveRunning(description, categoryId, tagsInput, v);
-                    }}
-                  />
-                  <div className="tag-input">
-                    <TagIcon size={15} />
-                    <input
-                      aria-label={tr('计时标签')}
-                      placeholder={tr('添加标签，用逗号分隔')}
-                      value={tagsInput}
-                      onChange={(e) => {
-                        setTagsInput(e.target.value);
-                        saveRunning(description, categoryId, e.target.value);
-                      }}
-                    />
-                  </div>
-                </div>
-                {remoteRunning.length > 0 && (
-                  <output className="remote-running">
-                    {remoteRunning.map((entry) => (
-                      <div className="remote-running-row" key={entry.id}>
-                        <span className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse" />
-                        <div className="remote-running-text">
-                          <strong>
-                            {(entryDeviceName(entry)
-                              ? tr('{{device}} 正在计时', {
-                                  device: entryDeviceName(entry),
-                                })
-                              : tr('另一台设备正在计时')) +
-                              ' · ' +
-                              remoteEntryName(entry)}
-                          </strong>
-                          <small>
-                            {timeLabel(entry.startedAt, zone) +
-                              tr(' 开始') +
-                              ' · '}
-                            <LiveDuration starts={[entry.startedAt]} />
-                          </small>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => void action(() => stop(entry))}
-                        >
-                          {tr('结束')}
-                        </Button>
-                      </div>
-                    ))}
-                  </output>
-                )}
-                <div className="timer-bottom">
-                  <div className="timer-actions">
-                    <Button
-                      className="timer-calendar"
-                      variant="outline"
-                      onClick={() => openCalendar()}
-                    >
-                      <CalendarDays size={17} />
-                      {tr('日历安排')}
-                    </Button>
-                    <Button variant="outline" onClick={() => openEntry()}>
-                      <Plus size={17} />
-                      {tr('补记')}
-                    </Button>
-                    <Button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(active ? finishCurrent : requestStart)
-                      }
-                    >
-                      {active ? (
-                        <Square size={17} fill="currentColor" />
-                      ) : (
-                        <Play size={17} fill="currentColor" />
-                      )}
-                      {active ? tr('结束计时') : tr('开始计时')}
-                    </Button>
-                  </div>
-                </div>
-              </section>
-              <TodayAgenda
-                compact={isMobile}
-                state={state}
-                zone={zone}
-                now={now}
-                change={change}
-                openPlan={(id) => openCalendar(undefined, id)}
-                startPlan={startCalendarPlan}
-                pending={pendingReminders}
-                reminders={() => setReminderRequest((n) => n + 1)}
-              />
-              {!!w.habits?.some((h) => !h.archivedAt && !h.deletedAt) && (
-                <HabitsWorkspace
-                  compact
-                  state={state}
-                  zone={zone}
-                  now={now}
-                  change={change}
-                  stop={stop}
-                  openEntry={openEntry}
-                  showConflicts={openConflicts}
-                  openHabits={() => navigatePage('habits')}
-                  schedule={setSchedulingHabit}
-                  guardStart={confirmRemoteStart}
-                />
-              )}
-              {!isMobile && (
-                <TasksWorkspace
-                  scheduleTask={setSchedulingTask}
-                  compact
-                  state={state}
-                  zone={zone}
-                  now={now}
-                  change={change}
-                  startTask={startTask}
-                  stopTask={stop}
-                  openEntry={openEntry}
-                  addRecord={(id) =>
-                    openEntry(undefined, undefined, undefined, undefined, id)
-                  }
-                  openTasks={() => openTask()}
-                />
-              )}
-              {!isMobile && todayReport && (
-                <StatCards
-                  report={todayReport}
-                  labels={[
-                    selectedDate === today
-                      ? tr('今日已记录')
-                      : tr('当日已记录'),
-                    tr('记录片段'),
-                    tr('时间覆盖'),
-                  ]}
-                />
-              )}
-              <Button
-                variant="outline"
-                className="daily-review-entry-link"
-                onClick={() => setPage('day-review')}
-              >
-                <NotebookPen size={17} />
-                {tr('回顾这一天')}
-              </Button>
-              <section className="panel timeline-panel">
-                <div className="panel-title">
-                  <div className="flex items-center gap-3">
-                    <h2>{tr('时间轴')}</h2>
-                    <span className="subtle-count">
-                      {isMobile && todayReport
-                        ? duration(todayReport.totalMs)
-                        : tr('记录数量', { count: dayEntries.length })}
-                    </span>
-                  </div>
-                  <Button variant="outline" onClick={() => openEntry()}>
-                    <Plus size={16} />
-                    {tr('补记一段')}
-                  </Button>
-                  <Button
-                    className="mobile-history-link"
-                    variant="ghost"
-                    onClick={() => openRecords()}
-                  >
-                    {tr('所有记录')}
-                    <ChevronRight size={16} />
-                  </Button>
-                </div>
-
-                <div
-                  className="day-strip"
-                  aria-label={tr('选择时间区间进行补记')}
-                  onPointerCancel={() => {
-                    dragStart.current = null;
-                  }}
-                >
-                  {hourSlots.map((slot, index) => {
-                    const covered = dayEntries.find(
-                      (e) =>
-                        Date.parse(e.startedAt) < slot.end &&
-                        (e.endedAt ? Date.parse(e.endedAt) : now) > slot.start,
-                    );
-                    const future = slot.start >= now;
-                    const label = timeLabel(slot.start, zone);
-                    return (
-                      <button
-                        key={slot.start}
-                        disabled={future}
-                        title={
-                          label +
-                          (future
-                            ? tr('，尚未发生')
-                            : covered
-                              ? tr('，已有记录，重叠需确认')
-                              : tr('，可补记'))
-                        }
-                        onPointerDown={() => {
-                          dragStart.current = index;
-                        }}
-                        onPointerUp={() => {
-                          if (dragStart.current === null) return;
-                          const first =
-                              hourSlots[Math.min(dragStart.current, index)],
-                            last =
-                              hourSlots[Math.max(dragStart.current, index)];
-                          dragStart.current = null;
-                          openInterval({ start: first.start, end: last.end });
-                        }}
-                        onClick={(event) => {
-                          if (event.detail === 0) openInterval(slot);
-                        }}
-                      >
-                        <span>{index % 3 === 0 ? label.slice(0, 2) : ''}</span>
-                        <i
-                          style={{
-                            background: covered
-                              ? cat(covered.categoryId)?.color || '#9aa4b7'
-                              : undefined,
-                          }}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="microcopy">
-                  {tr(
-                    '彩色为已有记录，浅色为空白。可点击或拖选时段；重叠记录保存前需确认。',
-                  )}
-                </p>
-                <div className="gap-section">
-                  <div className="panel-title">
-                    <strong>{tr('未记录时段')}</strong>
-                    <span className="muted">{tr('仅显示已过去的时间')}</span>
-                  </div>
-                  {gaps.length ? (
-                    <div className="gap-list">
-                      {(showAllGaps
-                        ? gaps
-                        : gaps.slice(isMobile ? -1 : -4)
-                      ).map((gap) => (
-                        <button
-                          key={gap.start}
-                          onClick={() => openInterval(gap)}
-                        >
-                          <Plus size={14} />
-                          <span>
-                            {timeLabel(gap.start, zone)} —{' '}
-                            {gap.end === dayBounds.end
-                              ? '24:00'
-                              : timeLabel(gap.end, zone)}
-                          </span>
-                          <small>{duration(gap.end - gap.start)}</small>
-                        </button>
-                      ))}
-                      {gaps.length > (isMobile ? 1 : 4) && (
-                        <Button
-                          variant="link"
-                          onClick={() => setShowAllGaps(!showAllGaps)}
-                        >
-                          {showAllGaps
-                            ? tr('收起')
-                            : tr('查看全部 ') + gaps.length + tr(' 个时段')}
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="muted">
-                      {tr('这一天没有可补记的整分钟空白时段。')}
-                    </p>
-                  )}
-                </div>
-                {dayEntries.length ? (
-                  <div className="timeline">
-                    {dayEntries.map((e) => (
-                      <article className="timeline-row" key={e.id}>
-                        <div className="timeline-time">
-                          {timeLabel(e.startedAt, zone)}
-                          <span>
-                            {e.endedAt
-                              ? timeLabel(e.endedAt, zone)
-                              : tr('进行中')}
-                          </span>
-                        </div>
-                        <div
-                          className="timeline-point"
-                          style={{
-                            background: cat(e.categoryId)?.color || '#9aa4b7',
-                          }}
-                        />
-                        <div className="timeline-detail">
-                          <button
-                            className="entry-title timeline-open-entry"
-                            onClick={() => openEntry(e)}
-                            aria-label={
-                              tr('编辑记录') +
-                              ': ' +
-                              (e.description || tr('待补充内容'))
-                            }
-                          >
-                            {e.description || (
-                              <span className="incomplete">
-                                {tr('待补充内容')}
-                              </span>
-                            )}
-                          </button>
-                          <div className="entry-meta">
-                            <button
-                              className="category-badge"
-                              onClick={() =>
-                                openRecords(e.categoryId || 'none')
-                              }
-                              style={{ color: cat(e.categoryId)?.color }}
-                            >
-                              {categoryPath(w, e.categoryId)}
-                            </button>
-                            {taskLink(e)}
-                            {e.tagIds.map((id) => (
-                              <button
-                                className="tag-chip"
-                                key={id}
-                                onClick={() => openRecords('all', id)}
-                              >
-                                #{w.tags.find((t) => t.id === id)?.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="entry-duration">
-                          {duration(
-                            (e.endedAt ? Date.parse(e.endedAt) : now) -
-                              Date.parse(e.startedAt),
-                          )}
-                          {!e.endedAt && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => void action(() => stop(e))}
-                            >
-                              {tr('结束')}
-                            </Button>
-                          )}
-                        </div>
-                        {rowActions(e)}
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <Empty
-                    title={tr('从第一段记录开始')}
-                    text={tr('点击开始，或补记已经完成的事情。')}
-                    action={
-                      !demo && (
-                        <Button
-                          variant="link"
-                          onClick={() => void toggleDemo()}
-                        >
-                          {tr('先看看示例 ')}
-                          <ArrowUpRight size={14} />
-                        </Button>
-                      )
-                    }
-                  />
-                )}
-              </section>
-            </div>
-          </div>
+          <TodayWorkspace
+            state={state}
+            demo={demo}
+            isMobile={isMobile}
+            busy={busy}
+            zone={zone}
+            now={now}
+            today={today}
+            selectedDate={selectedDate || today}
+            setSelectedDate={setSelectedDate}
+            timer={timer}
+            finishCurrent={finishCurrent}
+            pendingReminders={pendingReminders}
+            categoryOptions={categoryOptions}
+            change={change}
+            action={action}
+            setPage={setPage}
+            navigatePage={navigatePage}
+            openCalendar={openCalendar}
+            openConflicts={openConflicts}
+            openEntry={openEntry}
+            openInterval={openInterval}
+            openRecords={openRecords}
+            openTask={openTask}
+            toggleDemo={toggleDemo}
+            setReminderRequest={setReminderRequest}
+            setSchedulingHabit={setSchedulingHabit}
+            setSchedulingTask={setSchedulingTask}
+            cat={cat}
+            taskLink={taskLink}
+            rowActions={rowActions}
+          />
         )}
         {page === 'records' && (
-          <>
-            <div className="entry-organizer-toolbar">
-              {isMobile && recordMode !== 'trash' && !selectingRecords && (
-                <Button
-                  variant="outline"
-                  onClick={() => setSelectingRecords(true)}
-                >
-                  <List size={16} />
-                  {tr('选择记录')}
-                </Button>
-              )}
-              {recordMode !== 'trash' && (!isMobile || selectingRecords) && (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      setEntrySelection(
-                        records
-                          .slice(0, recordLimit)
-                          .filter((e) => e.endedAt && !e.deletedAt)
-                          .slice(0, 100)
-                          .map((e) => e.id),
-                      )
-                    }
-                  >
-                    {tr('选择当前显示记录（最多 100 条）')}
-                  </Button>
-                  <span>
-                    {tr('已选 {{count}} 条', { count: entrySelection.length })}
-                  </span>
-                  <Button
-                    variant="outline"
-                    disabled={!entrySelection.length}
-                    onClick={() =>
-                      setOrganizer({
-                        kind: 'bulk',
-                        entries: clone(
-                          w.entries.filter((e) =>
-                            entrySelection.includes(e.id),
-                          ),
-                        ),
-                        workspaceId: w.manifest.workspaceId,
-                      })
-                    }
-                  >
-                    {tr('批量整理')}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={entrySelection.length < 2}
-                    onClick={() =>
-                      setOrganizer({
-                        kind: 'merge',
-                        entries: clone(
-                          w.entries.filter((e) =>
-                            entrySelection.includes(e.id),
-                          ),
-                        ),
-                        workspaceId: w.manifest.workspaceId,
-                      })
-                    }
-                  >
-                    {tr('合并记录')}
-                  </Button>
-                  {(entrySelection.length > 0 ||
-                    (isMobile && selectingRecords)) && (
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        setEntrySelection([]);
-                        setSelectingRecords(false);
-                      }}
-                    >
-                      {tr('取消选择')}
-                    </Button>
-                  )}
-                </>
-              )}
-              {state.entryUndo?.workspaceId === w.manifest.workspaceId && (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    void action(async () => {
-                      const { undoEntryEdit } =
-                        await import('@/lib/entry-organizer');
-                      await change(
-                        (ws, s) => {
-                          undoEntryEdit(ws, s);
-                        },
-                        tr('已撤销上次整理'),
-                        true,
-                      );
-                    })
-                  }
-                >
-                  <RotateCcw size={15} />
-                  {tr('撤销上次整理')}
-                </Button>
-              )}
-            </div>
-            <div className="section-toolbar records-toolbar">
-              <div className="searchbox">
-                <Search size={17} />
-                <Input
-                  aria-label={tr('搜索记录')}
-                  placeholder={tr('搜索记录内容…')}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              <Picker
-                label={tr('筛选分类')}
-                value={recordCategory}
-                onChange={setRecordCategory}
-                options={[
-                  {
-                    value: 'all',
-                    label: tr('所有分类'),
-                    icon: <Shapes size={16} />,
-                  },
-                  ...categoryFilterOptions.filter((x) => x.value !== 'all'),
-                ]}
-              />
-              <Picker
-                label={tr('筛选标签')}
-                icon={<TagIcon size={16} />}
-                value={recordTag}
-                onChange={setRecordTag}
-                options={[
-                  { value: 'all', label: tr('所有标签') },
-                  ...w.tags.map((t) => ({ value: t.id, label: '#' + t.name })),
-                ]}
-              />
-              <Picker
-                label={tr('记录状态')}
-                icon={<List size={16} />}
-                value={recordMode}
-                onChange={(value) => {
-                  setRecordMode(value);
-                  setRecordRange(null);
-                }}
-                options={[
-                  { value: 'active', label: tr('全部记录') },
-                  { value: 'incomplete', label: tr('待补充') },
-                  { value: 'trash', label: tr('回收站') },
-                ]}
-              />
-              <Button className="primary" onClick={() => openEntry()}>
-                <Plus size={16} />
-                {tr('补记')}
-              </Button>
-            </div>
-            {(recordRange ||
-              recordCategory !== 'all' ||
-              recordTag !== 'all' ||
-              search ||
-              recordMode !== 'active') && (
-              <div className="filter-summary">
-                <span>
-                  {recordRange
-                    ? recordRange.from +
-                      tr(' 至 ') +
-                      recordRange.to +
-                      tr(' · 已结束记录')
-                    : tr('全部日期')}
-                  {recordCategory !== 'all'
-                    ? ' · ' +
-                      categoryPath(
-                        w,
-                        recordCategory === 'none' ? null : recordCategory,
-                      )
-                    : ''}
-                  {recordTag !== 'all'
-                    ? ' · #' + w.tags.find((t) => t.id === recordTag)?.name
-                    : ''}
-                </span>
-                <Button variant="link" onClick={() => openRecords()}>
-                  {tr('清除筛选')}
-                </Button>
-              </div>
-            )}
-            <section className="panel records-panel">
-              <div className="panel-title">
-                <h2>
-                  {recordMode === 'trash' ? tr('回收站') : tr('记录明细')}{' '}
-                  <span className="subtle-count">{records.length}</span>
-                </h2>
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    exportFile(
-                      'lifelog-filtered.csv',
-                      csv(w, records, zone),
-                      'text/csv;charset=utf-8',
-                    )
-                  }
-                >
-                  <Download size={15} />
-                  {recordRange ? tr('导出完整记录 CSV') : tr('导出筛选结果')}
-                </Button>
-              </div>
-              {recordRange && (
-                <p className="microcopy">
-                  {tr(
-                    '列表显示所选范围内时长；导出保留每条记录的完整起止时间和时长。',
-                  )}
-                </p>
-              )}
-              {records.length ? (
-                isMobile ? (
-                  <MobileRecordList
-                    entries={records.slice(0, recordLimit)}
-                    workspace={w}
-                    zone={zone}
-                    now={now}
-                    bounds={recordBounds}
-                    selection={
-                      selectingRecords && recordMode !== 'trash'
-                        ? entrySelection
-                        : null
-                    }
-                    toggle={(id, checked) =>
-                      setEntrySelection((ids) =>
-                        checked
-                          ? [...ids, id]
-                          : ids.filter((value) => value !== id),
-                      )
-                    }
-                    open={openEntry}
-                    actions={entryActions}
-                    busy={busy}
-                    links={taskLink}
-                    category={setRecordCategory}
-                    tag={setRecordTag}
-                  />
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        {recordMode !== 'trash' && (
-                          <TableHead>
-                            <span className="sr-only">{tr('选择记录')}</span>
-                          </TableHead>
-                        )}
-                        <TableHead>{tr('日期与时段')}</TableHead>
-                        <TableHead>{tr('做了什么')}</TableHead>
-                        <TableHead>{tr('分类')}</TableHead>
-                        <TableHead>
-                          {recordRange ? tr('范围内时长') : tr('投入时长')}
-                        </TableHead>
-                        <TableHead>
-                          <span className="sr-only">{tr('操作')}</span>
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {records.slice(0, recordLimit).map((e) => (
-                        <TableRow key={e.id}>
-                          {recordMode !== 'trash' && (
-                            <TableCell>
-                              <input
-                                type="checkbox"
-                                aria-label={tr('选择记录 {{text}}', {
-                                  text:
-                                    e.description ||
-                                    timeLabel(e.startedAt, zone),
-                                })}
-                                disabled={
-                                  !e.endedAt ||
-                                  (!entrySelection.includes(e.id) &&
-                                    entrySelection.length >= 100)
-                                }
-                                checked={entrySelection.includes(e.id)}
-                                onChange={(event) =>
-                                  setEntrySelection((ids) =>
-                                    event.target.checked
-                                      ? [...ids, e.id]
-                                      : ids.filter((id) => id !== e.id),
-                                  )
-                                }
-                              />
-                            </TableCell>
-                          )}
-                          <TableCell>
-                            <div>{dateKey(e.startedAt, zone)}</div>
-                            <div className="muted">
-                              {timeLabel(e.startedAt, zone)} —{' '}
-                              {e.endedAt
-                                ? timeLabel(e.endedAt, zone)
-                                : tr('进行中')}
-                            </div>
-                          </TableCell>
-                          <TableCell className="record-content">
-                            <div>{e.description || tr('待补充内容')}</div>
-                            <div className="entry-meta">
-                              {taskLink(e)}
-                              {e.tagIds.map((id) => (
-                                <button
-                                  className="tag-chip"
-                                  key={id}
-                                  onClick={() => setRecordTag(id)}
-                                >
-                                  #{w.tags.find((t) => t.id === id)?.name}
-                                </button>
-                              ))}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <button
-                              className="category-badge"
-                              onClick={() =>
-                                setRecordCategory(e.categoryId || 'none')
-                              }
-                              style={{
-                                color: cat(e.categoryId)?.color,
-                                background:
-                                  (cat(e.categoryId)?.color || '#9aa4b7') +
-                                  '12',
-                              }}
-                            >
-                              {categoryPath(w, e.categoryId)}
-                            </button>
-                          </TableCell>
-                          <TableCell>
-                            {duration(
-                              recordBounds
-                                ? Math.max(
-                                    0,
-                                    Math.min(
-                                      recordBounds.end,
-                                      e.endedAt ? Date.parse(e.endedAt) : now,
-                                    ) -
-                                      Math.max(
-                                        recordBounds.start,
-                                        Date.parse(e.startedAt),
-                                      ),
-                                  )
-                                : (e.endedAt ? Date.parse(e.endedAt) : now) -
-                                    Date.parse(e.startedAt),
-                            )}
-                          </TableCell>
-                          <TableCell>{rowActions(e)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )
-              ) : (
-                <Empty
-                  title={tr('这里还没有记录')}
-                  text={tr('试试其他筛选条件，或新增一段时间记录。')}
-                />
-              )}
-              {records.length > recordLimit && (
-                <div className="p-4">
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      setShownRecords({
-                        key: recordFilterKey,
-                        limit: recordLimit + 100,
-                      })
-                    }
-                  >
-                    {tr('继续显示记录（已显示 ')}
-                    {recordLimit} / {records.length}）
-                  </Button>
-                </div>
-              )}
-            </section>
-          </>
+          <RecordsWorkspace
+            state={state}
+            isMobile={isMobile}
+            busy={busy}
+            zone={zone}
+            now={now}
+            view={recordsView}
+            categoryFilterOptions={categoryFilterOptions}
+            change={change}
+            action={action}
+            openEntry={openEntry}
+            openRecords={openRecords}
+            exportFile={exportFile}
+            setOrganizer={setOrganizer}
+            cat={cat}
+            taskLink={taskLink}
+            rowActions={rowActions}
+            entryActions={entryActions}
+          />
         )}
         {page === 'analytics' && (
           <AnalyticsWorkspace
@@ -3212,7 +2145,7 @@ export default function TimeFlowApp() {
                 tr('整理已保存，可撤销上次整理'),
                 true,
               );
-              setEntrySelection([]);
+              recordsView.clearSelection();
             }}
           />
         )}
