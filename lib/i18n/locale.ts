@@ -1,14 +1,12 @@
 import {
-  DEVICE_KEYS,
   readLanguage,
   languagePreference,
   type LanguagePreference,
 } from '../device-settings.ts';
 export { languagePreference, type LanguagePreference };
-export const SUPPORTED_LOCALES = ['zh-CN', 'en'] as const;
+const SUPPORTED_LOCALES = ['zh-CN', 'en'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = 'zh-CN';
-export const LANGUAGE_KEY = DEVICE_KEYS.language;
+const DEFAULT_LOCALE: Locale = 'zh-CN';
 
 export function resolveLocale(
   preference: LanguagePreference,
