@@ -533,7 +533,6 @@ export default function TimeFlowApp() {
     }, 6000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const githubSync = useGithubSync(state, demo);
   const [selectedDate, setSelectedDate] = useState(''),
     [description, setDescription] = useState(''),
     [categoryId, setCategoryId] = useState('none'),
@@ -621,6 +620,7 @@ export default function TimeFlowApp() {
   function notify(text: string, error = false) {
     setNotice({ text, error });
   }
+  const githubSync = useGithubSync(state, demo, (text) => notify(text));
   const syncConnection = useSyncConnection({
     state,
     setState,
