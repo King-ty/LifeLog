@@ -2231,4 +2231,12 @@ export const en = {
     '{{device}} is recording “{{name}}” (started at {{time}}). Starting a new timer now will overlap with it. Start anyway?',
   '这段计时刚开始，还不足 1 分钟。你可以继续计时，或放弃这条记录。':
     'This timer just started and is under 1 minute. You can keep timing or discard this entry.',
+  '同步数据约 {{files}} 个文件、{{size}} MB（网页端上限 {{fileLimit}} 个 / {{byteLimit}} MB）。':
+    'Sync data is about {{files}} files, {{size}} MB (web limit {{fileLimit}} files / {{byteLimit}} MB).',
+  '已接近上限，建议先导出完整 JSON 备份；超过后可使用 CLI 同步。':
+    'Approaching the limit. Export a full JSON backup now; if you exceed it, sync with the CLI.',
+  '同步完成，有 {{count}} 条新同步的记录与已有时间重叠，可在“所有记录”中查看调整':
+    'Sync finished. {{count}} synced entries overlap existing time. Review them in “All entries”.',
+  '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。':
+    'This site is on a shared github.io domain, where other sites on the same domain can read browser storage. Avoid remembering the token here, or use a custom domain.',
 } satisfies Record<keyof typeof zhCN, string>;

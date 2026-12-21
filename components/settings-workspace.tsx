@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -31,7 +31,8 @@ import {
   transact,
   type LocalState,
 } from '@/lib/browser-store';
-import { csv, type Workspace } from '@/lib/core';
+import { csv, toFiles, type Workspace } from '@/lib/core';
+import { syncCapacityFromFiles } from '@/lib/github-snapshot';
 import { readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
@@ -81,8 +82,9 @@ export function SettingsWorkspace({
   beforeReplace: () => Promise<void>;
   onReplaced: (next: LocalState, options?: { exitDemo?: boolean }) => void;
 }) {
-  const { tr, message: localizeMessage } = useI18n();
+  const { tr, number, message: localizeMessage } = useI18n();
   const w = state.workspace;
+  const capacity = useMemo(() => syncCapacityFromFiles(toFiles(w)), [w]);
   const {
     token,
     setToken,
@@ -383,6 +385,14 @@ export function SettingsWorkspace({
                       '点击“保存连接”应用此选项。令牌保存在当前浏览器，可随时清除；不会进入数据仓库或备份。共享设备建议不勾选。',
                     )}
             </p>
+            {getPlatform().kind === 'web' &&
+              location.hostname.endsWith('.github.io') && (
+                <p className="microcopy text-amber-700">
+                  {tr(
+                    '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。',
+                  )}
+                </p>
+              )}
             {getPlatform().kind === 'desktop' && (
               <p className="microcopy">
                 {tr(
@@ -446,6 +456,28 @@ export function SettingsWorkspace({
               </p>
             )}
           </div>
+          <p
+            className={
+              capacity.nearLimit ? 'microcopy text-amber-700' : 'microcopy'
+            }
+          >
+            {tr(
+              '同步数据约 {{files}} 个文件、{{size}} MB（网页端上限 {{fileLimit}} 个 / {{byteLimit}} MB）。',
+              {
+                files: number(capacity.files),
+                size: number(capacity.bytes / 1048576, {
+                  maximumFractionDigits: 1,
+                }),
+                fileLimit: number(capacity.fileLimit),
+                byteLimit: number(capacity.byteLimit / 1048576),
+              },
+            )}
+            {capacity.nearLimit &&
+              ' ' +
+                tr(
+                  '已接近上限，建议先导出完整 JSON 备份；超过后可使用 CLI 同步。',
+                )}
+          </p>
           {state.autoBlocked &&
             /工作区|更换数据仓库/.test(state.autoBlocked) && (
               <Button

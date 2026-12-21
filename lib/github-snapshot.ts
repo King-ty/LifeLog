@@ -15,7 +15,27 @@ export const repoRoot = (c: RemoteConfig) =>
   '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo);
 export const CACHE_BYTES = 32 * 1024 * 1024;
 export const MAX_FILES = 60000,
-  MAX_BYTES = 64 * 1024 * 1024;
+  MAX_BYTES = 64 * 1024 * 1024,
+  SYNC_CAPACITY_WARN_RATIO = 0.8;
+export function syncCapacityFromFiles(files: Record<string, string>) {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  for (const text of Object.values(files)) bytes += encoder.encode(text).length;
+  const count = Object.keys(files).length;
+  return {
+    files: count,
+    bytes,
+    fileLimit: MAX_FILES,
+    byteLimit: MAX_BYTES,
+    ratio: Math.max(count / MAX_FILES, bytes / MAX_BYTES),
+    exceeded: count > MAX_FILES || bytes > MAX_BYTES,
+    nearLimit:
+      count > MAX_FILES ||
+      bytes > MAX_BYTES ||
+      count >= MAX_FILES * SYNC_CAPACITY_WARN_RATIO ||
+      bytes >= MAX_BYTES * SYNC_CAPACITY_WARN_RATIO,
+  };
+}
 let snapshotCache: { key: string; blobs: Map<string, string> } | null = null;
 export async function digest(text: string, algorithm = 'SHA-256') {
   const hash = await crypto.subtle.digest(

@@ -1,7 +1,8 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AutoSyncQueue, type SyncPhase } from '@/lib/auto-sync';
+import { countOverlappingEntries } from '@/lib/entry-intervals';
 import {
   readState,
   transact,
@@ -26,8 +27,22 @@ import { SyncError } from '@/lib/sync-error';
 import { getPlatform } from '@/lib/platform';
 import { AppError, storedError } from '@/lib/errors';
 
-export function useGithubSync(state: LocalState | null, demo: boolean) {
+export function useGithubSync(
+  state: LocalState | null,
+  demo: boolean,
+  onNotice?: (text: string) => void,
+) {
   const { tr, message } = useI18n();
+  const notifySyncedOverlaps = useEffectEvent((count: number) => {
+    onNotice?.(
+      tr(
+        '同步完成，有 {{count}} 条新同步的记录与已有时间重叠，可在“所有记录”中查看调整',
+        {
+          count,
+        },
+      ),
+    );
+  });
 
   const [online, setOnline] = useState(true);
   const [phase, setPhase] = useState<SyncPhase>({ phase: 'idle' });
@@ -94,6 +109,19 @@ export function useGithubSync(state: LocalState | null, demo: boolean) {
             credentialRef.current.key === c.key,
         });
         const after = await readState();
+        if (after.revision !== before.revision) {
+          const previous = new Map(
+            before.workspace.entries.map((e) => [e.id, e.updatedAt]),
+          );
+          const touched = after.workspace.entries
+            .filter((e) => previous.get(e.id) !== e.updatedAt)
+            .map((e) => e.id);
+          const overlaps = countOverlappingEntries(
+            after.workspace.entries,
+            touched,
+          );
+          if (overlaps) notifySyncedOverlaps(overlaps);
+        }
         return !after.conflicts.length && workspaceDirty(after);
       },
       allowed,

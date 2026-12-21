@@ -90,3 +90,38 @@ export function overlapDetails(
   );
   return { count: matches.length, totalMs };
 }
+
+/** Count how many of the candidate entries overlap any other finished,
+ * non-deleted entry. Running and deleted entries never count as overlaps. */
+export function countOverlappingEntries(
+  entries: Pick<Entry, 'id' | 'startedAt' | 'endedAt' | 'deletedAt'>[],
+  candidateIds: Iterable<string>,
+) {
+  const candidates = new Set(candidateIds);
+  if (!candidates.size) return 0;
+  const intervals = entries
+    .filter((e) => !e.deletedAt && e.endedAt)
+    .map((e) => ({
+      id: e.id,
+      start: Date.parse(e.startedAt),
+      end: Date.parse(e.endedAt!),
+    }))
+    .filter((i) => i.end > i.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const overlapping = new Set<string>();
+  let maxEnd = -Infinity,
+    maxId = '';
+  for (const cur of intervals) {
+    if (cur.start < maxEnd) {
+      overlapping.add(cur.id);
+      overlapping.add(maxId);
+    }
+    if (cur.end > maxEnd) {
+      maxEnd = cur.end;
+      maxId = cur.id;
+    }
+  }
+  let count = 0;
+  for (const id of candidates) if (overlapping.has(id)) count++;
+  return count;
+}

@@ -3,8 +3,7 @@ import type { Flight, RemoteConfig } from './local-state.ts';
 import {
   digest,
   repoRoot,
-  MAX_FILES,
-  MAX_BYTES,
+  syncCapacityFromFiles,
   type GithubRequest,
   type GitCommit,
   type GitRef,
@@ -36,13 +35,7 @@ export function fileChanges(
 export function fileChangePlan(previous: Workspace | null, next: Workspace) {
   const before = previous ? toFiles(previous) : {},
     after = toFiles(next);
-  if (
-    Object.keys(after).length > MAX_FILES ||
-    Object.values(after).reduce(
-      (n, text) => n + new TextEncoder().encode(text).length,
-      0,
-    ) > MAX_BYTES
-  )
+  if (syncCapacityFromFiles(after).exceeded)
     throw new SyncError('sync.capacity', 'blocked');
   const changes: Change[] = [
     ...Object.entries(after)
