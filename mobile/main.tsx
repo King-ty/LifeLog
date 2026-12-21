@@ -34,5 +34,5 @@ void main().catch((error) => {
   document.getElementById('startup-status')!.textContent =
     error instanceof AppError
       ? message(error)
-      : tr('手机接口尚未就绪。请重新打开 TimeFlow；现有记录不会被覆盖。');
+      : tr('手机接口尚未就绪。请重新打开 LifeLog；现有记录不会被覆盖。');
 });

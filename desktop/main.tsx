@@ -36,6 +36,6 @@ async function main() {
 }
 void main().catch(() => {
   document.getElementById('root')!.textContent = tr(
-    'TimeFlow 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。',
+    'LifeLog 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。',
   );
 });

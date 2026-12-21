@@ -3,8 +3,32 @@ import { readFile, readdir } from 'node:fs/promises';
 import ts from 'typescript';
 import { zhCN } from '../locales/zh-CN.ts';
 import { en } from '../locales/en.ts';
+import legacyOverrides from './i18n-legacy-overrides.json' with { type: 'json' };
+
+// Keys are zh-CN source text. Legacy key/value overrides are frozen in
+// scripts/i18n-legacy-overrides.json: never add entries, remove migrated ones.
+export function assertKeyHygiene(catalog, legacy = legacyOverrides) {
+  const allowed = new Set(legacy);
+  for (const [key, source] of Object.entries(catalog)) {
+    assert.ok(
+      !key.includes('TimeFlow'),
+      `i18n key still uses the old brand name: ${key}`,
+    );
+    if (key !== source)
+      assert.ok(
+        allowed.has(key),
+        `New i18n keys must match their zh-CN text (or use LifeLog naming): ${key}`,
+      );
+  }
+  for (const key of allowed)
+    assert.ok(
+      key in catalog && catalog[key] !== key,
+      `Remove migrated or deleted key from scripts/i18n-legacy-overrides.json: ${key}`,
+    );
+}
 
 export async function checkCatalogs() {
+  assertKeyHygiene(zhCN);
   assert.deepEqual(
     Object.keys(en).sort((a, b) => a.localeCompare(b)),
     Object.keys(zhCN).sort((a, b) => a.localeCompare(b)),

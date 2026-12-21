@@ -140,7 +140,7 @@ export function GitHubSetupGuide({
                 <h3>{tr('创建细粒度访问令牌')}</h3>
                 <p>
                   {tr(
-                    '打开 Fine-grained token 创建页面，名称填 TimeFlow，有效期可先选 30 天，Resource owner 选择你自己的账号。',
+                    '打开 Fine-grained token 创建页面，名称填 LifeLog，有效期可先选 30 天，Resource owner 选择你自己的账号。',
                   )}
                 </p>
                 <p>

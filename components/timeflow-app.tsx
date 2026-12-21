@@ -4034,7 +4034,7 @@ export default function TimeFlowApp() {
                   {getPlatform().kind === 'desktop' && (
                     <p className="microcopy">
                       {tr(
-                        '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 TimeFlow”可完全退出。',
+                        '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 LifeLog”可完全退出。',
                       )}
                     </p>
                   )}
