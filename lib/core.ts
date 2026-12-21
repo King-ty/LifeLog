@@ -205,6 +205,7 @@ export type EntryInput = {
   source?: 'manual' | 'timer';
   taskId?: string | null;
   planId?: string | null;
+  extensions?: Record<string, unknown>;
 };
 export const ICONS = [
   'code',
@@ -486,7 +487,7 @@ export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
     source: input.source || 'manual',
     createdOnDeviceId: deviceId,
     deletedAt: null,
-    extensions: {},
+    extensions: input.extensions ? { ...input.extensions } : {},
   };
   validateEntry(e, w);
   w.entries.push(e);

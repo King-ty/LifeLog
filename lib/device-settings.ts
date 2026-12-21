@@ -1,10 +1,49 @@
 import { AppError } from './errors.ts';
 export const DEVICE_KEYS = {
   language: 'timeflow-ui-language-v1',
+  deviceName: 'timeflow-device-name-v1',
   credential: 'timeflow-github-credential-v1',
   reminderDatabase: 'timeflow-reminders',
   syncCacheDatabase: 'timeflow-github-cache-v1',
 } as const;
+export const MAX_DEVICE_NAME_LENGTH = 40;
+export function normalizeDeviceName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return Array.from(value)
+    .filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127)
+    .join('')
+    .trim()
+    .slice(0, MAX_DEVICE_NAME_LENGTH);
+}
+export function readDeviceName(storage?: Pick<Storage, 'getItem'>): string {
+  try {
+    return normalizeDeviceName(
+      (storage || localStorage).getItem(DEVICE_KEYS.deviceName),
+    );
+  } catch {
+    return '';
+  }
+}
+export function saveDeviceName(
+  value: string,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'>,
+) {
+  const name = normalizeDeviceName(value);
+  try {
+    const target = storage || localStorage;
+    if (name) target.setItem(DEVICE_KEYS.deviceName, name);
+    else target.removeItem(DEVICE_KEYS.deviceName);
+  } catch {
+    throw new AppError('settings.write');
+  }
+  return name;
+}
+/** Optional label stamped into a timer entry's open extensions field. */
+export function entryDeviceName(entry: {
+  extensions?: Record<string, unknown>;
+}): string {
+  return normalizeDeviceName(entry.extensions?.deviceName);
+}
 export type LanguagePreference = 'auto' | 'zh-CN' | 'en';
 export function languagePreference(value: unknown): LanguagePreference {
   return value === 'en' || value === 'zh-CN' ? value : 'auto';

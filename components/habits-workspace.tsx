@@ -35,6 +35,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
 import { LiveDuration } from './live-duration';
+import { readDeviceName } from '@/lib/device-settings';
 import {
   canonical,
   clone,
@@ -371,7 +372,10 @@ export function HabitsWorkspace({
         const begin = () =>
           change((ws, s) => {
             assertHabitEditable(ws, h.id, s.conflicts);
-            startHabit(ws, h.id, s.deviceId, zone);
+            const entry = startHabit(ws, h.id, s.deviceId, zone);
+            const device = readDeviceName();
+            if (device)
+              entry.extensions = { ...entry.extensions, deviceName: device };
           }, tr('已开始计时，记录已保存到本机'));
         await (guardStart ? guardStart(begin) : begin());
       }
