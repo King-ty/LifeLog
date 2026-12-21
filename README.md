@@ -42,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-打开终端显示的网址。Web 使用 React、TypeScript 和 vinext；桌面／Android／iOS 使用 Tauri，鸿蒙使用 ArkTS 原生宿主。共享时间计算、开放数据格式、事务、合并及业务界面。
+打开终端显示的网址。Web 使用 React、TypeScript 和 Vite 静态构建；桌面／Android／iOS 使用 Tauri，鸿蒙使用 ArkTS 原生宿主。共享时间计算、开放数据格式、事务、合并及业务界面。
 
 ```sh
 npm run desktop:dev

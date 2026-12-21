@@ -10,7 +10,7 @@ const commands = [
   ['test'],
   ['acceptance'],
   ['build'],
-  ['build:check', '--', 'dist/client'],
+  ['build:check', '--', 'dist-web'],
   ['desktop:web:build'],
   ['build:check', '--', 'dist-desktop'],
 ];

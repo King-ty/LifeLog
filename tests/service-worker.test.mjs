@@ -8,7 +8,8 @@ const template = await readFile(
   'utf8',
 );
 const origin = 'https://lifelog-qa.invalid';
-function fixture() {
+function fixture(basePath = '/') {
+  const workerUrl = new URL(basePath + 'sw.js', origin).href;
   const stores = new Map(),
     listeners = new Map(),
     calls = [];
@@ -52,10 +53,13 @@ function fixture() {
   vm.runInNewContext(
     template
       .replace('__LIFELOG_BUILD__', 'qa')
-      .replace('/* LIFELOG_PRECACHE */ []', '["/calendar.js", "/notes.js"]'),
+      .replace(
+        '/* LIFELOG_PRECACHE */ []',
+        '["assets/calendar.js", "assets/notes.js"]',
+      ),
     {
       self: {
-        location: { origin },
+        location: new URL(workerUrl),
         clients: {
           async claim() {
             claims++;
@@ -84,7 +88,10 @@ function fixture() {
     let response;
     listeners.get('fetch')({
       request: {
-        url: new URL(path, origin).href,
+        url: new URL(
+          basePath.replace(/\/$/, '') + '/' + path.replace(/^\//, ''),
+          origin,
+        ).href,
         method: 'GET',
         mode: 'cors',
         headers: new Headers(),
@@ -106,30 +113,40 @@ function fixture() {
       online = false;
     },
     reject: (path) => {
-      rejectPath = path;
+      rejectPath = new URL(path, origin).pathname;
     },
   };
 }
 
-void test('offline first visits can open all lazy panels and the shell after installation', async () => {
-  const f = fixture();
-  await f.lifecycle('install');
-  f.offline();
-  assert.equal(
-    await (await f.request('/calendar.js')).text(),
-    'calendar-module',
-  );
-  assert.equal((await f.request('/notes.js')).status, 200);
-  assert.equal(
-    (await f.request('/?reminders=1', { mode: 'navigate' })).status,
-    200,
-  );
-  assert.equal(f.calls.filter((url) => url.endsWith('/calendar.js')).length, 1);
-});
+for (const base of ['/', '/LifeLog/']) {
+  void test(`offline first visits can open all lazy panels and the shell under ${base}`, async () => {
+    const f = fixture(base);
+    await f.lifecycle('install');
+    f.offline();
+    assert.equal(
+      await (await f.request('assets/calendar.js')).text(),
+      'calendar-module',
+    );
+    assert.equal((await f.request('assets/notes.js')).status, 200);
+    assert.equal(
+      (await f.request('?reminders=1', { mode: 'navigate' })).status,
+      200,
+    );
+    assert.equal((await f.request('favicon.svg?v=e1')).status, 200);
+    assert.equal(
+      f.calls.filter((url) => url.endsWith('/assets/calendar.js')).length,
+      1,
+    );
+    assert.ok(
+      f.calls.every((url) => new URL(url).pathname.startsWith(base)),
+      'precache stays inside the worker scope',
+    );
+  });
+}
 void test('a failed precache never deletes or activates over the previous app cache', async () => {
   const f = fixture();
   f.stores.set('timeflow-app-old', new Map([['old', new Response('old app')]]));
-  f.reject('/notes.js');
+  f.reject('/assets/notes.js');
   await assert.rejects(f.lifecycle('install'), /unavailable/);
   assert.ok(f.stores.has('timeflow-app-old'));
   assert.equal(f.claims(), 0);
@@ -142,29 +159,25 @@ void test('activation only removes obsolete LifeLog shell caches', async () => {
   await f.lifecycle('activate');
   assert.ok(f.stores.has('unrelated-user-cache'));
   assert.ok(!f.stores.has('timeflow-app-old'));
-  assert.ok(f.stores.has('timeflow-app-v4-qa'));
+  assert.ok(f.stores.has('timeflow-app-v5-qa'));
   assert.equal(f.claims(), 1);
 });
-void test('API, authenticated, RSC, foreign-origin and non-public data requests bypass shell caching', async () => {
-  const f = fixture();
+void test('API, authenticated, foreign-origin, out-of-scope and non-public data requests bypass shell caching', async () => {
+  const f = fixture('/LifeLog/');
   for (const path of [
-    '/api/records',
-    '/oauth',
-    '/personal.json',
+    'api/records',
+    'oauth',
+    'personal.json',
     'https://api.github.com/repos/example/data',
+    origin + '/other-repo/assets/calendar.js',
   ])
     assert.equal(f.request(path), undefined);
   assert.equal(
-    f.request('/calendar.js', {
+    f.request('assets/calendar.js', {
       headers: new Headers({ Authorization: 'synthetic-not-a-credential' }),
     }),
     undefined,
   );
-  assert.equal(
-    f.request('/', { headers: new Headers({ RSC: '1' }) }),
-    undefined,
-  );
-  assert.equal(f.request('/?_rsc=test'), undefined);
-  assert.equal(f.request('/calendar.js', { method: 'POST' }), undefined);
+  assert.equal(f.request('assets/calendar.js', { method: 'POST' }), undefined);
   assert.equal(f.calls.length, 0);
 });
