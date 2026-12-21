@@ -1,9 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en as englishCatalog } from '../locales/en.ts';
 import {
   reminderDescription,
   upcomingReminders,
 } from '../lib/reminder-presentation.ts';
+
+provideEnglishCatalog(englishCatalog);
 import { reminderItems } from '../lib/reminders.ts';
 import { initialState } from '../lib/browser-store.ts';
 import { addTask } from '../lib/tasks.ts';

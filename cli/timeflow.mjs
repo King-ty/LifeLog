@@ -37,7 +37,8 @@ import {
   searchWorkspace,
   searchSnippet,
 } from '../lib/workspace-search.ts';
-import { createI18n } from '../lib/i18n/index.ts';
+import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en as englishCatalog } from '../locales/en.ts';
 import { AppError } from '../lib/errors.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import {
@@ -132,6 +133,7 @@ const cliLocale = resolveLocale(languagePreference(requestedLanguage), [
     process.env.LANG ||
     Intl.DateTimeFormat().resolvedOptions().locale,
 ]);
+provideEnglishCatalog(englishCatalog);
 const { tr, message: localizeMessage } = createI18n(cliLocale);
 const dir = resolve(
     String(

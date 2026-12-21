@@ -2,12 +2,19 @@ import { createRoot } from 'react-dom/client';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
 import TimeFlowApp from '../components/timeflow-app';
+import { loadLocaleCatalog } from '../lib/i18n/load-locale';
+import { browserLanguage } from '../lib/i18n/locale';
 import '../app/globals.css';
 
-createRoot(document.getElementById('root')!).render(
-  <LanguageProvider>
-    <AppErrorBoundary>
-      <TimeFlowApp />
-    </AppErrorBoundary>
-  </LanguageProvider>,
-);
+async function main() {
+  // Keep the static startup screen in place until the active catalog is ready.
+  await loadLocaleCatalog(browserLanguage().locale).catch(() => {});
+  createRoot(document.getElementById('root')!).render(
+    <LanguageProvider>
+      <AppErrorBoundary>
+        <TimeFlowApp />
+      </AppErrorBoundary>
+    </LanguageProvider>,
+  );
+}
+void main();

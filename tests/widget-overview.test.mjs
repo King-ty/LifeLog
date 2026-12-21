@@ -231,7 +231,10 @@ void test('every navigation action opens a form or page without creating or chan
 
 void test('localized three-card snapshots share bounded agenda and notes across native hosts', async () => {
   const { widgetSnapshot } = await import('../lib/widget-snapshot.ts');
-  const { createI18n } = await import('../lib/i18n/index.ts');
+  const { createI18n, provideEnglishCatalog } =
+    await import('../lib/i18n/index.ts');
+  const { en } = await import('../locales/en.ts');
+  provideEnglishCatalog(en);
   const s = initialState();
   addNote(s.workspace, '2026-09-24', 'Synthetic note', s.deviceId);
   const now = Date.parse('2026-09-24T04:00Z');

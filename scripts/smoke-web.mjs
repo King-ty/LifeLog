@@ -374,6 +374,38 @@ async function run() {
     });
 
     await step(
+      'switching to English fetches the catalog on demand and back',
+      async () => {
+        const jsChunks = `performance.getEntriesByType('resource').filter((r) => /\\/assets\\/.*\\.js$/.test(new URL(r.name).pathname)).length`;
+        const chooseLanguage = async (option) => {
+          await browser.evaluate(
+            `document.querySelector('[data-language-settings]')?.scrollIntoView({ block: 'center' })`,
+          );
+          await click('Language / 语言');
+          const optionExpr = `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === ${JSON.stringify(option)})`;
+          await waitFor(`!!${optionExpr}`, `language option ${option}`);
+          await browser.evaluate(`${optionExpr}.click()`);
+        };
+        const before = await browser.evaluate(jsChunks);
+        await chooseLanguage('English');
+        await waitFor(
+          `document.documentElement.lang === 'en' && text().includes('Git repository sync')`,
+          'English settings after lazy catalog load',
+        );
+        const after = await browser.evaluate(jsChunks);
+        assert.ok(
+          after > before,
+          'expected an on-demand JS chunk request for the English catalog',
+        );
+        await chooseLanguage('简体中文');
+        await waitFor(
+          `document.documentElement.lang === 'zh-CN' && text().includes('Git 仓库同步')`,
+          'Chinese settings restored',
+        );
+      },
+    );
+
+    await step(
       'success and error notices float inside the viewport when scrolled down',
       async () => {
         const inViewport = (selector, includes) => `(() => {

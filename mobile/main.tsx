@@ -3,13 +3,19 @@ import TimeFlowApp from '../components/timeflow-app';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
 import { createI18n } from '../lib/i18n';
+import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
 import { AppError } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
 import '../app/globals.css';
 
-const { tr, message } = createI18n(browserLanguage().locale);
+const initialLocale = browserLanguage().locale;
+async function startupI18n() {
+  await loadLocaleCatalog(initialLocale).catch(() => {});
+  return createI18n(initialLocale);
+}
 async function main() {
+  const { tr } = await startupI18n();
   const platform = getPlatform();
   document.getElementById('startup-status')!.textContent = tr(
     '正在打开手机工作区…',
@@ -33,7 +39,8 @@ async function main() {
     </LanguageProvider>,
   );
 }
-void main().catch((error) => {
+void main().catch(async (error) => {
+  const { tr, message } = await startupI18n();
   document.getElementById('startup-status')!.textContent =
     error instanceof AppError
       ? message(error)
