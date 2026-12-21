@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mixedWorkspace } from './fixtures/mixed-workspace.mjs';
-import { createI18n } from '../lib/i18n/index.ts';
+import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en } from '../locales/en.ts';
 import { clone } from '../lib/core.ts';
 import * as upload from '../lib/github-upload.ts';
 import * as gitee from '../lib/gitee.ts';
@@ -19,6 +20,7 @@ function measure(work, samples = 5) {
   times.sort((a, b) => a - b);
   return { p50Ms: +times[Math.floor(samples / 2)].toFixed(2), value };
 }
+provideEnglishCatalog(en);
 const i18n = createI18n('en');
 const dates = Array.from({ length: 1000 }, (_, i) =>
   Date.UTC(2026, 9, 1, 0, i),

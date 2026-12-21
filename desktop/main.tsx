@@ -1,4 +1,5 @@
 import { createI18n } from '../lib/i18n';
+import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
@@ -8,8 +9,13 @@ import '../app/globals.css';
 import { bootstrapDesktopCredential } from '../lib/github-credential';
 import { getPlatform } from '../lib/platform';
 
-const { tr } = createI18n(browserLanguage().locale);
+const initialLocale = browserLanguage().locale;
+async function startupI18n() {
+  await loadLocaleCatalog(initialLocale).catch(() => {});
+  return createI18n(initialLocale);
+}
 async function main() {
+  const { tr } = await startupI18n();
   const host = getPlatform().host;
   if (host) {
     document.getElementById('startup-status')!.textContent = tr(
@@ -37,7 +43,8 @@ async function main() {
     </LanguageProvider>,
   );
 }
-void main().catch(() => {
+void main().catch(async () => {
+  const { tr } = await startupI18n();
   document.getElementById('root')!.textContent = tr(
     'LifeLog 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。',
   );

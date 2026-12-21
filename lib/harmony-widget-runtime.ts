@@ -3,8 +3,12 @@ import {
   backgroundWidgetView,
 } from './widget-background.ts';
 import { configure } from './harmony-widget-shims.ts';
+import { provideEnglishCatalog } from './i18n/index.ts';
+import { en } from '../locales/en.ts';
 import type { DesktopSnapshot } from './desktop-state.ts';
 import type { WidgetRequest } from './widget-actions.ts';
+
+provideEnglishCatalog(en);
 
 // JSON is the typed boundary between ArkTS and the generated JavaScript module.
 // There is no WebView, eval, networking, credential access, or new data format.

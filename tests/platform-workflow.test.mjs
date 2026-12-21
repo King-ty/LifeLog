@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en as englishCatalog } from '../locales/en.ts';
 import {
   clone,
   createWorkspace,
@@ -9,6 +11,8 @@ import {
   updateEntry,
   toFiles,
 } from '../lib/core.ts';
+
+provideEnglishCatalog(englishCatalog);
 import {
   initialState,
   readState,

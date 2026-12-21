@@ -104,6 +104,14 @@ export async function checkBuild(directory, version, platform) {
   );
   assert.ok(initialBytes <= 1000000, 'Entry graph exceeds 1 MB');
   assert.ok(initialGzip <= 315000, 'Entry graph exceeds 315 KB gzip');
+  // Chinese keys are the fallback catalog; English must stay a lazy chunk.
+  for (const path of initial)
+    assert.ok(
+      !(await readFile(resolve(root, path), 'utf8')).includes(
+        'Export full JSON backup',
+      ),
+      `English catalog must load on demand, found in entry chunk ${path}`,
+    );
   return {
     target: platform || manifest.target,
     version,

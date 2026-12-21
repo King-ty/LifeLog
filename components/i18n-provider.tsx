@@ -6,7 +6,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { createI18n } from '@/lib/i18n';
+import { createI18n, hasEnglishCatalog } from '@/lib/i18n';
+import { loadLocaleCatalog } from '@/lib/i18n/load-locale';
 import { nativeLabels } from '@/lib/i18n/native';
 import { LanguageContext as Context } from '@/lib/i18n/context';
 import {
@@ -14,6 +15,7 @@ import {
   languagePreference,
   resolveLocale,
   type LanguagePreference,
+  type Locale,
 } from '@/lib/i18n/locale';
 import { getPlatform } from '@/lib/platform';
 import { saveLanguage, observeLanguage } from '@/lib/device-settings';
@@ -25,6 +27,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   );
   const [languages, setLanguages] = useState<readonly string[]>([]);
   const [preferenceError, setPreferenceError] = useState(false);
+  const [english, setEnglish] = useState<'ready' | 'loading' | 'failed'>(() =>
+    hasEnglishCatalog() ? 'ready' : 'loading',
+  );
   useEffect(() => {
     const refresh = () => {
       setPreferenceState(browserLanguage().preference);
@@ -34,9 +39,30 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return observeLanguage(refresh);
   }, []);
   const locale = resolveLocale(preference, languages);
-  const i18n = useMemo(() => createI18n(locale), [locale]);
+  useEffect(() => {
+    if (locale !== 'en' || english !== 'loading') return;
+    let cancelled = false;
+    loadLocaleCatalog('en').then(
+      () => {
+        if (!cancelled) setEnglish('ready');
+      },
+      () => {
+        if (!cancelled) setEnglish('failed');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [locale, english]);
+  // Keep the current language visible while English loads; fall back to
+  // Chinese if the chunk cannot be fetched.
+  const activeLocale: Locale =
+    locale === 'en' && english === 'ready' ? 'en' : 'zh-CN';
+  const i18n = useMemo(() => createI18n(activeLocale), [activeLocale]);
   const setPreference = (value: LanguagePreference) => {
     const next = languagePreference(value);
+    if (next !== preference)
+      setEnglish((state) => (state === 'failed' ? 'loading' : state));
     setPreferenceState(next);
     setLanguages([...navigator.languages]);
     try {
@@ -47,12 +73,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     }
   };
   useEffect(() => {
-    document.documentElement.lang = locale;
+    document.documentElement.lang = i18n.locale;
     document.title = i18n.tr('LifeLog · 时间记录与生活档案');
     void getPlatform()
       .host?.setLanguage(nativeLabels(i18n))
       .catch(() => {});
-  }, [i18n, locale]);
+  }, [i18n]);
   const value = { ...i18n, preference, setPreference, preferenceError };
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -1,7 +1,6 @@
 import { errorDescriptor, ERROR_MESSAGES } from '../errors.ts';
 import { createInstance } from 'i18next';
 import { zhCN } from '../../locales/zh-CN.ts';
-import { en } from '../../locales/en.ts';
 import {
   categoryPath as storedCategoryPath,
   clockDuration,
@@ -13,12 +12,27 @@ import type { Locale } from './locale.ts';
 import { formatterCache } from './formatters.ts';
 
 export type MessageKey = keyof typeof zhCN;
+export type Catalog = Record<MessageKey, string>;
 export type MessageValues = Record<
   string,
   string | number | boolean | null | undefined
 >;
+// Chinese text doubles as the message key and fallback, so zh-CN stays in the
+// entry bundle. English is registered on demand (see load-locale.ts) or up
+// front by non-splitting hosts (CLI, widget runtimes, tests).
+const catalogs: { 'zh-CN': Catalog; en?: Catalog } = { 'zh-CN': zhCN };
+let legacy: ReturnType<typeof legacyMessages> | undefined;
+export function provideEnglishCatalog(catalog: Catalog) {
+  if (catalogs.en === catalog) return;
+  catalogs.en = catalog;
+  legacy = undefined;
+}
+export function hasEnglishCatalog() {
+  return catalogs.en !== undefined;
+}
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function legacyMessages() {
+  const english = catalogs.en;
   const templates = Object.keys(zhCN)
     .flatMap((key) => [
       // The old header called all reminders events; preserve stored messages and plurals.
@@ -30,7 +44,9 @@ function legacyMessages() {
         ? [{ key: key as MessageKey, text: key }]
         : []),
       { key: key as MessageKey, text: zhCN[key as MessageKey] },
-      { key: key as MessageKey, text: en[key as MessageKey] },
+      ...(english
+        ? [{ key: key as MessageKey, text: english[key as MessageKey] }]
+        : []),
     ])
     .filter(({ text }) => text.includes('{{'))
     .map(({ key, text }) => {
@@ -57,23 +73,27 @@ function legacyMessages() {
         Number(b.names.includes('count')) - Number(a.names.includes('count')),
     );
   const messageKeys = new Map(
-    [...Object.entries(zhCN), ...Object.entries(en)]
+    [...Object.entries(zhCN), ...(english ? Object.entries(english) : [])]
       .filter(([, text]) => !text.includes('{{'))
       .map(([key, text]) => [text, key as MessageKey]),
   );
   return { templates, messageKeys };
 }
-let legacy: ReturnType<typeof legacyMessages> | undefined;
 
 // Each caller owns its instance. Never mutate a server-global current language.
-// Both catalogs ship locally so language switching also works while offline.
+// Load the English catalog before creating an English instance; without it the
+// instance falls back to Chinese rather than failing.
 export function createI18n(locale: Locale) {
+  const english = catalogs.en;
   const instance = createInstance();
   void instance.init({
     lng: locale,
     fallbackLng: 'zh-CN',
     supportedLngs: ['zh-CN', 'en'],
-    resources: { 'zh-CN': { translation: zhCN }, en: { translation: en } },
+    resources: {
+      'zh-CN': { translation: zhCN },
+      ...(english ? { en: { translation: english } } : {}),
+    },
     keySeparator: false,
     nsSeparator: false,
     initAsync: false,

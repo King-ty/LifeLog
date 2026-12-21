@@ -46,6 +46,13 @@ void test('candidate gate rejects stale versions, missing lazy chunks, damaged b
     await writeFile(join(dir, 'entry.js'), oversized);
     await write(asset(oversized));
     await assert.rejects(checkBuild(dir, 'candidate'), /Chunk budget/);
+    const eagerEnglish = `${code}\n// Export full JSON backup`;
+    await writeFile(join(dir, 'entry.js'), eagerEnglish);
+    await write(asset(eagerEnglish));
+    await assert.rejects(
+      checkBuild(dir, 'candidate'),
+      /English catalog must load on demand/,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

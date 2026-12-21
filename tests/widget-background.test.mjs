@@ -8,6 +8,10 @@ import {
   decodeDesktopState,
 } from '../lib/desktop-state.ts';
 import { runBackgroundWidget } from '../lib/widget-background.ts';
+import { provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en } from '../locales/en.ts';
+
+provideEnglishCatalog(en);
 
 function fixture() {
   const state = initialState();

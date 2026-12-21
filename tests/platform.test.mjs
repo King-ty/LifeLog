@@ -4,8 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { createLifecycle } from '../lib/platform/lifecycle.ts';
 import { webNotifications } from '../lib/platform/notifications.ts';
 import { getPlatform } from '../lib/platform/index.ts';
-import { createI18n } from '../lib/i18n/index.ts';
+import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en as englishCatalog } from '../locales/en.ts';
 import { AppError, errorDescriptor, storedError } from '../lib/errors.ts';
+
+provideEnglishCatalog(englishCatalog);
 import { SyncError } from '../lib/sync-error.ts';
 import {
   readLanguage,
@@ -79,7 +82,10 @@ void test('stable error descriptors round-trip and translate independently of re
   });
   const saved = JSON.parse(JSON.stringify(errorDescriptor(failure)));
   assert.deepEqual(saved, { code: 'sync.http', params: { status: 503 } });
-  assert.equal(createI18n('en').message(saved), 'Repository request failed (503)');
+  assert.equal(
+    createI18n('en').message(saved),
+    'Repository request failed (503)',
+  );
   assert.equal(createI18n('zh-CN').message(saved), '仓库请求失败 (503)');
   assert.equal(failure.kind, 'retry');
   assert.equal(failure.retryAfterMs, 9000);

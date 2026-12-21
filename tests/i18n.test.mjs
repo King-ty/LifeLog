@@ -4,7 +4,8 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createI18n } from '../lib/i18n/index.ts';
+import { createI18n, hasEnglishCatalog } from '../lib/i18n/index.ts';
+import { loadLocaleCatalog } from '../lib/i18n/load-locale.ts';
 import { formatterCache } from '../lib/i18n/formatters.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import { nativeLabels } from '../lib/i18n/native.ts';
@@ -14,6 +15,19 @@ import {
   matchesReviewFilter,
   reviewAwaitingExecution,
 } from '../lib/plan-review.ts';
+
+// Must run before any other test in this file loads the English catalog.
+void test('English loads on demand while Chinese works without it', async () => {
+  assert.equal(hasEnglishCatalog(), false);
+  await loadLocaleCatalog('zh-CN');
+  assert.equal(hasEnglishCatalog(), false);
+  assert.equal(createI18n('zh-CN').tr('记录已保存'), '记录已保存');
+  assert.equal(createI18n('en').tr('记录已保存'), '记录已保存');
+  await Promise.all([loadLocaleCatalog('en'), loadLocaleCatalog('en')]);
+  assert.equal(hasEnglishCatalog(), true);
+  assert.equal(createI18n('en').tr('记录已保存'), 'Entry saved');
+  assert.equal(createI18n('en').message('Event not found'), 'Event not found');
+});
 
 void test('review filters retain stable IDs and match original report values in either language', () => {
   for (const locale of ['en', 'zh-CN']) {

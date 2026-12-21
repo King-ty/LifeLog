@@ -1,6 +1,9 @@
 import { AppError } from '../../lib/errors.ts';
 import { runBackgroundWidget } from '../../lib/widget-background.ts';
-import { createI18n } from '../../lib/i18n/index.ts';
+import { createI18n, provideEnglishCatalog } from '../../lib/i18n/index.ts';
+import { en } from '../../locales/en.ts';
+
+provideEnglishCatalog(en);
 import type { WidgetRequest } from '../../lib/widget-actions.ts';
 import type { Locale } from '../../lib/i18n/locale.ts';
 

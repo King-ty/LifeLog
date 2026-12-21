@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createI18n } from '../lib/i18n/index.ts';
+import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
+import { en as englishCatalog } from '../locales/en.ts';
 import {
   conflictFieldLabels,
   conflictScalarLabel,
 } from '../lib/conflict-labels.ts';
+
+provideEnglishCatalog(englishCatalog);
 
 void test('conflict previews translate structural habit fields in either language', () => {
   const zh = createI18n('zh-CN').tr,
