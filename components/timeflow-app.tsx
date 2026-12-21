@@ -596,7 +596,10 @@ export default function TimeFlowApp() {
     [categoryOpen, setCategoryOpen] = useState(false),
     [formError, setFormError] = useState('');
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null),
-    [shortStop, setShortStop] = useState<Entry | null>(null);
+    [shortStop, setShortStop] = useState<{
+      entry: Entry;
+      canRoundUp: boolean;
+    } | null>(null);
   const draftRef = useRef<{
       id: string;
       expected: Entry;
@@ -1058,7 +1061,7 @@ export default function TimeFlowApp() {
     const nowMs = Date.now();
     const plan = planTimerStop(entry, nowMs);
     if (plan.kind === 'short' && !shortChoice) {
-      setShortStop(entry);
+      setShortStop({ entry, canRoundUp: plan.roundUpAt !== null });
       void getPlatform()
         .host?.show()
         .catch(() => {});
@@ -1082,7 +1085,7 @@ export default function TimeFlowApp() {
     const endedAt =
       plan.kind === 'stop'
         ? plan.endedAt
-        : plan.kind === 'short'
+        : plan.kind === 'short' && plan.roundUpAt
           ? plan.roundUpAt
           : new Date(nowMs).toISOString();
     await flushRunningDraft();
@@ -4390,9 +4393,13 @@ export default function TimeFlowApp() {
           <AlertDialogContent>
             <AlertDialogTitle>{tr('记录时间太短')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {tr(
-                '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。',
-              )}
+              {shortStop?.canRoundUp === false
+                ? tr(
+                    '这段计时刚开始，还不足 1 分钟。你可以继续计时，或放弃这条记录。',
+                  )
+                : tr(
+                    '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。',
+                  )}
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>
@@ -4403,7 +4410,7 @@ export default function TimeFlowApp() {
                 disabled={busy}
                 onClick={() =>
                   void action(async () => {
-                    const target = shortStop;
+                    const target = shortStop?.entry;
                     setShortStop(null);
                     if (target) await stop(target, 'discard');
                   })
@@ -4411,21 +4418,23 @@ export default function TimeFlowApp() {
               >
                 {tr('放弃记录')}
               </Button>
-              <AlertDialogAction
-                disabled={busy}
-                onClick={() =>
-                  void action(async () => {
-                    const target = shortStop;
-                    setShortStop(null);
-                    if (!target) return;
-                    const ended = await stop(target, 'round-up');
-                    if (isMobile && ended && !ended.description.trim())
-                      openEntry(ended);
-                  })
-                }
-              >
-                {tr('补足到 1 分钟')}
-              </AlertDialogAction>
+              {shortStop?.canRoundUp !== false && (
+                <AlertDialogAction
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      const target = shortStop?.entry;
+                      setShortStop(null);
+                      if (!target) return;
+                      const ended = await stop(target, 'round-up');
+                      if (isMobile && ended && !ended.description.trim())
+                        openEntry(ended);
+                    })
+                  }
+                >
+                  {tr('补足到 1 分钟')}
+                </AlertDialogAction>
+              )}
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

@@ -46,7 +46,7 @@ export function alignTimerStart(
 
 export type TimerStopPlan =
   | { kind: 'stop'; endedAt: string }
-  | { kind: 'short'; roundUpAt: string; elapsedMs: number }
+  | { kind: 'short'; roundUpAt: string | null; elapsedMs: number }
   | { kind: 'invalid' };
 
 /** Finished timers end on a whole minute and last at least one minute. Stops
@@ -57,9 +57,16 @@ export function planTimerStop(
   atMs: number,
 ): TimerStopPlan {
   const startMs = Date.parse(entry.startedAt);
-  if (!Number.isFinite(startMs) || !Number.isFinite(atMs) || atMs < startMs)
+  if (!Number.isFinite(startMs) || !Number.isFinite(atMs))
     return { kind: 'invalid' };
   const floored = floorMinute(atMs);
+  if (atMs < startMs)
+    // A timer clamped to the end of a just-rounded-up entry can start a few
+    // seconds in the future. Stopping it before then is too short, not a bad
+    // clock, and cannot be rounded up within validateEntry's future tolerance.
+    return startMs <= floored + MIN_ENTRY_MS
+      ? { kind: 'short', roundUpAt: null, elapsedMs: 0 }
+      : { kind: 'invalid' };
   if (floored - startMs >= MIN_ENTRY_MS)
     return { kind: 'stop', endedAt: new Date(floored).toISOString() };
   return {
@@ -71,7 +78,7 @@ export function planTimerStop(
 }
 
 /** Non-interactive surfaces (widgets, quick switch) cannot ask, so short timers
- * round up to one minute. Invalid times pass through to validation unchanged. */
+ * round up to one minute when possible. Invalid times pass through unchanged. */
 export function autoTimerStop(
   entry: Pick<Entry, 'startedAt'>,
   atMs: number,
@@ -79,6 +86,6 @@ export function autoTimerStop(
 ) {
   const plan = planTimerStop(entry, atMs);
   if (plan.kind === 'stop') return plan.endedAt;
-  if (plan.kind === 'short') return plan.roundUpAt;
+  if (plan.kind === 'short' && plan.roundUpAt) return plan.roundUpAt;
   return rawAt;
 }

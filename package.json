@@ -13,6 +13,7 @@
     "format": "oxfmt",
     "cli": "node --experimental-strip-types cli/timeflow.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:ui": "node scripts/smoke-web.mjs",
     "check": "tsc --noEmit",
     "desktop:web": "vite --config vite.desktop.config.ts",
     "desktop:web:build": "vite build --config vite.desktop.config.ts",

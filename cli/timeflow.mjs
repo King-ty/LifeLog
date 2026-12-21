@@ -1960,7 +1960,7 @@ try {
         if (flags.discard) return updateEntry(w, e.id, { deletedAt: now() });
         const at = now(),
           plan = planTimerStop(e, Date.parse(at));
-        if (plan.kind === 'short' && !flags['round-up'])
+        if (plan.kind === 'short' && (!flags['round-up'] || !plan.roundUpAt))
           throw new Error(
             tr(
               '这段计时不足 1 分钟，未结束；可加 --round-up 补足到 1 分钟，或用 --discard 放弃这条记录',
@@ -1970,7 +1970,7 @@ try {
           endedAt:
             plan.kind === 'stop'
               ? plan.endedAt
-              : plan.kind === 'short'
+              : plan.kind === 'short' && plan.roundUpAt
                 ? plan.roundUpAt
                 : at,
           endTimeZone: zone,

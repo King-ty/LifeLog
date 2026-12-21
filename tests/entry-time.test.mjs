@@ -162,6 +162,36 @@ void test('stop earlier than start stays invalid instead of rounding into a vali
   );
 });
 
+void test('stopping a timer clamped to a just-rounded-up end is treated as too short without round-up', () => {
+  const w = createWorkspace();
+  const first = startTimer(w, '2026-09-01T09:00:40.000Z');
+  updateEntry(w, first.id, {
+    endedAt: '2026-09-01T09:01:00.000Z',
+    endTimeZone: 'UTC',
+  });
+  const second = startTimer(w, '2026-09-01T09:00:50.000Z');
+  assert.equal(second.startedAt, '2026-09-01T09:01:00.000Z');
+  assert.deepEqual(
+    planTimerStop(second, Date.parse('2026-09-01T09:00:55.000Z')),
+    {
+      kind: 'short',
+      roundUpAt: null,
+      elapsedMs: 0,
+    },
+  );
+  assert.equal(
+    autoTimerStop(second, Date.parse('2026-09-01T09:00:55.000Z'), 'raw'),
+    'raw',
+  );
+  // Stale stops from an earlier day remain invalid.
+  assert.deepEqual(
+    planTimerStop(second, Date.parse('2026-09-01T08:59:00.000Z')),
+    {
+      kind: 'invalid',
+    },
+  );
+});
+
 void test('runningTimers separates this device from synced timers, newest remote first', () => {
   const w = createWorkspace(),
     otherA = uid(),

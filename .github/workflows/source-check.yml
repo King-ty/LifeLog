@@ -31,3 +31,5 @@ jobs:
       - run: npm ci
       - name: Verify shared code and all five frontend targets
         run: npm run verify
+      - name: Browser smoke test on the built web app
+        run: npm run test:ui
