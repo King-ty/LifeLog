@@ -149,22 +149,11 @@ pub fn run() {
             let root = app.path().app_data_dir()?.join("workspace");
             #[cfg(target_os = "ios")]
             let root = {
-                unsafe extern "C" {
-                    fn lifelog_ios_workspace_root(
-                        old: *const std::os::raw::c_char,
-                    ) -> *mut std::os::raw::c_char;
-                }
+                unsafe extern "C" { fn lifelog_ios_workspace_root(old: *const std::os::raw::c_char) -> *mut std::os::raw::c_char; }
                 let old = std::ffi::CString::new(root.to_string_lossy().as_bytes())?;
                 let path = unsafe { lifelog_ios_workspace_root(old.as_ptr()) };
-                if path.is_null() {
-                    return Err(
-                        "LifeLog App Group storage unavailable; existing data was not replaced"
-                            .into(),
-                    );
-                }
-                let shared = unsafe { std::ffi::CStr::from_ptr(path) }
-                    .to_string_lossy()
-                    .into_owned();
+                if path.is_null() { return Err("LifeLog App Group storage unavailable; existing data was not replaced".into()); }
+                let shared = unsafe { std::ffi::CStr::from_ptr(path) }.to_string_lossy().into_owned();
                 unsafe { libc::free(path.cast()) };
                 std::path::PathBuf::from(shared)
             };
@@ -190,8 +179,7 @@ pub fn run() {
             #[cfg(target_os = "ios")]
             if let tauri::RunEvent::Opened { urls } = &event {
                 for url in urls {
-                    let handle = app.clone();
-                    let url = url.to_string();
+                    let handle = app.clone(); let url = url.to_string();
                     tauri::async_runtime::spawn(async move {
                         let _ = perform(handle, "widgetOpen", serde_json::json!({"url":url})).await;
                     });
