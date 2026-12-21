@@ -22,6 +22,6 @@ export function nativeLabels({
     copy: tr('拷贝'),
     paste: tr('粘贴'),
     selectAll: tr('全选'),
-    tooltip: tr('LifeLog · 时间记录与分析'),
+    tooltip: tr('LifeLog · 时间记录与生活档案'),
   };
 }

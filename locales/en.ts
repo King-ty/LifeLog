@@ -1713,7 +1713,7 @@ export const en = {
     '. Only completed entries that are not deleted and have no conflicts are counted. Adjust the dates or clear filters.',
   '；未送出的提醒会稍后自动重试。':
     '. Undelivered reminders will retry automatically.',
-  'LifeLog · 时间记录与分析': 'LifeLog · Time tracking & life journal',
+  'LifeLog · 时间记录与生活档案': 'LifeLog · Time tracking & life journal',
   界面语言: 'Interface language',
   跟随系统: 'System default',
   '语言偏好仅保存在此设备，不随工作区同步。':

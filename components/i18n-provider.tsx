@@ -48,7 +48,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   };
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = i18n.tr('LifeLog · 时间记录与分析');
+    document.title = i18n.tr('LifeLog · 时间记录与生活档案');
     void getPlatform()
       .host?.setLanguage(nativeLabels(i18n))
       .catch(() => {});
