@@ -575,7 +575,7 @@ async function acquireLock(name, timeout) {
         throw Object.assign(
           new Error(
             tr(
-              '另一个 TimeFlow 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}',
+              '另一个 LifeLog 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}',
               {
                 value0: tr(name === 'sync.lock' ? '同步' : '写入'),
                 value1: name,

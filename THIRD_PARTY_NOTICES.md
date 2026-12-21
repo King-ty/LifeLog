@@ -19,7 +19,6 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 | @cloudflare/vite-plugin | 1.37.1 | MIT | 包内未单列许可文件；发布元数据无对应提交标识，分发前需补核 |
 | @cloudflare/workers-types | 4.20260515.1 | MIT OR Apache-2.0 | [上游许可](third-party/notices/cloudflare__workers-types__UPSTREAM-LICENSE)（[对应提交](https://github.com/cloudflare/workerd/blob/e8c16f4875b5228047f081beadbfe5d7aadb5b5d/LICENSE)） |
 | @openai/sites-vite-plugin | 0.2.0 | MIT | [LICENSE](third-party/notices/openai__sites-vite-plugin__LICENSE) |
-| @shadcn/react | 0.3.0 | MIT | [LICENSE.md](third-party/notices/shadcn__react__LICENSE.md) |
 | @tailwindcss/postcss | 4.2.1 | MIT | [LICENSE](third-party/notices/tailwindcss__postcss__LICENSE) |
 | @tauri-apps/api | 2.12.1 | Apache-2.0 OR MIT | [LICENSE-APACHE-2.0](third-party/notices/tauri-apps__api__LICENSE-APACHE-2.0) / [LICENSE-MIT](third-party/notices/tauri-apps__api__LICENSE-MIT) / [LICENSE.spdx](third-party/notices/tauri-apps__api__LICENSE.spdx) |
 | @tauri-apps/cli | 2.12.1 | Apache-2.0 OR MIT | [LICENSE-APACHE-2.0](third-party/notices/tauri-apps__cli__LICENSE-APACHE-2.0) / [LICENSE-MIT](third-party/notices/tauri-apps__cli__LICENSE-MIT) |

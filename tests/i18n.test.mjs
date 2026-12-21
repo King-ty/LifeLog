@@ -9,7 +9,7 @@ import { formatterCache } from '../lib/i18n/formatters.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import { nativeLabels } from '../lib/i18n/native.ts';
 import { createWorkspace, toFiles, duration } from '../lib/core.ts';
-import { checkCatalogs } from '../scripts/check-i18n.mjs';
+import { assertKeyHygiene, checkCatalogs } from '../scripts/check-i18n.mjs';
 import {
   matchesReviewFilter,
   reviewAwaitingExecution,
@@ -50,6 +50,23 @@ void test(
   'catalogs cover UI strings with matching interpolation parameters',
   checkCatalogs,
 );
+void test('i18n key hygiene rejects old brand keys, new mismatched keys and stale overrides', () => {
+  assert.doesNotThrow(() =>
+    assertKeyHygiene({ 旧文案: '新文案', 一致: '一致' }, ['旧文案']),
+  );
+  assert.throws(
+    () => assertKeyHygiene({ '打开 TimeFlow': '打开 LifeLog' }, []),
+    /old brand name/,
+  );
+  assert.throws(
+    () => assertKeyHygiene({ 新键: '不同文案' }, []),
+    /must match their zh-CN text/,
+  );
+  assert.throws(
+    () => assertKeyHygiene({ 已迁移: '已迁移' }, ['已迁移']),
+    /Remove migrated or deleted key/,
+  );
+});
 void test('locale resolution follows device order, accepts POSIX locales and preserves manual choice', () => {
   assert.equal(resolveLocale('auto', ['fr-FR', 'en-GB', 'zh-CN']), 'en');
   assert.equal(resolveLocale('auto', ['zh-Hans-CN', 'en-US']), 'zh-CN');
@@ -80,7 +97,7 @@ void test('independent i18n instances interpolate and pluralize without global l
     'System notifications are disabled. Allow LifeLog notifications in system settings.',
   );
   assert.equal(
-    en.message('系统通知权限未开启，请在系统设置中允许 TimeFlow 通知'),
+    en.message('系统通知权限未开启，请在系统设置中允许 LifeLog 通知'),
     'System notifications are disabled. Allow LifeLog notifications in system settings.',
   );
 });

@@ -379,7 +379,7 @@ export const en = {
     'A workspace data path is not a regular file or directory. The operation was stopped: {{path}}',
   '未完成事务无效，本次未写入数据，恢复文件已保留':
     'The pending transaction is invalid. No data was written this time; the recovery journal was preserved.',
-  '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 TimeFlow”可完全退出。':
+  '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 LifeLog”可完全退出。':
     'Closing the window keeps LifeLog in the menu bar or system tray while timers and automatic sync continue. Choose “Quit LifeLog” to exit fully.',
   '默认把令牌保存到设备安全存储，重新打开后继续同步；可取消勾选或随时清除。':
     'By default, the token is kept in secure device storage so sync can resume after reopening. You can disable this or clear it at any time.',
@@ -388,7 +388,7 @@ export const en = {
   '令牌保存在设备安全存储中；取消勾选后仅本次运行有效。令牌不会进入记录、数据仓库或备份。':
     'The token stays in device secure storage. Uncheck to keep it only for this session. It is never included in entries, the data repository or backups.',
   立即发送测试通知: 'Send test notification now',
-  'TimeFlow 后台测试提醒': 'LifeLog background test reminder',
+  'LifeLog 后台测试提醒': 'LifeLog background test reminder',
   '这是一条由系统定时触发的测试通知。':
     'This is a test notification scheduled by the system.',
   '已提交 1 分钟后的测试提醒。现在可返回桌面或划掉 App，观察通知是否出现。':
@@ -400,8 +400,6 @@ export const en = {
     'The system has not confirmed this reminder. Keep the app running and retry later; in-app reminders are still available.',
   '系统提醒排队失败（错误代码 {{code}}），请保持 App 运行并稍后重试；应用内提醒仍保留':
     'System reminder scheduling failed (error {{code}}). Keep the app running and retry later; in-app reminders are still available.',
-  '鸿蒙划掉 App 后的提醒送达仍待复测。验收前建议只返回桌面，保留 TimeFlow 在最近任务中。':
-    'Reminder delivery after dismissing the HarmonyOS app still needs retesting. Until verified, return to the home screen and keep LifeLog in recent tasks.',
   '系统提醒排队失败，请重开 App 后重试；应用内提醒仍保留':
     'Unable to schedule system reminders. Reopen the app to retry; in-app reminders are still available.',
   '鸿蒙会通过系统发送已排队的提醒。每次打开会补排未来 8 天内最近 30 条；日程修改和稍后提醒会更新队列。关机、重启和勿扰模式可能影响送达，请定期打开 App 检查队列。':
@@ -640,7 +638,7 @@ export const en = {
   '手机与电脑 CLI 通过同一数据仓库同步，支持查询、导出和分析。':
     'Sync your phone and desktop CLI through the same data repository, with querying, export and analysis.',
   '正在打开手机工作区…': 'Opening the mobile workspace…',
-  '手机接口尚未就绪。请重新打开 TimeFlow；现有记录不会被覆盖。':
+  '手机接口尚未就绪。请重新打开 LifeLog；现有记录不会被覆盖。':
     'The mobile interface is not ready. Reopen LifeLog; existing records will not be overwritten.',
 
   '访问令牌无效或已过期，请更新令牌':
@@ -701,7 +699,7 @@ export const en = {
   'Repository access 选择': 'Under Repository access, choose ',
   'Secrets、Variables、Webhooks、Secret scanning 都不用选， 其余权限保持默认。然后生成令牌并复制。':
     'Leave Secrets, Variables, Webhooks, Secret scanning and other permissions at their defaults. Then generate and copy the token.',
-  'TimeFlow 测试通知': 'LifeLog test notification',
+  'LifeLog 测试通知': 'LifeLog test notification',
   'Web 与 CLI 共享数据和统计核心，通过数据仓库同步记录。桌面 App 还可以与 CLI 共用本机文件。':
     'Web and CLI share the data and reporting core, syncing through your data repository. The desktop app can also share local files with the CLI.',
   'Web 预览版单次同步限制为 2000 个文件；请使用 CLI 处理更大仓库':
@@ -887,8 +885,6 @@ export const en = {
   关闭导航: 'Close navigation',
   关闭提示: 'Dismiss message',
   关闭本机系统通知: 'Turn off notifications on this device',
-  '关闭窗口后应用留在菜单栏，计时和自动同步继续；从菜单栏选择“退出 TimeFlow”可完全退出。':
-    'Closing the window leaves the app in the menu bar, with timers and automatic sync available. Choose Quit LifeLog from the menu to exit completely.',
   写作: 'Writing',
   '冲突双方已保存在本机。选择后再次同步；处理前可导出完整备份。':
     'Both conflicting versions are saved locally. Choose one, then sync again. You can export a full backup before resolving conflicts.',
@@ -1146,9 +1142,9 @@ export const en = {
   所有记录: 'All entries',
   所选时段内的实际用时: 'Actual time in the selected range',
   手动同步模式: 'Manual sync mode',
-  '打开 Fine-grained token 创建页面，名称填 TimeFlow，有效期可先选 30 天，Resource owner 选择你自己的账号。':
+  '打开 Fine-grained token 创建页面，名称填 LifeLog，有效期可先选 30 天，Resource owner 选择你自己的账号。':
     'Open the fine-grained token page. Name it LifeLog, start with a 30-day expiration, and choose your account as Resource owner.',
-  '打开 TimeFlow 的提醒中心查看，包括离线期间错过的提醒。':
+  '打开 LifeLog 的提醒中心查看，包括离线期间错过的提醒。':
     'Open LifeLog reminders to review them, including reminders missed while offline.',
   打开令牌创建页面: 'Open token creation page',
   打开导航: 'Open navigation',
@@ -1452,7 +1448,7 @@ export const en = {
   粘贴令牌后保存连接: 'Paste a token and save the connection',
   '系统通知不可用，仍可在提醒中心查看':
     'System notifications are unavailable. Reminders are still shown in the reminder center.',
-  '系统通知权限未开启，请在系统设置中允许 TimeFlow 通知':
+  '系统通知权限未开启，请在系统设置中允许 LifeLog 通知':
     'System notifications are disabled. Allow LifeLog notifications in system settings.',
   '系统通知需在页面右上角“提醒”中开启。':
     'Enable system notifications from “Reminders” in the top-right corner.',
@@ -1717,7 +1713,7 @@ export const en = {
     '. Only completed entries that are not deleted and have no conflicts are counted. Adjust the dates or clear filters.',
   '；未送出的提醒会稍后自动重试。':
     '. Undelivered reminders will retry automatically.',
-  'TimeFlow · 时间记录与分析': 'LifeLog · Time tracking & life journal',
+  'LifeLog · 时间记录与生活档案': 'LifeLog · Time tracking & life journal',
   界面语言: 'Interface language',
   跟随系统: 'System default',
   '语言偏好仅保存在此设备，不随工作区同步。':
@@ -1729,12 +1725,12 @@ export const en = {
   每周: 'Weekly',
   每月: 'Monthly',
   已有记录: 'Time logged',
-  '打开 TimeFlow': 'Open LifeLog',
+  '打开 LifeLog': 'Open LifeLog',
   '正在读取本机记录…': 'Loading local entries…',
   '补记时间…': 'Log time…',
-  '退出 TimeFlow': 'Quit LifeLog',
-  '关于 TimeFlow': 'About LifeLog',
-  '隐藏 TimeFlow': 'Hide LifeLog',
+  '退出 LifeLog': 'Quit LifeLog',
+  '关于 LifeLog': 'About LifeLog',
+  '隐藏 LifeLog': 'Hide LifeLog',
   隐藏其他: 'Hide Others',
   全部显示: 'Show All',
   撤销: 'Undo',
@@ -1745,7 +1741,7 @@ export const en = {
   全选: 'Select All',
   '正在读取保存的连接。如果系统弹出钥匙串提示，请在系统窗口中允许或拒绝；拒绝后仍可使用本地记录。':
     'Loading the saved connection. If the system requests keychain access, allow or deny it in the system dialog. Local tracking remains available if you deny access.',
-  'TimeFlow 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。':
+  'LifeLog 无法启动。请重新打开 App；本机记录仍保存在工作区文件夹。':
     'LifeLog could not start. Reopen the app. Your local entries remain in the workspace folder.',
   提醒数量: '{{count}} reminders need attention',
   提醒数量_one: '{{count}} reminder needs attention',
@@ -1844,7 +1840,7 @@ export const en = {
   冲突不存在: 'Conflict not found',
   '未知命令。运行 timeflow help 查看用法':
     'Unknown command. Run timeflow help for usage.',
-  '另一个 TimeFlow 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}':
+  '另一个 LifeLog 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}':
     'Another LifeLog task is {{value0}}. Try again later. Unrecognized locks are not removed automatically: .timeflow-local/{{value1}}',
   同步: 'syncing',
   写入: 'writing',

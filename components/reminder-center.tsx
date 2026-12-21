@@ -213,7 +213,7 @@ export function ReminderCenter({
       const body =
         items.length === 1
           ? reminderDescription(items[0], zone, locale)
-          : tr('打开 TimeFlow 的提醒中心查看，包括离线期间错过的提醒。');
+          : tr('打开 LifeLog 的提醒中心查看，包括离线期间错过的提醒。');
       await getPlatform().notifications.send(title, body, () => {
         setSettings(false);
         setTab('pending');
@@ -259,7 +259,7 @@ export function ReminderCenter({
             if (enabled)
               throw new Error(
                 schedule.error ||
-                  tr('系统通知权限未开启，请在系统设置中允许 TimeFlow 通知'),
+                  tr('系统通知权限未开启，请在系统设置中允许 LifeLog 通知'),
               );
           }
         }
@@ -357,7 +357,7 @@ export function ReminderCenter({
       {
         key: 'test',
         planId: '',
-        title: tr('TimeFlow 测试通知'),
+        title: tr('LifeLog 测试通知'),
         due: Date.now(),
         startsAt: Date.now(),
       },
@@ -367,7 +367,7 @@ export function ReminderCenter({
   async function testScheduledNotification() {
     if (demo) return;
     await getPlatform().notifications.testScheduled?.(
-      tr('TimeFlow 后台测试提醒'),
+      tr('LifeLog 后台测试提醒'),
       tr('这是一条由系统定时触发的测试通知。'),
     );
     setMessage(

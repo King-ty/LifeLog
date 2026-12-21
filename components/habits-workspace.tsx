@@ -282,12 +282,14 @@ export function HabitsWorkspace({
   openHabits,
   initialId,
   schedule,
+  guardStart,
 }: {
   state: LocalState;
   zone: string;
   now: number;
   change: HabitChange;
   schedule: (id: string) => void;
+  guardStart?: (run: () => Promise<unknown>) => Promise<unknown>;
   stop: (entry: Entry) => Promise<unknown>;
   openEntry: (entry: Entry) => void;
   showConflicts: (id?: string) => void;
@@ -365,11 +367,14 @@ export function HabitsWorkspace({
   async function quick(h: Habit) {
     if (h.kind === 'duration') {
       if (active?.habitId === h.id) await stop(active);
-      else
-        await change((ws, s) => {
-          assertHabitEditable(ws, h.id, s.conflicts);
-          startHabit(ws, h.id, s.deviceId, zone);
-        }, tr('已开始计时，记录已保存到本机'));
+      else {
+        const begin = () =>
+          change((ws, s) => {
+            assertHabitEditable(ws, h.id, s.conflicts);
+            startHabit(ws, h.id, s.deviceId, zone);
+          }, tr('已开始计时，记录已保存到本机'));
+        await (guardStart ? guardStart(begin) : begin());
+      }
       return;
     }
     let result: HabitUndo = [];

@@ -916,19 +916,21 @@ export default function TimeFlowApp() {
     setPage('tasks');
   }
   async function startTask(id: string) {
-    await change((ws, local) => {
-      recordTask(
-        ws,
-        id,
-        {
-          startedAt: new Date().toISOString(),
-          endedAt: null,
-          timeZone: zone,
-          source: 'timer',
-        },
-        local.deviceId,
-      );
-    }, tr('已开始任务计时'));
+    await confirmRemoteStart(() =>
+      change((ws, local) => {
+        recordTask(
+          ws,
+          id,
+          {
+            startedAt: new Date().toISOString(),
+            endedAt: null,
+            timeZone: zone,
+            source: 'timer',
+          },
+          local.deviceId,
+        );
+      }, tr('已开始任务计时')),
+    );
   }
   function taskLink(entry: Entry) {
     const task = w?.tasks.find((t) => t.id === entry.taskId);
@@ -967,7 +969,12 @@ export default function TimeFlowApp() {
     }));
     setPage('calendar');
   }
-  async function startCalendarPlan(id: string) {
+  async function startCalendarPlan(
+    id: string,
+    confirmed = false,
+  ): Promise<unknown> {
+    if (!confirmed)
+      return confirmRemoteStart(() => startCalendarPlan(id, true));
     await change((ws, local) => {
       recordPlan(
         ws,
@@ -981,6 +988,26 @@ export default function TimeFlowApp() {
         local.deviceId,
       );
     }, tr('已开始日程计时'));
+    setPage('today');
+  }
+  async function startProject(id: string, confirmed = false): Promise<unknown> {
+    if (!confirmed) return confirmRemoteStart(() => startProject(id, true));
+    await change((ws, s) => {
+      const p = ws.projects.find((p) => p.id === id);
+      if (!p || p.deletedAt) throw new Error(tr('项目已删除或不存在'));
+      addEntry(
+        ws,
+        {
+          projectId: id,
+          description: p.name,
+          startedAt: new Date().toISOString(),
+          endedAt: null,
+          timeZone: zone,
+          source: 'timer',
+        },
+        s.deviceId,
+      );
+    }, tr('已开始计时，记录已保存到本机'));
     setPage('today');
   }
   function recordCalendarPlan(p: Plan) {
@@ -1038,9 +1065,9 @@ export default function TimeFlowApp() {
       });
     }, tr('已开始计时，记录已保存到本机'));
   }
-  function requestStart(): Promise<unknown> {
+  function confirmRemoteStart(run: () => Promise<unknown>): Promise<unknown> {
     const other = remoteRunning[0];
-    if (!other) return start();
+    if (active || !other) return run();
     setConfirm({
       title: tr('另一台设备正在计时'),
       text: tr(
@@ -1052,7 +1079,7 @@ export default function TimeFlowApp() {
       ),
       actionLabel: tr('仍然开始'),
       run: async () => {
-        await start();
+        await run();
       },
     });
     void getPlatform()
@@ -1060,6 +1087,7 @@ export default function TimeFlowApp() {
       .catch(() => {});
     return Promise.resolve();
   }
+  const requestStart = () => confirmRemoteStart(start);
   function clearRunningInputs() {
     draftRef.current = null;
     setDraftId(null);
@@ -2736,6 +2764,7 @@ export default function TimeFlowApp() {
             showConflicts={openConflicts}
             initialId={focusedHabit}
             schedule={setSchedulingHabit}
+            guardStart={confirmRemoteStart}
           />
         )}
         {page === 'projects' && (
@@ -2746,26 +2775,7 @@ export default function TimeFlowApp() {
             now={now}
             initialId={focusedProject}
             change={change}
-            start={async (id) => {
-              await change((ws, s) => {
-                const p = ws.projects.find((p) => p.id === id);
-                if (!p || p.deletedAt)
-                  throw new Error(tr('项目已删除或不存在'));
-                addEntry(
-                  ws,
-                  {
-                    projectId: id,
-                    description: p.name,
-                    startedAt: new Date().toISOString(),
-                    endedAt: null,
-                    timeZone: zone,
-                    source: 'timer',
-                  },
-                  s.deviceId,
-                );
-              }, tr('已开始计时，记录已保存到本机'));
-              setPage('today');
-            }}
+            start={(id) => startProject(id)}
             record={(id) =>
               openEntry(
                 undefined,
@@ -3171,6 +3181,7 @@ export default function TimeFlowApp() {
                   showConflicts={openConflicts}
                   openHabits={() => navigatePage('habits')}
                   schedule={setSchedulingHabit}
+                  guardStart={confirmRemoteStart}
                 />
               )}
               {!isMobile && (
@@ -4034,7 +4045,7 @@ export default function TimeFlowApp() {
                   {getPlatform().kind === 'desktop' && (
                     <p className="microcopy">
                       {tr(
-                        '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 TimeFlow”可完全退出。',
+                        '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 LifeLog”可完全退出。',
                       )}
                     </p>
                   )}
