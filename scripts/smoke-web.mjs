@@ -85,6 +85,8 @@ async function launchChrome() {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-background-networking',
+    '--lang=zh-CN',
+    '--accept-lang=zh-CN,zh',
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
@@ -158,6 +160,10 @@ async function launchChrome() {
     deviceScaleFactor: 1,
     mobile: false,
   });
+  // Keep UI labels deterministic regardless of the host machine's language.
+  await send('Emulation.setLocaleOverride', { locale: 'zh-CN' }).catch(
+    () => {},
+  );
   const evaluate = async (expression) => {
     const result = await send('Runtime.evaluate', {
       expression,
