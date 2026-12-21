@@ -1167,6 +1167,23 @@ textarea:focus-visible {
   border-color: #dcdffa;
   color: #6670a9;
 }
+.notice.update-prompt {
+  background: #f0f0fe;
+  border-color: #dcdffa;
+  color: #4b52a8;
+}
+.update-prompt > button {
+  font-weight: 600;
+  color: inherit;
+}
+.update-prompt > button.update-prompt-close {
+  margin-left: 0;
+  padding: 2px;
+  color: #6670a9;
+}
+.update-prompt > button:disabled {
+  opacity: 0.6;
+}
 .section-toolbar {
   display: flex;
   align-items: center;

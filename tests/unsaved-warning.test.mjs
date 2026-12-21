@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hasUnsavedChanges,
+  observeUnsavedChanges,
   watchUnsavedChanges,
 } from '../lib/unsaved-warning.ts';
 
@@ -49,4 +50,20 @@ void test('native quit guards stay isolated and old cleanup cannot remove a newe
   assert.equal(hasUnsavedChanges(a), true);
   current();
   assert.equal(hasUnsavedChanges(a), false);
+});
+
+void test('observers follow unsaved state transitions until unsubscribed', () => {
+  const target = new EventTarget();
+  const seen = [];
+  const stopObserving = observeUnsavedChanges(target, () =>
+    seen.push(hasUnsavedChanges(target)),
+  );
+  const note = watchUnsavedChanges(target);
+  const editor = watchUnsavedChanges(target);
+  editor();
+  note();
+  stopObserving();
+  const later = watchUnsavedChanges(target);
+  later();
+  assert.deepEqual(seen, [true, true, true, false]);
 });

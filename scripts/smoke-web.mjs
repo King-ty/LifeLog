@@ -54,6 +54,8 @@ function findChrome() {
 }
 
 async function serveStatic(directory) {
+  // Lets the update check simulate a redeployed worker without touching dist.
+  let workerOverride = null;
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
@@ -64,7 +66,10 @@ async function serveStatic(directory) {
       }
       if ((await stat(path).catch(() => null))?.isDirectory())
         path = join(path, 'index.html');
-      const body = await readFile(path);
+      const body =
+        url.pathname === '/sw.js' && workerOverride !== null
+          ? workerOverride
+          : await readFile(path);
       res.writeHead(200, {
         'Content-Type': MIME[extname(path)] || 'application/octet-stream',
       });
@@ -74,7 +79,11 @@ async function serveStatic(directory) {
     }
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  return { server, port: server.address().port };
+  return {
+    server,
+    port: server.address().port,
+    setWorker: (body) => (workerOverride = body),
+  };
 }
 
 async function launchChrome() {
@@ -210,7 +219,7 @@ async function run() {
     throw new Error(`Missing ${root}/index.html; run npm run build first.`);
   });
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-  const { server, port } = await serveStatic(root);
+  const { server, port, setWorker } = await serveStatic(root);
   const browser = await launchChrome();
   const passed = [];
   const step = async (name, fn) => {
@@ -469,6 +478,44 @@ async function run() {
         'More workspace content',
       );
     });
+
+    await step(
+      'a redeployed worker prompts once ready and reloads on confirm',
+      async () => {
+        await waitFor(
+          `navigator.serviceWorker?.ready.then(() => !!navigator.serviceWorker.controller)`,
+          'initial service worker controlling the page',
+        );
+        const worker = await readFile(join(root, 'sw.js'), 'utf8');
+        const updated = worker.replace(
+          /timeflow-app-v5-[0-9a-f]+/,
+          'timeflow-app-v5-smokeupdate',
+        );
+        assert.notEqual(updated, worker, 'worker cache name not found');
+        setWorker(updated);
+        await browser.evaluate(
+          `navigator.serviceWorker.ready.then((r) => r.update())`,
+        );
+        await waitFor(
+          `!!document.querySelector('.update-prompt') && text().includes('新版本已就绪，重新加载即可更新。')`,
+          'update ready prompt',
+        );
+        await browser.evaluate(`window.__smokeBeforeUpdate = true`);
+        await browser.evaluate(
+          `document.querySelector('.update-prompt button').click()`,
+        );
+        await waitFor(
+          `typeof window.__smokeBeforeUpdate === 'undefined' && !!button('更多')`,
+          'reloaded app after update',
+        );
+        const cachesAfter = await browser.evaluate(`caches.keys()`);
+        assert.deepEqual(
+          cachesAfter.filter((key) => key.startsWith('timeflow-app-')),
+          ['timeflow-app-v5-smokeupdate'],
+          'new worker cache should replace the old one',
+        );
+      },
+    );
 
     assert.deepEqual(
       browser.exceptions,

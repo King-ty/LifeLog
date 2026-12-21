@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
+import { UpdatePrompt } from '../components/update-prompt';
 import TimeFlowApp from '../components/timeflow-app';
 import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
@@ -14,6 +15,7 @@ async function main() {
       <AppErrorBoundary>
         <TimeFlowApp />
       </AppErrorBoundary>
+      <UpdatePrompt />
     </LanguageProvider>,
   );
 }

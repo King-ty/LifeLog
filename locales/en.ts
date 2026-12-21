@@ -2247,4 +2247,7 @@ export const en = {
   '正在导出…': 'Exporting…',
   已导出本机完整备份: 'Local backup exported',
   错误详情: 'Error details',
+  '新版本已就绪，重新加载即可更新。':
+    'A new version is ready. Reload to update.',
+  '正在更新…': 'Updating…',
 } satisfies Record<keyof typeof zhCN, string>;

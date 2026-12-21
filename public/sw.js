@@ -39,6 +39,10 @@ self.addEventListener('install', (event) => {
       ),
   );
 });
+self.addEventListener('message', (event) => {
+  // Sent only after the user confirms reloading an idle tab.
+  if (event.data?.type === 'timeflow-skip-waiting') self.skipWaiting();
+});
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
