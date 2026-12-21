@@ -2040,14 +2040,7 @@ export default function TimeFlowApp() {
             planPage={lastPlanPage}
             navigate={navigatePage}
             active={active}
-            count={
-              w.entries.filter(
-                (e) =>
-                  !e.deletedAt &&
-                  !e.endedAt &&
-                  e.createdOnDeviceId === state.deviceId,
-              ).length
-            }
+            count={active ? 1 : 0}
             description={description}
             busy={busy}
             stop={() => void action(finishCurrent)}

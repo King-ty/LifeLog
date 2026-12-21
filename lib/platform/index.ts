@@ -38,7 +38,7 @@ export type WorkspaceStore = {
     create(): Promise<void>;
   };
 };
-export const desktopHost = {
+const desktopHost = {
   listen: onDesktopEvent,
   show: () => invokeDesktop<void>('show_window'),
   compact: (enabled: boolean) =>
