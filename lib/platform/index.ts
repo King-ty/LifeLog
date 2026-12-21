@@ -20,6 +20,12 @@ import type { NativeNavigation } from './navigation.ts';
 import { mobileKind, androidPlatform, iosPlatform } from './mobile.ts';
 import type { QuickEntryPort } from './quick-entry.ts';
 import { desktopWidgets } from './desktop-widgets.ts';
+import { watchServiceWorkerUpdates } from './web-updates.ts';
+import { hasUnsavedChanges } from '../unsaved-warning.ts';
+export type AppUpdates = {
+  subscribe(listener: (ready: boolean) => void): () => void;
+  apply(): void;
+};
 export type WorkspaceStore = {
   read(): Promise<LocalState>;
   transact(
@@ -59,6 +65,7 @@ export type Platform = {
   host?: typeof desktopHost;
   navigation?: NativeNavigation;
   quickEntry?: QuickEntryPort;
+  updates?: AppUpdates;
   fetch(url: string, init?: RequestInit): Promise<Response>;
   openExternal?: (url: string) => Promise<void>;
   importFile?: () => Promise<string | null>;
@@ -68,6 +75,9 @@ export type Platform = {
     run<T>(work: (lock: object | null) => Promise<T>): Promise<T>;
   };
 };
+let updateWatcher: ReturnType<typeof watchServiceWorkerUpdates> | null = null;
+let updateReady = false;
+const updateListeners = new Set<(ready: boolean) => void>();
 const web: Platform = {
   kind: 'web',
   fetch: (url, init) => fetch(url, init),
@@ -77,10 +87,43 @@ const web: Platform = {
   reminderTransaction,
   syncCache,
   prepare() {
-    if ('serviceWorker' in navigator && location.hostname !== 'localhost')
-      void navigator.serviceWorker
-        .register(new URL('sw.js', document.baseURI).href, { scope: './' })
-        .catch(() => {});
+    if (
+      updateWatcher ||
+      !('serviceWorker' in navigator) ||
+      location.hostname === 'localhost'
+    )
+      return;
+    updateWatcher = watchServiceWorkerUpdates({
+      container: navigator.serviceWorker,
+      url: new URL('sw.js', document.baseURI).href,
+      reload: () => location.reload(),
+      canReload: () => !hasUnsavedChanges(window),
+      onChange: (ready) => {
+        updateReady = ready;
+        for (const listener of updateListeners) listener(ready);
+      },
+      // Long-lived tabs rarely navigate, so also check when returning to one.
+      subscribeVisible: (listener) => {
+        const onVisible = () => {
+          if (document.visibilityState === 'visible') listener();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () =>
+          document.removeEventListener('visibilitychange', onVisible);
+      },
+    });
+  },
+  updates: {
+    subscribe(listener) {
+      updateListeners.add(listener);
+      if (updateReady) listener(true);
+      return () => {
+        updateListeners.delete(listener);
+      };
+    },
+    apply() {
+      updateWatcher?.apply();
+    },
   },
   lifecycle: createLifecycle(false),
   notifications: webNotifications,
