@@ -139,8 +139,14 @@ export class AutoSyncQueue {
                   (error instanceof Error ? error.message : '同步失败'),
                 'blocked',
               );
-        // A superseded credential/connection attempt must not pause its replacement.
-        if (generation !== this.generation) throw failure;
+        // A superseded credential/connection attempt must not pause its
+        // replacement, but it must still leave 'running': a reset triggered by
+        // newly recorded conflicts starts no replacement, so skipping this
+        // would leave the UI stuck on "syncing" until reload.
+        if (generation !== this.generation) {
+          if (!this.disposed) this.onState({ phase: 'idle' });
+          throw failure;
+        }
         this.blocked = failure.kind === 'blocked';
         this.notBefore =
           this.clock.now() +
