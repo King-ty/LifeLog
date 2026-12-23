@@ -424,9 +424,10 @@ export function duration(ms: number, seconds = false) {
   const p = durationParts(ms);
   if (p.kind === 'zero') return '0 分钟';
   if (p.kind === 'subMinute') return '不足 1 分钟';
-  return p.hours > 0
+  if (p.hours === 0) return p.minutes + ' 分钟';
+  return p.minutes > 0
     ? p.hours + ' 小时 ' + p.minutes + ' 分钟'
-    : p.minutes + ' 分钟';
+    : p.hours + ' 小时';
 }
 export function ensureTags(w: Workspace, names: string[]) {
   const now = new Date().toISOString();

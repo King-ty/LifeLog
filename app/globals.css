@@ -498,6 +498,13 @@ button.primary {
   align-items: center;
   font-weight: 600;
 }
+button.primary:disabled {
+  background: #c8cde3;
+  color: #f7f8fc;
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
+}
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2183,9 +2190,20 @@ textarea:focus-visible {
   color: #327c6c;
 }
 .task-date-shortcuts {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: -4px 0 12px;
+}
+.task-date-shortcuts legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.task-date-shortcut-buttons {
   display: flex;
   flex-wrap: wrap;
-  margin: -4px 0 12px;
+  align-items: center;
+  gap: 6px;
 }
 .task-detail-stats {
   display: grid;

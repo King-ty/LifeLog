@@ -46,7 +46,7 @@ export function DayClock({
   date: string;
   openEntry: (entry: Entry) => void;
 }) {
-  const { tr, duration, number, dateTime } = useI18n();
+  const { tr, duration, axisDuration, dateTime } = useI18n();
   const day = useMemo(() => daySegments(current, date), [current, date]);
   const [limit, setLimit] = useState(25);
   const stamp = (at: number) =>
@@ -132,7 +132,7 @@ export function DayClock({
             </path>
           ))}
         <text x="150" y="148" textAnchor="middle" className="clock-total">
-          {number(day.totalMs / 3600000, { maximumFractionDigits: 1 })}h
+          {axisDuration(day.totalMs)}
         </text>
         <text x="150" y="168" textAnchor="middle" className="clock-label">
           {tr('累计投入')}
@@ -200,7 +200,7 @@ export function AdvancedRangeChart({
   openEntry: (entry: Entry) => void;
   openDay: (date: string) => void;
 }) {
-  const { tr, duration, number } = useI18n();
+  const { tr, duration, axisDuration } = useI18n();
   const [date, setDate] = useState(
     current.daily.filter((d) => d.totalMs > 0).at(-1)?.date || current.from,
   );
@@ -327,7 +327,7 @@ export function AdvancedRangeChart({
                 stroke="#e7e8f0"
               />
               <text x="30" y={177 - f * 155} className="clock-label">
-                {number((maximum * f) / 3600000, { maximumFractionDigits: 1 })}h
+                {axisDuration(maximum * f)}
               </text>
             </g>
           ))}

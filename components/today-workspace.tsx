@@ -328,7 +328,7 @@ export function TodayWorkspace({
           <div
             id="timer-details"
             className="timer-details"
-            hidden={isMobile && !timerDetails}
+            hidden={!timerDetails}
           >
             <ProjectPicker
               workspace={w}

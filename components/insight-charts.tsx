@@ -51,7 +51,7 @@ export function InsightCharts({
   openDay: (date: string) => void;
   exportFile: (name: string, contents: string) => void;
 }) {
-  const { tr, duration, number, dateTime, message } = useI18n();
+  const { tr, duration, axisDuration, number, dateTime, message } = useI18n();
   const [mode, setMode] = useState<ComparisonMode>('aligned');
   const [offset, setOffset] = useState(Math.max(0, current.daily.length - 7));
   const [selection, setSelection] = useState<{
@@ -266,7 +266,7 @@ export function InsightCharts({
             {shownDays.map((d) => (
               <div className="insight-day" key={d.date}>
                 <span className="insight-day-total">
-                  {number(d.totalMs / 3600000, { maximumFractionDigits: 1 })}h
+                  {axisDuration(d.totalMs)}
                 </span>
                 <div className="insight-stack-track">
                   <div
