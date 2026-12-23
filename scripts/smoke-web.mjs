@@ -239,7 +239,7 @@ async function run() {
       await delay(100);
     }
     const body = await browser.evaluate(
-      'document.body.innerText.slice(0, 800)',
+      '`viewport=${window.innerWidth}x${window.innerHeight} version=${document.querySelector(".version-label")?.textContent || "missing"}\\n` + document.body.innerText.slice(0, 800)',
     );
     throw new Error(`Timed out waiting for ${description}.\nPage:\n${body}`);
   };
@@ -254,12 +254,13 @@ async function run() {
     await step('boots the built web app on Today', async () => {
       await browser.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
       await waitFor(`text().includes('每日时间分布')`, 'Today page');
-      assert.ok(
-        await browser.evaluate(
-          `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.body.innerText)`,
-        ),
-        'Footer version mismatch',
+      // Poll the sidebar label itself: on slow CI runners innerText can be
+      // read before the sidebar finishes its first layout.
+      await waitFor(
+        `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.querySelector('.version-label')?.textContent || '')`,
+        'footer version label',
       );
+      await waitFor(`!!document.querySelector('.sidebar-nav')`, 'sidebar nav');
       assert.equal(
         await browser.evaluate(
           `[...document.querySelectorAll('.sidebar-nav button')].some((b) => b.textContent.trim() === '快捷记录')`,
