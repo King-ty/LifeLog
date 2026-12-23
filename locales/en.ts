@@ -2014,7 +2014,6 @@ export const en = {
   快捷操作标识无效: 'Invalid quick action identifier',
   '当前计时已变化，请重新选择': 'The current timer changed. Select it again.',
   快捷计时必须从进行中开始: 'A quick timer must start as an ongoing entry.',
-  '计时与随手记，集中在一个入口': 'Timers and notes in one place',
   '无法切换小窗，请重试或重新打开应用':
     'Could not change window mode. Retry or reopen the app.',
   放弃本次输入: 'Discard this input',

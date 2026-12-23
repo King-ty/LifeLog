@@ -260,6 +260,13 @@ async function run() {
         ),
         'Footer version mismatch',
       );
+      assert.equal(
+        await browser.evaluate(
+          `[...document.querySelectorAll('.sidebar-nav button')].some((b) => b.textContent.trim() === '快捷记录')`,
+        ),
+        false,
+        'Web sidebar should not show the desktop-only Quick Record entry',
+      );
     });
 
     const timerClock = () =>
@@ -562,8 +569,8 @@ async function run() {
       await waitFor(`!!button('更多')`, 'mobile bottom navigation');
       await click('更多');
       await waitFor(
-        `text().includes('计时与随手记，集中在一个入口') && text().includes('中英双语，可跟随系统') && text().includes('从记录时间开始，保存自己的生活')`,
-        'More workspace content',
+        `text().includes('中英双语，可跟随系统') && text().includes('从记录时间开始，保存自己的生活') && !text().includes('计时与随手记，集中在一个入口')`,
+        'More workspace content without redundant Quick Record row',
       );
     });
 
