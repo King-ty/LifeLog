@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useI18n } from './i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import {
   Dialog,
   DialogContent,
@@ -150,6 +151,10 @@ export function EntryOrganizer({
                   icon={<Folder size={16} />}
                   value={category}
                   onChange={setCategory}
+                  onCreate={(initialName) =>
+                    requestQuickCategory(setCategory, initialName)
+                  }
+                  createLabel={tr('新建分类')}
                   options={[
                     { value: 'keep', label: tr('保持不变') },
                     { value: 'none', label: tr('未分类') },

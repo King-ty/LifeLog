@@ -3,6 +3,7 @@ import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { ProjectPicker } from '@/components/project-picker';
 import { DateTimeField } from '@/components/date-time-field';
 import { useI18n } from '@/components/i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import {
   useEffect,
   useMemo,
@@ -1772,6 +1773,18 @@ export function CalendarWorkspace({
                         {c.name}
                       </button>
                     ))}
+                  <button
+                    type="button"
+                    className="category-quick-create"
+                    onClick={() =>
+                      requestQuickCategory((id) =>
+                        setForm({ ...form, categoryId: id }),
+                      )
+                    }
+                  >
+                    <Plus size={15} />
+                    {tr('新建')}
+                  </button>
                 </div>
               </Field>
               <Field label={tr('标签')}>

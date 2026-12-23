@@ -502,6 +502,46 @@ async function run() {
       );
     });
 
+    await step(
+      'timer picker quick-creates a category and reuses an existing name',
+      async () => {
+        await click('今天');
+        await waitFor(`!!button('计时分类')`, 'Today timer picker');
+        const createOption = `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === '新建分类')`;
+        const quickCreate = async (name) => {
+          await click('计时分类');
+          await waitFor(`!!${createOption}`, 'create category option');
+          await browser.evaluate(`${createOption}.click()`);
+          await waitFor(
+            `!!document.querySelector('[role="dialog"] input')`,
+            'quick category dialog',
+          );
+          await browser.evaluate(
+            `(() => { ${pageHelpers} setValue(document.querySelector('[role="dialog"] input'), ${JSON.stringify(name)}); })()`,
+          );
+          await click('创建并选用');
+          await waitFor(
+            `!button('创建并选用')`,
+            'quick category dialog closed',
+          );
+        };
+        await quickCreate('临时分类');
+        assert.match(
+          await browser.evaluate(
+            `document.querySelector('button[aria-label="计时分类"]').innerText`,
+          ),
+          /临时分类/,
+          'new category should be selected in the timer picker',
+        );
+        await quickCreate('临时分类');
+        await click('分类与标签');
+        await waitFor(
+          `text().includes('6 个使用中的分类') && [...document.querySelectorAll('.category-title-link')].filter((el) => el.textContent.trim() === '临时分类').length === 1`,
+          'existing category reused without duplicate',
+        );
+      },
+    );
+
     await step('mobile More page renders navigation entries', async () => {
       await browser.send('Emulation.setDeviceMetricsOverride', {
         width: 390,

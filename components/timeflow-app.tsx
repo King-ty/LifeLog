@@ -126,6 +126,7 @@ import { CategoryEditorDialog } from '@/components/category-editor-dialog';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
+import { QuickCategoryHost } from '@/components/quick-category';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -2176,6 +2177,7 @@ export default function TimeFlowApp() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <QuickCategoryHost change={change} />
         <ShortTimerDialog
           request={shortStop}
           busy={busy}

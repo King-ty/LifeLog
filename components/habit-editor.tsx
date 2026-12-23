@@ -12,6 +12,7 @@ import {
   Target,
 } from 'lucide-react';
 import { useI18n } from './i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import { EditorDialog, EditorCancel } from './editor-dialog';
 import { DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
@@ -490,6 +491,13 @@ export function HabitEditor({
                     label={tr('分类')}
                     value={form.categoryId}
                     onChange={(categoryId) => patch({ categoryId })}
+                    onCreate={(initialName) =>
+                      requestQuickCategory(
+                        (id) => patch({ categoryId: id }),
+                        initialName,
+                      )
+                    }
+                    createLabel={tr('新建分类')}
                     options={[
                       { value: 'none', label: tr('未分类') },
                       ...w.categories

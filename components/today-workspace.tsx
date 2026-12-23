@@ -15,6 +15,7 @@ import {
   Tag as TagIcon,
 } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Picker } from '@/components/timeflow-controls';
@@ -306,6 +307,13 @@ export function TodayWorkspace({
               options={categoryOptions}
               label={tr('计时分类')}
               icon={<Folder size={16} />}
+              onCreate={(initialName) =>
+                requestQuickCategory((id) => {
+                  setCategoryId(id);
+                  saveRunning(description, id, tagsInput);
+                }, initialName)
+              }
+              createLabel={tr('新建分类')}
             />
             <button
               className="timer-details-toggle"
