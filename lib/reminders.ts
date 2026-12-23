@@ -18,6 +18,7 @@ export type ReminderItem = {
   planId: string;
   taskId?: string;
   habitId?: string;
+  seriesId?: string;
   title: string;
   due: number;
   startsAt: number;
@@ -130,6 +131,7 @@ export function reminderItems(
             : `${p.id}:${due}`,
         planId: p.id,
         ...(p.taskId ? { taskId: p.taskId } : {}),
+        ...(p.occurrence ? { seriesId: p.occurrence.seriesId } : {}),
         title: p.title,
         due,
         startsAt,
@@ -200,6 +202,34 @@ export function pendingReminders(
       !ledger.receipts[r.key]?.dismissed &&
       (ledger.receipts[r.key]?.snoozedUntil || r.due) <= now,
   );
+}
+export type PendingReminderGroup = {
+  item: ReminderItem;
+  items: ReminderItem[];
+};
+/** Collapse unhandled occurrences of one repeating series into a single row
+ * represented by its latest occurrence, keeping every key for bulk handling. */
+export function groupPendingReminders(
+  items: ReminderItem[],
+): PendingReminderGroup[] {
+  const groups: PendingReminderGroup[] = [];
+  const bySeries = new Map<string, PendingReminderGroup>();
+  for (const item of items) {
+    if (!item.seriesId) {
+      groups.push({ item, items: [item] });
+      continue;
+    }
+    const existing = bySeries.get(item.seriesId);
+    if (!existing) {
+      const group = { item, items: [item] };
+      bySeries.set(item.seriesId, group);
+      groups.push(group);
+      continue;
+    }
+    existing.items.push(item);
+    if (item.due >= existing.item.due) existing.item = item;
+  }
+  return groups;
 }
 export function claimNotifications(
   items: ReminderItem[],

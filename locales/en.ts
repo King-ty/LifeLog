@@ -2253,4 +2253,7 @@ export const en = {
   '正在更新…': 'Updating…',
   创建并选用: 'Create and select',
   新建: 'New',
+  '同一重复日程共 {{count}} 次待处理':
+    '{{count}} unhandled reminders from this repeating event',
+  '全部 {{count}} 次已处理': 'Mark all {{count}} as handled',
 } satisfies Record<keyof typeof zhCN, string>;

@@ -4630,9 +4630,17 @@ textarea:focus-visible {
 }
 .reminder-row > .reminder-item-status {
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   color: #7a8096;
   font-size: 12px;
+}
+.reminder-series-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef0fe;
+  color: #525ee8;
+  font-weight: 500;
 }
 .reminder-item-actions {
   justify-content: flex-end;
