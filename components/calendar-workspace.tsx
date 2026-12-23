@@ -533,6 +533,14 @@ export function CalendarWorkspace({
   }
   async function save() {
     const schedule = scheduleFromForm();
+    // Pre-check so overlap errors stay inline instead of also floating over
+    // the dialog's Save button; change() still re-checks the latest state.
+    if (
+      timeChanged &&
+      !allowOverlap &&
+      planOverlaps(raw, schedule, zone, editing?.id).length
+    )
+      throw new Error(tr('与已有日程重叠；可调整时间，或勾选允许重叠后保存'));
     await change((ws, local) => {
       if (
         timeChanged &&
