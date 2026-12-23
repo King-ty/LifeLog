@@ -206,3 +206,24 @@ void test('a revoked in-flight attempt cannot block newly installed credentials'
   assert.equal(calls, 2);
   t.queue.dispose();
 });
+void test('a reset during a failing run (such as newly recorded conflicts) still leaves the running phase', async () => {
+  let reject;
+  const gate = new Promise((_, r) => (reject = r));
+  const t = setup(
+    async () => {
+      await gate;
+      return false;
+    },
+    () => false,
+  );
+  const done = t.queue.syncNow().catch((error) => error);
+  await t.flush();
+  assert.equal(t.states.at(-1).phase, 'running');
+  // Mirrors use-github-sync calling queue.reset() when conflicts.length changes mid-sync.
+  t.queue.reset();
+  reject(new SyncError('sync.conflicts', 'blocked'));
+  await done;
+  await t.flush();
+  assert.equal(t.states.at(-1).phase, 'idle');
+  t.queue.dispose();
+});
