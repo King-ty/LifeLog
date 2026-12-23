@@ -1,6 +1,5 @@
 'use client';
 import {
-  ArrowUpRight,
   Bell,
   ChevronRight,
   Database,
@@ -17,7 +16,6 @@ export function MoreWorkspace({
   demo,
   conflictCount,
   navigate,
-  openQuick,
   openConflicts,
   openLanguage,
   openReminders,
@@ -26,7 +24,6 @@ export function MoreWorkspace({
   demo: boolean;
   conflictCount: number;
   navigate: (page: string) => void;
-  openQuick: () => void;
   openConflicts: () => void;
   openLanguage: () => void;
   openReminders: () => void;
@@ -35,16 +32,6 @@ export function MoreWorkspace({
   const { tr } = useI18n();
   return (
     <div className="more-workspace">
-      <section className="more-panel" aria-label={tr('快捷记录')}>
-        <button className="more-row" onClick={openQuick}>
-          <ArrowUpRight size={21} />
-          <span>
-            <strong>{tr('快捷记录')}</strong>
-            <small>{tr('计时与随手记，集中在一个入口')}</small>
-          </span>
-          <ChevronRight size={18} />
-        </button>
-      </section>
       <section className="more-panel" aria-label={tr('管理')}>
         <button className="more-row" onClick={() => navigate('categories')}>
           <Shapes size={21} />

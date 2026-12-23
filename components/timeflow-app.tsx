@@ -1275,12 +1275,16 @@ export default function TimeFlowApp() {
             {demo ? tr('示例工作区') : tr('我的工作区')}
           </div>
           <nav className="sidebar-nav">
-            <SidebarNavigationButton
-              onClick={() => void action(() => showQuick())}
-            >
-              <ArrowUpRight size={19} />
-              {tr('快捷记录')}
-            </SidebarNavigationButton>
+            {/* Only the desktop app can turn Quick Record into a floating
+             * window; on the web it would just duplicate Today and Notes. */}
+            {getPlatform().host && (
+              <SidebarNavigationButton
+                onClick={() => void action(() => showQuick())}
+              >
+                <ArrowUpRight size={19} />
+                {tr('快捷记录')}
+              </SidebarNavigationButton>
+            )}
             <SidebarNavigationButton
               onClick={() => setSearchRequest((request) => request + 1)}
             >
@@ -1721,7 +1725,6 @@ export default function TimeFlowApp() {
             demo={demo}
             conflictCount={conflictItems.length}
             navigate={setPage}
-            openQuick={() => void action(() => showQuick(false))}
             openConflicts={() => openConflicts()}
             openLanguage={() => setLanguageOpen(true)}
             openReminders={() => setReminderRequest((n) => n + 1)}
