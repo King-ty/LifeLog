@@ -80,8 +80,12 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       try {
         const cache = await caches.open(CACHE);
+        // Hosts such as `vite preview` send `Vary: Origin`; precache requests
+        // omit Origin while module scripts send it. These are same-origin,
+        // build-pinned files, so match regardless of Vary.
         const cached = await cache.match(
           navigation ? toUrl('./').href : request,
+          { ignoreVary: true },
         );
         if (cached) return cached;
       } catch {

@@ -77,9 +77,16 @@ export function watchServiceWorkerUpdates({
     if (fallbackTimer !== undefined) clearTimer(fallbackTimer);
     reload();
   };
+  // On a first visit the page starts uncontrolled; the initial claim fires
+  // controllerchange too and must not reload the page.
+  let controlled = !!container.controller;
   const onControllerChange = () => {
     if (applying) {
       reloadOnce();
+      return;
+    }
+    if (!controlled) {
+      controlled = true;
       return;
     }
     // Another tab activated the new worker. Match it immediately only when

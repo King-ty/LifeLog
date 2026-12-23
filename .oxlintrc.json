@@ -31,6 +31,8 @@
     "harmonyos/**/hvigorfile.ts",
     "dist-desktop/**",
     "dist-mobile/**",
+    "playwright-report/**",
+    "test-results/**",
     "work/**",
     "src-tauri/gen/**"
   ],

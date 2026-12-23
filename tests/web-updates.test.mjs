@@ -107,13 +107,18 @@ function harness({
 
 const flush = () => new Promise((done) => setTimeout(done, 0));
 
-void test('the very first install never prompts for an update', async () => {
+void test('the very first install never prompts or reloads when the worker first claims the page', async () => {
   const h = harness({ controlled: false });
   await flush();
   const worker = fakeWorker('installing');
   h.registration.findUpdate(worker);
   worker.transition('installed');
+  h.container.changeController();
   assert.deepEqual(h.state.ready, []);
+  assert.equal(h.state.reloads, 0);
+  // A later controller change is a real update and follows the normal rule.
+  h.container.changeController();
+  assert.equal(h.state.reloads, 1);
   h.watcher.dispose();
 });
 
