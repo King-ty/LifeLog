@@ -2718,6 +2718,22 @@ textarea:focus-visible {
   box-shadow: inset 0 0 0 1px var(--category-color);
   background: color-mix(in srgb, var(--category-color) 22%, white);
 }
+.category-quick-picks button.category-quick-create {
+  background: transparent;
+  border: 1px dashed #c5cbe0;
+  color: #525ee8;
+}
+.category-quick-picks button.category-quick-create:hover {
+  background: #f5f6fe;
+  border-color: #525ee8;
+}
+.picker-menu [data-slot='select-item'].picker-create {
+  margin-top: 4px;
+  border-top: 1px solid #edf0f7;
+  border-radius: 0 0 6px 6px;
+  color: #525ee8;
+  font-weight: 500;
+}
 .category-quick-picks button svg {
   color: var(--category-color);
 }

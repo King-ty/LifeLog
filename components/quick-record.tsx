@@ -10,6 +10,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -280,6 +281,10 @@ export function QuickRecord({
             label={tr('快捷分类')}
             value={category}
             onChange={setCategory}
+            onCreate={(initialName) =>
+              requestQuickCategory(setCategory, initialName)
+            }
+            createLabel={tr('新建分类')}
             options={[
               { value: 'none', label: tr('未分类') },
               ...state.workspace.categories

@@ -5,10 +5,12 @@ import {
   Check,
   ChevronDown,
   CircleCheck,
+  Plus,
   RotateCcw,
   Target,
 } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -184,6 +186,18 @@ export function EntryEditorDialog({
                         {categoryPath(w, c.id)}
                       </button>
                     ))}
+                  <button
+                    type="button"
+                    className="category-quick-create"
+                    onClick={() =>
+                      requestQuickCategory((id) =>
+                        setEntryForm({ ...entryForm, categoryId: id }),
+                      )
+                    }
+                  >
+                    <Plus size={15} />
+                    {tr('新建')}
+                  </button>
                 </div>
               </Field>
               <button

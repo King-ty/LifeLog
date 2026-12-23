@@ -1,6 +1,7 @@
 'use client';
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { useI18n } from '@/components/i18n-provider';
+import { requestQuickCategory } from '@/lib/quick-category';
 import { useMemo, useState, useEffect } from 'react';
 import { ProjectPicker } from '@/components/project-picker';
 import { DateTimeField } from '@/components/date-time-field';
@@ -966,6 +967,13 @@ export function TasksWorkspace({
                     icon={<Folder size={16} />}
                     value={form.categoryId}
                     onChange={(v) => setForm({ ...form, categoryId: v })}
+                    onCreate={(initialName) =>
+                      requestQuickCategory(
+                        (id) => setForm({ ...form, categoryId: id }),
+                        initialName,
+                      )
+                    }
+                    createLabel={tr('新建分类')}
                     options={[
                       { value: 'none', label: tr('未分类') },
                       ...w.categories

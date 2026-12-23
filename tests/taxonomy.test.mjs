@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   addEntry,
   categoryIncludes,
+  COLORS,
   createWorkspace,
   ensureTags,
   uid,
+  validateWorkspace,
 } from '../lib/core.ts';
-import { taxonomyCounts } from '../lib/taxonomy.ts';
+import { addQuickCategory, taxonomyCounts } from '../lib/taxonomy.ts';
 
 void test('taxonomyCounts matches per-category and per-tag scans including descendants and excluding deleted entries', () => {
   const w = createWorkspace(),
@@ -81,4 +83,37 @@ void test('taxonomyCounts terminates on cyclic category parents without double c
   const counts = taxonomyCounts(w);
   assert.equal(counts.categories.get(a.id), 1);
   assert.equal(counts.categories.get(b.id), 1);
+});
+
+void test('addQuickCategory trims names, rotates colors, reuses active matches and rejects archived duplicates', () => {
+  const w = createWorkspace();
+  const before = w.categories.length;
+  const first = addQuickCategory(w, '  阅读  ', '2026-09-01T00:00:00.000Z');
+  assert.equal(first.created, true);
+  assert.equal(first.category.name, '阅读');
+  assert.equal(first.category.parentId, null);
+  assert.equal(first.category.color, COLORS[before % COLORS.length]);
+  assert.equal(w.categories.length, before + 1);
+  assert.doesNotThrow(() => validateWorkspace(w));
+
+  const again = addQuickCategory(w, '阅读');
+  assert.equal(again.created, false);
+  assert.equal(again.category.id, first.category.id);
+  assert.equal(w.categories.length, before + 1);
+
+  const child = {
+    ...w.categories[0],
+    id: uid(),
+    name: '子项',
+    parentId: w.categories[0].id,
+  };
+  w.categories.push(child);
+  const topLevel = addQuickCategory(w, '子项');
+  assert.equal(topLevel.created, true);
+  assert.equal(topLevel.category.parentId, null);
+
+  assert.throws(() => addQuickCategory(w, '   '), /请填写分类名称/);
+  const archived = addQuickCategory(w, '旧分类').category;
+  archived.archivedAt = '2026-09-02T00:00:00.000Z';
+  assert.throws(() => addQuickCategory(w, '旧分类'), /该层级已经有同名分类/);
 });

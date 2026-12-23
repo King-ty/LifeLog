@@ -26,6 +26,7 @@ import {
   Target,
   Folder,
   Clock3,
+  Plus,
 } from 'lucide-react';
 import type { Category } from '@/lib/core';
 import {
@@ -60,6 +61,8 @@ function SearchablePicker({
   label,
   selected,
   content,
+  onCreate,
+  createOption,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -67,6 +70,8 @@ function SearchablePicker({
   label: string;
   selected: PickerOption | undefined;
   content: (option: PickerOption | undefined) => ReactNode;
+  onCreate?: (initialName?: string) => void;
+  createOption?: PickerOption | null;
 }) {
   const { tr, locale } = useI18n();
   const [query, setQuery] = useState('');
@@ -84,10 +89,12 @@ function SearchablePicker({
     () => items.filter((item) => contains(item, query, optionText)),
     [items, query, contains],
   );
+  const visible = matches.slice(0, limit);
+  const filteredItems = createOption ? [...visible, createOption] : visible;
   return (
     <Combobox<PickerOption>
       items={items}
-      filteredItems={matches.slice(0, limit)}
+      filteredItems={filteredItems}
       value={selected || null}
       locale={locale}
       inputValue={query}
@@ -100,7 +107,12 @@ function SearchablePicker({
         setLimit(100);
       }}
       onValueChange={(option) => {
-        if (option) onChange(option.value);
+        if (!option) return;
+        if (createOption && option.value === createOption.value) {
+          onCreate?.(query.trim() || undefined);
+          return;
+        }
+        onChange(option.value);
       }}
       itemToStringLabel={optionText}
       isItemEqualToValue={(a, b) => a.value === b.value}
@@ -182,20 +194,34 @@ export function CategoryIcon({
     </span>
   );
 }
+const CREATE_OPTION_VALUE = '__lifelog_create__';
+
 export function Picker({
   value,
   onChange,
   options,
   label,
   icon,
+  onCreate,
+  createLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: PickerOption[];
   label: string;
   icon?: ReactNode;
+  onCreate?: (initialName?: string) => void;
+  createLabel?: string;
 }) {
   const selected = options.find((x) => x.value === value);
+  const createOption: PickerOption | null =
+    onCreate && createLabel
+      ? {
+          value: CREATE_OPTION_VALUE,
+          label: createLabel,
+          icon: <Plus size={16} />,
+        }
+      : null;
   const content = (option: typeof selected) => (
     <span className="picker-option">
       {(option?.icon || icon) && (
@@ -215,13 +241,20 @@ export function Picker({
         label={label}
         selected={selected}
         content={content}
+        onCreate={onCreate}
+        createOption={createOption}
       />
     );
   return (
     <Select
       value={value}
       onValueChange={(v) => {
-        if (v !== null) onChange(String(v));
+        if (v === null) return;
+        if (createOption && v === CREATE_OPTION_VALUE) {
+          onCreate?.();
+          return;
+        }
+        onChange(String(v));
       }}
     >
       <SelectTrigger aria-label={label} className="picker">
@@ -237,6 +270,15 @@ export function Picker({
             {content(o)}
           </SelectItem>
         ))}
+        {createOption && (
+          <SelectItem
+            value={CREATE_OPTION_VALUE}
+            label={createLabel}
+            className="picker-create"
+          >
+            {content(createOption)}
+          </SelectItem>
+        )}
       </SelectContent>
     </Select>
   );
