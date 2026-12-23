@@ -39,6 +39,7 @@ import {
   type ScheduleStatus,
 } from '@/lib/reminder-scheduler';
 import {
+  groupPendingReminders,
   pendingReminders,
   reminderItems,
   type ReminderLedger,
@@ -317,7 +318,10 @@ export function ReminderCenter({
     onPendingChange?.(pending.length);
   }, [pending.length, onPendingChange]);
   const upcoming = upcomingReminders(items, ledger, now);
-  const visibleItems = tab === 'pending' ? pending : upcoming;
+  const visibleGroups =
+    tab === 'pending'
+      ? groupPendingReminders(pending)
+      : upcoming.map((item) => ({ item, items: [item] }));
   const formatTime = (time: number) =>
     dateTime(time, zone, {
       month: 'short',
@@ -513,7 +517,8 @@ export function ReminderCenter({
                     </div>
                   )}
                   <div className="reminder-list">
-                    {visibleItems.slice(0, listLimit).map((r) => {
+                    {visibleGroups.slice(0, listLimit).map((group) => {
+                      const r = group.item;
                       const snoozedUntil =
                         ledger.receipts[r.key]?.snoozedUntil || 0;
                       const due = snoozedUntil || r.due;
@@ -556,6 +561,13 @@ export function ReminderCenter({
                                 : tr('提醒时间 {{time}}', {
                                     time: formatTime(due),
                                   })}
+                            {group.items.length > 1 && (
+                              <span className="reminder-series-count">
+                                {tr('同一重复日程共 {{count}} 次待处理', {
+                                  count: group.items.length,
+                                })}
+                              </span>
+                            )}
                           </div>
                           {(tab === 'pending' || snoozedUntil > now) && (
                             <div className="reminder-item-actions">
@@ -600,13 +612,37 @@ export function ReminderCenter({
                                 <Check size={14} />
                                 {tr('已处理')}
                               </Button>
+                              {group.items.length > 1 && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run(() =>
+                                      transact((l) => {
+                                        const handledAt = Date.now();
+                                        for (const item of group.items)
+                                          Object.assign(
+                                            (l.receipts[item.key] ||= {}),
+                                            { dismissed: true, handledAt },
+                                          );
+                                      }),
+                                    )
+                                  }
+                                >
+                                  <Check size={14} />
+                                  {tr('全部 {{count}} 次已处理', {
+                                    count: group.items.length,
+                                  })}
+                                </Button>
+                              )}
                             </div>
                           )}
                         </article>
                       );
                     })}
                   </div>
-                  {visibleItems.length > listLimit && (
+                  {visibleGroups.length > listLimit && (
                     <Button
                       variant="ghost"
                       onClick={() => setListLimit((n) => n + 30)}
@@ -614,7 +650,7 @@ export function ReminderCenter({
                       {tr('加载更多')}
                     </Button>
                   )}
-                  {!visibleItems.length && (
+                  {!visibleGroups.length && (
                     <div className="reminder-empty">
                       <span>
                         <Bell size={30} />

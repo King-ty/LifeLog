@@ -25,6 +25,7 @@ import { planReview, reviewCsv } from '../lib/plan-review.ts';
 import {
   reminderItems,
   pendingReminders,
+  groupPendingReminders,
   claimNotifications,
   settleNotifications,
 } from '../lib/reminders.ts';
@@ -418,5 +419,49 @@ void test('reminder expansion skips unreminded series but preserves reminder ove
   s.deletedAt = '2026-09-16T00:00Z';
   assert.ok(
     !reminderItems(w, now, 'Europe/London').some((i) => i.planId === single.id),
+  );
+});
+void test('groupPendingReminders collapses overdue occurrences of one series onto its latest occurrence', () => {
+  const { w, s } = fixture('daily', timed('2026-09-14T01:00:00Z'));
+  const single = addPlan(
+    w,
+    {
+      title: '单次评审',
+      schedule: timed('2026-09-16T03:00:00Z'),
+      reminder: { minutesBefore: 10, timeZone: 'Asia/Shanghai' },
+      categoryId: w.categories[0].id,
+    },
+    uid(),
+  );
+  const now = Date.parse('2026-09-17T01:00:00Z');
+  const ledger = { enabled: true, receipts: {} };
+  const pending = pendingReminders(
+    reminderItems(w, now, 'Asia/Shanghai'),
+    ledger,
+    now,
+  );
+  const seriesItems = pending.filter((i) => i.seriesId === s.id);
+  assert.equal(seriesItems.length, 4);
+  const groups = groupPendingReminders(pending);
+  const seriesGroup = groups.find((g) => g.item.seriesId === s.id);
+  assert.equal(groups.length, 2);
+  assert.equal(seriesGroup.items.length, 4);
+  assert.equal(
+    seriesGroup.item.due,
+    Math.max(...seriesItems.map((i) => i.due)),
+  );
+  assert.ok(
+    groups.some((g) => g.item.planId === single.id && g.items.length === 1),
+  );
+  for (const item of seriesGroup.items)
+    ledger.receipts[item.key] = { dismissed: true };
+  const remaining = pendingReminders(
+    reminderItems(w, now, 'Asia/Shanghai'),
+    ledger,
+    now,
+  );
+  assert.deepEqual(
+    remaining.map((i) => i.planId),
+    [single.id],
   );
 });
