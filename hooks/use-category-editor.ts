@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import {
   clone,
@@ -27,17 +27,25 @@ export function useCategoryEditor({
   const [categoryForm, setCategoryForm] = useState<Category | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [formError, setFormError] = useState('');
+  const [selectAfterSave, setSelectAfterSave] = useState(false);
+  const afterSave = useRef<((categoryId: string) => void) | null>(null);
 
-  function openCategory(category?: Category) {
+  function openCategory(
+    category?: Category,
+    preset: { name?: string; color?: string } = {},
+    onSaved?: (categoryId: string) => void,
+  ) {
     setFormError('');
+    afterSave.current = onSaved ?? null;
+    setSelectAfterSave(!!onSaved);
     const at = new Date().toISOString();
     setCategoryForm(
       category
         ? clone(category)
         : {
             id: uid(),
-            name: '',
-            color: COLORS[0],
+            name: preset.name ?? '',
+            color: preset.color ?? COLORS[0],
             icon: ICONS[0],
             style: 'soft',
             parentId: null,
@@ -47,6 +55,12 @@ export function useCategoryEditor({
           },
     );
     setCategoryOpen(true);
+  }
+
+  function closeCategory() {
+    afterSave.current = null;
+    setSelectAfterSave(false);
+    setCategoryOpen(false);
   }
 
   async function saveCategory() {
@@ -71,7 +85,9 @@ export function useCategoryEditor({
         if (i < 0) ws.categories.push(c);
         else ws.categories[i] = c;
       }, tr('分类已保存'));
-      setCategoryOpen(false);
+      const onSaved = afterSave.current;
+      closeCategory();
+      onSaved?.(c.id);
     } catch (e) {
       setFormError(localizeMessage(e));
     } finally {
@@ -83,8 +99,9 @@ export function useCategoryEditor({
     categoryForm,
     setCategoryForm,
     categoryOpen,
-    closeCategory: () => setCategoryOpen(false),
+    closeCategory,
     formError,
+    selectAfterSave,
     openCategory,
     saveCategory,
   };

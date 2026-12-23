@@ -487,7 +487,10 @@ async function run() {
       await click('分类与标签');
       await waitFor(`text().includes('个使用中的分类')`, 'categories page');
       await click('新建分类');
-      await waitFor(`text().includes('分类外观')`, 'category dialog');
+      await waitFor(
+        `!!document.querySelector('[role="dialog"]') && text().includes('分类名称')`,
+        'category dialog',
+      );
       const typed = await browser.evaluate(`(() => { ${pageHelpers}
         const input = [...document.querySelectorAll('[role="dialog"] input')].find((el) => el.required);
         if (!input) return false;
@@ -497,47 +500,53 @@ async function run() {
       assert.ok(typed, 'category name input not found');
       await click('保存分类');
       await waitFor(
-        `!text().includes('分类外观') && text().includes('合成新分类') && text().includes('5 个使用中的分类')`,
+        `!document.querySelector('[role="dialog"]') && text().includes('合成新分类') && text().includes('5 个使用中的分类')`,
         'new category card',
       );
     });
 
     await step(
-      'timer picker quick-creates a category and reuses an existing name',
+      'timer picker creates a category with chosen icon and color and selects it',
       async () => {
         await click('今天');
         await waitFor(`!!button('计时分类')`, 'Today timer picker');
+        await click('计时分类');
         const createOption = `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === '新建分类')`;
-        const quickCreate = async (name) => {
-          await click('计时分类');
-          await waitFor(`!!${createOption}`, 'create category option');
-          await browser.evaluate(`${createOption}.click()`);
-          await waitFor(
-            `!!document.querySelector('[role="dialog"] input')`,
-            'quick category dialog',
-          );
-          await browser.evaluate(
-            `(() => { ${pageHelpers} setValue(document.querySelector('[role="dialog"] input'), ${JSON.stringify(name)}); })()`,
-          );
-          await click('创建并选用');
-          await waitFor(
-            `!button('创建并选用')`,
-            'quick category dialog closed',
-          );
-        };
-        await quickCreate('临时分类');
-        assert.match(
-          await browser.evaluate(
-            `document.querySelector('button[aria-label="计时分类"]').innerText`,
-          ),
-          /临时分类/,
-          'new category should be selected in the timer picker',
+        await waitFor(`!!${createOption}`, 'create category option');
+        await browser.evaluate(`${createOption}.click()`);
+        await waitFor(
+          `!!document.querySelector('[role="dialog"]') && !!button('创建并选用') && !!button('分类图标')`,
+          'full category dialog opened from picker',
         );
-        await quickCreate('临时分类');
+        const typed = await browser.evaluate(`(() => { ${pageHelpers}
+          const input = [...document.querySelectorAll('[role="dialog"] input')].find((el) => el.required);
+          if (!input) return false;
+          setValue(input, '临时分类');
+          return true;
+        })()`);
+        assert.ok(typed, 'category name input not found');
+        await click('分类图标');
+        const bookOption = `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === '书本')`;
+        await waitFor(`!!${bookOption}`, 'book icon option');
+        await browser.evaluate(`${bookOption}.click()`);
+        await click('选择颜色 #e67c54');
+        await click('创建并选用');
+        await waitFor(
+          `!document.querySelector('[role="dialog"]') && document.querySelector('button[aria-label="计时分类"]')?.innerText.includes('临时分类')`,
+          'new category selected in timer picker',
+        );
+        const iconColor = await browser.evaluate(
+          `getComputedStyle(document.querySelector('button[aria-label="计时分类"] .category-icon')).color`,
+        );
+        assert.equal(
+          iconColor,
+          'rgb(230, 124, 84)',
+          'chosen color should apply to the selected category icon',
+        );
         await click('分类与标签');
         await waitFor(
           `text().includes('6 个使用中的分类') && [...document.querySelectorAll('.category-title-link')].filter((el) => el.textContent.trim() === '临时分类').length === 1`,
-          'existing category reused without duplicate',
+          'created category listed once',
         );
       },
     );

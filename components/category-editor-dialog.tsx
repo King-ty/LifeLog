@@ -44,8 +44,11 @@ export function CategoryEditorDialog({
     categoryOpen,
     closeCategory,
     formError,
+    selectAfterSave,
     saveCategory,
   } = editor;
+  const isNew =
+    !!categoryForm && !w.categories.some((c) => c.id === categoryForm.id);
   return (
     <EditorDialog
       open={categoryOpen}
@@ -54,7 +57,7 @@ export function CategoryEditorDialog({
       onClose={closeCategory}
     >
       <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
-        <DialogTitle>{tr('分类外观')}</DialogTitle>
+        <DialogTitle>{isNew ? tr('新建分类') : tr('分类外观')}</DialogTitle>
         <DialogDescription>
           {tr('颜色、图标和样式会同步用于选择器、时间轴及分析。')}
         </DialogDescription>
@@ -186,7 +189,11 @@ export function CategoryEditorDialog({
               <div className="form-footer">
                 <EditorCancel disabled={busy} />
                 <Button type="submit" className="primary">
-                  {busy ? tr('正在保存…') : tr('保存分类')}
+                  {busy
+                    ? tr('正在保存…')
+                    : selectAfterSave
+                      ? tr('创建并选用')
+                      : tr('保存分类')}
                 </Button>
               </div>
             </fieldset>
