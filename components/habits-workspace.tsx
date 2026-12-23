@@ -507,12 +507,11 @@ export function HabitsWorkspace({
       className={'habits-workspace' + (compact ? ' habits-compact panel' : '')}
     >
       <div className="habit-toolbar">
-        <div>
-          <h2>{compact ? tr('今日习惯') : tr('习惯')}</h2>
-          {!compact && (
-            <p className="muted">{tr('一点一滴，留下持续的生活记录。')}</p>
-          )}
-        </div>
+        {compact && (
+          <div>
+            <h2>{tr('今日习惯')}</h2>
+          </div>
+        )}
         {compact ? (
           <Button variant="ghost" onClick={openHabits}>
             {tr('查看全部')}

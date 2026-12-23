@@ -118,9 +118,23 @@ export function createI18n(locale: Locale) {
     const p = durationParts(ms);
     if (p.kind === 'zero') return '0 min';
     if (p.kind === 'subMinute') return '<1 min';
-    return p.hours > 0
+    if (p.hours === 0) return `${number(p.minutes)} min`;
+    return p.minutes > 0
       ? `${number(p.hours)} hr ${number(p.minutes)} min`
-      : `${number(p.minutes)} min`;
+      : `${number(p.hours)} hr`;
+  };
+  // Short label for chart axes and bar totals where space is tight.
+  const axisDuration = (ms: number): string => {
+    const p = durationParts(ms);
+    const zh = locale === 'zh-CN';
+    if (p.kind === 'zero') return zh ? '0 分钟' : '0 min';
+    if (p.kind === 'subMinute') return zh ? '<1 分钟' : '<1 min';
+    if (p.hours === 0)
+      return zh ? `${number(p.minutes)} 分钟` : `${number(p.minutes)} min`;
+    const hours = p.minutes
+      ? number(p.hours + p.minutes / 60, { maximumFractionDigits: 1 })
+      : number(p.hours);
+    return zh ? `${hours} 小时` : `${hours} hr`;
   };
   const dateTime = (
     value: string | number | Date,
@@ -183,6 +197,7 @@ export function createI18n(locale: Locale) {
     tr,
     number,
     duration,
+    axisDuration,
     dateTime,
     categoryPath,
     message,

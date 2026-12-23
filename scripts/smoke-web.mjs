@@ -239,7 +239,7 @@ async function run() {
       await delay(100);
     }
     const body = await browser.evaluate(
-      'document.body.innerText.slice(0, 800)',
+      '`viewport=${window.innerWidth}x${window.innerHeight} version=${document.querySelector(".version-label")?.textContent || "missing"}\\n` + document.body.innerText.slice(0, 800)',
     );
     throw new Error(`Timed out waiting for ${description}.\nPage:\n${body}`);
   };
@@ -254,12 +254,13 @@ async function run() {
     await step('boots the built web app on Today', async () => {
       await browser.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
       await waitFor(`text().includes('每日时间分布')`, 'Today page');
-      assert.ok(
-        await browser.evaluate(
-          `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.body.innerText)`,
-        ),
-        'Footer version mismatch',
+      // Poll the sidebar label itself: on slow CI runners innerText can be
+      // read before the sidebar finishes its first layout.
+      await waitFor(
+        `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.querySelector('.version-label')?.textContent || '')`,
+        'footer version label',
       );
+      await waitFor(`!!document.querySelector('.sidebar-nav')`, 'sidebar nav');
       assert.equal(
         await browser.evaluate(
           `[...document.querySelectorAll('.sidebar-nav button')].some((b) => b.textContent.trim() === '快捷记录')`,
@@ -388,6 +389,29 @@ async function run() {
       async () => {
         await click('补记');
         await waitFor(`text().includes('补记一段时间')`, 'manual entry dialog');
+        const extraVisible = () =>
+          browser.evaluate(
+            `(() => { const el = document.querySelector('#entry-extra-fields'); return !!el && !el.hidden; })()`,
+          );
+        assert.equal(
+          await extraVisible(),
+          false,
+          'entry link fields should start collapsed on desktop too',
+        );
+        assert.ok(
+          await browser.evaluate(
+            `(() => { ${pageHelpers} const r = button('保存记录')?.getBoundingClientRect(); return !!r && r.bottom <= window.innerHeight; })()`,
+          ),
+          'save button should be visible without scrolling',
+        );
+        await click('标签与关联');
+        assert.equal(await extraVisible(), true, 'toggle expands link fields');
+        await click('标签与关联');
+        assert.equal(
+          await extraVisible(),
+          false,
+          'toggle collapses link fields again',
+        );
         const setRange = (start, end) =>
           browser.evaluate(`(() => { ${pageHelpers}
           const inputs = [...document.querySelectorAll('[role="dialog"] input[type="datetime-local"]')];
@@ -567,6 +591,16 @@ async function run() {
       });
       await browser.send('Page.reload');
       await waitFor(`!!button('更多')`, 'mobile bottom navigation');
+      await waitFor(
+        `!!document.querySelector('.timer-card') && !!document.querySelector('.today-analysis')`,
+        'mobile Today panels',
+      );
+      assert.ok(
+        await browser.evaluate(
+          `document.querySelector('.timer-card').getBoundingClientRect().top < document.querySelector('.today-analysis').getBoundingClientRect().top`,
+        ),
+        'mobile Today should lead with the timer card above the daily chart',
+      );
       await click('更多');
       await waitFor(
         `text().includes('中英双语，可跟随系统') && text().includes('从记录时间开始，保存自己的生活') && !text().includes('计时与随手记，集中在一个入口')`,

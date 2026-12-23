@@ -31,12 +31,10 @@ import type { EntryEditor } from '@/hooks/use-entry-editor';
 export function EntryEditorDialog({
   workspace: w,
   busy,
-  isMobile,
   editor,
 }: {
   workspace: Workspace;
   busy: boolean;
-  isMobile: boolean;
   editor: EntryEditor;
 }) {
   const { tr, duration, categoryPath, message: localizeMessage } = useI18n();
@@ -213,7 +211,7 @@ export function EntryEditorDialog({
               <div
                 id="entry-extra-fields"
                 className="entry-extra-fields"
-                hidden={isMobile && !entryDetails}
+                hidden={!entryDetails}
               >
                 <Field label={tr('关联任务（可选）')}>
                   <Picker

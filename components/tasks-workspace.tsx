@@ -839,6 +839,47 @@ export function TasksWorkspace({
                   onChange={(value) => changeTaskTime('deadline', value)}
                 />
               </div>
+              <fieldset className="task-date-shortcuts">
+                <legend className="microcopy">{tr('计划日期')}</legend>
+                <div className="task-date-shortcut-buttons">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={!!(editing && taskPlan(w, editing))}
+                    onClick={() =>
+                      changeTaskTime(
+                        'planned',
+                        today +
+                          (form.plannedTime ? 'T' + form.plannedTime : ''),
+                      )
+                    }
+                  >
+                    {tr('今天')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={!!(editing && taskPlan(w, editing))}
+                    onClick={() =>
+                      changeTaskTime(
+                        'planned',
+                        shiftDate(today, 1) +
+                          (form.plannedTime ? 'T' + form.plannedTime : ''),
+                      )
+                    }
+                  >
+                    {tr('明天')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={!!(editing && taskPlan(w, editing))}
+                    onClick={() => changeTaskTime('planned', '')}
+                  >
+                    {tr('暂不安排')}
+                  </Button>
+                </div>
+              </fieldset>
               {form.deadlineFollowsPlan && (
                 <p className="microcopy">
                   {tr('截止时间默认同计划时间，单独修改后不再跟随。')}
@@ -904,43 +945,6 @@ export function TasksWorkspace({
                   onChange={(reminderAt) => setForm({ ...form, reminderAt })}
                 />
               )}
-              <div className="task-date-shortcuts">
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={!!(editing && taskPlan(w, editing))}
-                  onClick={() =>
-                    changeTaskTime(
-                      'planned',
-                      today + (form.plannedTime ? 'T' + form.plannedTime : ''),
-                    )
-                  }
-                >
-                  {tr('今天')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={!!(editing && taskPlan(w, editing))}
-                  onClick={() =>
-                    changeTaskTime(
-                      'planned',
-                      shiftDate(today, 1) +
-                        (form.plannedTime ? 'T' + form.plannedTime : ''),
-                    )
-                  }
-                >
-                  {tr('明天')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={!!(editing && taskPlan(w, editing))}
-                  onClick={() => changeTaskTime('planned', '')}
-                >
-                  {tr('暂不安排')}
-                </Button>
-              </div>
               {form.plannedDate &&
                 form.deadlineDate &&
                 form.plannedDate > form.deadlineDate && (

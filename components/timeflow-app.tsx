@@ -1450,9 +1450,11 @@ export default function TimeFlowApp() {
                             ? tr('用颜色与图标，让记录一目了然。')
                             : page === 'conflicts'
                               ? tr('不同版本留在这里，由你决定何时处理。')
-                              : page === 'settings'
-                                ? tr('你的数据，始终由你掌握。')
-                                : tr('每一个片段，都是时间的足迹。')}
+                              : page === 'habits'
+                                ? tr('一点一滴，留下持续的生活记录。')
+                                : page === 'settings'
+                                  ? tr('你的数据，始终由你掌握。')
+                                  : tr('每一个片段，都是时间的足迹。')}
             </p>
           </div>
           <div className="top-actions">
@@ -2139,12 +2141,7 @@ export default function TimeFlowApp() {
             <LanguageSettings />
           </DialogContent>
         </Dialog>
-        <EntryEditorDialog
-          workspace={w}
-          busy={busy}
-          isMobile={isMobile}
-          editor={entryEditor}
-        />
+        <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer
             key={organizer.entries.map((e) => e.id).join(',') + organizer.kind}

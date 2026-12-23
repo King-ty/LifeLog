@@ -206,7 +206,7 @@ void test('durations display whole minutes across languages; seconds stay timer-
     [60000, '1 分钟', '1 min'],
     [119999, '1 分钟', '1 min'],
     [3599999, '59 分钟', '59 min'],
-    [3600000, '1 小时 0 分钟', '1 hr 0 min'],
+    [3600000, '1 小时', '1 hr'],
   ]) {
     assert.equal(duration(ms), chinese);
     assert.equal(zh.duration(ms), chinese);

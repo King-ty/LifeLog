@@ -15,6 +15,9 @@
 .habit-toolbar {
   margin-bottom: 20px;
 }
+.habit-toolbar > :only-child {
+  margin-left: auto;
+}
 .habit-toolbar h2 {
   font-size: 21px;
   font-weight: 700;
