@@ -2250,9 +2250,6 @@ export const en = {
   '新版本已就绪，重新加载即可更新。':
     'A new version is ready. Reload to update.',
   '正在更新…': 'Updating…',
-  '颜色会自动分配，之后可在「分类与标签」中调整图标与层级。':
-    'A color is assigned automatically. You can adjust the icon and hierarchy later in Categories & Tags.',
-  '例如：阅读、运动、通勤': 'e.g. Reading, Exercise, Commute',
   创建并选用: 'Create and select',
   新建: 'New',
 } satisfies Record<keyof typeof zhCN, string>;

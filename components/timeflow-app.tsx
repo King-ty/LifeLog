@@ -100,6 +100,7 @@ import {
   localInput,
   rangeBounds,
   systemZone,
+  COLORS,
   type Workspace,
   type Entry,
 } from '@/lib/core';
@@ -126,7 +127,8 @@ import { CategoryEditorDialog } from '@/components/category-editor-dialog';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
-import { QuickCategoryHost } from '@/components/quick-category';
+import { registerQuickCategory } from '@/lib/quick-category';
+import { nextCategoryColor } from '@/lib/taxonomy';
 
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
@@ -680,6 +682,17 @@ export default function TimeFlowApp() {
   const { openEntry } = entryEditor;
   const categoryEditor = useCategoryEditor({ busy, setBusy, change });
   const { openCategory } = categoryEditor;
+  useLayoutEffect(
+    () =>
+      registerQuickCategory((onCreated, initialName = '') =>
+        openCategory(
+          undefined,
+          { name: initialName, color: w ? nextCategoryColor(w) : COLORS[0] },
+          onCreated,
+        ),
+      ),
+    [openCategory, w],
+  );
   function exportFile(name: string, contents: string, type?: string) {
     void action(() => download(name, contents, type));
   }
@@ -1984,7 +1997,12 @@ export default function TimeFlowApp() {
         {page === 'categories' && (
           <CategoriesWorkspace
             workspace={w}
-            onEditCategory={openCategory}
+            onEditCategory={(category) =>
+              openCategory(
+                category,
+                category ? {} : { color: nextCategoryColor(w) },
+              )
+            }
             onOpenRecords={(category, tag) => openRecords(category, tag)}
             onToggleArchive={(c) =>
               void action(() =>
@@ -2177,7 +2195,6 @@ export default function TimeFlowApp() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <QuickCategoryHost change={change} />
         <ShortTimerDialog
           request={shortStop}
           busy={busy}
