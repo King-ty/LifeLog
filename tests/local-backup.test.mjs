@@ -250,7 +250,14 @@ void test('CLI retention caps snapshots and leaves unrelated files alone', async
       await readFile(join(directory, 'keep.txt'), 'utf8'),
       'unrelated',
     );
-    assert.ok(!(await readdir(directory)).includes(id(start)));
+    // Between 09:45 and 10:00 UTC, i=0 itself is yesterday's last snapshot
+    // and survives as dailyExtra, so check i=1 was pruned instead.
+    const prunedIndex = lastPrevIndex === 0 ? 1 : 0;
+    assert.ok(
+      !(await readdir(directory)).includes(
+        id(start + prunedIndex * BACKUP_INTERVAL_MS),
+      ),
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
