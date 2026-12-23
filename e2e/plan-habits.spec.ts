@@ -1,5 +1,17 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { button, openApp, pickOption, waitForMidMinute } from './helpers';
+
+/** Fixed morning time today so new events never straddle midnight in CI. */
+async function setPlanStart(dialog: Locator, hhmm: string) {
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  await dialog.getByLabel('开始时间：日期').fill(day);
+  await dialog.getByLabel('开始时间：时间').fill(hhmm);
+}
 
 async function nav(page: Page, label: string | RegExp) {
   await page
@@ -151,6 +163,7 @@ test.describe('日历与日程', () => {
     await button(page, '新建日程').click();
     let dialog = page.getByRole('dialog');
     await dialog.getByLabel('做什么').fill('团队周会');
+    await setPlanStart(dialog, '09:00');
     await dialog.getByRole('button', { name: '30 分钟', exact: true }).click();
     await dialog.getByRole('button', { name: '保存日程' }).click();
     await expect(dialog).toBeHidden();
@@ -217,6 +230,7 @@ test.describe('日历与日程', () => {
     await button(page, '新建日程').click();
     let dialog = page.getByRole('dialog');
     await dialog.getByLabel('做什么').fill('晨间阅读');
+    await setPlanStart(dialog, '08:00');
     await pickOption(page, '重复频率', '每天');
     await dialog.getByRole('button', { name: '30 分钟', exact: true }).click();
     await dialog.getByRole('button', { name: '保存日程' }).click();
