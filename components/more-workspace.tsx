@@ -11,6 +11,7 @@ import {
 import { useI18n } from '@/components/i18n-provider';
 import { BrandMark } from '@/components/brand-mark';
 import { version as appVersion } from '@/package.json';
+import { versionLabel } from '@/lib/build-info';
 
 export function MoreWorkspace({
   demo,
@@ -97,7 +98,7 @@ export function MoreWorkspace({
       <div className="more-about">
         <BrandMark size={38} />
         <strong>LifeLog</strong>
-        <span>{appVersion}</span>
+        <span>{versionLabel('', appVersion).trim()}</span>
         <p>{tr('本地优先 · 自由流动')}</p>
       </div>
     </div>

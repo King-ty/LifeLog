@@ -11,6 +11,7 @@ import { useDialogViewport } from '@/hooks/use-dialog-viewport';
 import { usePageScroll } from '@/hooks/use-page-scroll';
 import { EntryActions, type EntryAction } from '@/components/entry-actions';
 import { version as appVersion } from '@/package.json';
+import { versionLabel } from '@/lib/build-info';
 import { workspaceRefresh } from '@/lib/workspace-refresh';
 import { WorkspaceSearch } from '@/components/workspace-search';
 import { conflictListItems } from '@/lib/conflict-list';
@@ -1360,11 +1361,14 @@ export default function TimeFlowApp() {
             {tr('本地优先 · 自由流动')}
           </div>
           <span className="version-label">
-            {getPlatform().navigation
-              ? getPlatform().kind.toUpperCase() + ' ' + appVersion
-              : getPlatform().kind === 'desktop'
-                ? 'DESKTOP ' + appVersion
-                : 'WEB ' + appVersion}
+            {versionLabel(
+              getPlatform().navigation
+                ? getPlatform().kind.toUpperCase()
+                : getPlatform().kind === 'desktop'
+                  ? 'DESKTOP'
+                  : 'WEB',
+              appVersion,
+            )}
           </span>
         </div>
       </Sidebar>

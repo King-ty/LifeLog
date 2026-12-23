@@ -257,8 +257,8 @@ async function run() {
       // Poll the sidebar label itself: on slow CI runners innerText can be
       // read before the sidebar finishes its first layout.
       await waitFor(
-        `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))}).test(document.querySelector('.version-label')?.textContent || '')`,
-        'footer version label',
+        `new RegExp('WEB\\\\s+' + ${JSON.stringify(version.replaceAll('.', '\\.'))} + ' · [0-9a-f]{7}').test(document.querySelector('.version-label')?.textContent || '')`,
+        'footer version label with build commit',
       );
       await waitFor(`!!document.querySelector('.sidebar-nav')`, 'sidebar nav');
       assert.equal(
@@ -611,6 +611,11 @@ async function run() {
     await step(
       'a redeployed worker prompts once ready and reloads on confirm',
       async () => {
+        // A plain navigation (not a reload) should prompt rather than reload.
+        await browser.send('Page.navigate', {
+          url: `http://127.0.0.1:${port}/?smoke=navigate`,
+        });
+        await waitFor(`!!button('更多')`, 'mobile navigation after navigate');
         await waitFor(
           `navigator.serviceWorker?.ready.then(() => !!navigator.serviceWorker.controller)`,
           'initial service worker controlling the page',
@@ -642,6 +647,38 @@ async function run() {
           cachesAfter.filter((key) => key.startsWith('timeflow-app-')),
           ['timeflow-app-v5-smokeupdate'],
           'new worker cache should replace the old one',
+        );
+      },
+    );
+
+    await step(
+      'a manual reload switches to a newly deployed worker automatically',
+      async () => {
+        await browser.send('Page.reload');
+        await waitFor(
+          `!!button('更多') && !!navigator.serviceWorker?.controller`,
+          'reloaded app on previous worker',
+        );
+        const worker = await readFile(join(root, 'sw.js'), 'utf8');
+        setWorker(
+          worker.replace(
+            /timeflow-app-v5-[0-9a-f]+/,
+            'timeflow-app-v5-smokeupdate2',
+          ),
+        );
+        await browser.evaluate(`window.__smokeBeforeAuto = true`);
+        await browser.evaluate(
+          `navigator.serviceWorker.ready.then((r) => r.update())`,
+        );
+        await waitFor(
+          `typeof window.__smokeBeforeAuto === 'undefined' && !!button('更多')`,
+          'automatic reload into the new worker without clicking',
+        );
+        const cachesAfter = await browser.evaluate(`caches.keys()`);
+        assert.deepEqual(
+          cachesAfter.filter((key) => key.startsWith('timeflow-app-')),
+          ['timeflow-app-v5-smokeupdate2'],
+          'manual reload should activate the waiting worker',
         );
       },
     );

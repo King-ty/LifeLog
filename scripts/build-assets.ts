@@ -1,14 +1,36 @@
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
 import { version } from '../package.json';
 
+// Short git commit shown beside the version so users can tell which build
+// they are running. Empty in source archives without git metadata.
+function buildCommit() {
+  const fromEnv = process.env.LIFELOG_COMMIT?.trim();
+  if (fromEnv) return fromEnv.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return '';
+  }
+}
+
 export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
   return {
     name: 'lifelog-build-assets',
     apply: 'build',
     enforce: 'post',
+    config() {
+      return {
+        define: { __LIFELOG_COMMIT__: JSON.stringify(buildCommit()) },
+      };
+    },
     applyToEnvironment: (environment) => environment.name === 'client',
     generateBundle: {
       order: 'post',
