@@ -2042,6 +2042,8 @@ export default function TimeFlowApp() {
             planPage={lastPlanPage}
             navigate={navigatePage}
             active={active}
+            displayStart={timer.displayStart}
+            clockFrozenAt={timer.clockFrozenAt}
             count={active ? 1 : 0}
             description={description}
             busy={busy}
@@ -2178,16 +2180,16 @@ export default function TimeFlowApp() {
           request={shortStop}
           busy={busy}
           onKeep={timer.dismissShortStop}
-          onDiscard={(target) =>
+          onDiscard={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              await stop(target, 'discard');
+              await stop(request.entry, 'discard', request.atMs);
             })
           }
-          onRoundUp={(target) =>
+          onRoundUp={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              const ended = await stop(target, 'round-up');
+              const ended = await stop(request.entry, 'round-up', request.atMs);
               if (isMobile && ended && !ended.description.trim())
                 openEntry(ended);
             })

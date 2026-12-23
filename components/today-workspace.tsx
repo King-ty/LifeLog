@@ -121,6 +121,8 @@ export function TodayWorkspace({
   const w = state.workspace;
   const {
     active,
+    displayStart,
+    clockFrozenAt,
     remoteRunning,
     remoteEntryName,
     description,
@@ -272,7 +274,11 @@ export function TodayWorkspace({
           </div>
           <div className="timer-digits timer-clock">
             {active ? (
-              <LiveDuration starts={[active.startedAt]} seconds />
+              <LiveDuration
+                starts={[displayStart || active.startedAt]}
+                seconds
+                frozenAt={clockFrozenAt}
+              />
             ) : (
               duration(0, true)
             )}

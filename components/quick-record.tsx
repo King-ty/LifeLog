@@ -17,6 +17,7 @@ import { Picker, CategoryIcon } from '@/components/timeflow-controls';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { LiveClock } from '@/components/live-duration';
 import { dateKey, report, uid } from '@/lib/core';
+import { timerDisplayStart } from '@/lib/entry-time';
 import type { LocalState } from '@/lib/local-state';
 import type { QuickAction } from '@/lib/quick-actions';
 import { getPlatform } from '@/lib/platform';
@@ -64,6 +65,10 @@ export function QuickRecord({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<QuickAction | null>(null);
   const [error, setError] = useState('');
+  const [localStart, setLocalStart] = useState<{
+    id: string;
+    atMs: number;
+  } | null>(null);
   const [widgetRequested, setWidgetRequested] = useState(false);
   const focusedNoteRequest = useRef(0);
   useEffect(() => {
@@ -126,7 +131,12 @@ export function QuickRecord({
       await save(action);
       setPending(null);
       if (action.kind === 'note') setText('');
+      if (action.kind === 'stop') setLocalStart(null);
       if (action.kind === 'start' || action.kind === 'switch') {
+        setLocalStart({
+          id: action.id,
+          atMs: Date.parse(action.input.startedAt),
+        });
         setDescription('');
         setCategory('none');
       }
@@ -231,7 +241,7 @@ export function QuickRecord({
           <span>{active ? tr('正在计时') : tr('准备记录')}</span>
           <strong className="quick-record-clock">
             {active && visible ? (
-              <LiveClock start={active.startedAt} />
+              <LiveClock start={timerDisplayStart(active, localStart)} />
             ) : (
               '00:00:00'
             )}

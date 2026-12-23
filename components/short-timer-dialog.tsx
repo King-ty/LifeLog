@@ -10,7 +10,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import type { Entry } from '@/lib/core';
 import type { ShortStopRequest } from '@/hooks/use-running-timer';
 
 export function ShortTimerDialog({
@@ -23,8 +22,8 @@ export function ShortTimerDialog({
   request: ShortStopRequest | null;
   busy: boolean;
   onKeep: () => void;
-  onDiscard: (entry: Entry) => void;
-  onRoundUp: (entry: Entry) => void;
+  onDiscard: (request: ShortStopRequest) => void;
+  onRoundUp: (request: ShortStopRequest) => void;
 }) {
   const { tr } = useI18n();
   return (
@@ -52,14 +51,14 @@ export function ShortTimerDialog({
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => request && onDiscard(request.entry)}
+            onClick={() => request && onDiscard(request)}
           >
             {tr('放弃记录')}
           </Button>
           {request?.canRoundUp !== false && (
             <AlertDialogAction
               disabled={busy}
-              onClick={() => request && onRoundUp(request.entry)}
+              onClick={() => request && onRoundUp(request)}
             >
               {tr('补足到 1 分钟')}
             </AlertDialogAction>

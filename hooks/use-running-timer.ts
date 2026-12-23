@@ -25,7 +25,11 @@ import { applyQuickAction } from '@/lib/quick-actions';
 import { recordTask } from '@/lib/tasks';
 import { recordPlan } from '@/lib/plans';
 import { addEntry } from '@/lib/core';
-import { planTimerStop, runningTimers } from '@/lib/entry-time';
+import {
+  planTimerStop,
+  runningTimers,
+  timerDisplayStart,
+} from '@/lib/entry-time';
 import { entryDeviceName, readDeviceName } from '@/lib/device-settings';
 import { tagNames } from '@/lib/tag-names';
 
@@ -39,7 +43,11 @@ type RunningDraft = {
   version: number;
 };
 
-export type ShortStopRequest = { entry: Entry; canRoundUp: boolean };
+export type ShortStopRequest = {
+  entry: Entry;
+  canRoundUp: boolean;
+  atMs: number;
+};
 
 export function useRunningTimer({
   workspace: w,
@@ -70,6 +78,11 @@ export function useRunningTimer({
   const [tagsInput, setTagsInput] = useState('');
   const [timerDetails, setTimerDetails] = useState(false);
   const [shortStop, setShortStop] = useState<ShortStopRequest | null>(null);
+  // Actual click time of the timer started on this device (for the live clock).
+  const [localStart, setLocalStart] = useState<{
+    id: string;
+    atMs: number;
+  } | null>(null);
   const draftRef = useRef<RunningDraft | null>(null);
   const draftVersion = useRef(0);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -212,29 +225,37 @@ export function useRunningTimer({
     setCategoryId('none');
     setProjectId('none');
     setTagsInput('');
+    setLocalStart(null);
   }
   async function start() {
     const id = uid();
     const workspaceId = stateRef.current!.workspace.manifest.workspaceId;
-    const startedAt = new Date().toISOString();
-    await change((ws, s) => {
-      applyQuickAction(ws, s, {
-        id,
-        workspaceId,
-        kind: 'start',
-        input: {
-          startedAt,
-          endedAt: null,
-          timeZone: zone,
-          description,
-          projectId: projectId === 'none' ? null : projectId,
-          categoryId: categoryId === 'none' ? null : categoryId,
-          tags: tagNames(tagsInput),
-          source: 'timer',
-          ...timerExtensions(),
-        },
-      });
-    }, tr('已开始计时，记录已保存到本机'));
+    const atMs = Date.now();
+    const startedAt = new Date(atMs).toISOString();
+    setLocalStart({ id, atMs });
+    try {
+      await change((ws, s) => {
+        applyQuickAction(ws, s, {
+          id,
+          workspaceId,
+          kind: 'start',
+          input: {
+            startedAt,
+            endedAt: null,
+            timeZone: zone,
+            description,
+            projectId: projectId === 'none' ? null : projectId,
+            categoryId: categoryId === 'none' ? null : categoryId,
+            tags: tagNames(tagsInput),
+            source: 'timer',
+            ...timerExtensions(),
+          },
+        });
+      }, tr('已开始计时，记录已保存到本机'));
+    } catch (error) {
+      setLocalStart((current) => (current?.id === id ? null : current));
+      throw error;
+    }
   }
   function confirmRemoteStart(run: () => Promise<unknown>): Promise<unknown> {
     const other = remoteRunning[0];
@@ -267,12 +288,17 @@ export function useRunningTimer({
   }
   const requestStart = () => confirmRemoteStart(start);
 
-  async function stop(entry = active, shortChoice?: 'round-up' | 'discard') {
+  async function stop(
+    entry = active,
+    shortChoice?: 'round-up' | 'discard',
+    atMs = Date.now(),
+  ) {
     if (!entry) return;
-    const nowMs = Date.now();
-    const plan = planTimerStop(entry, nowMs);
+    const plan = planTimerStop(entry, atMs);
     if (plan.kind === 'short' && !shortChoice) {
-      setShortStop({ entry, canRoundUp: plan.roundUpAt !== null });
+      // Freeze the clock and the decision at the moment Stop was pressed, so
+      // waiting in the dialog cannot turn "round up to 1 min" into 2 minutes.
+      setShortStop({ entry, canRoundUp: plan.roundUpAt !== null, atMs });
       void getPlatform()
         .host?.show()
         .catch(() => {});
@@ -298,7 +324,7 @@ export function useRunningTimer({
         ? plan.endedAt
         : plan.kind === 'short' && plan.roundUpAt
           ? plan.roundUpAt
-          : new Date(nowMs).toISOString();
+          : new Date(atMs).toISOString();
     await flushRunningDraft();
     const draft = draftRef.current;
     const stopped = await change((ws) => {
@@ -327,14 +353,22 @@ export function useRunningTimer({
     return stopped.workspace.entries.find((e) => e.id === entry.id);
   }
 
+  const markRunningStart = (saved: LocalState, atMs: number) => {
+    const running = runningTimers(
+      saved.workspace.entries,
+      saved.deviceId,
+    ).local;
+    if (running) setLocalStart({ id: running.id, atMs });
+  };
   async function startTask(id: string) {
-    await confirmRemoteStart(() =>
-      change((ws, local) => {
+    await confirmRemoteStart(async () => {
+      const atMs = Date.now();
+      const saved = await change((ws, local) => {
         recordTask(
           ws,
           id,
           {
-            startedAt: new Date().toISOString(),
+            startedAt: new Date(atMs).toISOString(),
             endedAt: null,
             timeZone: zone,
             source: 'timer',
@@ -342,8 +376,9 @@ export function useRunningTimer({
           },
           local.deviceId,
         );
-      }, tr('已开始任务计时')),
-    );
+      }, tr('已开始任务计时'));
+      markRunningStart(saved, atMs);
+    });
   }
   async function startCalendarPlan(
     id: string,
@@ -351,12 +386,13 @@ export function useRunningTimer({
   ): Promise<unknown> {
     if (!confirmed)
       return confirmRemoteStart(() => startCalendarPlan(id, true));
-    await change((ws, local) => {
+    const atMs = Date.now();
+    const saved = await change((ws, local) => {
       recordPlan(
         ws,
         id,
         {
-          startedAt: new Date().toISOString(),
+          startedAt: new Date(atMs).toISOString(),
           endedAt: null,
           timeZone: zone,
           source: 'timer',
@@ -365,11 +401,13 @@ export function useRunningTimer({
         local.deviceId,
       );
     }, tr('已开始日程计时'));
+    markRunningStart(saved, atMs);
     goToday();
   }
   async function startProject(id: string, confirmed = false): Promise<unknown> {
     if (!confirmed) return confirmRemoteStart(() => startProject(id, true));
-    await change((ws, s) => {
+    const atMs = Date.now();
+    const saved = await change((ws, s) => {
       const p = ws.projects.find((p) => p.id === id);
       if (!p || p.deletedAt) throw new Error(tr('项目已删除或不存在'));
       addEntry(
@@ -377,7 +415,7 @@ export function useRunningTimer({
         {
           projectId: id,
           description: p.name,
-          startedAt: new Date().toISOString(),
+          startedAt: new Date(atMs).toISOString(),
           endedAt: null,
           timeZone: zone,
           source: 'timer',
@@ -386,11 +424,15 @@ export function useRunningTimer({
         s.deviceId,
       );
     }, tr('已开始计时，记录已保存到本机'));
+    markRunningStart(saved, atMs);
     goToday();
   }
 
   return {
     active,
+    displayStart: active ? timerDisplayStart(active, localStart) : undefined,
+    clockFrozenAt:
+      shortStop && shortStop.entry.id === active?.id ? shortStop.atMs : null,
     remoteRunning,
     remoteEntryName,
     description,
