@@ -676,6 +676,8 @@ export const zhCN = {
     '{{value0}} {{value1}} 新建日程 ({{value2}})',
   '{{value0}} · {{value1}}\n{{value2}} — {{value3}}':
     '{{value0}} · {{value1}}\n{{value2}} — {{value3}}',
+  '{{value0}} · {{value1}}，{{value2}} — {{value3}}':
+    '{{value0}} · {{value1}}，{{value2}} — {{value3}}',
   '{{value0}} · {{value1}}，查看日程': '{{value0}} · {{value1}}，查看日程',
   '{{value0}} 个': '{{value0}} 个',
   '{{value0}} 个日程待处理': '{{value0}} 条提醒待处理',
