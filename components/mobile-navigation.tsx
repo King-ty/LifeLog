@@ -25,6 +25,8 @@ export function MobileNavigation({
   planPage,
   navigate,
   active,
+  displayStart,
+  clockFrozenAt,
   count,
   description,
   busy,
@@ -35,6 +37,8 @@ export function MobileNavigation({
   planPage: string;
   navigate: (page: string) => void;
   active?: Entry;
+  displayStart?: string;
+  clockFrozenAt?: number | null;
   count: number;
   description: string;
   busy: boolean;
@@ -68,7 +72,10 @@ export function MobileNavigation({
             <span>
               <strong>{description || tr('待补充内容')}</strong>
               <span className="mobile-running-time">
-                <LiveDuration starts={[active.startedAt]} />
+                <LiveDuration
+                  starts={[displayStart || active.startedAt]}
+                  frozenAt={clockFrozenAt}
+                />
                 {count > 1 && (
                   <small>
                     {tr('另有 {{count}} 段计时', { count: count - 1 })}

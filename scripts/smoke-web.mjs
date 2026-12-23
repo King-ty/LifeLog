@@ -249,14 +249,6 @@ async function run() {
     );
     assert.ok(clicked, `Button not found or disabled: ${label}`);
   };
-  // Minute-aligned starts near the end of a minute could cross the boundary
-  // before the test clicks stop; start with enough room left in the minute.
-  const waitForMinuteRoom = () =>
-    waitFor(
-      `new Date().getSeconds() < 50`,
-      'room in the current minute',
-      65000,
-    );
 
   try {
     await step('boots the built web app on Today', async () => {
@@ -270,14 +262,34 @@ async function run() {
       );
     });
 
+    const timerClock = () =>
+      browser.evaluate(
+        `document.querySelector('.timer-clock')?.textContent?.trim() || ''`,
+      );
+    const clockSeconds = (value) =>
+      value.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+    // Start mid-minute so a whole-minute floor would be visible on the clock,
+    // while leaving room to stop before the next minute boundary.
+    const waitForMidMinute = () =>
+      waitFor(
+        `(() => { const s = new Date().getSeconds(); return s >= 5 && s < 45; })()`,
+        'mid-minute start window',
+        65000,
+      );
+
     await step(
-      'stopping a timer under 1 minute asks to keep, discard or round up',
+      'stopping a timer under 1 minute freezes the clock and asks to keep, discard or round up',
       async () => {
-        await waitForMinuteRoom();
+        await waitForMidMinute();
         await click('开始计时');
         await waitFor(
           `!!button('结束计时') && text().includes('正在记录')`,
           'running timer',
+        );
+        const fresh = await timerClock();
+        assert.ok(
+          clockSeconds(fresh) <= 2,
+          `fresh timer should start near 00:00:00 mid-minute, got ${fresh}`,
         );
         await delay(1200);
         await click('结束计时');
@@ -285,10 +297,21 @@ async function run() {
           `text().includes('记录时间太短') && !!button('继续计时') && !!button('放弃记录') && !!button('补足到 1 分钟')`,
           'short-timer dialog',
         );
+        const frozen = await timerClock();
+        await delay(2200);
+        assert.equal(
+          await timerClock(),
+          frozen,
+          'clock should stay frozen while the short-timer dialog is open',
+        );
         await click('继续计时');
         await waitFor(
           `!text().includes('记录时间太短') && !!button('结束计时')`,
           'timer keeps running',
+        );
+        await waitFor(
+          `document.querySelector('.timer-clock')?.textContent?.trim() !== ${JSON.stringify(frozen)}`,
+          'clock resumes after choosing keep',
         );
         await click('结束计时');
         await waitFor(`!!button('补足到 1 分钟')`, 'short-timer dialog again');
@@ -314,19 +337,35 @@ async function run() {
     );
 
     await step(
-      'discarding a short timer removes it from active records',
+      'discarding a short timer removes it and restarts the next timer at zero',
       async () => {
         await click('今天');
         await waitFor(`!!button('开始计时')`, 'Today timer');
-        await waitForMinuteRoom();
+        await waitForMidMinute();
         await click('开始计时');
         await waitFor(`!!button('结束计时')`, 'running timer');
+        await delay(1500);
         await click('结束计时');
         await waitFor(`!!button('放弃记录')`, 'short-timer dialog');
         await click('放弃记录');
         await waitFor(
           `text().includes('已放弃这段不足 1 分钟的计时')`,
           'discard notice',
+        );
+        await waitForMidMinute();
+        await click('开始计时');
+        await waitFor(`!!button('结束计时')`, 'restarted timer');
+        const restarted = await timerClock();
+        assert.ok(
+          clockSeconds(restarted) <= 2,
+          `timer after discard should start near 00:00:00, got ${restarted}`,
+        );
+        await click('结束计时');
+        await waitFor(`!!button('放弃记录')`, 'short-timer dialog again');
+        await click('放弃记录');
+        await waitFor(
+          `text().includes('已放弃这段不足 1 分钟的计时')`,
+          'second discard notice',
         );
         await click('所有记录');
         await waitFor(`text().includes('记录明细')`, 'record list');

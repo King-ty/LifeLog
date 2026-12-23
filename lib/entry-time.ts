@@ -44,6 +44,22 @@ export function alignTimerStart(
   return new Date(start).toISOString();
 }
 
+/** Timers are stored on a whole minute, but the live clock for a timer started
+ * on this device counts from the actual click so a fresh timer begins at
+ * 00:00:00 instead of showing seconds elapsed before the click. */
+export function timerDisplayStart(
+  entry: Pick<Entry, 'id' | 'startedAt'>,
+  localStart?: { id: string; atMs: number } | null,
+): string {
+  if (!localStart || localStart.id !== entry.id) return entry.startedAt;
+  const stored = Date.parse(entry.startedAt);
+  return Number.isFinite(stored) &&
+    Number.isFinite(localStart.atMs) &&
+    localStart.atMs > stored
+    ? new Date(localStart.atMs).toISOString()
+    : entry.startedAt;
+}
+
 export type TimerStopPlan =
   | { kind: 'stop'; endedAt: string }
   | { kind: 'short'; roundUpAt: string | null; elapsedMs: number }

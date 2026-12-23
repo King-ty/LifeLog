@@ -17,6 +17,7 @@ import {
   floorMinute,
   planTimerStop,
   runningTimers,
+  timerDisplayStart,
 } from '../lib/entry-time.ts';
 import { applyWidgetRequest } from '../lib/widget-actions.ts';
 import { initialState } from '../lib/local-state.ts';
@@ -274,4 +275,35 @@ void test('CLI refuses to stop under one minute unless --round-up or --discard i
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+void test('live clock counts from the local click without changing the stored whole-minute start', () => {
+  const w = createWorkspace();
+  const clickMs = Date.parse('2026-09-01T09:00:37.482Z');
+  const timer = startTimer(w, new Date(clickMs).toISOString());
+  assert.equal(timer.startedAt, '2026-09-01T09:00:00.000Z');
+  assert.equal(
+    timerDisplayStart(timer, { id: timer.id, atMs: clickMs }),
+    '2026-09-01T09:00:37.482Z',
+  );
+  assert.equal(
+    timerDisplayStart(timer, { id: 'other-entry', atMs: clickMs }),
+    timer.startedAt,
+  );
+  assert.equal(timerDisplayStart(timer, null), timer.startedAt);
+  assert.equal(
+    timerDisplayStart(timer, { id: timer.id, atMs: Number.NaN }),
+    timer.startedAt,
+  );
+  assert.equal(
+    timerDisplayStart(timer, {
+      id: timer.id,
+      atMs: Date.parse('2026-09-01T08:59:50.000Z'),
+    }),
+    timer.startedAt,
+  );
+  assert.equal(
+    w.entries.find((e) => e.id === timer.id).startedAt,
+    timer.startedAt,
+  );
 });
