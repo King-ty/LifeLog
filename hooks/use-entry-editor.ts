@@ -196,6 +196,24 @@ export function useEntryEditor({
             );
       if (to && Date.parse(from) === Date.parse(to))
         throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
+      // Validate overlap before change() so the message stays inline in the
+      // dialog instead of also floating over its Save button. change() still
+      // re-checks against the latest workspace to guard against races.
+      if (
+        w &&
+        overlapDetails(
+          w.entries,
+          Date.parse(from),
+          to ? Date.parse(to) : Date.now(),
+          Date.now(),
+          editing?.id,
+        ).totalMs &&
+        (!editing || startChanged || endChanged) &&
+        !allowOverlap
+      )
+        throw new Error(
+          tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
+        );
       await change((ws, s) => {
         const overlap = overlapDetails(
           ws.entries,
