@@ -348,3 +348,43 @@ void test('demo includes timed, future and all-day plans with linked actual effo
   assert.ok(w.plans.some((p) => planStats(w, p.id).actualMs > 0));
   assert.equal(createWorkspace().plans.length, 0);
 });
+void test('all-day plans coexist with timed and all-day plans while timed overlaps are still reported', () => {
+  const w = createWorkspace();
+  const meeting = addPlan(
+    w,
+    {
+      title: '会议',
+      schedule: timed('2027-03-02T02:00:00Z', '2027-03-02T03:00:00Z'),
+    },
+    uid(),
+  );
+  const leave = addPlan(
+    w,
+    {
+      title: '休假',
+      schedule: {
+        kind: 'all-day',
+        startDate: '2027-03-02',
+        endDate: '2027-03-03',
+      },
+    },
+    uid(),
+  );
+  assert.deepEqual(planOverlaps(w, leave.schedule, 'UTC', leave.id), []);
+  assert.deepEqual(
+    planOverlaps(
+      w,
+      { kind: 'all-day', startDate: '2027-03-02', endDate: '2027-03-03' },
+      'UTC',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    planOverlaps(
+      w,
+      timed('2027-03-02T02:30:00Z', '2027-03-02T03:30:00Z'),
+      'UTC',
+    ).map((p) => p.id),
+    [meeting.id],
+  );
+});

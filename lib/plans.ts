@@ -255,33 +255,25 @@ export function planList(
       return key(a).localeCompare(key(b)) || a.id.localeCompare(b.id);
     });
 }
+/** Timed plans conflict when their instants overlap. All-day plans are date
+ * banners (trips, birthdays, leave) and coexist with timed or all-day plans. */
 export function planOverlaps(
   w: Workspace,
   schedule: PlanSchedule,
   zone: string,
   excludeId?: string,
 ) {
-  const from =
-    schedule.kind === 'timed'
-      ? dateKey(schedule.start, zone)
-      : schedule.startDate;
-  const to =
-    schedule.kind === 'timed' ? dateKey(schedule.end, zone) : schedule.endDate;
+  if (schedule.kind !== 'timed') return [];
+  const from = dateKey(schedule.start, zone);
+  const to = dateKey(schedule.end, zone);
   return expandedPlans(w, from, to, zone).filter((p) => {
-    if (p.deletedAt || p.id === excludeId) return false;
+    if (p.deletedAt || p.id === excludeId || p.schedule.kind !== 'timed')
+      return false;
     const s = p.schedule;
-    if (s.kind === 'timed' && schedule.kind === 'timed')
-      return (
-        Date.parse(s.start) < Date.parse(schedule.end) &&
-        Date.parse(schedule.start) < Date.parse(s.end)
-      );
-    const dates = (v: PlanSchedule) =>
-      v.kind === 'all-day'
-        ? [v.startDate, shiftDate(v.endDate, -1)]
-        : [dateKey(v.start, zone), dateKey(Date.parse(v.end) - 1, zone)];
-    const a = dates(s),
-      b = dates(schedule);
-    return a[0] <= b[1] && b[0] <= a[1];
+    return (
+      Date.parse(s.start) < Date.parse(schedule.end) &&
+      Date.parse(schedule.start) < Date.parse(s.end)
+    );
   });
 }
 export function planStats(
