@@ -44,7 +44,7 @@ test.describe('随手记与全局搜索', () => {
     const editBox = page.getByRole('textbox').filter({ hasText: '第一条灵感' });
     await editBox.fill('第一条灵感（改）');
     await button(page, '保存修改').click();
-    await expect(page.getByText('第一条灵感（改）')).toBeVisible();
+    await expect(page.getByText('第一条灵感（改）').first()).toBeVisible();
 
     await page.getByPlaceholder('搜索文字内容').fill('灵感（改）');
     await expect(page.getByText('第一条灵感（改）').first()).toBeVisible();
@@ -162,6 +162,9 @@ test.describe('分析与回顾', () => {
     await button(page, '新建日程').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('做什么').fill('复盘用日程');
+    const day = todayAt('09:00').split('T')[0];
+    await dialog.getByLabel('开始时间：日期').fill(day);
+    await dialog.getByLabel('开始时间：时间').fill('09:00');
     await dialog.getByRole('button', { name: '30 分钟', exact: true }).click();
     await dialog.getByRole('button', { name: '保存日程' }).click();
     await expect(dialog).toBeHidden();
@@ -377,6 +380,7 @@ test.describe('分类标签、提醒与设置', () => {
       baseURL: 'http://127.0.0.1:4173',
       locale: 'zh-CN',
       timezoneId: 'Asia/Shanghai',
+      serviceWorkers: 'block',
     });
     await remote.install(context);
     const page = await context.newPage();

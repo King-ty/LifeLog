@@ -162,12 +162,25 @@ export class FakeRemote {
     const path = url.pathname.replace(/^\/api\/v5/, '');
     const method = request.method();
     this.requests.push({ provider, method, path });
+    // Real GitHub and Gitee APIs send permissive CORS headers; WebKit enforces
+    // preflight strictly even when Playwright intercepts the request.
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+      'access-control-allow-headers':
+        request.headers()['access-control-request-headers'] ||
+        'authorization, content-type, accept',
+    };
     const json = (status: number, body: unknown) =>
       route.fulfill({
         status,
         contentType: 'application/json',
+        headers: cors,
         body: JSON.stringify(body),
       });
+
+    if (method === 'OPTIONS')
+      return route.fulfill({ status: 204, headers: cors });
 
     if (request.headers()['authorization'] !== `Bearer ${this.token}`)
       return json(401, { message: 'Bad credentials' });

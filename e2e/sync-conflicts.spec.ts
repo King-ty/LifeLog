@@ -63,6 +63,9 @@ async function openDevice(browser: Browser, remote: FakeRemote) {
     baseURL: 'http://127.0.0.1:4173',
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
+    // Keep mocked API requests routed through Playwright in every engine;
+    // WebKit otherwise passes service-worker-forwarded requests to the network.
+    serviceWorkers: 'block',
   });
   await remote.install(context);
   const page = await context.newPage();
