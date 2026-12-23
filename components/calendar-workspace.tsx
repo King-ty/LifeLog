@@ -1087,13 +1087,18 @@ export function CalendarWorkspace({
                                     ? 'is-actual'
                                     : 'is-plan')
                                 }
-                                style={{
-                                  ...tint(item.categoryId),
-                                  top: item.top * PX,
-                                  height: Math.max(item.height * PX - 2, 18),
-                                  left: `calc(${44 * (1 - item.lane / item.lanes)}px + ${(100 * item.lane) / item.lanes}%)`,
-                                  width: `calc(${100 / item.lanes}% - ${46 / item.lanes + 2}px)`,
-                                }}
+                                data-narrow={
+                                  item.lanes > 1 ? 'true' : undefined
+                                }
+                                style={
+                                  {
+                                    ...tint(item.categoryId),
+                                    top: item.top * PX,
+                                    '--lane-height': `${Math.max(item.height * PX - 2, 18)}px`,
+                                    '--lane-left': `calc(${44 * (1 - item.lane / item.lanes)}px + ${(100 * item.lane) / item.lanes}%)`,
+                                    '--lane-width': `calc(${100 / item.lanes}% - ${46 / item.lanes + 2}px)`,
+                                  } as CSSProperties
+                                }
                                 title={tr(
                                   '{{value0}} · {{value1}}\n{{value2}} — {{value3}}',
                                   {
@@ -1103,6 +1108,17 @@ export function CalendarWorkspace({
                                     value1: item.title,
                                     value2: localInput(item.start, zone),
                                     value3: localInput(item.end, zone),
+                                  },
+                                )}
+                                aria-label={tr(
+                                  '{{value0}} · {{value1}}，{{value2}} — {{value3}}',
+                                  {
+                                    value0: tr(
+                                      item.kind === 'entry' ? '实际' : '计划',
+                                    ),
+                                    value1: item.title,
+                                    value2: timeLabel(item.start, zone),
+                                    value3: timeLabel(item.end, zone),
                                   },
                                 )}
                                 onClick={() => {
@@ -1128,7 +1144,11 @@ export function CalendarWorkspace({
                                 }}
                               >
                                 <strong>
-                                  {item.kind === 'entry' ? tr('实际 · ') : ''}
+                                  {item.kind === 'entry' && (
+                                    <span className="cal-kind">
+                                      {tr('实际 · ')}
+                                    </span>
+                                  )}
                                   {item.title}
                                   {item.plan?.outcome
                                     ? item.plan.outcome.status === 'completed'

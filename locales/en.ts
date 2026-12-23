@@ -713,6 +713,8 @@ export const en = {
     '{{value0}} {{value1}} Create event ({{value2}})',
   '{{value0}} · {{value1}}\n{{value2}} — {{value3}}':
     '{{value0}} · {{value1}}\n{{value2}} — {{value3}}',
+  '{{value0}} · {{value1}}，{{value2}} — {{value3}}':
+    '{{value0}} · {{value1}}, {{value2}} — {{value3}}',
   '{{value0}} · {{value1}}，查看日程': '{{value0}} · {{value1}}, view event',
   '{{value0}} 个': '{{value0}} items',
   '{{value0}} 个日程待处理': '{{value0}} reminders need attention',

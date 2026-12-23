@@ -2530,6 +2530,9 @@ textarea:focus-visible {
 .cal-event {
   position: absolute;
   z-index: 2;
+  left: var(--lane-left);
+  width: var(--lane-width);
+  height: var(--lane-height);
   border: 1px solid color-mix(in srgb, var(--event-color) 40%, white);
   border-left: 3px solid var(--event-color);
   border-radius: 5px;
@@ -2549,18 +2552,58 @@ textarea:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cal-event span {
+.cal-event strong .cal-kind {
+  font-size: inherit;
+}
+.cal-event > span {
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cal-event.is-actual {
   border: 1px dashed var(--event-color);
-  background: color-mix(in srgb, var(--event-color) 4%, white);
+  background: color-mix(in srgb, var(--event-color) 8%, white);
+}
+/* Week columns and overlapping lanes are too narrow for wrapped titles;
+ * clip on one line and let hover/focus expand the block to read it in full. */
+.calendar-scroll.is-week .cal-event,
+.cal-event[data-narrow='true'] {
+  padding: 2px 4px;
+  font-size: 0.75rem;
+}
+.calendar-scroll.is-week .cal-event strong,
+.cal-event[data-narrow='true'] strong {
+  white-space: nowrap;
+}
+.calendar-scroll.is-week .cal-kind,
+.cal-event[data-narrow='true'] .cal-kind {
+  display: none;
 }
 .cal-event:hover,
 .cal-event:focus-visible {
   z-index: 5;
   filter: brightness(0.96);
+}
+.calendar-scroll.is-week .cal-event:hover,
+.calendar-scroll.is-week .cal-event:focus-visible,
+.cal-event[data-narrow='true']:hover,
+.cal-event[data-narrow='true']:focus-visible {
+  left: 40px;
+  width: calc(100% - 42px);
+  height: auto;
+  min-height: var(--lane-height);
+  z-index: 7;
+  background: color-mix(in srgb, var(--event-color) 16%, white);
+  box-shadow: 0 6px 20px #242d4226;
+  filter: none;
+}
+.calendar-scroll.is-week .cal-event:hover strong,
+.calendar-scroll.is-week .cal-event:focus-visible strong,
+.cal-event[data-narrow='true']:hover strong,
+.cal-event[data-narrow='true']:focus-visible strong {
+  white-space: normal;
 }
 .cal-now {
   position: absolute;
