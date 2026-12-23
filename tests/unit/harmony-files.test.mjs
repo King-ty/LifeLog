@@ -1,0 +1,332 @@
+// Exercise the actual host transaction implementation with Node filesystem
+// bindings. This validates the algorithm, NOT HarmonyOS SDK/OS behavior.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { initialState } from '../../lib/local-state.ts';
+import { addEntry, clone } from '../../lib/core.ts';
+import { addTask } from '../../lib/tasks.ts';
+import { addPlan } from '../../lib/plans.ts';
+import { addNote } from '../../lib/notes.ts';
+import { localBackup } from '../../lib/local-backup.ts';
+import { restoreBackupState } from '../../lib/browser-store.ts';
+import {
+  encodeDesktopState,
+  decodeDesktopState,
+} from '../../lib/desktop-state.ts';
+
+const lockSource = fs.readFileSync(
+  new URL('../../harmonyos/entry/src/main/ets/host/FileLock.ets', import.meta.url),
+  'utf8',
+);
+const source =
+  lockSource +
+  fs.readFileSync(
+    new URL(
+      '../../harmonyos/entry/src/main/ets/host/WorkspaceFiles.ets',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+const transpiled = ts.transpileModule(
+  source.replace(/^import .*;\n/gm, '').replaceAll('export ', ''),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  },
+).outputText;
+
+function fixture(run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'timeflow-harmony-files-'));
+  const failures = { phase: '', partial: false };
+  const clock = { now: undefined };
+  class HostDate extends Date {
+    static now() {
+      return clock.now ?? Date.now();
+    }
+  }
+  const fds = new Map();
+  const adapter = {
+    OpenMode: {
+      CREATE: fs.constants.O_CREAT,
+      READ_WRITE: fs.constants.O_RDWR,
+      TRUNC: fs.constants.O_TRUNC,
+    },
+    accessSync: fs.existsSync,
+    mkdirSync: (p) => fs.mkdirSync(p, { recursive: true }),
+    readTextSync: (p) => fs.readFileSync(p, 'utf8'),
+    statSync: fs.statSync,
+    openSync(p, flags) {
+      const fd = fs.openSync(p, flags);
+      fds.set(fd, p);
+      return {
+        fd,
+        tryLock() {
+          if (failures.phase === 'lock') throw new Error('busy');
+        },
+        unlock() {},
+      };
+    },
+    closeSync(file) {
+      fs.closeSync(file.fd);
+      fds.delete(file.fd);
+    },
+    writeSync(fd, data, options) {
+      if (failures.phase === 'write' && fds.get(fd).includes('workspace.json.'))
+        throw new Error('disk full');
+      const bytes = Buffer.from(data);
+      return fs.writeSync(
+        fd,
+        bytes,
+        0,
+        failures.partial ? Math.min(7, bytes.length) : bytes.length,
+        options.offset,
+      );
+    },
+    fsyncSync(fd) {
+      if (failures.phase === 'flush' && fds.get(fd).includes('workspace.json.'))
+        throw new Error('flush failed');
+      fs.fsyncSync(fd);
+    },
+    renameSync(from, to) {
+      if (failures.phase === 'rename' && to.endsWith('workspace.json'))
+        throw new Error('rename failed');
+      fs.renameSync(from, to);
+    },
+    unlinkSync: fs.unlinkSync,
+    listFileSync: fs.readdirSync,
+  };
+  const NativeStore = vm.runInNewContext(transpiled + '\nWorkspaceFiles;', {
+    fs: adapter,
+    util: {
+      TextEncoder: class {
+        encodeInto(text) {
+          return new TextEncoder().encode(text);
+        }
+      },
+      generateRandomUUID: () => crypto.randomUUID(),
+    },
+    Uint8Array,
+    ArrayBuffer,
+    Date: HostDate,
+    JSON,
+    Object,
+    Error,
+  });
+  try {
+    run({
+      store: new NativeStore(dir),
+      dir,
+      failures,
+      clock,
+      reopen: () => new NativeStore(dir),
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function commit(store, text = 'first', forceBackup = false) {
+  const previous = store.read();
+  const state = decodeDesktopState(previous, initialState);
+  state.workspace.preferences.reportTimezone =
+    text === 'first' ? 'Asia/Shanghai' : 'Europe/London';
+  return store.commit({
+    expected: previous.version,
+    ...encodeDesktopState(state, previous.meta),
+    forceBackup,
+  });
+}
+
+void test('Harmony workspace survives reopen, handles short writes and rejects stale CAS', () =>
+  fixture(({ store, failures, reopen }) => {
+    failures.partial = true;
+    const first = commit(store);
+    assert.equal(reopen().read().version, first.version);
+    assert.equal(
+      decodeDesktopState(reopen().read(), initialState).workspace.manifest
+        .workspaceId,
+      decodeDesktopState(first, initialState).workspace.manifest.workspaceId,
+    );
+    assert.equal(
+      store.commit({ expected: 'stale', files: {}, meta: {} }),
+      null,
+    );
+    assert.equal(store.read().version, first.version);
+  }));
+
+for (const phase of ['write', 'flush', 'rename']) {
+  void test(`Harmony ${phase} failure preserves the last committed generation`, () =>
+    fixture(({ store, dir, failures, reopen }) => {
+      const first = commit(store);
+      failures.phase = phase;
+      assert.throws(
+        () => commit(store, 'next', true),
+        /^Error: storage\.write$/,
+      );
+      assert.equal(reopen().read().version, first.version);
+      assert.equal(
+        fs
+          .readdirSync(path.join(dir, 'timeflow'))
+          .filter((name) => name.endsWith('.tmp')).length,
+        0,
+      );
+      assert.equal(store.listBackups().length, 1);
+      assert.equal(
+        store.readBackup(store.listBackups()[0].id).version,
+        first.version,
+      );
+    }));
+}
+
+void test('Harmony lock contention rejects writes and backups without modifying the generation', () =>
+  fixture(({ store, failures, reopen }) => {
+    const first = commit(store);
+    failures.phase = 'lock';
+    assert.equal(commit(store, 'next'), null);
+    assert.throws(() => store.createBackup(), /storage.busy/);
+    assert.equal(reopen().read().version, first.version);
+    assert.equal(store.listBackups().length, 0);
+    failures.phase = '';
+    assert.ok(commit(store, 'next'));
+  }));
+
+void test('Harmony corrupted workspace is never silently initialized or overwritten', () =>
+  fixture(({ store, dir }) => {
+    commit(store);
+    const filename = path.join(dir, 'timeflow', 'workspace.json');
+    fs.writeFileSync(filename, '{truncated');
+    assert.throws(() => store.read(), /mobile.corrupt/);
+    assert.throws(() => commit(store), /mobile.corrupt/);
+    assert.equal(fs.readFileSync(filename, 'utf8'), '{truncated');
+  }));
+
+void test('Harmony backup retention and restore snapshots preserve portable state', () =>
+  fixture(({ store }) => {
+    const original = commit(store);
+    for (let i = 0; i < 33; i++) store.createBackup();
+    assert.equal(store.listBackups().length, 30);
+    const stored = store.readBackup(store.listBackups()[0].id);
+    assert.equal(stored.version, original.version);
+    assert.deepEqual(
+      decodeDesktopState(stored, initialState).workspace,
+      decodeDesktopState(original, initialState).workspace,
+    );
+    assert.throws(
+      () => store.readBackup('../workspace.json'),
+      /backup.invalid/,
+    );
+  }));
+
+void test('Harmony restores all collections and can recover the pre-restore state after reopening', () =>
+  fixture(({ store, reopen }) => {
+    const write = (state, forceBackup = false) => {
+      const previous = store.read();
+      return store.commit({
+        expected: previous.version,
+        ...encodeDesktopState(state, previous.meta),
+        forceBackup,
+      });
+    };
+    const original = initialState();
+    const w = original.workspace;
+    const task = addTask(w, { title: '恢复任务' }, original.deviceId);
+    const plan = addPlan(
+      w,
+      {
+        title: '恢复日程',
+        taskId: task.id,
+        schedule: {
+          kind: 'all-day',
+          startDate: '2026-09-17',
+          endDate: '2026-09-18',
+        },
+      },
+      original.deviceId,
+    );
+    addEntry(
+      w,
+      {
+        startedAt: '2026-09-17T01:00:00Z',
+        endedAt: '2026-09-17T01:30:00Z',
+        timeZone: 'Asia/Shanghai',
+        description: '恢复记录',
+        tags: ['测试'],
+        categoryId: w.categories[0].id,
+        taskId: task.id,
+        planId: plan.id,
+      },
+      original.deviceId,
+    );
+    addNote(w, '2026-09-17', '备份中的文字', original.deviceId);
+    write(original);
+    store.createBackup();
+    const backupId = store.listBackups()[0].id;
+    const before = clone(original);
+    before.workspace.notes[0].text = '恢复前的较新文字';
+    before.remote = {
+      provider: 'github',
+      owner: 'qa',
+      repo: 'synthetic',
+      branch: 'qa',
+    };
+    before.baseline = clone(w);
+    before.baselineHead = 'old-head';
+    write(before);
+
+    const saved = decodeDesktopState(store.readBackup(backupId), initialState);
+    const portable = localBackup(saved.workspace, saved);
+    const restoring = decodeDesktopState(store.read(), initialState);
+    restoreBackupState(restoring, portable);
+    write(restoring, true);
+    const restored = decodeDesktopState(reopen().read(), initialState);
+    assert.deepEqual(restored.workspace, w);
+    assert.equal(restored.deviceId, original.deviceId);
+    assert.equal(restored.remote, null);
+    assert.equal(restored.baseline, null);
+    assert.equal(restored.flight, null);
+    assert.equal(restored.connectionRevision, 1);
+
+    const recovery = store
+      .listBackups()
+      .map((item) =>
+        decodeDesktopState(store.readBackup(item.id), initialState),
+      )
+      .find((state) => state.workspace.notes[0]?.text === '恢复前的较新文字');
+    assert.ok(recovery, 'must preserve the version replaced during restore');
+    restoreBackupState(restored, localBackup(recovery.workspace, recovery));
+    write(restored, true);
+    const recovered = decodeDesktopState(reopen().read(), initialState);
+    assert.deepEqual(recovered.workspace, before.workspace);
+    assert.equal(
+      recovered.remote,
+      null,
+      'restoration must never silently restart remote writes',
+    );
+  }));
+
+void test('Harmony newest recovery snapshot survives retention with equal or reversed clocks', () =>
+  fixture(({ store, clock }) => {
+    clock.now = 1789620000000;
+    commit(store);
+    const ids = [];
+    for (let i = 0; i < 35; i++) {
+      store.createBackup();
+      const id = store.listBackups()[0].id;
+      if (ids.length)
+        assert.ok(id > ids.at(-1), 'newest snapshot must sort first');
+      ids.push(id);
+    }
+    clock.now -= 3600000;
+    store.createBackup();
+    const listed = store.listBackups();
+    assert.equal(listed.length, 30);
+    assert.ok(listed[0].id > ids.at(-1));
+    assert.ok(!listed.some((item) => item.id === ids[0]));
+  }));

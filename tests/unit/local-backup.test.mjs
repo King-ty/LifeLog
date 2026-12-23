@@ -1,0 +1,317 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  mkdtemp,
+  readFile,
+  writeFile,
+  rm,
+  readdir,
+  symlink,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createWorkspace } from '../../lib/core.ts';
+import {
+  localBackup,
+  shouldCreateBackup,
+  expiredBackupIds,
+  isBackupId,
+  BACKUP_INTERVAL_MS,
+} from '../../lib/local-backup.ts';
+
+const id = (time) => `${time}-00000000-0000-0000-0000-000000000000.json`;
+const cli = resolve('cli/timeflow.mjs');
+function run(path, args, ok = true) {
+  const result = spawnSync(
+    process.execPath,
+    ['--experimental-strip-types', cli, '--path', path, ...args, '--json'],
+    { encoding: 'utf8' },
+  );
+  if (ok) assert.equal(result.status, 0, result.stderr);
+  return result;
+}
+
+void test('backup policy is every 15 minutes, bounded, strict about IDs and robust to corrected clocks', () => {
+  const now = 1_800_000_000_000,
+    list = [{ id: id(now) }];
+  assert.equal(shouldCreateBackup([], now), true);
+  assert.equal(shouldCreateBackup(list, now + BACKUP_INTERVAL_MS - 1), false);
+  assert.equal(shouldCreateBackup(list, now + BACKUP_INTERVAL_MS), true);
+  assert.equal(shouldCreateBackup(list, now - 1), true);
+  assert.equal(shouldCreateBackup(list, now, true), true);
+  const snapshots = Array.from({ length: 35 }, (_, i) => ({
+    id: id(now + i * BACKUP_INTERVAL_MS),
+  }));
+  assert.equal(expiredBackupIds(snapshots).length, 5);
+  assert.ok(expiredBackupIds(snapshots).includes(snapshots[0].id));
+  // Same vector as src-tauri/src/backups.rs::tiered_retention_keeps_daily_and_weekly_snapshots.
+  const day = 24 * 60 * 60 * 1000;
+  const latest = now + 34 * BACKUP_INTERVAL_MS;
+  const tiered = [
+    ...Array.from({ length: 35 }, (_, i) => now + i * BACKUP_INTERVAL_MS),
+    latest - 2 * day,
+    latest - 2 * day - 3600000,
+    latest - 10 * day,
+    latest - 10 * day - 3600000,
+    latest - 25 * day,
+    latest - 26 * day,
+    latest - 45 * day,
+    latest - 80 * day,
+  ].map((value) => ({ id: id(value) }));
+  const expired = new Set(expiredBackupIds(tiered));
+  assert.equal(expired.size, 9);
+  for (const kept of [
+    latest,
+    latest - 2 * day,
+    latest - 10 * day,
+    latest - 25 * day,
+    latest - 45 * day,
+  ])
+    assert.equal(expired.has(id(kept)), false, `should keep ${kept}`);
+  for (const dropped of [
+    now,
+    latest - 2 * day - 3600000,
+    latest - 10 * day - 3600000,
+    latest - 26 * day,
+    latest - 80 * day,
+  ])
+    assert.equal(expired.has(id(dropped)), true, `should expire ${dropped}`);
+  assert.equal(isBackupId(id(now)), true);
+  for (const invalid of [
+    '../snapshot.json',
+    `/tmp/${id(now)}`,
+    id(now).replace('.json', '.tmp'),
+    'snapshot.json',
+  ])
+    assert.equal(isBackupId(invalid), false);
+});
+
+void test('portable snapshot has independent data and recovery without native metadata or credentials', () => {
+  const workspace = createWorkspace();
+  const meta = {
+    baseline: workspace,
+    baselineHead: 'head',
+    conflicts: [],
+    flight: { batchId: 'pending' },
+    joinBackups: [],
+    token: 'secret-marker',
+    remote: { url: 'private-remote' },
+    deviceId: 'private-device',
+  };
+  const snapshot = localBackup(workspace, meta, '2026-09-15T00:00:00.000Z');
+  assert.equal(snapshot.format, 'timeflow-backup');
+  assert.equal(
+    snapshot.recovery.linkedWorkspaceId,
+    workspace.manifest.workspaceId,
+  );
+  assert.equal(snapshot.recovery.flight.batchId, 'pending');
+  for (const marker of ['secret-marker', 'private-remote', 'private-device'])
+    assert.ok(!JSON.stringify(snapshot).includes(marker));
+  workspace.categories[0].name = 'changed';
+  assert.notEqual(snapshot.workspace.categories[0].name, 'changed');
+});
+
+void test('CLI automatically snapshots before change, throttles, exports and restores with a new recovery point', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-backup-'));
+  try {
+    run(root, ['init']);
+    assert.deepEqual(JSON.parse(run(root, ['backup', 'list']).stdout), []);
+    const entry = JSON.parse(
+      run(root, [
+        'add',
+        '--from',
+        '2026-09-15T09:00:00Z',
+        '--to',
+        '2026-09-15T10:00:00Z',
+        '--text',
+        'first',
+      ]).stdout,
+    );
+    const first = JSON.parse(run(root, ['backup', 'list']).stdout);
+    assert.equal(first.length, 1);
+    assert.equal(first[0].entries, 0);
+    run(root, ['edit', entry.id, '--text', 'second']);
+    assert.equal(JSON.parse(run(root, ['backup', 'list']).stdout).length, 1);
+    const saved = JSON.parse(run(root, ['backup', 'create']).stdout);
+    assert.equal(saved.entries, 1);
+    const exported = join(root, 'exported.json');
+    run(root, ['backup', 'export', saved.id, '--output', exported]);
+    assert.equal(
+      JSON.parse(await readFile(exported, 'utf8')).workspace.entries[0]
+        .description,
+      'second',
+    );
+    run(root, ['edit', entry.id, '--text', 'third']);
+    run(root, ['remote', 'set', 'https://github.com/example/data.git']);
+    run(root, ['backup', 'restore', saved.id]);
+    assert.equal(
+      JSON.parse(run(root, ['list']).stdout)[0].description,
+      'second',
+    );
+    const meta = JSON.parse(
+      await readFile(join(root, '.timeflow-local', 'state.json'), 'utf8'),
+    );
+    assert.equal(meta.remote, null);
+    assert.equal(meta.baseline, null);
+    const after = JSON.parse(run(root, ['backup', 'list']).stdout);
+    assert.equal(after.length, 3);
+    const recovery = JSON.parse(
+      await readFile(
+        join(root, '.timeflow-local', 'backups', after[0].id),
+        'utf8',
+      ),
+    );
+    assert.equal(recovery.workspace.entries[0].description, 'third');
+    assert.equal(
+      run(
+        root,
+        ['backup', 'export', '../state.json', '--output', exported],
+        false,
+      ).status,
+      2,
+    );
+    run(root, ['doctor']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+void test('failed backup blocks the mutation before journaling and symlink directories are refused', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-backup-failure-'));
+  try {
+    run(root, ['init']);
+    const backupPath = join(root, '.timeflow-local', 'backups');
+    await writeFile(backupPath, 'blocked');
+    const before = await readFile(
+      join(root, '.timeflow-local', 'state.json'),
+      'utf8',
+    );
+    const result = run(root, ['start', '--text', 'must not persist'], false);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /本次修改尚未写入/);
+    assert.equal(
+      await readFile(join(root, '.timeflow-local', 'state.json'), 'utf8'),
+      before,
+    );
+    assert.deepEqual(JSON.parse(run(root, ['list']).stdout), []);
+    assert.ok(
+      !(await readdir(join(root, '.timeflow-local'))).includes(
+        'transaction.json',
+      ),
+    );
+    if (process.platform !== 'win32') {
+      await rm(backupPath);
+      await symlink(tmpdir(), backupPath);
+      assert.notEqual(run(root, ['start'], false).status, 0);
+      assert.deepEqual(JSON.parse(run(root, ['list']).stdout), []);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+void test('CLI retention caps snapshots and leaves unrelated files alone', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-backup-retention-'));
+  try {
+    run(root, ['init']);
+    run(root, ['backup', 'list']);
+    const directory = join(root, '.timeflow-local', 'backups');
+    const workspace = JSON.parse(run(root, ['export']).stdout).workspace;
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const start = now - 40 * BACKUP_INTERVAL_MS;
+    for (let i = 0; i < 35; i++) {
+      const timestamp = start + i * BACKUP_INTERVAL_MS;
+      await writeFile(
+        join(directory, id(timestamp)),
+        JSON.stringify(
+          localBackup(workspace, null, new Date(timestamp).toISOString()),
+        ),
+      );
+    }
+    await writeFile(join(directory, 'keep.txt'), 'unrelated');
+    run(root, ['backup', 'create']);
+    const items = JSON.parse(run(root, ['backup', 'list']).stdout);
+    // Tiered retention keeps the newest 30 (the new snapshot plus i=6..34)
+    // plus, when the 10-hour history crosses a UTC midnight and the previous
+    // day's last snapshot is older than that (index <= 5), that daily snapshot.
+    const lastBeforeMidnight = Math.floor(now / dayMs) * dayMs - 1;
+    const lastPrevIndex = Math.floor(
+      (lastBeforeMidnight - start) / BACKUP_INTERVAL_MS,
+    );
+    const dailyExtra =
+      lastPrevIndex >= 0 && lastPrevIndex <= 5
+        ? id(start + lastPrevIndex * BACKUP_INTERVAL_MS)
+        : null;
+    assert.equal(items.length, dailyExtra ? 31 : 30);
+    if (dailyExtra) assert.ok(items.some((item) => item.id === dailyExtra));
+    assert.equal(
+      await readFile(join(directory, 'keep.txt'), 'utf8'),
+      'unrelated',
+    );
+    // Between 09:45 and 10:00 UTC, i=0 itself is yesterday's last snapshot
+    // and survives as dailyExtra, so check i=1 was pruned instead.
+    const prunedIndex = lastPrevIndex === 0 ? 1 : 0;
+    assert.ok(
+      !(await readdir(directory)).includes(
+        id(start + prunedIndex * BACKUP_INTERVAL_MS),
+      ),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+void test('CLI repeat completion and plan outcome survive backup export, edit and restore', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-daily-cli-'));
+  try {
+    run(root, ['init']);
+    const task = JSON.parse(
+      run(root, [
+        'task',
+        'add',
+        'Repeat',
+        '--plan',
+        '2026-09-16',
+        '--repeat',
+        'weekly',
+        '--tz',
+        'UTC',
+      ]).stdout,
+    );
+    const done = JSON.parse(run(root, ['task', 'done', task.id]).stdout);
+    assert.ok(done.nextTaskId);
+    run(root, ['task', 'reopen', task.id]);
+    run(root, ['task', 'done', task.id]);
+    assert.equal(
+      JSON.parse(run(root, ['export']).stdout).workspace.tasks.length,
+      2,
+    );
+    const p = JSON.parse(
+      run(root, ['plan', 'add', 'Plan', '--date', '2026-09-16']).stdout,
+    );
+    run(root, ['plan', 'done', p.id]);
+    assert.equal(
+      JSON.parse(run(root, ['plan', 'show', p.id]).stdout).plan.outcome.status,
+      'completed',
+    );
+    const b = JSON.parse(run(root, ['backup', 'create']).stdout);
+    run(root, ['plan', 'skip', p.id]);
+    run(root, ['task', 'edit', done.nextTaskId, '--repeat', 'none']);
+    run(root, ['backup', 'restore', b.id]);
+    const w = JSON.parse(run(root, ['export']).stdout).workspace;
+    assert.equal(w.plans[0].outcome.status, 'completed');
+    assert.equal(
+      w.tasks.find((t) => t.id === done.nextTaskId).recurrence.frequency,
+      'weekly',
+    );
+    run(root, ['plan', 'reopen', p.id]);
+    assert.equal(
+      JSON.parse(run(root, ['plan', 'show', p.id]).stdout).plan.outcome,
+      null,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
