@@ -141,6 +141,13 @@ export function CalendarWorkspace({
   onNavigationChange,
 }: Props) {
   const { tr, duration, message: localizeMessage } = useI18n();
+  const DURATION_PRESETS: [number, string][] = [
+    [15, tr('15 分钟')],
+    [30, tr('30 分钟')],
+    [60, tr('1 小时')],
+    [90, tr('1.5 小时')],
+    [120, tr('2 小时')],
+  ];
 
   const weekdays = [
     tr('周一'),
@@ -1636,23 +1643,22 @@ export function CalendarWorkspace({
                           changeTime('durationMinutes', e.target.value)
                         }
                       />
-                      {validScheduleDuration(form.durationMinutes) && (
-                        <small className="muted">
-                          {duration(Number(form.durationMinutes) * 60000)}
-                        </small>
-                      )}
+                      {validScheduleDuration(form.durationMinutes) &&
+                        Number(form.durationMinutes) >= 60 &&
+                        !DURATION_PRESETS.some(
+                          ([minutes]) =>
+                            minutes === Number(form.durationMinutes),
+                        ) && (
+                          <small className="muted">
+                            {duration(Number(form.durationMinutes) * 60000)}
+                          </small>
+                        )}
                     </Field>
                     <fieldset
                       className="cal-duration-presets"
                       aria-label={tr('常用时长')}
                     >
-                      {[
-                        [15, tr('15 分钟')],
-                        [30, tr('30 分钟')],
-                        [60, tr('1 小时')],
-                        [90, tr('1.5 小时')],
-                        [120, tr('2 小时')],
-                      ].map(([minutes, label]) => (
+                      {DURATION_PRESETS.map(([minutes, label]) => (
                         <Button
                           key={minutes}
                           type="button"
