@@ -70,6 +70,7 @@ function harness({
     ready: [],
     reloads: 0,
     dirty: false,
+    autoApply: false,
   };
   const watcher = watchServiceWorkerUpdates({
     container,
@@ -77,6 +78,7 @@ function harness({
     reload: () => state.reloads++,
     canReload: () => !state.dirty,
     onChange: (value) => state.ready.push(value),
+    shouldAutoApply: () => state.autoApply,
     subscribeVisible: (listener) => {
       visibleListener = listener;
       return () => visibleStops++;
@@ -194,6 +196,36 @@ void test('returning to a long-lived tab checks for updates at most once per int
   h.tick(60_000);
   h.becomeVisible();
   assert.equal(h.registration.updates, 2);
+});
+
+void test('after a manual reload, a ready update activates automatically unless drafts are unsaved', async () => {
+  const waiting = harness({ waiting: true });
+  waiting.state.autoApply = true;
+  await flush();
+  assert.deepEqual(waiting.state.ready, [], 'no prompt needed after reload');
+  assert.deepEqual(waiting.registration.waiting.messages, [
+    { type: SKIP_WAITING_MESSAGE },
+  ]);
+  waiting.container.changeController();
+  assert.equal(waiting.state.reloads, 1);
+
+  const installing = harness();
+  installing.state.autoApply = true;
+  await flush();
+  const worker = fakeWorker('installing');
+  installing.registration.findUpdate(worker);
+  worker.transition('installed');
+  assert.deepEqual(installing.state.ready, []);
+  assert.deepEqual(worker.messages, [{ type: SKIP_WAITING_MESSAGE }]);
+  installing.container.changeController();
+  assert.equal(installing.state.reloads, 1);
+
+  const dirty = harness({ waiting: true });
+  dirty.state.autoApply = true;
+  dirty.state.dirty = true;
+  await flush();
+  assert.deepEqual(dirty.state.ready, [true], 'unsaved drafts still prompt');
+  assert.deepEqual(dirty.registration.waiting.messages, []);
 });
 
 void test('registration failures stay silent and dispose stops later callbacks', async () => {

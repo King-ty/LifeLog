@@ -34,6 +34,7 @@ export function watchServiceWorkerUpdates({
   reload,
   canReload,
   onChange,
+  shouldAutoApply,
   subscribeVisible,
   minCheckIntervalMs = 30 * 60 * 1000,
   activationTimeoutMs = 4000,
@@ -46,6 +47,8 @@ export function watchServiceWorkerUpdates({
   reload: () => void;
   canReload: () => boolean;
   onChange: (ready: boolean) => void;
+  /** Return true right after a user-initiated reload to skip the prompt. */
+  shouldAutoApply?: () => boolean;
   subscribeVisible?: (listener: () => void) => () => void;
   minCheckIntervalMs?: number;
   activationTimeoutMs?: number;
@@ -64,6 +67,7 @@ export function watchServiceWorkerUpdates({
 
   const setReady = (value: boolean) => {
     if (disposed || ready === value) return;
+    if (value && shouldAutoApply?.() && apply()) return;
     ready = value;
     onChange(value);
   };
@@ -114,20 +118,25 @@ export function watchServiceWorkerUpdates({
     })
     .catch(() => {});
 
+  function apply() {
+    if (disposed || applying || !canReload()) return false;
+    applying = true;
+    const waiting =
+      registration?.waiting ??
+      (installing?.state === 'installed' ? installing : null);
+    if (!waiting) {
+      reloadOnce();
+      return true;
+    }
+    waiting.postMessage({ type: SKIP_WAITING_MESSAGE });
+    // Reload anyway if controllerchange never arrives; the new worker has
+    // already precached its shell, so a reload cannot strand the user.
+    fallbackTimer = setTimer(reloadOnce, activationTimeoutMs);
+    return true;
+  }
+
   return {
-    apply() {
-      if (disposed || applying || !canReload()) return;
-      applying = true;
-      const waiting = registration?.waiting;
-      if (!waiting) {
-        reloadOnce();
-        return;
-      }
-      waiting.postMessage({ type: SKIP_WAITING_MESSAGE });
-      // Reload anyway if controllerchange never arrives; the new worker has
-      // already precached its shell, so a reload cannot strand the user.
-      fallbackTimer = setTimer(reloadOnce, activationTimeoutMs);
-    },
+    apply,
     dispose() {
       disposed = true;
       if (fallbackTimer !== undefined) clearTimer(fallbackTimer);

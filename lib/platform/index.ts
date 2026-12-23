@@ -98,6 +98,14 @@ const web: Platform = {
       url: new URL('sw.js', document.baseURI).href,
       reload: () => location.reload(),
       canReload: () => !hasUnsavedChanges(window),
+      // A manual reload already asks for fresh code; if a new worker finishes
+      // installing and nothing is unsaved, switch without a second prompt.
+      shouldAutoApply: () =>
+        (
+          performance.getEntriesByType?.('navigation')[0] as
+            | PerformanceNavigationTiming
+            | undefined
+        )?.type === 'reload',
       onChange: (ready) => {
         updateReady = ready;
         for (const listener of updateListeners) listener(ready);
