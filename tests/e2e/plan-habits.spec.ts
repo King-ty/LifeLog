@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  addManualEntry,
   button,
   openApp,
   pickOption,
@@ -301,6 +302,85 @@ test.describe('长期任务与习惯', () => {
     await expect(
       page.locator('.project-card', { hasText: '写书' }),
     ).toBeVisible();
+  });
+
+  test('长期任务：编辑已有记录选待办时自动带出长期任务，已有归属不被覆盖', async ({
+    page,
+  }) => {
+    await openApp(page);
+    for (const name of ['项目甲', '项目乙']) {
+      await nav(page, '长期任务');
+      await button(page, '新建长期任务').first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByLabel('名称').fill(name);
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+    for (const [title, project] of [
+      ['甲的待办', '项目甲'],
+      ['乙的待办', '项目乙'],
+    ]) {
+      await nav(page, /^待办/);
+      await button(page, '新建待办').click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByLabel('待办名称').fill(title);
+      await pickOption(page, '长期任务', project);
+      await dialog.getByRole('button', { name: '保存待办' }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await nav(page, '今天');
+    await addManualEntry(page, {
+      text: '无归属记录',
+      start: `${TEST_TODAY}T08:00`,
+      end: `${TEST_TODAY}T08:30`,
+    });
+    await addManualEntry(page, {
+      text: '已有归属记录',
+      start: `${TEST_TODAY}T08:30`,
+      end: `${TEST_TODAY}T09:00`,
+    });
+
+    const editEntry = async (text: string) => {
+      await nav(page, '所有记录');
+      await page
+        .getByRole('row', { name: new RegExp(text) })
+        .getByRole('button', { name: '编辑记录' })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: '标签与关联' }).click();
+      return dialog;
+    };
+    const projectPicker = (dialog: Locator) =>
+      dialog.getByRole('combobox', { name: '长期任务', exact: true });
+
+    // Give 已有归属记录 a project first.
+    let dialog = await editEntry('已有归属记录');
+    await pickOption(page, '长期任务', '项目甲');
+    await dialog.getByRole('button', { name: '保存记录' }).click();
+    await expect(dialog).toBeHidden();
+
+    // No project yet: picking a todo fills in its project.
+    dialog = await editEntry('无归属记录');
+    await pickOption(page, '记录关联待办', '甲的待办');
+    await expect(projectPicker(dialog)).toContainText('项目甲');
+    await dialog.getByRole('button', { name: '保存记录' }).click();
+    await expect(dialog).toBeHidden();
+
+    // Existing project is kept when picking a todo from another project.
+    dialog = await editEntry('已有归属记录');
+    await pickOption(page, '记录关联待办', '乙的待办');
+    await expect(projectPicker(dialog)).toContainText('项目甲');
+    await dialog.getByRole('button', { name: '保存记录' }).click();
+    await expect(dialog).toBeHidden();
+
+    await nav(page, '长期任务');
+    await expect(
+      page.locator('.project-card', { hasText: '项目甲' }),
+    ).toContainText('1 小时');
+    await expect(
+      page.locator('.project-card', { hasText: '项目乙' }),
+    ).not.toContainText('30 分钟');
   });
 
   test('习惯：完成打卡与撤销、数量累计、时长关联计时、详情与归档', async ({

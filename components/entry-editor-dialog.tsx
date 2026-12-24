@@ -216,19 +216,19 @@ export function EntryEditorDialog({
                 <Field label={tr('关联任务（可选）')}>
                   <Picker
                     value={entryForm.taskId}
-                    onChange={(taskId) =>
+                    onChange={(taskId) => {
+                      const taskProject =
+                        taskId !== 'none'
+                          ? w.tasks.find((t) => t.id === taskId)?.projectId
+                          : null;
                       setEntryForm({
                         ...entryForm,
                         taskId,
-                        ...(!editing && taskId !== 'none'
-                          ? {
-                              projectId:
-                                w.tasks.find((t) => t.id === taskId)
-                                  ?.projectId || 'none',
-                            }
+                        ...(entryForm.projectId === 'none' && taskProject
+                          ? { projectId: taskProject }
                           : {}),
-                      })
-                    }
+                      });
+                    }}
                     label={tr('记录关联任务')}
                     icon={<CircleCheck size={16} />}
                     options={[
@@ -305,8 +305,8 @@ export function EntryEditorDialog({
                       setEntryForm({
                         ...entryForm,
                         planId,
-                        ...(!editing && plan
-                          ? { projectId: plan.projectId || 'none' }
+                        ...(entryForm.projectId === 'none' && plan?.projectId
+                          ? { projectId: plan.projectId }
                           : {}),
                         ...(plan?.taskId && entryForm.taskId === 'none'
                           ? { taskId: plan.taskId }
