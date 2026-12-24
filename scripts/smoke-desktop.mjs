@@ -72,7 +72,7 @@ try {
       if (report.stage === 'failed')
         throw new Error(report.error || 'Native smoke failed');
       if (report.stage === 'awaiting-cli-stop' && !stopSent) {
-        runCli('stop', '--text', 'CLI 原生联测');
+        runCli('stop', '--text', 'CLI 原生联测', '--round-up');
         stopSent = true;
       }
       if (report.stage === 'passed') break;
