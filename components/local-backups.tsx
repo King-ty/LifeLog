@@ -3,6 +3,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, History, RotateCcw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { getPlatform } from '@/lib/platform';
 import {
   listLocalBackups,
@@ -32,7 +33,9 @@ export function LocalBackups({
 }) {
   const { tr, locale, message: localizeMessage } = useI18n();
 
+  const isMobile = useIsMobile();
   const [items, setItems] = useState<BackupInfo[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const generation = useRef(0);
@@ -136,8 +139,8 @@ export function LocalBackups({
           {tr('还没有历史快照。继续记录时会自动创建，也可以立即备份。')}
         </p>
       )}
-      <div className="mt-3 max-h-80 overflow-y-auto divide-y">
-        {items.map((item) => (
+      <div className="mt-3 divide-y md:max-h-80 md:overflow-y-auto">
+        {(isMobile && !expanded ? items.slice(0, 5) : items).map((item) => (
           <div key={item.id} className="flex flex-wrap items-center gap-3 py-3">
             <div className="min-w-40 flex-1">
               <div className="text-sm">
@@ -187,6 +190,19 @@ export function LocalBackups({
           </div>
         ))}
       </div>
+      {isMobile && items.length > 5 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded
+            ? tr('收起')
+            : tr('查看全部 {{count}} 份备份', { count: items.length })}
+        </Button>
+      )}
     </section>
   );
 }

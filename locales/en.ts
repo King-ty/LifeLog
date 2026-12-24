@@ -1192,6 +1192,7 @@ export const en = {
   操作失败: 'Operation failed',
   操作范围: 'Apply to',
   收起: 'Collapse',
+  '查看全部 {{count}} 份备份': 'Show all {{count}} backups',
   收集箱: 'Inbox',
   改期: 'Reschedule',
   数据与设置: 'Data & settings',

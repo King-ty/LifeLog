@@ -401,4 +401,36 @@ test.describe('分类标签、提醒与设置', () => {
       await context.close();
     }
   });
+
+  test('设置（移动端）：历史备份列表默认 5 份、可展开全部，且不锁内层滚动', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page);
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('button', { name: '更多' })
+      .click();
+    await page.getByRole('button', { name: /同步与数据/ }).click();
+    for (let i = 0; i < 6; i++) {
+      await button(page, '立即创建备份').click();
+      await page.clock.fastForward(1_000);
+    }
+    const restores = page.getByRole('button', { name: /^恢复 .+ 的备份$/ });
+    await expect(restores).toHaveCount(5);
+    const list = restores.first().locator('xpath=..').locator('xpath=..');
+    await expect
+      .poll(() =>
+        list.evaluate((el) => ({
+          overflowY: getComputedStyle(el).overflowY,
+          scrolls: el.scrollHeight > el.clientHeight + 1,
+        })),
+      )
+      .toEqual({ overflowY: 'visible', scrolls: false });
+
+    await button(page, '查看全部 6 份备份').click();
+    await expect(restores).toHaveCount(6);
+    await button(page, '收起').click();
+    await expect(restores).toHaveCount(5);
+  });
 });
