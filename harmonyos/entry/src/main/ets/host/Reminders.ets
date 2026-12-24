@@ -42,7 +42,7 @@ export class Reminders {
         wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       });
       await notificationManager.publish({ id: 2000000,
-        notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
+        notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
         content: { notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
           normal: { title, text: body } }, wantAgent: agent });
       console.info('TimeFlow reminder immediate submitted notificationId=2000000');
@@ -92,7 +92,7 @@ export class Reminders {
         reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_TIMER,
         triggerTimeInSeconds: 60, title, content: body, expiredContent: body,
         ringDuration: 0, notificationId: testNotificationId,
-        slotType: notificationManager.SlotType.CONTENT_INFORMATION,
+        slotType: notificationManager.SlotType.SERVICE_INFORMATION,
         wantAgent: { pkgName: 'app.timeflow.mobile', abilityName: 'EntryAbility',
           parameters: { timeflowOpenReminders: true } }
       });
@@ -211,7 +211,7 @@ export class Reminders {
           reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_TIMER,
           triggerTimeInSeconds: Math.max(1, Math.ceil((item.due - Date.now()) / 1000)),
           title: item.title, content: item.body, expiredContent: item.body, ringDuration: 0,
-          notificationId: row.notificationId, slotType: notificationManager.SlotType.CONTENT_INFORMATION,
+          notificationId: row.notificationId, slotType: notificationManager.SlotType.SERVICE_INFORMATION,
           wantAgent: { pkgName: 'app.timeflow.mobile', abilityName: 'EntryAbility',
             parameters: { timeflowOpenReminders: true } }
         };
