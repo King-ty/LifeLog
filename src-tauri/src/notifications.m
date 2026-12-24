@@ -38,18 +38,23 @@ void tf_notifications_init(void (*callback)(int)) {
 static BOOL waitFor(dispatch_semaphore_t sem) {
     return dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0;
 }
+// The system authorization prompt waits on a person, not on I/O.
+static BOOL waitForAuthorization(dispatch_semaphore_t sem) {
+    return dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC)) == 0;
+}
 static NSDictionary *perform(NSDictionary *input) {
     if (![[NSBundle mainBundle] bundleIdentifier])
         return @{ @"supported": @NO, @"error": @"系统定时提醒需要安装后的 macOS App" };
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     NSString *operation = input[@"operation"];
+    BOOL authorizationTimedOut = NO;
     if ([operation isEqual:@"authorize"]) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         __block NSError *error;
         [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
             completionHandler:^(BOOL granted, NSError *e) { (void)granted; error = e; dispatch_semaphore_signal(sem); }];
-        if (!waitFor(sem)) return @{ @"error": @"等待通知授权超时，请在系统设置中确认后重试" };
-        if (error) return @{ @"error": error.localizedDescription };
+        if (!waitForAuthorization(sem)) authorizationTimedOut = YES;
+        else if (error) return @{ @"error": error.localizedDescription };
     }
     dispatch_semaphore_t settingsSem = dispatch_semaphore_create(0);
     __block UNNotificationSettings *settings;
@@ -59,8 +64,11 @@ static NSDictionary *perform(NSDictionary *input) {
     if (!waitFor(settingsSem)) return @{ @"error": @"读取系统通知设置超时" };
     BOOL authorized = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
                       settings.authorizationStatus == UNAuthorizationStatusProvisional;
-    if ([operation isEqual:@"status"] || [operation isEqual:@"authorize"])
+    if ([operation isEqual:@"status"] || [operation isEqual:@"authorize"]) {
+        if (authorizationTimedOut && !authorized)
+            return @{ @"error": @"等待通知授权超时，请在系统设置中确认后重试" };
         return @{ @"supported": @YES, @"authorized": @(authorized) };
+    }
 
     if ([operation isEqual:@"send"]) {
         if (!authorized) return @{ @"error": @"系统通知权限未开启，请在系统设置中允许 LifeLog 通知" };
