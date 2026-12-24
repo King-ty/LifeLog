@@ -72,13 +72,37 @@ Kimi Code 有“辅助功能”权限但没有“屏幕录制”权限，因此�
 - 真实合盖休眠后的计时状态（代码已有 `NSWorkspaceDidWakeNotification` 与 30 秒兜底自检）。
 - macOS 小组件扩展编译：需要完整 Xcode（`xcodebuild`）及 Apple 开发者签名与 App Group；仅装 Command Line Tools 的机器无法构建。
 
-## 附：HarmonyOS 真机测试准备
+## 附：HarmonyOS 真机测试（2026-12-24，Pura 70 / HarmonyOS 7.0）
 
-本机已具备：DevEco Studio 26.0.0、HarmonyOS SDK（API 26）、`hdc`（`DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc`）、`hvigorw`、`ohpm`，`npm run mobile:doctor -- --target harmonyos` 通过；`~/.ohos/config` 中有 `app.timeflow.mobile` 的 debug 签名材料（有效期至 2027-09-17，仅对当时登记的手机有效）。
+本机已具备：DevEco Studio 26.0.0、HarmonyOS SDK（API 26）、`hdc`（`DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc`）、`hvigorw`、`ohpm`，`npm run mobile:doctor -- --target harmonyos` 通过。
 
-连接手机后：
+### 签名与安装
 
-1. 手机开启“开发者选项 → USB 调试”，USB 连接并授权本机；用上述 `hdc list targets` 确认出现设备。
-2. 同一台已登记手机可复用现有证书与 profile；换新手机需在 AppGallery Connect 登记新设备并重新生成 debug profile。
-3. 执行 `npm run harmony:prepare` 生成前端与卡片资源；本地签名写入已忽略的 `harmonyos/build-profile.local.json5`（勿提交任何证书、私钥、profile 或设备标识）。
-4. 用 DevEco Studio 或 `hvigorw assembleHap` 构建，再用 `hdc install` 安装到手机；`hdc hilog` 抓取原生日志。
+1. 手机开启“开发者选项 → USB 调试”并授权本机，`hdc list targets` 确认设备；启动应用前手机须处于解锁状态（开发者模式下无法自动解锁）。
+2. 执行 `npm run harmony:prepare` 生成前端与卡片资源，把 `harmonyos/` 复制到 `/tmp` 临时工程（排除 `build/`、`oh_modules/`、`.hvigor/`）。
+3. 在 DevEco Studio 中打开临时工程 → 文件 → 项目结构 → 签名配置 → 勾选“自动生成签名文件”并登录华为账号。DevEco 的 Swing 界面不暴露给辅助功能，需屏幕录制权限截图配合点击；点击前先对目标窗口执行 `AXRaise`，否则点击会落到遮挡它的窗口上。
+4. DevEco 只写入 `signingConfigs`，需在临时工程 `build-profile.json5` 的 `products[0]` 补上 `"signingConfig": "default"`，再命令行构建：`DEVECO_SDK_HOME=<DevEco-Studio.app>/Contents/sdk hvigorw --mode module -p product=default -p buildMode=debug assembleHap --no-daemon`。
+5. 同一证书可 `hdc install -r <signed.hap>` 覆盖安装并保留数据；更换证书须先 `hdc uninstall`（会清空数据）。勿提交任何证书、私钥、profile 或设备标识。
+
+### 真机自动化方法
+
+- `uitest dumpLayout -p …` 导出 UI 树，ArkWeb 内的按钮、输入框、文字均带类型与坐标，可按文字定位后 `uitest uiInput click x y`。
+- `uitest uiInput inputText x y 文本` 通过剪贴板注入：须先 `click` 聚焦弹出键盘再注入，否则会丢失。
+- `snapshot_display -f …` 截图后 `hdc file recv` 拉回本地查看；`aa force-stop` 后重新 `aa start` 验证持久化。
+- 抓日志用 `hilog -x -z N`（不加 `-x` 会阻塞）。
+
+### 验证结果
+
+| 项目             | 结果                                                                      |
+| ---------------- | ------------------------------------------------------------------------- |
+| 安装与首屏       | `versionCode 46` 安装启动正常，移动端布局、底部导航、安全区无溢出         |
+| 计时核心         | 开始／秒表走动／不足 1 分钟弹窗三选项／继续／补足到 1 分钟／放弃均通过    |
+| 移动端补足后编辑 | 补足到 1 分钟且描述为空时自动打开“编辑记录”（设计行为），中文输入保存正常 |
+| 补记             | 默认时间紧接上一段之后，保存成功，统计页合计正确                          |
+| 导航与随记       | 计划／随记／统计／更多渲染正常；键盘弹出布局正常；随记保存并列出          |
+| 搜索与持久化     | 全局搜索命中；强制停止重启后记录与随记均保留；应用错误日志 0 条           |
+| 系统通知         | 授权弹窗正常；修复槽位后即时测试通知进入通知中心并显示状态栏图标          |
+
+本轮发现并修复：鸿蒙提醒误用静默渠道 `CONTENT_INFORMATION`，改为 `SERVICE_INFORMATION`（PR #46）。
+
+已知平台限制：后台代理提醒 `publishReminder` 返回 `1700002`——华为对未通过管控的应用限制后台代理提醒（debug profile 的 `acls` 为空），需在 AppGallery Connect 申请相应权益后签发带 ACL 的 profile；应用已如实提示失败，无假成功。桌面服务卡片需用户在桌面长按添加，未自动化。
