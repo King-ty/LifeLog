@@ -73,6 +73,33 @@ test.describe('计时与记录', () => {
     await expect(page.locator('table tbody tr')).toHaveCount(0);
   });
 
+  test('模态弹窗打开时浮动提示仍在可访问树中且可关闭', async ({ page }) => {
+    await openApp(page);
+    await waitForMidMinute(page);
+    await button(page, '开始计时').click();
+    await page.waitForTimeout(1200);
+    await button(page, '结束计时').click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: '放弃记录' })
+      .click();
+    const notice = page
+      .getByRole('status')
+      .filter({ hasText: '已放弃这段不足 1 分钟的计时' });
+    await expect(notice).toBeVisible();
+
+    await button(page, '补记').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(notice).toBeVisible();
+    expect(
+      await notice.evaluate((el) => !el.closest('[aria-hidden="true"]')),
+    ).toBe(true);
+    await page
+      .locator('.notice-floating button[aria-label="关闭提示"]')
+      .click();
+    await expect(notice).toBeHidden();
+  });
+
   test('补记拒绝同分钟、重叠需确认后才保存', async ({ page }) => {
     await openApp(page);
     await button(page, '补记').first().click();
