@@ -7,6 +7,7 @@ export type UpdateWorker = {
   removeEventListener(type: 'statechange', listener: () => void): void;
 };
 export type UpdateRegistration = {
+  active: UpdateWorker | null;
   waiting: UpdateWorker | null;
   installing: UpdateWorker | null;
   update(): Promise<unknown>;
@@ -95,7 +96,10 @@ export function watchServiceWorkerUpdates({
     else setReady(true);
   };
   const onInstallingState = () => {
-    if (installing?.state === 'installed' && container.controller)
+    // An installed worker is an update only when an active worker already
+    // exists. container.controller can flip mid-install via clients.claim()
+    // on a first visit, which would falsely prompt for an update.
+    if (installing?.state === 'installed' && registration?.active)
       setReady(true);
   };
   const watchInstalling = () => {
@@ -120,7 +124,7 @@ export function watchServiceWorkerUpdates({
       registration = value;
       lastCheck = now();
       registration.addEventListener('updatefound', watchInstalling);
-      if (registration.waiting && container.controller) setReady(true);
+      if (registration.waiting) setReady(true);
       watchInstalling();
     })
     .catch(() => {});

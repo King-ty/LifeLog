@@ -30,6 +30,7 @@ function harness({
   const containerEvents = new EventTarget();
   const registrationEvents = new EventTarget();
   const registration = {
+    active: controlled ? fakeWorker('activated') : null,
     waiting: waiting ? fakeWorker('installed') : null,
     installing: null,
     updates: 0,
@@ -112,6 +113,9 @@ void test('the very first install never prompts or reloads when the worker first
   await flush();
   const worker = fakeWorker('installing');
   h.registration.findUpdate(worker);
+  // Even if clients.claim() sets controller before statechange is observed,
+  // a first install has no active worker and must not prompt.
+  h.container.controller = {};
   worker.transition('installed');
   h.container.changeController();
   assert.deepEqual(h.state.ready, []);

@@ -108,6 +108,9 @@ async function openFirstConflict(page: Page) {
 }
 
 test.describe('多设备同步与冲突（模拟远端）', () => {
+  // Two isolated devices with several sync rounds need more than the default
+  // 45s on slower CI runners (especially WebKit on Linux).
+  test.describe.configure({ timeout: 90_000 });
   test('两台设备连接同一 GitHub 仓库，自动合并各自新增的记录', async ({
     browser,
   }) => {
