@@ -238,6 +238,12 @@ void test('runningTimers separates this device from synced timers, newest remote
 
 void test('CLI refuses to stop under one minute unless --round-up or --discard is given', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'timeflow-minute-cli-'));
+  // Start well before the next minute boundary: start() floors startedAt to the
+  // whole minute, so starting at :59 would make stop() see a full 60s elapsed.
+  const waitForEarlyMinute = async () => {
+    while (new Date().getSeconds() >= 40)
+      await new Promise((r) => setTimeout(r, 250));
+  };
   const run = (args) =>
     spawnSync(
       process.execPath,
@@ -255,6 +261,7 @@ void test('CLI refuses to stop under one minute unless --round-up or --discard i
     );
   try {
     assert.equal(run(['init']).status, 0);
+    await waitForEarlyMinute();
     const started = JSON.parse(run(['start', '--text', 'short']).stdout);
     assert.equal(Date.parse(started.startedAt) % 60000, 0);
     const refused = run(['stop']);
@@ -267,6 +274,7 @@ void test('CLI refuses to stop under one minute unless --round-up or --discard i
       Date.parse(rounded.endedAt) - Date.parse(rounded.startedAt),
       60000,
     );
+    await waitForEarlyMinute();
     const second = JSON.parse(run(['start']).stdout);
     const discarded = JSON.parse(run(['stop', '--discard']).stdout);
     assert.equal(discarded.id, second.id);
