@@ -94,7 +94,7 @@ async function fixture(run) {
         calls.authorize++;
       },
       publish: async (request) => calls.notifications.push(request),
-      SlotType: { CONTENT_INFORMATION: 2 },
+      SlotType: { SERVICE_INFORMATION: 2, CONTENT_INFORMATION: 3 },
       ContentType: { NOTIFICATION_CONTENT_BASIC_TEXT: 0 },
     },
     wantAgent: {
@@ -154,6 +154,7 @@ void test('Harmony persists intent, accepts OS handoff and does not duplicate on
     const row = item();
     assert.equal((await native.reconcile([row], [])).accepted[0], row.key);
     assert.equal(calls.publishes[0].triggerTimeInSeconds, 60);
+    assert.equal(calls.publishes[0].slotType, 2);
     clock.now += 15000;
     assert.equal((await reopen().reconcile([row], [])).accepted[0], row.key);
     assert.equal(calls.publishes.length, 1);
@@ -279,6 +280,11 @@ void test('Harmony immediate notifications target the reminder center without us
   fixture(async ({ native, calls, osQueue }) => {
     await native.send('Synthetic test', 'Synthetic body');
     assert.equal(
+      calls.notifications[0].notificationSlotType,
+      2,
+      'immediate reminders must use SERVICE_INFORMATION, not silent CONTENT_INFORMATION',
+    );
+    assert.equal(
       calls.notifications[0].wantAgent.wants[0].parameters
         .timeflowOpenReminders,
       true,
@@ -293,6 +299,7 @@ void test('Harmony one-minute test is isolated, survives normal reconciliation a
     assert.equal(testResult.error, undefined);
     assert.deepEqual(Array.from(testResult.accepted), ['test']);
     assert.equal(calls.publishes[0].triggerTimeInSeconds, 60);
+    assert.equal(calls.publishes[0].slotType, 2);
     assert.equal(calls.publishes[0].notificationId, 2000001);
     assert.equal(
       fs.existsSync(path.join(dir, 'timeflow-reminders.json')),
