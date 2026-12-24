@@ -1678,6 +1678,8 @@ export const en = {
     ' reminders. Dismissing a reminder does not complete its task.',
   '备份超过 64 MB 导入上限，请使用 CLI 恢复；本机记录没有变化':
     'This backup exceeds the 64 MB import limit. Restore it with the CLI; local records are unchanged.',
+  '备份文件不是有效的 JSON，可能已损坏或未下载完整；本机记录没有变化':
+    'This backup file is not valid JSON and may be damaged or incomplete; local records are unchanged.',
   预计总用时: 'Estimated total time',
   '预计总用时（分钟）': 'Estimated total time (minutes)',
   '预计用时应为大于 0 的整数分钟，或留空':
