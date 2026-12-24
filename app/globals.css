@@ -1067,7 +1067,8 @@ textarea:focus-visible {
 .notice svg {
   flex-shrink: 0;
 }
-.notice > span {
+.notice > span,
+.notice > output {
   flex: 1;
 }
 .notice > button {
@@ -4797,6 +4798,9 @@ textarea:focus-visible {
 
 /* Feedback notices float above the viewport so scrolling never hides them or
  * shifts the page. Transient successes auto-dismiss; errors stay until closed. */
+/* Portaled to document.body so modal dialogs (aria-hidden on #root) never hide
+ * global notices from assistive technology. State classes replace ancestor
+ * selectors that no longer apply outside the workspace shell. */
 .notice-floating {
   position: fixed;
   z-index: 60;
@@ -4806,6 +4810,10 @@ textarea:focus-visible {
   margin: 0;
   box-shadow: 0 8px 28px #242d4218;
   overflow-wrap: anywhere;
+}
+.notice-floating.quick-window-notice {
+  padding: 10px;
+  font-size: 12px;
 }
 .entry-action-menu {
   width: 180px;
@@ -4946,8 +4954,14 @@ textarea:focus-visible {
     width: auto;
     max-width: none;
     bottom: calc(86px + env(safe-area-inset-bottom));
+    padding: 12px;
+    font-size: 12px;
   }
-  .has-mobile-timer .notice-floating {
+  .notice-floating > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .notice-floating.has-mobile-timer-notice {
     bottom: calc(164px + env(safe-area-inset-bottom));
   }
   .records-toolbar {

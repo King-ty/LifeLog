@@ -28,6 +28,7 @@ import {
   useCallback,
   type CSSProperties,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Sidebar,
   SidebarContent,
@@ -1655,48 +1656,62 @@ export default function TimeFlowApp() {
             </button>
           </div>
         )}
-        {notice && (
-          <div
-            className={
-              'notice notice-floating ' +
-              (notice.error
-                ? 'error'
-                : notice.calendarDate
-                  ? 'success'
-                  : 'success notice-transient')
-            }
-            role={notice.error ? 'alert' : 'status'}
-          >
-            {notice.error ? (
-              <AlertCircle size={18} />
-            ) : (
-              <CircleCheck size={18} />
-            )}
-            <span>{localizeMessage(notice.text)}</span>
-            {notice.calendarDate && (
+        {notice &&
+          createPortal(
+            <div
+              className={
+                'notice notice-floating ' +
+                (notice.error
+                  ? 'error'
+                  : notice.calendarDate
+                    ? 'success'
+                    : 'success notice-transient') +
+                (compact ? ' quick-window-notice' : '') +
+                (active || page === 'today' ? ' has-mobile-timer-notice' : '')
+              }
+            >
+              {notice.error ? (
+                <AlertCircle size={18} />
+              ) : (
+                <CircleCheck size={18} />
+              )}
+              {notice.error ? (
+                <span role="alert" aria-live="assertive">
+                  {localizeMessage(notice.text)}
+                </span>
+              ) : (
+                <output aria-live="polite">
+                  {localizeMessage(notice.text)}
+                </output>
+              )}
+              {notice.calendarDate && (
+                <button
+                  onClick={() => {
+                    const date = notice.calendarDate!;
+                    const previous = calendarMemory.get(navigationScope);
+                    rememberCalendar({
+                      date,
+                      view: previous?.view || 'day',
+                      actual: previous?.actual ?? true,
+                      trash: false,
+                    });
+                    setCalendarFocus({});
+                    setNotice(null);
+                    setPage('calendar');
+                  }}
+                >
+                  {tr('查看日历')}
+                </button>
+              )}
               <button
-                onClick={() => {
-                  const date = notice.calendarDate!;
-                  const previous = calendarMemory.get(navigationScope);
-                  rememberCalendar({
-                    date,
-                    view: previous?.view || 'day',
-                    actual: previous?.actual ?? true,
-                    trash: false,
-                  });
-                  setCalendarFocus({});
-                  setNotice(null);
-                  setPage('calendar');
-                }}
+                aria-label={tr('关闭提示')}
+                onClick={() => setNotice(null)}
               >
-                {tr('查看日历')}
+                <X size={16} />
               </button>
-            )}
-            <button aria-label={tr('关闭提示')} onClick={() => setNotice(null)}>
-              <X size={16} />
-            </button>
-          </div>
-        )}
+            </div>,
+            document.body,
+          )}
         {state.conflicts.length > 0 && page !== 'conflicts' && (
           <div className="notice error">
             <AlertCircle size={17} />

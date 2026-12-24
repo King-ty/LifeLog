@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, X } from 'lucide-react';
 import { useI18n } from './i18n-provider';
 import { getPlatform } from '@/lib/platform';
@@ -32,10 +33,12 @@ export function UpdatePrompt() {
     };
   }, []);
   if (!ready || dismissed || unsaved) return null;
-  return (
-    <output className="notice notice-floating update-prompt">
+  return createPortal(
+    <div className="notice notice-floating update-prompt">
       <RefreshCw size={18} aria-hidden="true" />
-      <span>{tr('新版本已就绪，重新加载即可更新。')}</span>
+      <output aria-live="polite">
+        {tr('新版本已就绪，重新加载即可更新。')}
+      </output>
       <button
         type="button"
         disabled={applying}
@@ -55,6 +58,7 @@ export function UpdatePrompt() {
       >
         <X size={16} aria-hidden="true" />
       </button>
-    </output>
+    </div>,
+    document.body,
   );
 }
