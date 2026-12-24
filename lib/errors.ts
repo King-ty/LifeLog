@@ -32,6 +32,8 @@ export const ERROR_MESSAGES = {
   'file.cancelled': '已取消文件操作，本机记录没有变化',
   'file.importTooLarge':
     '备份超过 64 MB 导入上限，请使用 CLI 恢复；本机记录没有变化',
+  'file.invalidJson':
+    '备份文件不是有效的 JSON，可能已损坏或未下载完整；本机记录没有变化',
   'storage.open': '无法打开本地存储，请检查浏览器隐私模式或存储权限',
   'storage.write': '保存失败：本机存储不足或事务被中断',
   'storage.busy': 'CLI 正在频繁修改记录，请稍后重试；本次操作尚未保存',

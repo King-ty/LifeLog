@@ -15,7 +15,7 @@ interface Arguments extends Commit { view: WidgetView; authorize: boolean; enabl
 interface Request { id: string; command: string; args: Arguments; }
 interface Response { id: string; ok: boolean; data: Object | null; code: string; }
 const trustedPage = /^https:\/\/timeflow\.local\/index\.html(?:#.*)?$/;
-const allowedErrors: string[] = ['mobile.corrupt', 'mobile.credential', 'backup.invalid', 'storage.write', 'storage.busy', 'file.cancelled', 'file.importTooLarge', 'notification.denied', 'notification.unavailable', 'notification.schedule'];
+const allowedErrors: string[] = ['mobile.corrupt', 'mobile.credential', 'backup.invalid', 'storage.write', 'storage.busy', 'file.cancelled', 'file.importTooLarge', 'file.invalidJson', 'notification.denied', 'notification.unavailable', 'notification.schedule'];
 
 export class MobileHost {
   static current: MobileHost | null = null;

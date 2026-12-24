@@ -35,5 +35,7 @@ void test('oversized imports fail before reading, while the inclusive limit stil
     1,
     'boundary input must still pass full backup validation',
   );
-  await assert.rejects(readBackupImport(new Blob(['{"workspace":'])));
+  await assert.rejects(readBackupImport(new Blob(['{"workspace":'])), {
+    code: 'file.invalidJson',
+  });
 });

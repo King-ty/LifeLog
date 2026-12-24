@@ -10,5 +10,12 @@ export async function readBackupImport(file: {
   text(): Promise<string>;
 }) {
   if (file.size > MAX_IMPORT_BYTES) throw new AppError('file.importTooLarge');
-  return parseBackup(JSON.parse(await file.text()));
+  const raw = await file.text();
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new AppError('file.invalidJson');
+  }
+  return parseBackup(value);
 }
