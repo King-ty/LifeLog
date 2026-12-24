@@ -21,17 +21,17 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 
 ## 平台
 
-| 平台 | 当前工程与验证 | 分发说明 |
-| --- | --- | --- |
-| Web | 浏览器与离线保存；桌面／移动布局 | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)） |
-| macOS 14+ | Apple Silicon 实测；通用构建支持 Intel | 系统小组件需要匹配的 Apple 签名；公开包见 Release |
-| Android 8+，arm64 | realme Android 16 真机与模拟器通过核心流程 | 公开 APK 使用独立发布密钥，旧调试版须先备份再迁移 |
-| Windows x64 | Windows Server 2022 云端安装、WebView2、凭据与 CLI 检查通过 | Windows 11 实机的通知／睡眠等场景仍需验证 |
-| HarmonyOS NEXT | P70 实测，支持系统卡片与代理提醒 | 通用分发需华为发布签名；设备绑定调试 HAP 不公开 |
-| iOS 16.4+ | 模拟器核心记录／凭据流程通过；iOS 17+ 系统小组件已编译，真机未验收 | TestFlight／App Store 需 Apple 付费会员及签名审核 |
-| Linux | CLI 优先 | 桌面图形包尚未作为重点维护和验收 |
+| 平台              | 当前工程与验证                                                     | 分发说明                                                                                  |
+| ----------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Web               | 浏览器与离线保存；桌面／移动布局                                   | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)） |
+| macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                             | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                         |
+| Android 8+，arm64 | realme Android 16 真机与模拟器通过核心流程                         | 公开 APK 使用独立发布密钥，旧调试版须先备份再迁移                                         |
+| Windows x64       | Windows Server 2022 云端安装、WebView2、凭据与 CLI 检查通过        | Windows 11 实机的通知／睡眠等场景仍需验证                                                 |
+| HarmonyOS NEXT    | P70 实测，支持系统卡片与代理提醒                                   | 通用分发需华为发布签名；设备绑定调试 HAP 不公开                                           |
+| iOS 16.4+         | 模拟器核心记录／凭据流程通过；iOS 17+ 系统小组件已编译，真机未验收 | TestFlight／App Store 需 Apple 付费会员及签名审核                                         |
+| Linux             | CLI 优先                                                           | 桌面图形包尚未作为重点维护和验收                                                          |
 
-“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)及 [macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)。
+“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)及 [HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)。
 
 ## 本地开发
 
