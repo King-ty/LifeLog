@@ -111,6 +111,27 @@ test.describe('分析与回顾', () => {
       page.getByText('1 小时', { exact: true }).first(),
     ).toBeVisible();
 
+    // Toolbar pickers must size to their labels instead of truncating to "所有..."
+    // (WKWebView otherwise clamps the flex value slot below the text's width).
+    for (const name of ['分析分类', '分析标签']) {
+      const trigger = page.getByRole('combobox', { name, exact: true });
+      await expect
+        .poll(() =>
+          trigger.evaluate((el) => {
+            const text = el.querySelector('.picker-option-text');
+            if (!text) return false;
+            const probe = text.cloneNode(true) as HTMLElement;
+            probe.style.cssText =
+              'position:absolute;visibility:hidden;width:max-content;max-width:none;overflow:visible;white-space:nowrap;';
+            text.parentElement!.appendChild(probe);
+            const natural = probe.getBoundingClientRect().width;
+            probe.remove();
+            return text.getBoundingClientRect().width >= natural - 1;
+          }),
+        )
+        .toBe(true);
+    }
+
     const chartTabs = page.getByRole('group', { name: '统计图表' });
     for (const tab of [
       '分类分布',
