@@ -5,6 +5,7 @@ import {
   uid,
   validateWorkspace,
   workspaceFingerprint,
+  type Workspace,
 } from '../core.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import {
@@ -15,6 +16,33 @@ import {
   nextBackupTimestamp,
   type BackupInfo,
 } from '../local-backup.ts';
+import { sameWorkspaceContent } from '../content-equal.ts';
+import type { StoreReadOptions } from './index.ts';
+
+// Keys inside the single `state` object store. `active` holds the hot record
+// (metadata + current workspace); cold bodies live under their own keys so an
+// ordinary save never reads or writes the baseline copy, staged upload or join
+// snapshots. Legacy records that kept them inline are split on the next write.
+const ACTIVE = 'active';
+const BASELINE = 'baseline';
+const FLIGHT = 'flight';
+const JOIN_BACKUPS = 'joinBackups';
+
+type LoadContext = {
+  state: LocalState;
+  baselineLoaded: boolean;
+  baselineAssigned: boolean;
+  baselineValue: Workspace | null;
+  joinLoaded: boolean;
+  joinAssigned: boolean;
+  joinValue: LocalState['joinBackups'];
+  flightJson: string | null;
+  storedDirty: boolean | undefined;
+  storedHasBaseline: boolean;
+  storedHasJoin: boolean;
+  legacy: boolean;
+};
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 function database() {
   if (!dbPromise) {
@@ -50,84 +78,375 @@ function database() {
   }
   return dbPromise;
 }
+
+function request<T>(r: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+/** Attach a lazy slot: reading an unloaded cold body fails loudly (so tests
+ * catch any caller that forgot `withBaseline`/`withJoinBackups`), while
+ * assigning a new value marks it for writing. */
+function defineSlot<K extends 'baseline' | 'joinBackups'>(
+  target: LocalState,
+  key: K,
+  loaded: boolean,
+  initial: LocalState[K],
+  optionName: string,
+  onAssign: (value: LocalState[K]) => void,
+) {
+  // Keep already-loaded slots as plain data properties so callers and
+  // deepEqual see an ordinary object; guard only genuinely unloaded slots.
+  if (loaded) {
+    target[key] = initial;
+    return;
+  }
+  let value = initial;
+  let isLoaded = false;
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (!isLoaded)
+        throw new Error(
+          `LocalState.${key} was not loaded; pass { ${optionName}: true }`,
+        );
+      return value;
+    },
+    set(next: LocalState[K]) {
+      value = next;
+      isLoaded = true;
+      onAssign(next);
+    },
+  });
+}
+
+/** Read a cold slot defensively: callers may replace the accessor with a plain
+ * property (`delete s[k]; Object.assign(s, ...)`), which must still persist. */
+function slotState<K extends 'baseline' | 'joinBackups'>(
+  state: LocalState,
+  key: K,
+  loaded: boolean,
+  assigned: boolean,
+  value: LocalState[K],
+): { loaded: boolean; assigned: boolean; value: LocalState[K] } {
+  const desc = Object.getOwnPropertyDescriptor(state, key);
+  if (!desc || 'value' in desc)
+    return {
+      loaded: true,
+      assigned: true,
+      value: (desc
+        ? state[key]
+        : key === 'baseline'
+          ? null
+          : undefined) as LocalState[K],
+    };
+  return { loaded, assigned, value };
+}
+
+function cloneWithSlots(ctx: LoadContext): LocalState {
+  const { state } = ctx;
+  const baseline = slotState(
+    state,
+    'baseline',
+    ctx.baselineLoaded,
+    ctx.baselineAssigned,
+    ctx.baselineValue,
+  );
+  const join = slotState(
+    state,
+    'joinBackups',
+    ctx.joinLoaded,
+    ctx.joinAssigned,
+    ctx.joinValue,
+  );
+  const plain: Record<string, unknown> = {};
+  for (const key of Object.keys(state)) {
+    if (key === 'baseline' || key === 'joinBackups') continue;
+    plain[key] = (state as unknown as Record<string, unknown>)[key];
+  }
+  delete plain.hasBaseline;
+  delete plain.hasFlight;
+  delete plain.hasJoinBackups;
+  const copy = clone(plain) as LocalState;
+  if (baseline.loaded) copy.baseline = clone(baseline.value);
+  else defineSlot(copy, 'baseline', false, null, 'withBaseline', () => {});
+  if (join.loaded) {
+    if (join.value !== undefined) copy.joinBackups = clone(join.value);
+  } else {
+    defineSlot(
+      copy,
+      'joinBackups',
+      false,
+      undefined,
+      'withJoinBackups',
+      () => {},
+    );
+  }
+  return copy;
+}
+
+async function loadState(
+  store: IDBObjectStore,
+  items: BackupInfo[],
+  options: StoreReadOptions & { forceBackup?: boolean },
+): Promise<LoadContext | null> {
+  const raw = await request<Record<string, unknown> | undefined>(
+    store.get(ACTIVE),
+  );
+  if (!raw) return null;
+  // Legacy records carried the cold bodies inline inside 'active'.
+  const legacy = 'baseline' in raw || 'flight' in raw || 'joinBackups' in raw;
+  const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+  const wantBaseline = legacy || !!options.withBaseline || due;
+  // joinBackups only exists after a repository join and is rendered by
+  // Settings, so load it whenever present; only baseline is worth deferring.
+  const wantJoin = true;
+  const hasBaseline = legacy ? raw.baseline != null : !!raw.hasBaseline;
+  const hasFlight = legacy ? raw.flight != null : !!raw.hasFlight;
+  const hasJoin = legacy
+    ? Array.isArray(raw.joinBackups) && raw.joinBackups.length > 0
+    : !!raw.hasJoinBackups;
+
+  const [baseline, flight, joinBackups] = await Promise.all([
+    !legacy && wantBaseline && hasBaseline
+      ? request<Workspace | undefined>(store.get(BASELINE))
+      : undefined,
+    !legacy && hasFlight
+      ? request<string | undefined>(store.get(FLIGHT))
+      : undefined,
+    !legacy && wantJoin && hasJoin
+      ? request<string | undefined>(store.get(JOIN_BACKUPS))
+      : undefined,
+  ]);
+
+  const hot = { ...raw } as Record<string, unknown>;
+  delete hot.baseline;
+  delete hot.flight;
+  delete hot.joinBackups;
+  delete hot.hasBaseline;
+  delete hot.hasFlight;
+  delete hot.hasJoinBackups;
+  const state = hot as unknown as LocalState;
+  state.flight = legacy
+    ? ((raw.flight as LocalState['flight']) ?? null)
+    : flight
+      ? (JSON.parse(flight) as LocalState['flight'])
+      : null;
+
+  const baselineLoaded =
+    legacy || !hasBaseline || (wantBaseline && hasBaseline);
+  const baselineValue: Workspace | null = legacy
+    ? ((raw.baseline as Workspace | null) ?? null)
+    : (baseline ?? null);
+  const joinLoaded = legacy || !hasJoin || (wantJoin && hasJoin);
+  const joinValue: LocalState['joinBackups'] = legacy
+    ? (raw.joinBackups as LocalState['joinBackups'])
+    : joinBackups
+      ? (JSON.parse(joinBackups) as LocalState['joinBackups'])
+      : undefined;
+
+  const ctx: LoadContext = {
+    state,
+    baselineLoaded,
+    baselineAssigned: false,
+    baselineValue,
+    joinLoaded,
+    joinAssigned: false,
+    joinValue,
+    flightJson: state.flight ? JSON.stringify(state.flight) : null,
+    storedDirty: typeof raw.dirty === 'boolean' ? raw.dirty : undefined,
+    storedHasBaseline: hasBaseline,
+    storedHasJoin: hasJoin,
+    legacy,
+  };
+  defineSlot(
+    state,
+    'baseline',
+    baselineLoaded,
+    baselineValue,
+    'withBaseline',
+    (value) => {
+      ctx.baselineLoaded = true;
+      ctx.baselineAssigned = true;
+      ctx.baselineValue = value;
+    },
+  );
+  if (joinLoaded) {
+    if (joinValue !== undefined) state.joinBackups = joinValue;
+  } else {
+    defineSlot(
+      state,
+      'joinBackups',
+      false,
+      undefined,
+      'withJoinBackups',
+      (value) => {
+        ctx.joinLoaded = true;
+        ctx.joinAssigned = true;
+        ctx.joinValue = value;
+      },
+    );
+  }
+  return ctx;
+}
+
+// Stored blobs are already JSON strings.
+function saveState(store: IDBObjectStore, ctx: LoadContext) {
+  const { state } = ctx;
+  const baselineSlot = slotState(
+    state,
+    'baseline',
+    ctx.baselineLoaded,
+    ctx.baselineAssigned,
+    ctx.baselineValue,
+  );
+  const joinSlot = slotState(
+    state,
+    'joinBackups',
+    ctx.joinLoaded,
+    ctx.joinAssigned,
+    ctx.joinValue,
+  );
+  const baseline = baselineSlot.loaded ? baselineSlot.value : null;
+  const joinBackups = joinSlot.loaded ? joinSlot.value : undefined;
+  const hot: Record<string, unknown> = {};
+  for (const key of Object.keys(state)) {
+    if (key === 'baseline' || key === 'joinBackups') continue;
+    hot[key] = (state as unknown as Record<string, unknown>)[key];
+  }
+  delete hot.flight;
+  // `dirty` lets workspaceDirty() answer without loading the baseline copy.
+  // Whenever the baseline is in memory we recompute it exactly; otherwise we
+  // keep the caller's flag or the previously stored one.
+  if (baselineSlot.loaded)
+    hot.dirty = !baseline || !sameWorkspaceContent(state.workspace, baseline);
+  else if (typeof state.dirty === 'boolean') hot.dirty = state.dirty;
+  else if (ctx.storedDirty !== undefined) hot.dirty = ctx.storedDirty;
+  if (typeof hot.dirty === 'boolean') state.dirty = hot.dirty as boolean;
+  hot.hasBaseline = baselineSlot.loaded
+    ? baseline != null
+    : ctx.storedHasBaseline;
+  hot.hasFlight = !!state.flight;
+  hot.hasJoinBackups = joinSlot.loaded
+    ? !!joinBackups?.length
+    : ctx.storedHasJoin;
+  store.put(hot, ACTIVE);
+
+  if (ctx.legacy || baselineSlot.loaded || baselineSlot.assigned) {
+    if (baseline) store.put(baseline, BASELINE);
+    else store.delete(BASELINE);
+  }
+  const flightJson = state.flight ? JSON.stringify(state.flight) : null;
+  if (ctx.legacy || flightJson !== ctx.flightJson) {
+    if (flightJson !== null) store.put(flightJson, FLIGHT);
+    else store.delete(FLIGHT);
+  }
+  if (ctx.legacy || joinSlot.loaded || joinSlot.assigned) {
+    if (joinBackups?.length)
+      store.put(JSON.stringify(joinBackups), JOIN_BACKUPS);
+    else store.delete(JOIN_BACKUPS);
+  }
+}
+
 export async function transact(
   change: (state: LocalState) => void,
-  options: { forceBackup?: boolean } = {},
+  options: { forceBackup?: boolean } & StoreReadOptions = {},
 ): Promise<LocalState> {
   const db = await database();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('state', 'readwrite');
-    const store = tx.objectStore('state');
-    const index = store.get('backup-index');
-    const r = store.get('active');
-    let result: LocalState;
-    let failure: unknown;
-    r.onsuccess = () => {
-      try {
-        result = r.result || initialState();
-        validateWorkspace(result.workspace);
-        const items: BackupInfo[] = index.result || [];
-        const oldId = result.workspace.manifest.workspaceId;
-        // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
-        const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
-        const original = r.result && due ? clone(result) : null;
-        // Imports/replacements are forced by their caller; cross-workspace joins
-        // already carry their own recovery snapshot.
-        change(result);
-        validateWorkspace(result.workspace);
-        if (
-          original &&
-          (options.forceBackup ||
-            oldId !== result.workspace.manifest.workspaceId ||
-            workspaceFingerprint(original.workspace) !==
-              workspaceFingerprint(result.workspace))
-        ) {
-          const at = nextBackupTimestamp(items),
-            id = `${String(at).padStart(13, '0')}-${uid()}.json`;
-          const raw = JSON.stringify(
-            localBackup(
-              original.workspace,
-              original,
-              new Date(at).toISOString(),
-            ),
-            null,
-            2,
-          );
-          const next = [
-            ...items,
-            {
-              id,
-              createdAt: new Date(at).toISOString(),
-              entries: original.workspace.entries.length,
-              bytes: new Blob([raw]).size,
-            },
-          ];
-          const expired = new Set(expiredBackupIds(next));
-          store.put(raw, 'backup:' + id);
-          for (const key of expired) store.delete('backup:' + key);
-          store.put(
-            next
-              .filter((v) => !expired.has(v.id))
-              .sort((a, b) => b.id.localeCompare(a.id)),
-            'backup-index',
-          );
-        }
-        store.put(result, 'active');
-      } catch (e) {
-        failure = e;
-        tx.abort();
-      }
-    };
-    tx.oncomplete = () => {
-      const saved = clone(result);
-      announceWorkspace(saved);
-      broadcastWorkspace();
-      resolve(saved);
-    };
+  const tx = db.transaction('state', 'readwrite');
+  const store = tx.objectStore('state');
+  let failure: unknown;
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure || new AppError('storage.write'));
     tx.onerror = () => reject(failure || tx.error);
   });
+  let ctx: LoadContext;
+  try {
+    const items: BackupInfo[] =
+      (await request<BackupInfo[] | undefined>(store.get('backup-index'))) ||
+      [];
+    const loaded = await loadState(store, items, options);
+    if (loaded) {
+      ctx = loaded;
+    } else {
+      const fresh = initialState();
+      ctx = {
+        state: fresh,
+        baselineLoaded: true,
+        baselineAssigned: false,
+        baselineValue: null,
+        joinLoaded: true,
+        joinAssigned: false,
+        joinValue: undefined,
+        flightJson: null,
+        storedDirty: undefined,
+        storedHasBaseline: false,
+        storedHasJoin: false,
+        legacy: true,
+      };
+    }
+    const { state } = ctx;
+    const oldId = state.workspace.manifest.workspaceId;
+    const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+    // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
+    const original = due ? cloneWithSlots(ctx) : null;
+    // Imports/replacements are forced by their caller; cross-workspace joins
+    // already carry their own recovery snapshot.
+    change(state);
+    validateWorkspace(state.workspace);
+    if (
+      original &&
+      (options.forceBackup ||
+        oldId !== state.workspace.manifest.workspaceId ||
+        workspaceFingerprint(original.workspace) !==
+          workspaceFingerprint(state.workspace))
+    ) {
+      const at = nextBackupTimestamp(items),
+        id = `${String(at).padStart(13, '0')}-${uid()}.json`;
+      const raw = JSON.stringify(
+        localBackup(original.workspace, original, new Date(at).toISOString()),
+        null,
+        2,
+      );
+      const next = [
+        ...items,
+        {
+          id,
+          createdAt: new Date(at).toISOString(),
+          entries: original.workspace.entries.length,
+          bytes: new Blob([raw]).size,
+        },
+      ];
+      const expired = new Set(expiredBackupIds(next));
+      store.put(raw, 'backup:' + id);
+      for (const key of expired) store.delete('backup:' + key);
+      store.put(
+        next
+          .filter((v) => !expired.has(v.id))
+          .sort((a, b) => b.id.localeCompare(a.id)),
+        'backup-index',
+      );
+    }
+    saveState(store, ctx);
+  } catch (e) {
+    failure = e;
+    try {
+      tx.abort();
+    } catch {
+      // Transaction already aborted.
+    }
+  }
+  await done;
+  const saved = cloneWithSlots(ctx!);
+  announceWorkspace(saved);
+  broadcastWorkspace();
+  return saved;
 }
+
 export async function listLocalBackups(): Promise<BackupInfo[]> {
   const db = await database();
   return new Promise((resolve, reject) => {
@@ -139,6 +458,7 @@ export async function listLocalBackups(): Promise<BackupInfo[]> {
     r.onerror = () => reject(r.error);
   });
 }
+
 export async function readLocalBackup(id: string): Promise<string> {
   if (!isBackupId(id)) throw new AppError('backup.invalid');
   const db = await database();
@@ -154,21 +474,21 @@ export async function readLocalBackup(id: string): Promise<string> {
     r.onerror = () => reject(r.error);
   });
 }
+
 export async function createLocalBackup(): Promise<void> {
   await readState();
   await transact(() => {}, { forceBackup: true });
 }
-export async function readState(): Promise<LocalState> {
+
+export async function readState(
+  options: StoreReadOptions = { withBaseline: true, withJoinBackups: true },
+): Promise<LocalState> {
   const db = await database();
-  const state = await new Promise<LocalState | undefined>((resolve, reject) => {
-    const tx = db.transaction('state', 'readonly');
-    const r = tx.objectStore('state').get('active');
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-  if (state) {
-    validateWorkspace(state.workspace);
-    return state;
+  const tx = db.transaction('state', 'readonly');
+  const loaded = await loadState(tx.objectStore('state'), [], options);
+  if (loaded) {
+    validateWorkspace(loaded.state.workspace);
+    return loaded.state;
   }
   return transact(() => {});
 }

@@ -2135,7 +2135,7 @@ export default function TimeFlowApp() {
                 (s) => {
                   resolved = applyConflict(s, id, decision, expected);
                 },
-                { forceBackup: true },
+                { forceBackup: true, withBaseline: true },
               );
               setState(latest);
               if (resolved)

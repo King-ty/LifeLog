@@ -417,10 +417,13 @@ async function syncUnlocked(
       (remote.manifest.workspaceId !== captured.manifest.workspaceId ||
         (movingRepository && attempt === 0))
     ) {
-      await transact((s) => {
-        guard(s);
-        joinRemoteState(s, remote, head, options.forceJoin);
-      });
+      await transact(
+        (s) => {
+          guard(s);
+          joinRemoteState(s, remote, head, options.forceJoin);
+        },
+        { withBaseline: true, withJoinBackups: true },
+      );
       original = await readState();
       workspaceId = original.workspace.manifest.workspaceId;
       captured = clone(original.workspace);
@@ -450,6 +453,7 @@ async function syncUnlocked(
         );
         s.baseline = remote;
         s.baselineHead = head;
+        delete s.dirty;
         s.revision++;
       });
       throw new AppError('sync.conflicts', { count: merged.conflicts.length });
@@ -650,6 +654,7 @@ export async function adoptRemote(
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
         s.baselineHead = remote.head;
+        delete s.dirty;
         s.linkedWorkspaceId = remote.workspace!.manifest.workspaceId;
         s.linkedRemoteKey = remoteKey(s.remote);
         s.connectionRevision = (s.connectionRevision || 0) + 1;

@@ -37,6 +37,9 @@ export type LocalState = {
   autoBlocked?: string | null;
   autoBlockedError?: ErrorDescriptor | null;
   autoFailures?: number;
+  /** Maintained by stores that keep `baseline` out of the hot record, so
+   * workspaceDirty() stays O(1) without loading the baseline copy. */
+  dirty?: boolean;
   joinBackups?: {
     id: string;
     createdAt: string;

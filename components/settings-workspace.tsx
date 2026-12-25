@@ -155,7 +155,7 @@ export function SettingsWorkspace({
                 recovery: parsed.recovery,
               });
             },
-            { forceBackup: true },
+            { forceBackup: true, withBaseline: true, withJoinBackups: true },
           );
           onReplaced(next, { exitDemo: true });
           notify(tr('导入完成；请重新连接对应仓库'));
@@ -197,7 +197,7 @@ export function SettingsWorkspace({
               recovery: parsed.recovery,
             });
           },
-          { forceBackup: true },
+          { forceBackup: true, withBaseline: true, withJoinBackups: true },
         );
         onReplaced(next);
         notify(

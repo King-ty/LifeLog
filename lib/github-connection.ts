@@ -121,26 +121,29 @@ export async function saveGithubConnection(
     remembered,
     current,
   );
-  const state = await transact((s) => {
-    guard(s);
-    if (!credentialIsCurrent(credential)) throw new AppError('sync.revoked');
-    if (beforeKey !== nextKey) {
-      if (s.baseline) {
-        s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;
-        s.linkedRemoteKey ||= beforeKey;
+  const state = await transact(
+    (s) => {
+      guard(s);
+      if (!credentialIsCurrent(credential)) throw new AppError('sync.revoked');
+      if (beforeKey !== nextKey) {
+        if (s.baseline) {
+          s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;
+          s.linkedRemoteKey ||= beforeKey;
+        }
+        s.baseline = null;
+        s.baselineHead = null;
+        s.lastSyncedAt = null;
+        s.connectionRevision = (s.connectionRevision || 0) + 1;
       }
-      s.baseline = null;
-      s.baselineHead = null;
-      s.lastSyncedAt = null;
-      s.connectionRevision = (s.connectionRevision || 0) + 1;
-    }
-    s.remote = config;
-    delete s.nativeRemoteUrl;
-    s.autoBlocked = null;
-    s.autoBlockedError = null;
-    s.autoFailures = 0;
-    s.nextAutoAttemptAt = 0;
-    s.revision++;
-  });
+      s.remote = config;
+      delete s.nativeRemoteUrl;
+      s.autoBlocked = null;
+      s.autoBlockedError = null;
+      s.autoFailures = 0;
+      s.nextAutoAttemptAt = 0;
+      s.revision++;
+    },
+    { withBaseline: true },
+  );
   return { state, credential };
 }
