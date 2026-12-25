@@ -125,7 +125,7 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 
 ### 系统小组件（WidgetKit）实测
 
-用 `scripts/package-macos-widgets.py` 配合独立包名 `app.timeflow.desktop.qa`、URL scheme `lifelog-qa`、App Group `8F4867XR43.app.timeflow.desktop.qa.widgets` 与现有 Apple Development 证书构建隔离版 `LifeLog QA.app`（装入 `~/Applications`，工作区用 `TIMEFLOW_DIR=/tmp/widget-workspace` 隔离，不触碰日用数据），把 6 张卡片全部拖到桌面实测：
+用 `scripts/package-macos-widgets.py` 配合独立包名 `app.timeflow.desktop.qa`、URL scheme `lifelog-qa`、App Group `<TEAM_ID>.app.timeflow.desktop.qa.widgets` 与现有 Apple Development 证书构建隔离版 `LifeLog QA.app`（装入 `~/Applications`，工作区用 `TIMEFLOW_DIR=/tmp/widget-workspace` 隔离，不触碰日用数据），把 6 张卡片全部拖到桌面实测：
 
 | 项目                       | 结果                                                                                                                       |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
