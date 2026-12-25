@@ -696,6 +696,10 @@ export const en = {
     'Changes from other devices are unavailable while the app is closed. The queue updates after you reopen and sync.',
   'CLI 正在频繁修改记录，请稍后重试；本次操作尚未保存':
     'The CLI is changing records frequently. Try again shortly; this operation has not been saved.',
+  '工作区正在写入，请稍后重试；本次操作尚未保存':
+    'The workspace is being written. Try again shortly; this operation has not been saved.',
+  '工作区正在写入，请稍后重试；若为无 PID 的残留锁，请确认无任务后移除 .timeflow-local/write.lock':
+    'The workspace is being written. Try again shortly; if a stale lock without a PID remains, confirm no task is running and remove .timeflow-local/write.lock.',
   'GitHub 官方完整教程': 'Full GitHub guide',
   'GitHub 暂时限流，稍后自动重试': 'GitHub rate limit reached. Retrying later.',
   'GitHub 配置教程': 'GitHub setup guide',

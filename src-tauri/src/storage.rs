@@ -17,6 +17,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+/// Mobile workspaces hold thousands of small files, so a background sync or
+/// backup can legitimately keep the write lock for several seconds.
+const WRITE_LOCK_TIMEOUT: Duration = if cfg!(mobile) {
+    Duration::from_secs(10)
+} else {
+    Duration::from_secs(2)
+};
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -49,7 +57,7 @@ impl Store {
     pub fn read(&self) -> Result<Snapshot, String> {
         self.prepare()?;
         let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), Duration::from_secs(2))?;
+            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.snapshot()
     }
@@ -75,7 +83,7 @@ impl Store {
         validate_files(&files, &meta)?;
         self.prepare()?;
         let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), Duration::from_secs(2))?;
+            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let before = self.snapshot()?;
         if before.version != expected {
@@ -127,7 +135,7 @@ impl Store {
     pub fn list_backups(&self) -> Result<Vec<BackupInfo>, String> {
         self.prepare()?;
         let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), Duration::from_secs(2))?;
+            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.list_backups_locked()
     }
@@ -138,7 +146,7 @@ impl Store {
         }
         self.prepare()?;
         let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), Duration::from_secs(2))?;
+            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let raw = self
             .read_text(&self.local().join("backups").join(id))?
@@ -150,7 +158,7 @@ impl Store {
     pub fn create_backup(&self) -> Result<BackupInfo, String> {
         self.prepare()?;
         let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), Duration::from_secs(2))?;
+            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.backup_locked(&self.snapshot()?, true)?
             .ok_or("工作区尚未初始化".into())

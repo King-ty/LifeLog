@@ -137,7 +137,11 @@ class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 else -> invoke.reject("mobile.operation")
             }
-        } catch (_: Exception) { invoke.reject("mobile.operation") }
+        } catch (e: Exception) {
+            // Keep the JS contract stable, but never swallow the native cause.
+            android.util.Log.w("LifeLog", "mobile operation failed", e)
+            invoke.reject("mobile.operation")
+        }
     }
     @PermissionCallback
     fun permissionResult(invoke: Invoke) { authorizeAlarm(invoke) }
