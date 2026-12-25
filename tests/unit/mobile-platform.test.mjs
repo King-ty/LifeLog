@@ -213,3 +213,24 @@ void test('Mobile notification open listener ignores a late native callback afte
     assert.equal(opened, 0);
   });
 });
+
+void test('mobile platform surfaces write-lock contention instead of a generic failure', async () => {
+  const lockMessage =
+    '工作区正在写入，请稍后重试；若为无 PID 的残留锁，请确认无任务后移除 .timeflow-local/write.lock';
+  await isolated(async () => {
+    const locked = createMobilePlatform('android', async () => {
+      throw lockMessage;
+    });
+    await assert.rejects(
+      () => locked.workspace.read(),
+      (error) => error?.code === 'storage.locked',
+    );
+    const broken = createMobilePlatform('android', async () => {
+      throw 'java.lang.IllegalStateException: /data/user/0/secret';
+    });
+    await assert.rejects(
+      () => broken.workspace.read(),
+      (error) => error?.code === 'mobile.operation',
+    );
+  });
+});

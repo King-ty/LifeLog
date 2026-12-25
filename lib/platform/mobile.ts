@@ -22,6 +22,11 @@ export function mobileKind(): 'android' | 'ios' | undefined {
   return kind === 'android' || kind === 'ios' ? kind : undefined;
 }
 
+// Native storage reports lock contention as a sentence (shared with the CLI).
+// Surface it as a stable code instead of the generic mobile failure.
+const STORAGE_LOCK_MESSAGE =
+  '工作区正在写入，请稍后重试；若为无 PID 的残留锁，请确认无任务后移除 .timeflow-local/write.lock';
+
 export function createMobilePlatform(
   kind: 'android' | 'ios',
   invoke: NativeInvoke = invokeDesktop,
@@ -34,7 +39,9 @@ export function createMobilePlatform(
     try {
       return await rawInvoke<T>(command, args);
     } catch (error) {
-      throw new AppError(isErrorCode(error) ? error : 'mobile.operation');
+      if (isErrorCode(error)) throw new AppError(error);
+      if (error === STORAGE_LOCK_MESSAGE) throw new AppError('storage.locked');
+      throw new AppError('mobile.operation');
     }
   };
   const operation = <T>(name: string, payload: Record<string, unknown> = {}) =>
