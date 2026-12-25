@@ -1,6 +1,6 @@
 # 安装与升级
 
-当前没有公开安装包；以下说明适用于后续实际交付的版本。届时请从 [King-ty/LifeLog Releases](https://github.com/King-ty/LifeLog/releases) 下载该版本实际列出的文件，核对 SHA-256 和发布说明。首次公开版仍是预览版；安装包存在不代表所有系统场景均已实测。
+请从 [King-ty/LifeLog Releases](https://github.com/King-ty/LifeLog/releases) 下载对应版本列出的文件，并核对 `SHA256SUMS.txt` 和发布说明中的签名状态。各平台的签名情况与已知边界见 [发布状态](PUBLIC-RELEASE.zh-CN.md)；安装包存在不代表所有系统场景均已实测。
 
 ## 先保存数据
 
@@ -10,9 +10,16 @@
 
 ## macOS
 
-最低 macOS 14。按资产名称选择 Apple Silicon（arm64）或通用版（universal）。将 App 放入「应用程序」后再启动。
+最低 macOS 14。下载通用版 `LifeLog_<版本>_universal.dmg`（同时支持 Apple 芯片与 Intel），将 App 拖入「应用程序」后再启动。
 
-查看对应 Release 是否经过 Developer ID 签名和 Apple 公证；开发签名只表示开发环境验证，不等于面向所有用户的可信安装。不要通过关闭 Gatekeeper 安装来源不明的包。系统小组件需要主程序和扩展的匹配签名及共享容器；若该资产不包含可用扩展，使用 App 内的快捷小窗。
+**当前 DMG 为 ad-hoc 签名、未经 Apple 公证**（项目尚未开通付费 Apple 开发者账号）。首次打开时系统会提示无法验证开发者，任选一种方式放行：
+
+1. 双击被拦后，打开**系统设置 → 隐私与安全性**，在底部找到 LifeLog 并点**「仍要打开」**；或
+2. 在终端执行 `xattr -dr com.apple.quarantine /Applications/LifeLog.app` 移除隔离属性。
+
+请先核对下载文件的 SHA-256 与仓库来源，不要对来路不明的包执行上述操作。
+
+该版本**不包含系统小组件**（WidgetKit 扩展与 App Group 需要付费账号的签名），请改用应用内的「快捷小窗」。后续若提供经 Developer ID 签名并公证的版本，会在 Release 中单独标注。
 
 原 TimeFlow 改名后仍保留原应用身份和数据路径，不需要手动移动记录文件。
 
@@ -27,7 +34,13 @@
 3. 导入备份，抽查原记录／习惯／随记；重新连接自己的数据仓库。导出备份不包含访问令牌，需要重新填写。
 4. 重新添加桌面小组件；如需提醒，在提醒页按权限教程开启通知和闹钟／提醒权限。厂商的后台限制设置可按实际需要开启。
 
-同一公开签名的后续更新无需重复以上迁移。发布签名的公开证书与指纹可随 APK 核验，私钥不对外提供。尚未办理 Play 商店上架；GitHub APK 与 Play 分发是不同渠道。
+同一公开签名的后续更新无需重复以上迁移。发布签名的公开证书随 APK 一并提供（`android-release-certificate.pem`），其 SHA-256 指纹为：
+
+```
+19601d017e13151fa90cddb95b94798ca6409698d24e0891d01d2fbfce2f455e
+```
+
+私钥不对外提供。尚未办理 Play 商店上架；GitHub APK 与 Play 分发是不同渠道。
 
 ## Windows
 

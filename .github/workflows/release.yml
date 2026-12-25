@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach assets to (for example v0.3.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify shared engineering checks
+        run: npm run verify
+      - name: Build NSIS installer
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
+      - name: Stage installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/*-setup.exe" dist-release/
+          Get-ChildItem dist-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          retention-days: 7
+          if-no-files-found: error
+          path: dist-release/*
+
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build standalone CLI for all targets
+        run: node scripts/build-cli.mjs
+      - name: Stage CLI binaries
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p dist-release
+          cp "outputs/releases/$version/cli"/timeflow-* dist-release/
+          rm -f dist-release/*.sha256
+          ls -la dist-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cli
+          retention-days: 7
+          if-no-files-found: error
+          path: dist-release/*
+
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Add Rust targets for universal build
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build ad-hoc signed universal DMG (un-notarized, without system widgets)
+        run: npx tauri build --bundles dmg --target universal-apple-darwin -- --locked
+      - name: Stage DMG
+        run: |
+          mkdir -p dist-release
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist-release/
+          ls -la dist-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          retention-days: 7
+          if-no-files-found: error
+          path: dist-release/*
+
+  publish:
+    needs: [windows, cli, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist-release
+          merge-multiple: true
+      - name: Generate SHA256SUMS and third-party notices archive
+        run: |
+          cd dist-release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Attach assets to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --title "LifeLog ${RELEASE_TAG#v}" --generate-notes
+          gh release upload "$RELEASE_TAG" dist-release/* --clobber
