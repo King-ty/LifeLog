@@ -26,7 +26,7 @@ const cargoLock = await readFile(
 );
 assert.equal(cargo.match(/^version = "([^"]+)"/m)?.[1], candidate.version);
 assert.equal(
-  cargoLock.match(/name = "timeflow-desktop"\nversion = "([^"]+)"/)?.[1],
+  cargoLock.match(/name = "timeflow-desktop"\r?\nversion = "([^"]+)"/)?.[1],
   candidate.version,
 );
 assert.equal(harmony.versionName, candidate.harmony.versionName);
