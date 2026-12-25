@@ -9,16 +9,7 @@ import {
 } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import type { ConfirmRequest } from '@/components/confirm-request';
-import {
-  canonical,
-  clone,
-  ensureTags,
-  timeLabel,
-  uid,
-  updateEntry,
-  type Entry,
-  type Workspace,
-} from '@/lib/core';
+import { timeLabel, uid, type Entry, type Workspace } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import { getPlatform } from '@/lib/platform';
 import { applyQuickAction } from '@/lib/quick-actions';
@@ -31,17 +22,15 @@ import {
   timerDisplayStart,
 } from '@/lib/entry-time';
 import { entryDeviceName, readDeviceName } from '@/lib/device-settings';
+import {
+  applyRunningDraft,
+  createRunningDraft,
+  discardRunningEntry,
+  reconcileRunningDraft,
+  stopRunningEntry,
+  type RunningDraft,
+} from '@/lib/running-draft';
 import { tagNames } from '@/lib/tag-names';
-
-type RunningDraft = {
-  id: string;
-  expected: Entry;
-  text: string;
-  categoryId: string;
-  projectId: string;
-  tags: string;
-  version: number;
-};
 
 export type ShortStopRequest = {
   entry: Entry;
@@ -147,37 +136,20 @@ export function useRunningTimer({
       if (!draft) return;
       const write = change(
         (ws) => {
-          const current = ws.entries.find((x) => x.id === draft.id);
-          if (!current || current.endedAt || current.deletedAt)
-            throw new Error(tr('记录已在其他位置结束，草稿尚未覆盖原记录'));
-          if (canonical(current) !== canonical(draft.expected))
-            throw new Error(
-              tr(
-                '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
-              ),
-            );
-          updateEntry(ws, draft.id, {
-            projectId: draft.projectId === 'none' ? null : draft.projectId,
-            description: draft.text,
-            categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
-            tagIds: ensureTags(ws, tagNames(draft.tags)),
-          });
+          applyRunningDraft(ws, draft);
         },
         undefined,
         false,
         true,
       ).then((saved) => {
         const latestDraft = draftRef.current;
-        if (latestDraft?.version === draft.version) {
-          draftRef.current = null;
-          setDraftId(null);
-        } else if (
-          latestDraft?.id === draft.id &&
-          canonical(latestDraft.expected) === canonical(draft.expected)
-        ) {
-          const entry = saved.workspace.entries.find((e) => e.id === draft.id);
-          if (entry) latestDraft.expected = clone(entry);
-        }
+        const sameVersion = latestDraft?.version === draft.version;
+        draftRef.current = reconcileRunningDraft(
+          latestDraft,
+          draft,
+          saved.workspace.entries.find((e) => e.id === draft.id),
+        );
+        if (sameVersion) setDraftId(null);
       });
       draftWrite.current = write;
       try {
@@ -195,15 +167,11 @@ export function useRunningTimer({
   ) {
     if (!active) return;
     if (activeSave.current) clearTimeout(activeSave.current);
-    const draft: RunningDraft = {
-      id: active.id,
-      expected: clone(active),
-      text,
-      categoryId: cat,
-      projectId: project,
-      tags,
-      version: ++draftVersion.current,
-    };
+    const draft = createRunningDraft(
+      active,
+      { text, categoryId: cat, projectId: project, tags },
+      ++draftVersion.current,
+    );
     draftRef.current = draft;
     setDraftId(draft.id);
     activeSave.current = setTimeout(() => {
@@ -311,10 +279,7 @@ export function useRunningTimer({
       }
       if (draftRef.current?.id === entry.id) draftRef.current = null;
       await change((ws) => {
-        const current = ws.entries.find((e) => e.id === entry.id);
-        if (!current || current.endedAt || current.deletedAt)
-          throw new Error(tr('记录已在其他位置结束或删除，请刷新'));
-        updateEntry(ws, entry.id, { deletedAt: new Date().toISOString() });
+        discardRunningEntry(ws, entry.id, new Date().toISOString());
       }, tr('已放弃这段不足 1 分钟的计时'));
       if (entry.id === active?.id) clearRunningInputs();
       return;
@@ -328,26 +293,7 @@ export function useRunningTimer({
     await flushRunningDraft();
     const draft = draftRef.current;
     const stopped = await change((ws) => {
-      const current = ws.entries.find((e) => e.id === entry.id);
-      if (!current || current.endedAt || current.deletedAt)
-        throw new Error(tr('记录已在其他位置结束或删除，请刷新'));
-      const patch: Partial<Entry> = {
-        endedAt,
-        endTimeZone: zone,
-      };
-      if (draft && draft.id === entry.id) {
-        if (canonical(current) !== canonical(draft.expected))
-          throw new Error(
-            tr('记录已在其他位置修改，未覆盖新内容。请重新打开编辑记录确认。'),
-          );
-        Object.assign(patch, {
-          projectId: draft.projectId === 'none' ? null : draft.projectId,
-          description: draft.text,
-          categoryId: draft.categoryId === 'none' ? null : draft.categoryId,
-          tagIds: ensureTags(ws, tagNames(draft.tags)),
-        });
-      }
-      updateEntry(ws, entry.id, patch);
+      stopRunningEntry(ws, entry.id, { endedAt, endTimeZone: zone, draft });
     }, tr('计时已结束，可随时继续编辑内容'));
     if (entry.id === active?.id) clearRunningInputs();
     return stopped.workspace.entries.find((e) => e.id === entry.id);

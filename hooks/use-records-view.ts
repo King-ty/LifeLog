@@ -1,13 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
-import {
-  categoryIncludes,
-  rangeBounds,
-  type Conflict,
-  type Workspace,
-} from '@/lib/core';
+import type { Conflict, Workspace } from '@/lib/core';
+import { filterRecords, recordRangeBounds } from '@/lib/records-filter';
+import type { RecordRange } from '@/lib/records-filter';
 
-export type RecordRange = { from: string; to: string } | null;
+export type { RecordRange };
 
 export function useRecordsView({
   workspace: w,
@@ -46,34 +43,23 @@ export function useRecordsView({
     setSelectingRecords(false);
   }
   const recordBounds = useMemo(
-    () =>
-      recordRange ? rangeBounds(recordRange.from, recordRange.to, zone) : null,
+    () => recordRangeBounds(recordRange, zone),
     [recordRange, zone],
   );
   const records = useMemo(
     () =>
-      page === 'records'
-        ? w?.entries
-            .filter(
-              (e) =>
-                (recordMode === 'trash' ? !!e.deletedAt : !e.deletedAt) &&
-                (recordMode !== 'incomplete' || !e.description.trim()) &&
-                (!search ||
-                  e.description.toLowerCase().includes(search.toLowerCase())) &&
-                (recordCategory === 'all' ||
-                  categoryIncludes(w, recordCategory, e.categoryId)) &&
-                (recordTag === 'all' || e.tagIds.includes(recordTag)) &&
-                (!recordBounds ||
-                  (e.endedAt &&
-                    Date.parse(e.startedAt) < recordBounds.end &&
-                    Date.parse(e.endedAt) > recordBounds.start &&
-                    !conflicts?.some(
-                      (c) => c.collection === 'entries' && c.entityId === e.id,
-                    ))),
-            )
-            .sort(
-              (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt),
-            ) || []
+      page === 'records' && w
+        ? filterRecords(
+            w,
+            {
+              mode: recordMode,
+              search,
+              category: recordCategory,
+              tag: recordTag,
+              bounds: recordBounds,
+            },
+            conflicts,
+          )
         : [],
     [
       w,

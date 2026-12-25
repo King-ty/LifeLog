@@ -1,4 +1,9 @@
-import { localInput, zonedInputToISO, type Entry } from './core.ts';
+import {
+  localInput,
+  zonedInputToISO,
+  rangeBounds,
+  type Entry,
+} from './core.ts';
 
 export type TimeInterval = { start: number; end: number };
 
@@ -68,6 +73,28 @@ export function wholeMinuteInterval(
   const start = Math.ceil(interval.start / 60000) * 60000;
   const end = Math.floor(interval.end / 60000) * 60000;
   return end > start ? { start, end } : null;
+}
+
+/**
+ * Default range for a manual entry on `date`: the latest whole-minute gap on
+ * that day, capped to one hour. Returns null when the day has not started yet.
+ */
+export function defaultEntryInterval(
+  entries: Entry[],
+  date: string,
+  zone: string,
+  now: number,
+): TimeInterval | null {
+  const bounds = rangeBounds(date, date, zone);
+  if (bounds.start >= now) return null;
+  const gap = unrecordedIntervals(entries, bounds.start, bounds.end, now)
+    .map(wholeMinuteInterval)
+    .filter((i): i is TimeInterval => !!i)
+    .at(-1);
+  const until =
+    gap?.end ?? Math.floor(Math.min(bounds.end, now) / 60000) * 60000;
+  const from = Math.max(gap?.start ?? bounds.start, until - 3600000);
+  return { start: from, end: until };
 }
 
 export function overlapDetails(
