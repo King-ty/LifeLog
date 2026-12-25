@@ -102,11 +102,32 @@ adb -s emulator-5554 forward tcp:9222 localabstract:webview_devtools_remote_$PID
 
 观察项：高负载读取期间曾出现一次「手机系统操作失败，请重试；本机记录已保留」提示，后续多次复现未再出现，留待真机阶段观察。冷启动偏慢与 debug 构建和模拟器虚拟 I/O 有关，真机 release 数据在第二阶段补测。
 
-## 第二阶段（真机）待测项
+## 2026-12-25 第二阶段：realme 真机验收
 
-- realme UI（ColorOS）后台保活、自启动、省电与勿扰下的提醒送达（NTF-02～05）
-- 桌面小组件实际添加与交互（计时卡片、习惯卡片）
-- 真离线（飞行模式＋关闭 WLAN）计时与恢复联网自动补传（REC-01／SYN-03）
+环境：realme RMX3850（Android 16 / realme UI V16.0.0 / 1264×2780）。为不触碰日用版 `app.timeflow.mobile`（`0.2.0-preview.67`），构建并排安装的隔离包 `app.timeflow.mobile.qa`（桌面名 `LifeLog QA`）：仅修改 gitignore 内的 `src-tauri/gen/android/app/build.gradle.kts` 的 `applicationId` 与 `strings.xml` 的 `app_name`，仓库源码不变。release 包用 `node scripts/sign-android-preview.mjs <unsigned.apk>` 以仓库外 debug 密钥签名，与 debug 包同密钥，可直接覆盖升级。
+
+| 项目                                   | 结果                                                                                                                                                                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 隔离安装与日用版保护                   | `LifeLog QA` 与日用版并存；日用版 `versionName`、`firstInstallTime`、`lastUpdateTime` 均未变化                                                                                                                                                 |
+| NTF-01 通知与精确闹钟权限              | Android 16 新装应用默认**不授予** `SCHEDULE_EXACT_ALARM`（AppOp 为 `default`），仅授予 `POST_NOTIFICATIONS` 不足以排提醒；按提示跳转系统设置授权后两项均为允许，测试通知真实进入通知栏（渠道 `timeflow-reminders`，importance=3）              |
+| NTF-02 返回桌面 + 锁屏                 | 排定 3 分钟后提醒，按 Home 回桌面并息屏（`stopped=false`、`Dozing`），**准点送达**（通知栏出现 `tag=timeflow.<hash>`，带 3 个操作按钮）                                                                                                        |
+| NTF-05 从最近任务划掉 + 锁屏           | **不送达**。realme UI 把「划掉」执行为**强制停止**（`dumpsys package` 显示 `stopped=true`），系统直接清空该应用全部闹钟（`dumpsys alarm` 中条目消失）。这与原生 Android「划掉保留闹钟」不同，属平台策略；需提醒可靠时不要把 App 从最近任务划掉 |
+| UPG-01 覆盖升级                        | debug 版建 7 条待办并开启提醒后，直接 `adb install -r` 覆盖安装 release 版：7 条待办与提醒标记完整保留，`POST_NOTIFICATIONS` 与 `SCHEDULE_EXACT_ALARM` 均保持允许                                                                              |
+| D10 导入（10,001 条／6.2 MB，release） | 经 realme 文件管理器（`com.coloros.filemanager`）导入，约 1.2 秒返回应用，确认框统计 10001 记录／1000 待办／500 日程／200 随记正确                                                                                                             |
+| D10 冷启动（release，3 次）            | **3.04 / 2.97 / 3.06 秒**（首屏可用），PSS 138 MB。与鸿蒙真机（≤3.6 秒）同量级；模拟器 debug 的 33–37 秒系虚拟 I/O 与 debug 构建所致，真机无此问题                                                                                             |
+| D10 年度回顾（release）                | 累计投入 **1000 小时 15 分钟**、有投入天数 **244**、记录片段 **1,599**、日均 **4 小时 5 分钟**，与鸿蒙真机及 Android 模拟器三端完全一致                                                                                                        |
+
+### 真机踩坑补充
+
+| 现象                                | 原因                                              | 处理                                                                                 |
+| ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 提醒设置里点「关闭」反而把通知关了  | 弹窗内「关闭通知」开关与弹窗「关闭」按钮同名      | 已修复：主开关改为「开启通知／关闭通知」，其余开关补 `aria-label`（含 E2E 回归断言） |
+| 只开通知权限后仍提示未开启          | Android 16 还需单独授予「闹钟和提醒」（精确闹钟） | 按应用内提示跳转系统设置授权；后续可优化状态文案区分两者                             |
+| 导入备份打不开 AOSP DocumentsUI     | realme 使用自家 `com.coloros.filemanager` 选择器  | 点「文件」→「下载」选择；保存时点「全部文件」→「保存」                               |
+| release 包 `run-as` 与 CDP 均不可用 | 非 debuggable 构建的正常限制                      | 功能与数据用截图／`dumpsys` 核对；需要 CDP 时用 debug 包                             |
+
+### 仍待补测
+
+- 桌面小组件在 realme 桌面上的实际添加与交互
 - 真机 GitHub 同步、同字段冲突与删改冲突（SYN-01～08）
-- 覆盖安装升级（UPG-01）
-- 真机 release 包的 D10 冷启动与导入性能对照
+- 真离线（飞行模式＋关闭 WLAN）计时与恢复联网自动补传（REC-01／SYN-03）

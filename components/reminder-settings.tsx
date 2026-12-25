@@ -55,9 +55,10 @@ export function ReminderSettings({
           <Button
             variant="outline"
             disabled={busy || demo}
+            aria-pressed={enabled}
             onClick={() => void run(toggle)}
           >
-            {enabled ? tr('关闭') : tr('开启')}
+            {enabled ? tr('关闭通知') : tr('开启通知')}
           </Button>
         </div>
         {demo && <p className="muted">{tr('示例模式仅展示应用内提醒')}</p>}
@@ -84,6 +85,11 @@ export function ReminderSettings({
               variant="outline"
               disabled={busy || precision === undefined}
               aria-pressed={precision === 'precise'}
+              aria-label={
+                precision === 'precise'
+                  ? tr('关闭准时优先')
+                  : tr('开启准时优先')
+              }
               onClick={() =>
                 void run(async () => {
                   await notifications.precision!.set(
@@ -114,6 +120,7 @@ export function ReminderSettings({
               variant="outline"
               disabled={busy || enhanced === undefined || !enabled}
               aria-pressed={enhanced === true}
+              aria-label={enhanced ? tr('关闭增强提醒') : tr('开启增强提醒')}
               onClick={() =>
                 void run(async () => {
                   await notifications.enhanced!.set(!enhanced);
