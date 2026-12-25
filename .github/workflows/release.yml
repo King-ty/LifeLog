@@ -20,7 +20,9 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      QA_OUTPUT: ${{ github.workspace }}/outputs/windows-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +30,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -37,12 +42,28 @@ jobs:
           npm run build:check -- dist-desktop
       - name: Native Windows storage and recovery tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - name: Build Windows CLI for install verification
+        run: node scripts/build-cli.mjs windows-x64
       - name: Build NSIS installer
         run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
+      - name: Smoke test silent install and first launch
+        timeout-minutes: 4
+        run: ./scripts/smoke-windows-install.ps1
+      - name: Smoke test in-place upgrade from the previous release
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: v0.3.0
+        run: |
+          New-Item -ItemType Directory -Force -Path prev-release | Out-Null
+          gh release download $env:PREVIOUS_TAG --pattern 'LifeLog_*_x64-setup.exe' --dir prev-release
+          $prev = (Get-ChildItem prev-release/*-setup.exe | Select-Object -First 1).FullName
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $curr = "src-tauri/target/release/bundle/nsis/LifeLog_${version}_x64-setup.exe"
+          ./scripts/smoke-windows-upgrade.ps1 -PreviousInstaller $prev -CurrentInstaller $curr
       - name: Stage installer
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
           Copy-Item "src-tauri/target/release/bundle/nsis/*-setup.exe" dist-release/
           Get-ChildItem dist-release
@@ -52,6 +73,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: dist-release/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-smoke-reports
+          retention-days: 14
+          if-no-files-found: ignore
+          path: outputs/windows-release/*.json
 
   cli:
     runs-on: ubuntu-latest
@@ -68,8 +96,14 @@ jobs:
           bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
-      - name: Build standalone CLI for all targets
+      - name: Build standalone CLI for all targets and the Node bundle
         run: node scripts/build-cli.mjs
+      - name: Smoke test the Node bundle
+        run: |
+          version=$(node -p "require('./package.json').version")
+          printf '#!/bin/sh\nexec node "%s/outputs/releases/%s/cli/timeflow-cli-node.mjs" "$@"\n' "$PWD" "$version" > /tmp/lifelog-cli-node
+          chmod +x /tmp/lifelog-cli-node
+          node scripts/smoke-cli.mjs /tmp/lifelog-cli-node
       - name: Stage CLI binaries
         run: |
           version=$(node -p "require('./package.json').version")
