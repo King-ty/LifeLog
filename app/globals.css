@@ -1121,7 +1121,17 @@ textarea:focus-visible {
   flex-wrap: wrap;
 }
 .section-toolbar > .picker {
+  width: max-content;
+  max-width: 100%;
   min-width: 125px;
+}
+.section-toolbar > .picker > [data-slot='select-value'] {
+  flex: 0 0 auto;
+}
+.section-toolbar > .picker .picker-option,
+.section-toolbar > .picker .picker-option-text {
+  min-width: auto;
+  overflow: visible;
 }
 .picker {
   min-width: 120px;
