@@ -19,7 +19,7 @@
     "targets": "all",
     "android": {
       "minSdkVersion": 26,
-      "versionCode": 2002
+      "versionCode": 2003
     }
   }
 }
