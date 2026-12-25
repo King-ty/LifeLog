@@ -44,20 +44,26 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 
 ## 踩过的坑
 
-| 现象                                         | 原因                                                                        | 处理                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
-| `cargo build` 后冒烟超时、窗口空白           | 直接 `cargo build` 在 debug 下连接 `devUrl`（127.0.0.1:1420）               | 改用 `npx tauri build --debug --no-bundle` 嵌入前端 |
-| 本地 `npm run test:e2e` 全部停在启动页       | 上次运行残留的 `vite preview` 占用 4173，`reuseExistingServer` 复用了旧构建 | `lsof -ti :4173 \| xargs kill` 后重跑               |
-| 读取到日用实例的窗口与托盘                   | 两个可执行文件同名为 `timeflow-desktop`，AX 按名串台                        | 测试副本改 `CFBundleExecutable`                     |
-| 打字时字母变成中文词                         | 系统中文输入法拦截字母与空格                                                | 用数字测键盘通路，不修改用户输入法                  |
-| 所有应用（含 Finder）的 AX 窗口数为 0        | 电脑处于锁屏状态（`CGSSessionScreenIsLocked = true`）                       | 请用户解锁后继续；权限本身仍在                      |
-| 只有测试应用的 AX 窗口数间歇变 0             | macOS 27 下应用退到后台被遮挡后 AX 窗口列表会取空                           | `open -a <测试.app>` 唤起后重试（只切焦点不动鼠标） |
-| 下拉框（Base UI Select）展开后读不到选项     | WKWebView 未把弹层选项暴露给 AX，只能读到当前值                             | 需前台方向键＋回车，或改用 CLI 造数据后在界面操作   |
-| AX 给 `type="number"` 输入框设值串到别的框   | WKWebView 下 AX 写值路由异常（曾把名称写成数字，一度误判为应用 bug）        | 文本框可用 AX 设值；数字框改用 CLI 或真实键盘       |
-| 多行文本框 AX 设值与 Cmd+V 都不生效          | AX 聚焦不进 WKWebView 的 DOM 焦点                                           | 用 CLI 写入数据，再在界面验证列表、搜索、回收站     |
-| 「数据与设置」的仓库／令牌框 AX 设值读回为空 | 受控输入框在 WKWebView 下拒绝 AX 写值                                       | 涉及真实令牌时本就应由人工填写                      |
-| 通知授权突然从“已开启”变回“未开启”           | 同包名的测试副本建了又删，LaunchServices 重新归属导致授权失效               | 同一时刻只保留一个同包名副本，删副本后重新点“开启”  |
-| 日历页每次 AX 点击耗时约一分钟               | 日／周视图含数百个半小时格节点，遍历整棵树很慢                              | 单次遍历直接点击；避免在月视图下频繁遍历            |
+| 现象                                         | 原因                                                                                                                               | 处理                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `cargo build` 后冒烟超时、窗口空白           | 直接 `cargo build` 在 debug 下连接 `devUrl`（127.0.0.1:1420）                                                                      | 改用 `npx tauri build --debug --no-bundle` 嵌入前端     |
+| 本地 `npm run test:e2e` 全部停在启动页       | 上次运行残留的 `vite preview` 占用 4173，`reuseExistingServer` 复用了旧构建                                                        | `lsof -ti :4173 \| xargs kill` 后重跑                   |
+| 读取到日用实例的窗口与托盘                   | 两个可执行文件同名为 `timeflow-desktop`，AX 按名串台                                                                               | 测试副本改 `CFBundleExecutable`                         |
+| 打字时字母变成中文词                         | 系统中文输入法拦截字母与空格                                                                                                       | 用数字测键盘通路，不修改用户输入法                      |
+| 所有应用（含 Finder）的 AX 窗口数为 0        | 电脑处于锁屏状态（`CGSSessionScreenIsLocked = true`）                                                                              | 请用户解锁后继续；权限本身仍在                          |
+| 只有测试应用的 AX 窗口数间歇变 0             | macOS 27 下应用退到后台被遮挡后 AX 窗口列表会取空                                                                                  | `open -a <测试.app>` 唤起后重试（只切焦点不动鼠标）     |
+| 下拉框（Base UI Select）展开后读不到选项     | WKWebView 未把弹层选项暴露给 AX，只能读到当前值                                                                                    | 需前台方向键＋回车，或改用 CLI 造数据后在界面操作       |
+| AX 给 `type="number"` 输入框设值串到别的框   | WKWebView 下 AX 写值路由异常（曾把名称写成数字，一度误判为应用 bug）                                                               | 文本框可用 AX 设值；数字框改用 CLI 或真实键盘           |
+| 多行文本框 AX 设值与 Cmd+V 都不生效          | AX 聚焦不进 WKWebView 的 DOM 焦点                                                                                                  | 用 CLI 写入数据，再在界面验证列表、搜索、回收站         |
+| 「数据与设置」的仓库／令牌框 AX 设值读回为空 | 受控输入框在 WKWebView 下拒绝 AX 写值                                                                                              | 涉及真实令牌时本就应由人工填写                          |
+| 通知授权突然从“已开启”变回“未开启”           | 同包名的测试副本建了又删，LaunchServices 重新归属导致授权失效                                                                      | 同一时刻只保留一个同包名副本，删副本后重新点“开启”      |
+| 日历页每次 AX 点击耗时约一分钟               | 日／周视图含数百个半小时格节点，遍历整棵树很慢                                                                                     | 单次遍历直接点击；避免在月视图下频繁遍历                |
+| 替换二进制后启动白屏                         | `cargo build --release` 不带正式资源协议，会去连 `devUrl` 并被导航守卫拦截                                                         | 必须 `npx tauri build --no-bundle` 后再替换二进制       |
+| 聚焦搜索与小组件库出现十几个同名应用         | 各仓库 `target/`、Xcode `DerivedData` 里的历史 `.app` 都被系统索引                                                                 | 删掉旧构建产物，并在构建目录放 `.metadata_never_index`  |
+| 习惯卡片空白，日志报 `CHSErrorDomain 1103`   | 应用放在 `/tmp` 下，系统不索引其 `Metadata.appintents`                                                                             | 把测试包装进 `~/Applications` 后重新注册                |
+| 重装扩展后卡片不刷新，报 bundle version 不符 | 旧的 `LifeLogWidgets` 进程仍在运行                                                                                                 | `killall LifeLogWidgets` 让系统拉起新扩展               |
+| 卡片按钮点不动                               | WidgetKit 按钮不响应 AXPress                                                                                                       | 必须真实鼠标点击；卡片无障碍树里按钮名也缺失标签        |
+| 主程序退出后点卡片按钮弹出主窗口             | 沙盒扩展调用 `NSWorkspace.openApplication` 时，`arguments` 与 `environment` 会被系统静默剥掉，`--widget-background` 根本没传到宿主 | 宿主改为检查 App Group 收件箱里的新鲜请求来识别后台唤醒 |
 
 原生文件面板可自动化：保存面板以 `window.sheets[0]` 暴露 `Save As:` 与 `Save` 按钮；打开面板可切前台后用 `Cmd+Shift+G` 输入路径再回车。测完记得把导出文件移出用户“文稿”目录，并恢复剪贴板。
 
@@ -108,9 +114,24 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 
 测合盖休眠前须确认未处于“合盖模式”：**连接外接显示器且接通电源时合盖不会休眠**（`system_profiler SPDisplaysDataType` 与 `pmset -g batt` 可预先检查），需先断开外接屏；用 `sysctl kern.sleeptime kern.waketime` 与 `pmset -g log` 核实确实发生过睡眠与唤醒。
 
+### 系统小组件（WidgetKit）实测
+
+用 `scripts/package-macos-widgets.py` 配合独立包名 `app.timeflow.desktop.qa`、URL scheme `lifelog-qa`、App Group `8F4867XR43.app.timeflow.desktop.qa.widgets` 与现有 Apple Development 证书构建隔离版 `LifeLog QA.app`（装入 `~/Applications`，工作区用 `TIMEFLOW_DIR=/tmp/widget-workspace` 隔离，不触碰日用数据），把 6 张卡片全部拖到桌面实测：
+
+| 项目                       | 结果                                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 6 张卡片数据展示           | 投入统计 1:30·工作、今日日程 16:00–17:00 进行中、今日习惯（中／小）喝水 0/8 杯、单个习惯 0/8 杯、随记全部与隔离工作区一致  |
+| 卡片按钮 · 打卡与撤销      | 点「+ 1 杯」后卡片变 1/8 并出现「撤销」；点「撤销」后磁盘记录正确写入 `deletedAt` 墓碑；App Group 收件箱与回执文件自动清理 |
+| 卡片链接 · 补记            | 点投入卡片「补记」正确唤起宿主并打开补记窗口                                                                               |
+| 主程序完全退出后点卡片按钮 | 宿主被后台拉起，**无可见窗口**（AX 无进程窗口），打卡记录真实写入工作区，卡片刷新为 1/8 并出现「撤销」                     |
+
+本轮发现并修复：**主程序退出后点小组件按钮会弹出主窗口且写入失败**。根因是 macOS App Sandbox 会静默丢弃 `NSWorkspace.openApplication` 的 `arguments` 和 `environment`（非沙盒进程实测两者均可正常传递），导致 `--widget-background` 与 `TIMEFLOW_DIR` 全部丢失，宿主以可见窗口打开默认工作区并返回「工作区已变化」。改为：宿主发布快照时把工作区路径一并写入 App Group；启动时若发现收件箱中有 20 秒内的新请求，即判定为小组件后台唤醒，自动隐藏窗口并打开对应工作区；同时忽略后台启动后 5 秒内系统自动补发的 `Reopen` 事件（之后的 Dock 点击仍正常显示窗口）。
+
+已知待改进：卡片内按钮在无障碍树中均显示为笼统的「按钮」，缺少 `accessibilityLabel`，后续应补齐。
+
 ## 仍需人工或特定环境
 
-- macOS 小组件扩展编译：需要完整 Xcode（`xcodebuild`）及 Apple 开发者签名与 App Group；仅装 Command Line Tools 的机器无法构建。
+- macOS 小组件扩展编译与签名：需要完整 Xcode（`xcodebuild`）、Apple 开发者证书与对应 Team ID 的 App Group；仅装 Command Line Tools 的机器无法构建。
 
 ## 其他平台
 
