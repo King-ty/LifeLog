@@ -1,6 +1,6 @@
 # macOS 本机测试记录与方法
 
-记录 2026-12-24 在 Apple Silicon（macOS 27）上对 release 版 `LifeLog.app` 的测试方法、踩过的坑和结果，供后续回归复用。所有测试都在隔离的合成工作区进行，不触碰日用数据。
+记录 2026-12-24 至 12-25 在 Apple Silicon（macOS 27）上对 release 版 `LifeLog.app` 的测试方法、踩过的坑和结果，供后续回归复用。所有测试都在隔离的合成工作区进行，不触碰日用数据。
 
 ## 原则
 
@@ -114,4 +114,4 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 
 ## 其他平台
 
-HarmonyOS 真机测试方法与验收结果见 [HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)。
+Web 端测试与部署见 [Web 端测试与部署手册](WEB-TESTING.zh-CN.md)；HarmonyOS 真机测试方法与验收结果见 [HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)。
