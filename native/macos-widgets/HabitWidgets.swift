@@ -200,6 +200,8 @@ struct HabitActionIntent: AppIntent {
       let configuration = NSWorkspace.OpenConfiguration()
       configuration.activates = false
       configuration.arguments = ["--widget-background"]
+      // The App Sandbox strips launch arguments and environment variables, so
+      // the host detects this wake-up from the fresh inbox request instead.
       _ = try await NSWorkspace.shared.openApplication(at: host, configuration: configuration)
     }
     // A short, bounded wait for the ordinary workspace transaction. No daemon,

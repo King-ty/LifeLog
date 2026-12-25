@@ -444,8 +444,10 @@ fn platform_recovery(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<taur
 
 #[cfg(desktop)]
 pub fn run() {
+    let widget_wake = widgets::background_wake();
     let root = std::env::var_os("TIMEFLOW_DIR")
         .map(PathBuf::from)
+        .or_else(|| widget_wake.as_ref().and_then(|w| w.workspace.clone()))
         .unwrap_or_else(|| {
             PathBuf::from(
                 std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -482,11 +484,14 @@ pub fn run() {
     let mut context = tauri::generate_context!();
     // An interactive widget wakes the ordinary host without opening a window.
     // All edits still pass through its existing latest-state transaction.
-    if cfg!(target_os = "macos") && std::env::args().any(|a| a == "--widget-background") {
+    let background_widget = cfg!(target_os = "macos")
+        && (widget_wake.is_some() || std::env::args().any(|a| a == "--widget-background"));
+    if background_widget {
         for window in &mut context.config_mut().app.windows {
             window.visible = false;
         }
     }
+    let launched_at = std::time::Instant::now();
     platform_recovery(tauri::Builder::default())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("local-navigation")
@@ -515,8 +520,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .manage(Store::new(root))
-        .manage(widgets::Widgets::new(widget_path))
+        .manage(Store::new(root.clone()))
+        .manage(widgets::Widgets::new(widget_path, Some(root)))
         .manage(Vault {
             account,
             mutex: Mutex::new(()),
@@ -696,7 +701,7 @@ pub fn run() {
         })
         .build(context)
         .expect("LifeLog failed to launch")
-        .run(|app, event| match event {
+        .run(move |app, event| match event {
             tauri::RunEvent::ExitRequested { api, .. } => {
                 if !app.state::<Lifecycle>().0.load(Ordering::SeqCst) {
                     api.prevent_exit();
@@ -704,7 +709,13 @@ pub fn run() {
                 }
             }
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => show(app),
+            tauri::RunEvent::Reopen { .. } => {
+                // LaunchServices reopens an app started without visible windows.
+                // Keep a widget wake-up in the background; later Dock clicks still show it.
+                if !background_widget || launched_at.elapsed().as_secs() >= 5 {
+                    show(app);
+                }
+            }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Opened { urls } => widgets::opened(app, &urls),
             _ => {}

@@ -26,15 +26,17 @@ struct Configuration {
 }
 pub struct Widgets {
     path: PathBuf,
+    workspace: Option<PathBuf>,
     lock: Mutex<()>,
     published: Mutex<Option<Value>>,
     failed: AtomicBool,
     config: Option<Configuration>,
 }
 impl Widgets {
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, workspace: Option<PathBuf>) -> Self {
         Self {
             path,
+            workspace,
             lock: Mutex::new(()),
             published: Mutex::new(None),
             failed: AtomicBool::new(false),
@@ -96,6 +98,15 @@ impl Widgets {
             )
             .map_err(|_| "widget.cache")?,
         )?;
+        // A background wake-up launched by LaunchServices starts with a clean
+        // environment, so publish the active workspace for it to reopen.
+        if let Some(workspace) = &self.workspace {
+            atomic(
+                &config.path.join("lifelog-widget-workspace.json"),
+                &serde_json::to_vec(&json!({"directory":workspace}))
+                    .map_err(|_| "widget.cache")?,
+            )?;
+        }
         // Call WidgetKit with the containing app's identity, after publication.
         #[cfg(all(target_os = "macos", not(test)))]
         unsafe {
@@ -286,6 +297,42 @@ impl Widgets {
             })
     }
 }
+pub struct BackgroundWake {
+    pub workspace: Option<PathBuf>,
+}
+/// A sandboxed macOS extension cannot pass launch arguments or environment
+/// variables through LaunchServices. It writes its request into the App Group
+/// inbox before waking the host, so a just-written request identifies a
+/// background wake-up together with the workspace that must service it.
+#[cfg(target_os = "macos")]
+pub fn background_wake() -> Option<BackgroundWake> {
+    let config = configuration()?;
+    let fresh = fs::read_dir(config.path.join("habit-requests"))
+        .ok()?
+        .flatten()
+        .any(|file| {
+            file.path().extension().is_some_and(|e| e == "json")
+                && file
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() < 20)
+        });
+    if !fresh {
+        return None;
+    }
+    let workspace = fs::read(config.path.join("lifelog-widget-workspace.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|v| v["directory"].as_str().map(PathBuf::from))
+        .filter(|p| p.is_absolute() && p.is_dir());
+    Some(BackgroundWake { workspace })
+}
+#[cfg(not(target_os = "macos"))]
+pub fn background_wake() -> Option<BackgroundWake> {
+    None
+}
 fn atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let parent = path.parent().ok_or("widget.cache")?;
@@ -438,6 +485,7 @@ mod tests {
     fn fixture(dir: &Path) -> Widgets {
         Widgets {
             path: dir.join("local/cache.json"),
+            workspace: Some(dir.join("workspace")),
             lock: Mutex::new(()),
             published: Mutex::new(None),
             failed: AtomicBool::new(false),
@@ -446,6 +494,17 @@ mod tests {
                 scheme: "lifelog-qa".into(),
             }),
         }
+    }
+    #[test]
+    fn publication_records_the_workspace_for_sandboxed_background_wake() {
+        let d = tempfile::tempdir().unwrap();
+        let s = fixture(d.path());
+        s.publish(json!({"workspaceId":"qa","entryId":null})).unwrap();
+        let recorded: Value = serde_json::from_slice(
+            &fs::read(d.path().join("group/lifelog-widget-workspace.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(recorded["directory"], json!(d.path().join("workspace")));
     }
     #[test]
     fn duplicate_publications_do_not_rewrite_but_failed_publication_retries() {
