@@ -30,8 +30,13 @@ jobs:
           node-version: '22'
       - name: Install locked dependencies
         run: npm ci
-      - name: Verify shared engineering checks
-        run: npm run verify
+      - name: Build desktop frontend and check packaged resources
+        run: |
+          npm run desktop:web:build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:check -- dist-desktop
+      - name: Native Windows storage and recovery tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
       - name: Build NSIS installer
         run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
       - name: Stage installer
