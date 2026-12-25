@@ -104,10 +104,12 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 | 旧版覆盖升级（UPG-01） | 复制本机 `0.2.0-preview.64` 到 `/tmp`（同包名、同团队证书），用旧版界面建一条已结束记录（1 小时）和一条**进行中的计时**，完全退出后覆盖安装 `0.2.0-preview.70`：`workspaceId`、两条记录的 ID／说明／起点全部保留；新版界面正确接管进行中的计时并可正常结束（总计 1 小时 2 分钟），无重复记录；结束时间按新版规则对齐整分钟，起点保留旧版原值 |
 | 定时提醒 · 托盘状态    | 关闭主窗口（AX 窗口数为 0、进程留在托盘）后，日程提醒在预定分钟准点弹出横幅、播放声音并写入通知中心                                                                                                                                                                                                                                          |
 | 定时提醒 · 完全退出    | `pkill` 完全退出应用后，已登记的日程提醒仍准点弹出横幅、播放声音并写入通知中心（由系统 `UNCalendarNotificationTrigger` 托管，无需应用常驻）                                                                                                                                                                                                  |
+| 合盖休眠后的计时       | 13:14:00 开始计时 → 拔掉外接屏后合盖，`pmset -g log` 确认 13:15:07 进入 `Clamshell Sleep`、13:19:08 `FullWake`（睡眠约 4 分钟）。唤醒后界面仍显示“正在记录 · 13:14 开始”且秒表读数与墙上时钟一致（睡眠时长正确计入）；结束后磁盘仅 1 条记录（ID 不变，`05:14:00Z → 05:20:00Z`，6 分钟），无重复记录                                          |
+
+测合盖休眠前须确认未处于“合盖模式”：**连接外接显示器且接通电源时合盖不会休眠**（`system_profiler SPDisplaysDataType` 与 `pmset -g batt` 可预先检查），需先断开外接屏；用 `sysctl kern.sleeptime kern.waketime` 与 `pmset -g log` 核实确实发生过睡眠与唤醒。
 
 ## 仍需人工或特定环境
 
-- 真实合盖休眠后的计时状态（代码已有 `NSWorkspaceDidWakeNotification` 与 30 秒兜底自检）。
 - macOS 小组件扩展编译：需要完整 Xcode（`xcodebuild`）及 Apple 开发者签名与 App Group；仅装 Command Line Tools 的机器无法构建。
 
 ## 其他平台
