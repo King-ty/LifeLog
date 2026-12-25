@@ -1,6 +1,6 @@
 # 发布状态
 
-当前版本 `0.3.0` 提供源码、GitHub Pages 网页版，以及由发布流水线产出的安装包。各平台编号见 `release-candidate.json`，实际验证边界见 [当前状态](STATUS.zh-CN.md)。
+当前版本 `0.3.1` 提供源码、GitHub Pages 网页版，以及由发布流水线产出的安装包。各平台编号见 `release-candidate.json`，实际验证边界见 [当前状态](STATUS.zh-CN.md)。
 
 公开源码采用 MIT；依赖和第三方素材遵循自身许可证。源码仓库和个人数据仓库分开，不导入开发者旧私有历史。
 

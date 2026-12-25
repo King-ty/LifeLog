@@ -1,7 +1,7 @@
 [package]
 license = "MIT"
 name = "timeflow-desktop"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "LifeLog desktop time tracking and life journal"
 

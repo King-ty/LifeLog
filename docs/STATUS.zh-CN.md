@@ -1,6 +1,6 @@
 # 当前能力与验证范围
 
-当前版本为 **0.3.0**（公开源码版本，并提供 GitHub Pages 网页版；本版暂不提供各平台安装包）。平台版本映射以 `release-candidate.json` 为准。
+当前版本为 **0.3.1**（公开源码版本，并提供 GitHub Pages 网页版；本版暂不提供各平台安装包）。平台版本映射以 `release-candidate.json` 为准。
 
 ## 已实现
 
