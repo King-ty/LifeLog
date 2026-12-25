@@ -301,6 +301,15 @@ test.describe('分类标签、提醒与设置', () => {
       .first()
       .click();
     await expect(center.getByText(/通知/).first()).toBeVisible();
+    // The notification toggle must not share its accessible name with the
+    // dialog's own Close button (screen readers and automation cannot tell
+    // two "关闭" buttons apart).
+    await expect(
+      center.getByRole('button', { name: '开启通知' }),
+    ).toBeVisible();
+    await expect(
+      center.getByRole('button', { name: '关闭', exact: true }),
+    ).toHaveCount(1);
   });
 
   test('设置：设备名称写入计时、固定时区、本机备份恢复、示例数据隔离', async ({
