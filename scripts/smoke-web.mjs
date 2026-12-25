@@ -205,7 +205,7 @@ const pageHelpers = `
     const name = (b.getAttribute('aria-label') || b.textContent || '').replace(/\\s+/g, ' ').trim();
     return visible(b) && !b.disabled && (name === label || name.endsWith(' ' + label));
   });
-  const text = () => document.body.innerText;
+  const text = () => document.body?.innerText || '';
   const setValue = (el, value) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     setter.call(el, value);
@@ -239,7 +239,7 @@ async function run() {
       await delay(100);
     }
     const body = await browser.evaluate(
-      '`viewport=${window.innerWidth}x${window.innerHeight} version=${document.querySelector(".version-label")?.textContent || "missing"}\\n` + document.body.innerText.slice(0, 800)',
+      '`viewport=${window.innerWidth}x${window.innerHeight} version=${document.querySelector(".version-label")?.textContent || "missing"}\\n` + (document.body?.innerText || "").slice(0, 800)',
     );
     throw new Error(`Timed out waiting for ${description}.\nPage:\n${body}`);
   };
