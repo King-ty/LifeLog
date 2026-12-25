@@ -31,7 +31,7 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 | iOS 16.4+         | 模拟器核心记录／凭据流程通过；iOS 17+ 系统小组件已编译，真机未验收 | TestFlight／App Store 需 Apple 付费会员及签名审核                                         |
 | Linux             | CLI 优先                                                           | 桌面图形包尚未作为重点维护和验收                                                          |
 
-“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)及 [HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)。
+“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)及 [HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)。
 
 ## 本地开发
 

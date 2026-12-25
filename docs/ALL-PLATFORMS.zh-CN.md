@@ -22,6 +22,7 @@ Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist
 - [鸿蒙工程](../harmonyos/README.md)
 - [安装与迁移](INSTALL.zh-CN.md)
 - [实际验证边界](STATUS.zh-CN.md)
+- [Web 端测试与部署手册](WEB-TESTING.zh-CN.md)
 - [macOS 本机测试记录](MACOS-TESTING.zh-CN.md)
 - [HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)
 
