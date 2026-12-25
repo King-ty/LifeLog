@@ -137,3 +137,15 @@ jobs:
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" --title "LifeLog ${RELEASE_TAG#v}" --generate-notes
           gh release upload "$RELEASE_TAG" dist-release/* --clobber
+      - name: Merge checksums with any locally signed assets already attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          # Android APKs are signed locally and uploaded separately; keep them in
+          # SHA256SUMS.txt when this workflow re-runs for the same tag.
+          gh api "repos/${{ github.repository }}/releases/tags/$RELEASE_TAG" \
+            --jq '.assets[] | select(.name != "SHA256SUMS.txt") | "\(.digest | sub("^sha256:";""))  \(.name)"' \
+            | sort -k2 > dist-release/SHA256SUMS.txt
+          cat dist-release/SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" dist-release/SHA256SUMS.txt --clobber
