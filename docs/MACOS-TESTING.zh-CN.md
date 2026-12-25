@@ -13,6 +13,14 @@
 ## 自动化命令
 
 ```bash
+# 一键回归（推荐）：Rust 单测 + CLI 冒烟 + debug 宿主构建 + 原生桥接冒烟，全程使用隔离工作区
+npm run smoke:macos
+# 已构建过 debug 宿主时可加 --skip-build；需要保留报告时加 --keep
+```
+
+也可以分步执行：
+
+```bash
 # Rust 单元测试
 npm run desktop:test
 
@@ -44,26 +52,27 @@ open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 
 ## 踩过的坑
 
-| 现象                                         | 原因                                                                                                                               | 处理                                                    |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `cargo build` 后冒烟超时、窗口空白           | 直接 `cargo build` 在 debug 下连接 `devUrl`（127.0.0.1:1420）                                                                      | 改用 `npx tauri build --debug --no-bundle` 嵌入前端     |
-| 本地 `npm run test:e2e` 全部停在启动页       | 上次运行残留的 `vite preview` 占用 4173，`reuseExistingServer` 复用了旧构建                                                        | `lsof -ti :4173 \| xargs kill` 后重跑                   |
-| 读取到日用实例的窗口与托盘                   | 两个可执行文件同名为 `timeflow-desktop`，AX 按名串台                                                                               | 测试副本改 `CFBundleExecutable`                         |
-| 打字时字母变成中文词                         | 系统中文输入法拦截字母与空格                                                                                                       | 用数字测键盘通路，不修改用户输入法                      |
-| 所有应用（含 Finder）的 AX 窗口数为 0        | 电脑处于锁屏状态（`CGSSessionScreenIsLocked = true`）                                                                              | 请用户解锁后继续；权限本身仍在                          |
-| 只有测试应用的 AX 窗口数间歇变 0             | macOS 27 下应用退到后台被遮挡后 AX 窗口列表会取空                                                                                  | `open -a <测试.app>` 唤起后重试（只切焦点不动鼠标）     |
-| 下拉框（Base UI Select）展开后读不到选项     | WKWebView 未把弹层选项暴露给 AX，只能读到当前值                                                                                    | 需前台方向键＋回车，或改用 CLI 造数据后在界面操作       |
-| AX 给 `type="number"` 输入框设值串到别的框   | WKWebView 下 AX 写值路由异常（曾把名称写成数字，一度误判为应用 bug）                                                               | 文本框可用 AX 设值；数字框改用 CLI 或真实键盘           |
-| 多行文本框 AX 设值与 Cmd+V 都不生效          | AX 聚焦不进 WKWebView 的 DOM 焦点                                                                                                  | 用 CLI 写入数据，再在界面验证列表、搜索、回收站         |
-| 「数据与设置」的仓库／令牌框 AX 设值读回为空 | 受控输入框在 WKWebView 下拒绝 AX 写值                                                                                              | 涉及真实令牌时本就应由人工填写                          |
-| 通知授权突然从“已开启”变回“未开启”           | 同包名的测试副本建了又删，LaunchServices 重新归属导致授权失效                                                                      | 同一时刻只保留一个同包名副本，删副本后重新点“开启”      |
-| 日历页每次 AX 点击耗时约一分钟               | 日／周视图含数百个半小时格节点，遍历整棵树很慢                                                                                     | 单次遍历直接点击；避免在月视图下频繁遍历                |
-| 替换二进制后启动白屏                         | `cargo build --release` 不带正式资源协议，会去连 `devUrl` 并被导航守卫拦截                                                         | 必须 `npx tauri build --no-bundle` 后再替换二进制       |
-| 聚焦搜索与小组件库出现十几个同名应用         | 各仓库 `target/`、Xcode `DerivedData` 里的历史 `.app` 都被系统索引                                                                 | 删掉旧构建产物，并在构建目录放 `.metadata_never_index`  |
-| 习惯卡片空白，日志报 `CHSErrorDomain 1103`   | 应用放在 `/tmp` 下，系统不索引其 `Metadata.appintents`                                                                             | 把测试包装进 `~/Applications` 后重新注册                |
-| 重装扩展后卡片不刷新，报 bundle version 不符 | 旧的 `LifeLogWidgets` 进程仍在运行                                                                                                 | `killall LifeLogWidgets` 让系统拉起新扩展               |
-| 卡片按钮点不动                               | WidgetKit 按钮不响应 AXPress                                                                                                       | 必须真实鼠标点击；卡片无障碍树里按钮名也缺失标签        |
-| 主程序退出后点卡片按钮弹出主窗口             | 沙盒扩展调用 `NSWorkspace.openApplication` 时，`arguments` 与 `environment` 会被系统静默剥掉，`--widget-background` 根本没传到宿主 | 宿主改为检查 App Group 收件箱里的新鲜请求来识别后台唤醒 |
+| 现象                                                   | 原因                                                                                                                               | 处理                                                             |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `cargo build` 后冒烟超时、窗口空白                     | debug 构建（含 `tauri build --debug`）在 Tauri 2.12 下仍连接 `devUrl`（127.0.0.1:1420）                                            | 跑原生冒烟时同时起 1420 服务（`npm run smoke:macos` 已自动处理） |
+| 本地 `npm run test:e2e` 全部停在启动页                 | 上次运行残留的 `vite preview` 占用 4173，`reuseExistingServer` 复用了旧构建                                                        | `lsof -ti :4173 \| xargs kill` 后重跑                            |
+| 读取到日用实例的窗口与托盘                             | 两个可执行文件同名为 `timeflow-desktop`，AX 按名串台                                                                               | 测试副本改 `CFBundleExecutable`                                  |
+| 打字时字母变成中文词                                   | 系统中文输入法拦截字母与空格                                                                                                       | 用数字测键盘通路，不修改用户输入法                               |
+| 所有应用（含 Finder）的 AX 窗口数为 0                  | 电脑处于锁屏状态（`CGSSessionScreenIsLocked = true`）                                                                              | 请用户解锁后继续；权限本身仍在                                   |
+| 只有测试应用的 AX 窗口数间歇变 0                       | macOS 27 下应用退到后台被遮挡后 AX 窗口列表会取空                                                                                  | `open -a <测试.app>` 唤起后重试（只切焦点不动鼠标）              |
+| 下拉框（Base UI Select）展开后读不到选项               | WKWebView 未把弹层选项暴露给 AX，只能读到当前值                                                                                    | 需前台方向键＋回车，或改用 CLI 造数据后在界面操作                |
+| AX 给 `type="number"` 输入框设值串到别的框             | WKWebView 下 AX 写值路由异常（曾把名称写成数字，一度误判为应用 bug）                                                               | 文本框可用 AX 设值；数字框改用 CLI 或真实键盘                    |
+| 多行文本框 AX 设值与 Cmd+V 都不生效                    | AX 聚焦不进 WKWebView 的 DOM 焦点                                                                                                  | 用 CLI 写入数据，再在界面验证列表、搜索、回收站                  |
+| 「数据与设置」的仓库／令牌框 AX 设值读回为空           | 受控输入框在 WKWebView 下拒绝 AX 写值                                                                                              | 涉及真实令牌时本就应由人工填写                                   |
+| 通知授权突然从“已开启”变回“未开启”                     | 同包名的测试副本建了又删，LaunchServices 重新归属导致授权失效                                                                      | 同一时刻只保留一个同包名副本，删副本后重新点“开启”               |
+| 日历页每次 AX 点击耗时约一分钟                         | 日／周视图含数百个半小时格节点，遍历整棵树很慢                                                                                     | 单次遍历直接点击；避免在月视图下频繁遍历                         |
+| 替换二进制后启动白屏                                   | `cargo build --release` 不带正式资源协议，会去连 `devUrl` 并被导航守卫拦截                                                         | 必须 `npx tauri build --no-bundle` 后再替换二进制                |
+| 聚焦搜索与小组件库出现十几个同名应用                   | 各仓库 `target/`、Xcode `DerivedData` 里的历史 `.app` 都被系统索引                                                                 | 删掉旧构建产物，并在构建目录放 `.metadata_never_index`           |
+| 习惯卡片空白，日志报 `CHSErrorDomain 1103`             | 应用放在 `/tmp` 下，系统不索引其 `Metadata.appintents`                                                                             | 把测试包装进 `~/Applications` 后重新注册                         |
+| 重装扩展后卡片不刷新，报 bundle version 不符           | 旧的 `LifeLogWidgets` 进程仍在运行                                                                                                 | `killall LifeLogWidgets` 让系统拉起新扩展                        |
+| 卡片按钮点不动                                         | WidgetKit 按钮不响应 AXPress                                                                                                       | 必须真实鼠标点击；卡片无障碍树里按钮名也缺失标签                 |
+| 主程序退出后点卡片按钮弹出主窗口                       | 沙盒扩展调用 `NSWorkspace.openApplication` 时，`arguments` 与 `environment` 会被系统静默剥掉，`--widget-background` 根本没传到宿主 | 宿主改为检查 App Group 收件箱里的新鲜请求来识别后台唤醒          |
+| `smoke-desktop` 报 `exited before success: {"code":0}` | 正式版 `LifeLog.app` 正在运行，单实例插件吸收了测试启动                                                                            | 先退出正式版再跑 `npm run smoke:macos`（脚本已内置前置检查）     |
 
 原生文件面板可自动化：保存面板以 `window.sheets[0]` 暴露 `Save As:` 与 `Save` 按钮；打开面板可切前台后用 `Cmd+Shift+G` 输入路径再回车。测完记得把导出文件移出用户“文稿”目录，并恢复剪贴板。
 

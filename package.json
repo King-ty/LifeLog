@@ -22,6 +22,7 @@
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
     "desktop:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "smoke:macos": "node scripts/smoke-macos.mjs",
     "mobile:doctor": "node scripts/mobile-doctor.mjs",
     "i18n:check": "node --experimental-strip-types scripts/check-i18n.mjs",
     "platform:check": "node --experimental-strip-types scripts/check-platform.mjs",

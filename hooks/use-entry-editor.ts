@@ -6,17 +6,15 @@ import {
   canonical,
   ensureTags,
   localInput,
-  rangeBounds,
   updateEntry,
   type Entry,
   type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import {
+  defaultEntryInterval,
   overlapDetails,
   resolveEntryInput,
-  unrecordedIntervals,
-  wholeMinuteInterval,
   type TimeInterval,
 } from '@/lib/entry-intervals';
 import { getPlan, materializePlan } from '@/lib/recurrence';
@@ -105,21 +103,14 @@ export function useEntryEditor({
     if (!entry && !start && !end && w) {
       const date =
         recordDate || (page === 'today' ? selectedDate || today : today);
-      const bounds = rangeBounds(date, date, zone);
-      if (bounds.start >= now) {
+      const suggested = defaultEntryInterval(w.entries, date, zone, now);
+      if (!suggested) {
         notify(tr('请选择已经发生的日期和时间'), true);
         return;
       }
-      const gap = unrecordedIntervals(w.entries, bounds.start, bounds.end, now)
-        .map(wholeMinuteInterval)
-        .filter((i): i is TimeInterval => !!i)
-        .at(-1);
-      const until =
-        gap?.end ?? Math.floor(Math.min(bounds.end, now) / 60000) * 60000;
-      const from = Math.max(gap?.start ?? bounds.start, until - 3600000);
-      selectedInterval = { start: from, end: until };
-      start = localInput(from, zone);
-      end = localInput(until, zone);
+      selectedInterval = suggested;
+      start = localInput(suggested.start, zone);
+      end = localInput(suggested.end, zone);
     }
     setEditorZone(zone);
     setEditorInterval(selectedInterval);
