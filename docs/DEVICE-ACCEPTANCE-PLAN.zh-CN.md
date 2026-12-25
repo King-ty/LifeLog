@@ -4,7 +4,7 @@
 
 记录实际结果，区分自动测试、模拟器和真机。通知要分别确认系统登记、通知中心内容和可见横幅；同步要核对双方候选及重新打开后的内容。失败先保留现场和脱敏日志，不反复盲测。
 
-已执行的真机记录与自动化方法：[macOS 本机测试记录](MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)。
+已执行的真机记录与自动化方法：[Web 端测试与部署手册](WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)。
 
 ## 3. 合成数据与核对方法
 

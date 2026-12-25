@@ -14,7 +14,7 @@ LifeLog 使用 MIT 许可证；第三方依赖和随附的第三方文件保留�
 
 ## 检查
 
-单元测试位于 `tests/unit/`（公共测试数据在 `tests/fixtures/`），Playwright 端到端用例位于 `tests/e2e/`。应用变化运行 `npm run lint`、`npm run check`、`npm test`。界面核心流程变化另跑 `npm run test:ui`（需要本机安装 Chrome 或设置 `CHROME_PATH`，直接测试 `dist-web` 构建产物）和 `npm run test:e2e`（`tests/e2e/` 下的 Playwright 端到端用例，首次运行先执行 `npx playwright install chromium`；自动重新构建 `dist-web` 并用 Chromium 跑，CI 作为独立 `e2e` 任务执行；本机安装 WebKit／Firefox 后可用 `npm run test:e2e:all` 跨内核回归）。发布候选运行 `npm run verify`，包括源码隐私模式、文档链接、类型、语言资源、平台边界、版本映射、共享测试、流程子集，以及 Web、桌面、Android、iOS、鸿蒙五种前端的构建和资源核验。修改 `src-tauri`／`native` 时运行 `npm run desktop:test`，CI 也会在原生代码变更时自动执行 Rust 单元测试。
+单元测试位于 `tests/unit/`（公共测试数据在 `tests/fixtures/`），Playwright 端到端用例位于 `tests/e2e/`。应用变化运行 `npm run lint`、`npm run check`、`npm test`。界面核心流程变化另跑 `npm run test:ui`（需要本机安装 Chrome 或设置 `CHROME_PATH`，直接测试 `dist-web` 构建产物）和 `npm run test:e2e`（`tests/e2e/` 下的 Playwright 端到端用例，首次运行先执行 `npx playwright install chromium`；自动重新构建 `dist-web` 并用 Chromium 跑，CI 作为独立 `e2e` 任务执行；本机安装 WebKit／Firefox 后可用 `npm run test:e2e:all` 跨内核回归；用例约定与排错见 [Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)）。发布候选运行 `npm run verify`，包括源码隐私模式、文档链接、类型、语言资源、平台边界、版本映射、共享测试、流程子集，以及 Web、桌面、Android、iOS、鸿蒙五种前端的构建和资源核验。修改 `src-tauri`／`native` 时运行 `npm run desktop:test`，CI 也会在原生代码变更时自动执行 Rust 单元测试。
 
 CI 使用只读仓库权限，不需要个人记录仓库令牌、签名私钥或真实设备。自动检查通过不代表所有平台的实际通知、休眠和小组件交互均通过。不要为低风险文案修改增加镜像实现的测试；存储、恢复、时间边界和并发同步变化应补充有意义的回归。
 
