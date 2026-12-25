@@ -1,9 +1,14 @@
+import com.android.build.api.dsl.LibraryExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
 
-android {
+// AGP 9 enables the new DSL by default; the legacy `android { }` accessor casts
+// source sets to the removed AndroidLibrarySourceSet type and fails the build.
+extensions.configure<LibraryExtension> {
     namespace = "app.timeflow.mobilehost"
     compileSdk = 36
 
@@ -29,8 +34,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-    kotlinOptions {
-        jvmTarget = "1.8"
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_1_8
     }
 }
 
@@ -46,11 +54,19 @@ dependencies {
 }
 
 // The shared worker is built by android:prepare; do not ship an empty worker.
-tasks.named("preBuild") {
-    doFirst {
-        check(file("build/generated/widget-assets/lifelog-widget-worker.js").isFile &&
-            file("build/generated/widget-assets/lifelog-widget-worker.sha256").isFile) {
+// Resolve paths through providers so the task stays configuration-cache safe.
+val widgetWorker = layout.buildDirectory.file("generated/widget-assets/lifelog-widget-worker.js")
+val widgetWorkerDigest = layout.buildDirectory.file("generated/widget-assets/lifelog-widget-worker.sha256")
+val verifyWidgetWorker = tasks.register("verifyWidgetWorker") {
+    val worker = widgetWorker
+    val digest = widgetWorkerDigest
+    inputs.files(worker, digest)
+    doLast {
+        check(worker.get().asFile.isFile && digest.get().asFile.isFile) {
             "Missing shared widget worker. Run npm run android:prepare first."
         }
     }
+}
+tasks.named("preBuild") {
+    dependsOn(verifyWidgetWorker)
 }
