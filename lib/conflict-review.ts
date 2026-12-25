@@ -10,6 +10,19 @@ import type { LocalState } from './local-state.ts';
 
 export type Side = 'local' | 'remote';
 export type Resolution = Side | { fields: Record<string, Side>; text?: string };
+
+/** Copy plain data properties only, leaving lazy accessors (such as an
+ * unloaded baseline slot in the web store) untouched on the original object. */
+function shallowState(s: LocalState): LocalState {
+  const next = {} as LocalState;
+  for (const [key, desc] of Object.entries(
+    Object.getOwnPropertyDescriptors(s),
+  )) {
+    if ('value' in desc)
+      (next as unknown as Record<string, unknown>)[key] = desc.value;
+  }
+  return next;
+}
 const identity = new Set([
   'id',
   'schemaVersion',
@@ -125,11 +138,9 @@ export function resolveConflict(
     (expected !== undefined && conflictSnapshot(s.conflicts, c) !== expected)
   )
     throw new Error('冲突候选已更新，请关闭后重新查看；当前输入尚未保存');
-  const next = {
-    ...s,
-    workspace: clone(s.workspace),
-    conflicts: clone(s.conflicts),
-  };
+  const next = shallowState(s);
+  next.workspace = clone(s.workspace);
+  next.conflicts = clone(s.conflicts);
   const target = next.conflicts.find((x) => x.id === id)!;
   let resolved = true;
   if (target.groupId) {
@@ -178,7 +189,7 @@ export function conflictPreview(
   resolution: Resolution,
   expected: string,
 ) {
-  const next = { ...s };
+  const next = shallowState(s);
   if (!resolveConflict(next, id, resolution, expected))
     throw new Error('当前内容已变化，新的本机候选已保留，请重新查看后选择');
   return next.workspace;

@@ -26,11 +26,15 @@ export type AppUpdates = {
   subscribe(listener: (ready: boolean) => void): () => void;
   apply(): void;
 };
+export type StoreReadOptions = {
+  withBaseline?: boolean;
+  withJoinBackups?: boolean;
+};
 export type WorkspaceStore = {
-  read(): Promise<LocalState>;
+  read(options?: StoreReadOptions): Promise<LocalState>;
   transact(
     change: (state: LocalState) => void,
-    options?: { forceBackup?: boolean },
+    options?: { forceBackup?: boolean } & StoreReadOptions,
   ): Promise<LocalState>;
   backups: {
     list(): Promise<BackupInfo[]>;
