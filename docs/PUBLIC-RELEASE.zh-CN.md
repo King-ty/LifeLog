@@ -1,15 +1,29 @@
 # 发布状态
 
-当前版本 `0.3.0` 已公开发布源码与 GitHub Pages 网页版，**本版暂不提供各平台安装包**，原因见下方各平台说明。各平台编号见 `release-candidate.json`。编译通过、模拟器通过、真机通过分别记录在 [当前状态](STATUS.zh-CN.md)。
+当前版本 `0.3.0` 提供源码、GitHub Pages 网页版，以及由发布流水线产出的安装包。各平台编号见 `release-candidate.json`，实际验证边界见 [当前状态](STATUS.zh-CN.md)。
 
-公开源码采用 MIT；依赖和第三方素材遵循自身许可证。公开前复核文件清单、首次提交身份、完整源码检查与 CI。源码仓库和个人数据仓库分开，不导入开发者旧私有历史。
+公开源码采用 MIT；依赖和第三方素材遵循自身许可证。源码仓库和个人数据仓库分开，不导入开发者旧私有历史。
 
-安装包单独交付，必须对应确定版本，附 SHA-256、平台／架构、签名状态、升级说明、第三方声明及已知限制。当前不自动生成或上传 Release。
+## 发布流水线
 
-- macOS：确认 Developer ID、公证及系统卡片共享容器。
-- Android：使用持续维护的发布密钥，说明调试签名不兼容时的备份／迁移。
-- Windows：说明 x64 与 WebView2 要求、代码签名状态，保留 Windows 11 实机边界。
-- iOS：确认 Apple 分发资格、签名及 TestFlight／App Store 流程；模拟器 App 不可直接供手机安装。
-- HarmonyOS NEXT：确认通用分发签名和代理提醒能力；绑定开发设备的 HAP 不公开。
+打 `v*` 标签会触发 `.github/workflows/release.yml`，自动构建并上传到对应 Release：
+
+| 渠道             | 产物                                                | 签名状态                                         | 构建位置               |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------ | ---------------------- |
+| Web              | GitHub Pages                                        | 无需签名                                         | 本地构建后推送部署仓库 |
+| Windows x64      | `LifeLog_<版本>_x64-setup.exe`（NSIS）              | **未签名**（可能触发 SmartScreen）               | GitHub Actions         |
+| 独立 CLI         | `timeflow-{linux,windows,macos}-*` 四平台单文件     | **未签名**                                       | GitHub Actions         |
+| macOS 14+        | `LifeLog_<版本>_universal.dmg`（Intel＋Apple 芯片） | **ad-hoc 签名、未经 Apple 公证**，不含系统小组件 | GitHub Actions         |
+| Android 8+ arm64 | `LifeLog-<版本>-android-arm64-release.apk`          | 项目自维护的发布密钥（附证书指纹）               | 维护者本地签名上传     |
+
+所有产物统一附 `SHA256SUMS.txt`。Android 发布密钥保存在仓库之外（`chmod 600`），通过 `LIFELOG_RELEASE_KEYSTORE`、`LIFELOG_RELEASE_PASSWORD_FILE`、`LIFELOG_RELEASE_KEY_ALIAS` 传给 `scripts/sign-android-release.mjs`；脚本会拒绝调试签名、开发证书和版本不符的产物。
+
+## 各平台边界
+
+- **macOS**：当前没有付费 Apple 开发者账号，因此 DMG **未经 Apple 公证**，首次打开需按 [安装指南](INSTALL.zh-CN.md#macos) 放行；系统小组件依赖付费账号的 App Group，未公证包不包含它，可改用应用内快捷小窗。后续若开通 Developer ID，再补公证包与系统小组件。
+- **Android**：使用项目自维护的发布密钥，同一密钥的后续版本可直接覆盖升级；早期自己编译的调试包签名不同，需先导出备份再迁移（见 [安装指南](INSTALL.zh-CN.md#android)）。
+- **Windows**：说明 x64 与 WebView2 要求，未签名可能触发 SmartScreen；Windows 11 真机的通知／睡眠场景仍待反馈。
+- **iOS**：需要 Apple Developer Program 与分发签名，且尚未完成 iPhone 真机验收，暂不提供；模拟器 `.app` 不可供手机安装。
+- **HarmonyOS NEXT**：需要华为发布签名与含代理提醒能力的发布 Profile；绑定开发设备的调试 HAP 不公开。
 
 任何平台尚未满足分发条件时明确标注，不提供空包或把开发设备包称为通用安装包。安装和数据迁移见 [安装指南](INSTALL.zh-CN.md)。
