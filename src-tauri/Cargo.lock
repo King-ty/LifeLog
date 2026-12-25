@@ -4241,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "timeflow-desktop"
-version = "0.2.0-preview.70"
+version = "0.3.0"
 dependencies = [
  "cc",
  "chrono",
