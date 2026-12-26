@@ -57,13 +57,13 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 | 构建与安装       | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                              |
 | 启动与首页渲染   | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                         |
 | 原生存储初始化   | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                       |
-| 小组件扩展       | 部分 | `LifeLogWidgets.appex` 正确内嵌、`lifelog://` Scheme 已注册、主程序已发布 `lifelog-widget-snapshot.json`；添加到主屏与交互未测 |
+| 小组件扩展       | 通过 | `LifeLogWidgets.appex` 内嵌、`lifelog://` Scheme 注册、主程序发布快照；系统图库可见 6 张卡片，已添加到主屏并验证开始／结束计时 |
 | 自动化冒烟       | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                     |
 | 五标签页走查     | 通过 | 冒烟 `verify` 阶段依次切换计划／随记／统计／更多／记录，校验 `aria-current` 切换、主区域渲染与无横向溢出                       |
 | 本机备份闭环     | 通过 | 冒烟调用原生 `backups_create` → `backups_list` → `backups_read`，备份可解析且包含已保存记录                                    |
-| 分享到文件导出   | 未测 | iOS 导出走系统分享面板 `UIActivityViewController`，无界面接口无法自动点击                                                      |
-| 小组件上屏与点击 | 未测 | 模拟器没有无界面接口把卡片拖到主屏，需人工操作                                                                                 |
-| 通知权限弹窗     | 未测 | `simctl privacy` 不覆盖通知授权弹窗，需人工或 XCUITest                                                                         |
+| 分享到文件导出   | 通过 | 本机历史备份点「导出」直接拉起「存储到文件」，保存后文件真实落在「我的 iPhone」（2,895 字节合法 `timeflow-backup` v1）         |
+| 小组件上屏与交互 | 通过 | 主屏卡片点「开始计时」→ 按钮变为「结束计时」（不打开 App）；再点结束 → 自动补足到 1 分钟，卡片刷新为 `0:01 投入 · 未分类`      |
+| 通知权限与投递   | 通过 | 系统弹窗「"LifeLog" 想给你发送通知」授权后显示「已开启」，测试通知真实进入通知中心                                             |
 | GitHub 同步      | 未测 | 模拟器未配置测试令牌                                                                                                           |
 | 真机与分发签名   | 未测 | 按当前策略不做真机验收，待用户反馈；免费 Apple ID 仅能自签 3 个 App 且 7 天过期，不能用于公开分发                              |
 
@@ -71,3 +71,17 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 
 1. **`src-tauri/ios-smoke.js` 漏改短计时弹窗**：「不足 1 分钟弹窗」上线后，脚本点击「结束计时」仍直接等待记录保存，实际弹出的是「记录时间太短」对话框，导致 `resume` 阶段超时失败。已补上与 `desktop-smoke.js` 一致的「补足到 1 分钟」处理，并兼容已满 1 分钟直接结束的情况。
 2. **WebKit 下分类下拉文字被截断**：iPhone 宽度下首页计时卡片的分类下拉把「未分类」显示成「未…」（Chromium 正常）。用 Playwright WebKit 复现并定位：`SelectTrigger` 给 `[data-slot=select-value]` 同时加了 `display: flex` 和 `-webkit-line-clamp: 1`，WebKit 会把内部 `.picker-option` 压到内容宽度以下。修复为 `app/globals.css` 的 `.picker-option` 增加 `flex: 1`，并在 `tests/e2e/i18n-mobile.spec.ts` 补了不截断断言（已做反向验证：还原修复后 WebKit 用例失败）。该修复同样惠及 macOS 与 iOS 的 WKWebView 宿主。
+
+## 用 DeviceHub 操作系统界面
+
+Xcode 27 起原来的 `Simulator.app` 已由 `/Applications/Xcode.app/Contents/Applications/DeviceHub.app` 取代（旧路径不存在）。需要验证系统级界面（通知授权弹窗、存储到文件、小组件上屏）时：
+
+1. 打开 DeviceHub，在左侧设备列表双击目标模拟器，出现独立设备窗口。
+2. 用 `xcrun simctl io <UDID> screenshot` 取设备画面（1206×2622 像素），按窗口几何把设备像素换算成 Mac 屏幕坐标后用 CoreGraphics 事件点击／长按／拖拽。注意 DeviceHub 窗口被缩放或收起侧边栏后偏移量会变，点击前先读取一次窗口 `position`/`size`。
+3. 常用系统动作可直接走菜单，比模拟手势稳定：`Controls → Home` 回主屏；搜索框输入可用 `System Events` 的 `keystroke` 直接打字。
+4. 下拉通知中心要从屏幕左上角（时钟位置）慢速拖拽，速度太快不会触发。
+
+### 已记录的待修问题
+
+1. **iOS 应用图标未生效**：主屏、通知中心与小组件图库中 LifeLog 均显示为白色网格占位图，说明图标资源未正确打入 iOS 包。
+2. **小组件图库名称与描述未本地化**：中文系统下，小组件选择页仍显示英文 `Statistics & record`／`Time distribution, timer and manual entry`（卡片内部文字已是中文）。
