@@ -4,7 +4,7 @@
 
 LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具，原名 TimeFlow。支持简体中文和英文；可以离线计时、补记、安排日程、写随手记和习惯打卡，再通过自己的 Git 仓库同步。项目采用 [MIT 许可证](LICENSE)。
 
-**可直接打开[网页版](https://king-ty.github.io/lifelog-web/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；iOS／鸿蒙暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
+**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；iOS／鸿蒙暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
 
 ## 功能
 
