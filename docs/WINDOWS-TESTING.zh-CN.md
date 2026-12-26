@@ -45,8 +45,8 @@ AppleScript 建出来的虚拟机默认关闭 TPM，用 `export` → `plutil -re
 6. **NAT 下 DNS 不通但外网 IP 通**：`ping` 公网 IP 正常而域名解析失败时，在宿主机起 `python3 -m http.server 8765 --bind 0.0.0.0`，客户机用 `curl.exe -o ... http://192.168.64.1:8765/<文件>` 直接拉取安装包。
 7. **guest agent 启动的 GUI 不可见**：`execute` 以 SYSTEM 身份在 Session 0 运行，窗口和托盘都看不到。要在用户会话里启动程序，用交互式计划任务：
    ```powershell
-   $a = New-ScheduledTaskAction -Execute 'C:\Users\qa\AppData\Local\LifeLog\timeflow-desktop.exe'
-   $p = New-ScheduledTaskPrincipal -UserId 'qa' -LogonType Interactive -RunLevel Highest
+   $a = New-ScheduledTaskAction -Execute "$env:LOCALAPPDATA\LifeLog\timeflow-desktop.exe"
+   $p = New-ScheduledTaskPrincipal -UserId '<本地用户名>' -LogonType Interactive -RunLevel Highest
    Register-ScheduledTask -TaskName 'LaunchLifeLog' -Action $a -Principal $p -Force
    Start-ScheduledTask -TaskName 'LaunchLifeLog'
    ```

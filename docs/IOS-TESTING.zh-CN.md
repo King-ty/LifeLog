@@ -63,8 +63,5 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 
 ### 本次发现并修复的问题
 
-`src-tauri/ios-smoke.js` 在「不足 1 分钟弹窗」上线后漏改：脚本点击「结束计时」后直接等待记录保存，实际弹出的是「记录时间太短」对话框，导致 `resume` 阶段超时失败。已补上与 `desktop-smoke.js` 一致的「补足到 1 分钟」处理，并兼容已满 1 分钟直接结束的情况。
-
-### 已记录的界面问题
-
-iPhone 17 宽度下，首页计时卡片的分类下拉框把「未分类」截断成了「未…」，右侧「标签与关联」也贴近边缘（桌面端同位置显示完整）。待后续 UI 细节打磨时一并处理。
+1. **`src-tauri/ios-smoke.js` 漏改短计时弹窗**：「不足 1 分钟弹窗」上线后，脚本点击「结束计时」仍直接等待记录保存，实际弹出的是「记录时间太短」对话框，导致 `resume` 阶段超时失败。已补上与 `desktop-smoke.js` 一致的「补足到 1 分钟」处理，并兼容已满 1 分钟直接结束的情况。
+2. **WebKit 下分类下拉文字被截断**：iPhone 宽度下首页计时卡片的分类下拉把「未分类」显示成「未…」（Chromium 正常）。用 Playwright WebKit 复现并定位：`SelectTrigger` 给 `[data-slot=select-value]` 同时加了 `display: flex` 和 `-webkit-line-clamp: 1`，WebKit 会把内部 `.picker-option` 压到内容宽度以下。修复为 `app/globals.css` 的 `.picker-option` 增加 `flex: 1`，并在 `tests/e2e/i18n-mobile.spec.ts` 补了不截断断言（已做反向验证：还原修复后 WebKit 用例失败）。该修复同样惠及 macOS 与 iOS 的 WKWebView 宿主。

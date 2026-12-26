@@ -68,6 +68,17 @@ test.describe('手机布局', () => {
     expect(timerTop).toBeLessThan(chartTop);
     await expectNoHorizontalOverflow(page);
 
+    // WebKit used to collapse the picker label inside the line-clamped select
+    // value, showing "未…" instead of "未分类" at phone widths.
+    const categoryLabel = page.locator(
+      '.timer-meta .picker .picker-option-text',
+    );
+    await expect(categoryLabel).toHaveText('未分类');
+    const truncated = await categoryLabel.evaluate(
+      (el) => el.scrollWidth > el.clientWidth,
+    );
+    expect(truncated).toBe(false);
+
     await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('手机端计时');
     await button(page, '开始计时').click();
