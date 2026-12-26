@@ -55,32 +55,59 @@ AppleScript 建出来的虚拟机默认关闭 TPM，用 `export` → `plutil -re
 
 ## 验收记录（2026-12-26，v0.3.1）
 
-| 检查项           | 结果     | 说明                                                                                                                                 |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| 安装             | 通过     | `LifeLog_0.3.1_x64-setup.exe` 安装到 `%LOCALAPPDATA%\LifeLog`，开始菜单与桌面快捷方式均生成，AUMID 为 `app.timeflow.desktop`         |
-| 启动与中文界面   | 通过     | 今天／所有记录／待办／日历／每日随手记／长期任务／习惯／时间分析／数据与设置／提醒中心均正常渲染，统计数字与图表随记录正确更新       |
-| 计时与短计时拦截 | 通过     | 开始计时正常；同一分钟内停止弹出「记录时间太短」，时钟冻结，「放弃记录」正常归零                                                     |
-| 补记             | 通过     | 自动选中未记录时段，中文输入与分类选择正常，保存后列表正确                                                                           |
-| 本地存储持久化   | 通过     | `taskkill /f` 强杀进程后重启，全部记录完好                                                                                           |
-| 中文输入法       | 通过     | WebView2 中微软拼音中英文切换、候选上屏正常                                                                                          |
-| 睡眠后计时       | 通过     | 挂起虚拟机 76 秒后恢复，计时从 00:00:12 继续到 00:01:17，未冻结未归零                                                                |
-| 系统托盘         | 通过     | 关闭主窗口后留在托盘；左键图标弹出全中文菜单（打开／快捷记录小窗／开始与结束计时／补记／同步／退出）；「打开 LifeLog」可原样唤回窗口 |
-| 系统通知         | **失败** | 见下                                                                                                                                 |
-| GitHub 同步      | 未测     | 虚拟机 DNS 未修复，且尚未配置测试令牌                                                                                                |
+| 检查项           | 结果 | 说明                                                                                                                                 |
+| ---------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 安装             | 通过 | `LifeLog_0.3.1_x64-setup.exe` 安装到 `%LOCALAPPDATA%\LifeLog`，开始菜单与桌面快捷方式均生成，AUMID 为 `app.timeflow.desktop`         |
+| 启动与中文界面   | 通过 | 今天／所有记录／待办／日历／每日随手记／长期任务／习惯／时间分析／数据与设置／提醒中心均正常渲染，统计数字与图表随记录正确更新       |
+| 计时与短计时拦截 | 通过 | 开始计时正常；同一分钟内停止弹出「记录时间太短」，时钟冻结，「放弃记录」正常归零                                                     |
+| 补记             | 通过 | 自动选中未记录时段，中文输入与分类选择正常，保存后列表正确                                                                           |
+| 本地存储持久化   | 通过 | `taskkill /f` 强杀进程后重启，全部记录完好                                                                                           |
+| 中文输入法       | 通过 | WebView2 中微软拼音中英文切换、候选上屏正常                                                                                          |
+| 睡眠后计时       | 通过 | 挂起虚拟机 76 秒后恢复，计时从 00:00:12 继续到 00:01:17，未冻结未归零                                                                |
+| 系统托盘         | 通过 | 关闭主窗口后留在托盘；左键图标弹出全中文菜单（打开／快捷记录小窗／开始与结束计时／补记／同步／退出）；「打开 LifeLog」可原样唤回窗口 |
+| 系统通知         | 通过 | 修复后：提醒中心无报错，可开启本机通知，测试通知成功进入 Windows 通知中心，点击通知可唤起应用并自动打开提醒中心                      |
+| GitHub 同步      | 未测 | 虚拟机未配置测试令牌                                                                                                                 |
 
-### 已知问题：Windows 系统通知不可用
+### 本地交叉编译与热替换复测
 
-现象：干净安装的 Windows 11 上打开「提醒中心」，立即提示「系统提醒操作失败，请检查 Windows 通知设置」，「本机通知」显示未开启，点击「开启通知」无反应，「立即发送测试通知」按钮为禁用状态。
+不必等 CI 出包，Apple Silicon Mac 上可以直接编出 Windows x64 可执行文件并推进虚拟机覆盖测试，一轮约 40 秒：
 
-已排除的原因：
+```bash
+brew install llvm lld cargo-xwin
+export PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$HOME/.cargo/bin:$PATH"
+export RC_x86_64_pc_windows_msvc=/opt/homebrew/opt/llvm/bin/llvm-rc
 
-- 开始菜单快捷方式 `LifeLog.lnk` 存在，且 `System.AppUserModel.ID` 正是 `app.timeflow.desktop`。
-- 重启 Explorer 无效。
-- 在客户机内用 PowerShell 直接调用同一批 WinRT 接口（`CreateToastNotifier`、`Setting`、`GetScheduledToastNotifications`、`History`、`GetHistory`），在 ARM64 STA、ARM64 MTA 与 x86 转译三种组合下**全部成功**。
+npm run desktop:web:build
+cargo xwin build --release --target x86_64-pc-windows-msvc \
+  --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+```
 
-代码层面发现两处缺陷并已修改（待 CI 出包后复测）：
+两个要点：
 
-1. `src-tauri/src/notifications_windows.rs` 原先丢弃了底层 `windows::core::Error`，只返回固定文案，线上无法定位；现已附带 HRESULT 错误码。
-2. 程序启动时未调用 `SetCurrentProcessExplicitAppUserModelID("app.timeflow.desktop")`。微软文档要求未打包桌面程序必须显式声明进程 AUMID，才能使用该 ID 发送 toast 通知；现已在 `notifications::setup` 中注册。
+- **必须带 `--features tauri/custom-protocol`**。直接 `cargo xwin build` 不会走 Tauri CLI，缺这个 feature 时程序会去连 `devUrl`（`127.0.0.1:1420`）而不是加载内嵌前端，表现为**白屏**。
+- 首次运行 `cargo-xwin` 会下载约 1.5 GB 的 MSVC CRT 与 Windows SDK，缓存在 `~/Library/Caches/cargo-xwin`，之后增量编译只需十几秒。
+- 产物 `src-tauri/target/x86_64-pc-windows-msvc/release/timeflow-desktop.exe` 用 guest agent 的 `push` 覆盖 `%LOCALAPPDATA%\LifeLog\timeflow-desktop.exe` 后重启即可，无需重打包 NSIS。
 
-复测时若仍失败，新文案中的 HRESULT 可直接定位失败的 WinRT 调用。
+### 本次发现并修复的两个 Windows 缺陷
+
+**1. 系统通知完全不可用**
+
+现象：干净安装的 Windows 11 上打开「提醒中心」立即提示「系统提醒操作失败，请检查 Windows 通知设置」，「本机通知」显示未开启，点击「开启通知」无反应，「立即发送测试通知」为禁用状态。
+
+排查过程：开始菜单快捷方式 `LifeLog.lnk` 的 `System.AppUserModel.ID` 正确（`app.timeflow.desktop`），重启 Explorer 无效。为 `notifications_windows.rs` 补上 HRESULT 后拿到真实错误码 **`0x80070490`（ELEMENT_NOT_FOUND）**，进一步标记步骤后确认失败点是 **`ToastNotifier.Setting()`**——`CreateToastNotifierWithId` 本身是成功的。
+
+根因：未打包桌面应用在第一次发出通知前，系统里还没有它的通知设置记录，`Setting()` 返回 `ELEMENT_NOT_FOUND` 而非默认值。原代码把它当作致命错误中断，导致整个通知功能被锁死。`notify-rust` 与 Tauri 官方通知插件都不调用 `Setting()`，而是直接 `Show()` 交给系统裁决。
+
+修复（`src-tauri/src/notifications_windows.rs`、`src-tauri/src/notifications.rs`）：
+
+- `Setting()` 失败时按「允许」处理，由 `Show()`／`AddToSchedule()` 真正把关。
+- 错误文案附带 HRESULT，便于线上定位。
+- 启动时调用 `SetCurrentProcessExplicitAppUserModelID("app.timeflow.desktop")`，符合微软对未打包桌面程序的要求。
+
+**2. `timeflow://` 协议注册损坏，点击通知无法唤起提醒中心**
+
+现象：点击通知中心里的 LifeLog 通知后，通知被清除、应用来到前台，但提醒中心没有打开；手动执行 `start timeflow://reminders` 同样无效。
+
+根因：`src-tauri/windows/hooks.nsh` 用 NSIS **单引号**字符串写入注册表，而 NSIS 只在双引号字符串里展开 `$"` 转义，结果注册表里的启动命令变成字面量 `$"C:\...\timeflow-desktop.exe$" $"%1$"`，Windows 无法执行。
+
+修复：改用双引号字符串并正确转义 `$\"`（含卸载前的比对值）。升级安装时 `POSTINSTALL` 会直接覆盖旧值，老用户可自愈。修复后 `timeflow://reminders` 可正常唤起应用并打开提醒中心。

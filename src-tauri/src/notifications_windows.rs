@@ -59,7 +59,14 @@ pub fn perform(input: Value) -> Result<Value, String> {
     let result = (|| -> windows::core::Result<Value> {
         let application_id = HSTRING::from(APP_USER_MODEL_ID);
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&application_id)?;
-        let authorized = notifier.Setting()? == NotificationSetting::Enabled;
+        // Unpackaged apps have no notification-settings entry until Windows sees
+        // their first toast, and Setting() reports ELEMENT_NOT_FOUND instead of a
+        // default. Treat a missing entry as allowed and let Show/AddToSchedule be
+        // the real gate, matching notify-rust and tauri-plugin-notification.
+        let authorized = match notifier.Setting() {
+            Ok(setting) => setting == NotificationSetting::Enabled,
+            Err(_) => true,
+        };
         match input["operation"].as_str().unwrap_or("") {
             "status" | "authorize" => return Ok(json!({"supported":true,"authorized":authorized})),
             "send" => {
