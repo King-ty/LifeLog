@@ -96,6 +96,21 @@ void (async () => {
           throw new Error('Keychain did not survive relaunch');
         checks.push('running-timer-and-keychain-survive-relaunch');
         await click(['结束计时', 'Stop timer']);
+        const roundUp = await wait(
+          async () =>
+            entries(await snapshot()).some(
+              (item) => item.id === id && item.endedAt,
+            ) ||
+            [...document.querySelectorAll('button')].find(
+              (button) =>
+                !button.disabled &&
+                ['补足到 1 分钟', 'Round up to 1 min'].includes(
+                  button.textContent?.trim() ?? '',
+                ),
+            ),
+          'short timer prompt or saved stop',
+        );
+        if (typeof roundUp !== 'boolean') roundUp.click();
         await wait(
           async () =>
             entries(await snapshot()).find(

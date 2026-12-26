@@ -1,0 +1,70 @@
+# iOS 模拟器测试手册
+
+iOS 端不提供公开安装包，也不做真机自动化验收；日常回归以 iOS 模拟器为主，验证 WKWebView 宿主、原生存储、Keychain 与小组件扩展打包。共享逻辑见 [Web 端测试手册](WEB-TESTING.zh-CN.md)。
+
+## 环境要求
+
+`npm run mobile:doctor -- --target ios` 会逐项检查依赖，全部通过才能构建：
+
+- 完整版 Xcode（不是 Command Line Tools），并用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 指向它。
+- **与 Xcode SDK 同版本的 iOS 模拟器运行时**。Tauri 的构建脚本要求两者严格一致，例如 Xcode 27.3 配 iOS 27.0 运行时会直接报 `Xcode Simulator SDK 27.3 is not installed`。缺运行时时执行：
+  ```bash
+  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+    xcodebuild -downloadPlatform iOS
+  ```
+  运行时约 9 GB，下载中可能长时间停在某一百分比，属正常现象。
+- XcodeGen、Ruby 3.4 + CocoaPods（建议用 mise 装在用户目录，不动系统 Ruby）。
+
+## 构建与无界面运行
+
+```bash
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$HOME/.local/share/mise/installs/ruby/3.4/bin:$HOME/.cargo/bin:$PATH"
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+
+npm run ios:prepare                                   # 生成 Xcode 工程
+npm run ios:build -- --debug --target aarch64-sim --ci
+```
+
+产物位于 `src-tauri/gen/apple/build/arm64-sim/LifeLog.app`。不打开 Simulator.app 也能安装、启动、截图，不影响宿主机前台工作：
+
+```bash
+U=<模拟器 UDID>
+xcrun simctl boot "$U"
+xcrun simctl bootstatus "$U" -b
+xcrun simctl install "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app
+xcrun simctl launch "$U" app.timeflow.mobile
+xcrun simctl io "$U" screenshot /tmp/ios.png
+```
+
+## 自动化冒烟
+
+`scripts/smoke-ios.mjs` 会向调试版模拟器包注入 `src-tauri/ios-smoke.js`，分 `start`／`resume`／`verify` 三个阶段真实启动 App 并重启，覆盖 WKWebView 渲染、原生存储、Keychain 读写与清理、计时跨重启持久化、短计时补足、首页日期控件边界和原生同步锁。
+
+要求：包必须是 **debug 模拟器构建**（冒烟代码受 `#[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]` 控制），且必须使用**名称以 `LifeLog QA` 开头的专用模拟器**，避免污染日常数据：
+
+```bash
+U=$(xcrun simctl create "LifeLog QA iOS 27.3" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-3)
+xcrun simctl boot "$U" && xcrun simctl bootstatus "$U" -b
+node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app /tmp/ios-smoke-report
+```
+
+改动停止计时等交互流程后，记得同步更新 `src-tauri/ios-smoke.js` 与 `src-tauri/desktop-smoke.js`，否则冒烟会卡在旧交互上超时。
+
+## 验收记录（2026-12-26，iPhone 17 / iOS 27.3）
+
+| 检查项               | 结果 | 说明                                                                                                                           |
+| -------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 构建与安装           | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                              |
+| 启动与首页渲染       | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                         |
+| 原生存储初始化       | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                       |
+| 小组件扩展           | 部分 | `LifeLogWidgets.appex` 正确内嵌、`lifelog://` Scheme 已注册、主程序已发布 `lifelog-widget-snapshot.json`；添加到主屏与交互未测 |
+| 自动化冒烟           | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                     |
+| 真机、签名、通知权限 | 未测 | 需要付费开发者账号或真机，当前不在范围内                                                                                       |
+
+### 本次发现并修复的问题
+
+`src-tauri/ios-smoke.js` 在「不足 1 分钟弹窗」上线后漏改：脚本点击「结束计时」后直接等待记录保存，实际弹出的是「记录时间太短」对话框，导致 `resume` 阶段超时失败。已补上与 `desktop-smoke.js` 一致的「补足到 1 分钟」处理，并兼容已满 1 分钟直接结束的情况。
+
+### 已记录的界面问题
+
+iPhone 17 宽度下，首页计时卡片的分类下拉框把「未分类」截断成了「未…」，右侧「标签与关联」也贴近边缘（桌面端同位置显示完整）。待后续 UI 细节打磨时一并处理。
