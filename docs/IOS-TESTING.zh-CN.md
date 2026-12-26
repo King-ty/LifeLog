@@ -52,14 +52,20 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 
 ## 验收记录（2026-12-26，iPhone 17 / iOS 27.3）
 
-| 检查项               | 结果 | 说明                                                                                                                           |
-| -------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 构建与安装           | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                              |
-| 启动与首页渲染       | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                         |
-| 原生存储初始化       | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                       |
-| 小组件扩展           | 部分 | `LifeLogWidgets.appex` 正确内嵌、`lifelog://` Scheme 已注册、主程序已发布 `lifelog-widget-snapshot.json`；添加到主屏与交互未测 |
-| 自动化冒烟           | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                     |
-| 真机、签名、通知权限 | 未测 | 需要付费开发者账号或真机，当前不在范围内                                                                                       |
+| 检查项           | 结果 | 说明                                                                                                                           |
+| ---------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 构建与安装       | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                              |
+| 启动与首页渲染   | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                         |
+| 原生存储初始化   | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                       |
+| 小组件扩展       | 部分 | `LifeLogWidgets.appex` 正确内嵌、`lifelog://` Scheme 已注册、主程序已发布 `lifelog-widget-snapshot.json`；添加到主屏与交互未测 |
+| 自动化冒烟       | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                     |
+| 五标签页走查     | 通过 | 冒烟 `verify` 阶段依次切换计划／随记／统计／更多／记录，校验 `aria-current` 切换、主区域渲染与无横向溢出                       |
+| 本机备份闭环     | 通过 | 冒烟调用原生 `backups_create` → `backups_list` → `backups_read`，备份可解析且包含已保存记录                                    |
+| 分享到文件导出   | 未测 | iOS 导出走系统分享面板 `UIActivityViewController`，无界面接口无法自动点击                                                      |
+| 小组件上屏与点击 | 未测 | 模拟器没有无界面接口把卡片拖到主屏，需人工操作                                                                                 |
+| 通知权限弹窗     | 未测 | `simctl privacy` 不覆盖通知授权弹窗，需人工或 XCUITest                                                                         |
+| GitHub 同步      | 未测 | 模拟器未配置测试令牌                                                                                                           |
+| 真机与分发签名   | 未测 | 按当前策略不做真机验收，待用户反馈；免费 Apple ID 仅能自签 3 个 App 且 7 天过期，不能用于公开分发                              |
 
 ### 本次发现并修复的问题
 

@@ -17,13 +17,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-/// Mobile workspaces hold thousands of small files, so a background sync or
-/// backup can legitimately keep the write lock for several seconds.
-const WRITE_LOCK_TIMEOUT: Duration = if cfg!(mobile) {
-    Duration::from_secs(10)
-} else {
-    Duration::from_secs(2)
-};
+/// Workspaces hold thousands of small files, so a startup or background backup
+/// can legitimately keep the write lock for several seconds — on mobile and on
+/// desktop alike. Waiting is better than surfacing a false "workspace busy"
+/// error while a legitimate backup is still running.
+const WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -684,9 +682,11 @@ fn process_dead(pid: i32) -> bool {
     }
 }
 
+const ABANDONED_LOCK_GRACE: Duration = Duration::from_secs(30);
+
 fn reclaim_dead(path: &Path) -> Result<bool, String> {
     let Some(before) = lock_owner(path) else {
-        return Ok(false);
+        return reclaim_unowned(path, ABANDONED_LOCK_GRACE);
     };
     if !process_dead(before.pid) {
         return Ok(false);
@@ -711,6 +711,42 @@ fn reclaim_dead(path: &Path) -> Result<bool, String> {
         // A live owner will remove it when releasing the directory normally.
         Ok(false)
     }
+}
+
+/// A crash or power loss between `create_dir` and the `pid` write — or a
+/// zero-filled `pid` file after an unclean NTFS shutdown — leaves a lock that
+/// no live process owns and `lock_owner` cannot parse. Reclaim it once every
+/// timestamp in the lock is older than `grace`, so an acquisition that is still
+/// being initialized is never stolen.
+fn reclaim_unowned(path: &Path, grace: Duration) -> Result<bool, String> {
+    let fresh = [path.to_path_buf(), path.join("pid"), path.join("token")]
+        .into_iter()
+        .filter_map(|entry| {
+            fs::symlink_metadata(entry)
+                .ok()?
+                .modified()
+                .ok()?
+                .elapsed()
+                .ok()
+        })
+        .any(|age| age < grace);
+    if fresh {
+        return Ok(false);
+    }
+    let marker = path.join(".reclaim");
+    match fs::create_dir(&marker) {
+        Ok(()) => {}
+        Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::NotFound) => {
+            return Ok(false);
+        }
+        Err(e) => return Err(display(e)),
+    }
+    // Re-check under the marker: a live owner may have replaced the directory.
+    if lock_owner(path).is_none() {
+        fs::remove_dir_all(path).map_err(display)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 struct DirectoryLock {
@@ -1116,6 +1152,29 @@ mod tests {
         assert_eq!(lock_owner(&path).unwrap().token, Some(first.token.clone()));
         drop(first);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn abandoned_write_lock_without_valid_pid_is_reclaimed_after_grace() {
+        let root = TestRoot::new();
+        let store = root.store();
+        store.prepare().unwrap();
+        let path = store.local().join("write.lock");
+        // An unclean shutdown can leave a zero-filled pid file on NTFS, or none
+        // at all if power failed between create_dir and the pid write.
+        for corrupt in [Some([0u8; 4].as_slice()), None] {
+            fs::create_dir(&path).unwrap();
+            if let Some(bytes) = corrupt {
+                fs::write(path.join("pid"), bytes).unwrap();
+            }
+            assert!(lock_owner(&path).is_none());
+            // A freshly created lock is never stolen while an owner may still write.
+            assert!(!reclaim_unowned(&path, ABANDONED_LOCK_GRACE).unwrap());
+            assert!(path.exists());
+            // Once aged past the grace window it is reclaimed automatically.
+            assert!(reclaim_unowned(&path, Duration::ZERO).unwrap());
+            assert!(!path.exists());
+        }
     }
 
     #[test]
