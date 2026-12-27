@@ -1,0 +1,22 @@
+name: LifeLogUITests
+targets:
+  LifeLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '17.0'
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_NAME: LifeLogUITests
+        PRODUCT_BUNDLE_IDENTIFIER: app.timeflow.uitests
+        SWIFT_VERSION: '5.0'
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  LifeLogUITests:
+    build:
+      targets:
+        LifeLogUITests: [test]
+    test:
+      targets:
+        - LifeLogUITests
