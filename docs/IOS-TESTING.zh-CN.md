@@ -76,6 +76,9 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 | 1 万条数据加载与响应 | 通过 | 直接向 App Group 工作区写入 1 万条合成记录（跨 2026-06～2026-12，共 39 MB 目录）后冷启动：正常进入首页、无白屏无报错、无误报「工作区正在写入」。**debug 模拟器包冷启动约 29 秒**（22 条记录基线 6.7 秒，即 1 万条额外约 22.6 秒）；读取路径为 O(n) 全量扫描＋序列化＋SHA-256，无算法瓶颈，偏慢来自未优化 debug 构建与模拟器文件系统开销（对照：Windows release 构建同样 1 万条首屏约 1.9 秒）。测后已从备份还原工作区                       |
 | 真离线与自动补传     | 通过 | 短暂关闭宿主机 Wi-Fi 并用 `curl` 确认外网不可达 → 用 XCUITest 在界面内开始／结束计时并「补足到 1 分钟」生成记录 → 恢复联网后**立刻**查远端仍为 404 → **8 秒内自动补传成功**（未手动点同步），`conflicts: 0`、`baselineHead` 前进                                                                                                                                                                                                            |
 | 其余小组件上屏与交互 | 通过 | 用 XCUITest 走完主屏编辑模式 →「添加小组件」→ 搜索 `LifeLog`：图库 6 页（统计与记录／日程／随记／今日习惯小＋中／单个习惯）中文名称与描述全部正确且预览渲染真实同步数据；把日程、随记、今日习惯、单个习惯添加到主屏后均在屏正常渲染。交互验证：「今日习惯 → 打卡」真实写入 `habit-logs`（3→4 条）且卡片刷新为 `1/2`、按钮变「已打卡」并出现「撤销」；「随记 → 写一条」唤起快捷记录页并聚焦随手记输入框；「日程 → 新建待办」直达新建待办表单 |
+| 切后台挂起后计时     | 通过 | XCUITest 开始计时后按 Home 切后台 70 秒再 `activate()` 回前台：计时状态保留、未冻结，直接结束**不弹**「记录时间太短」，落盘为 2 分钟记录。iOS 锁屏与切后台走同一套应用挂起生命周期；实体锁屏按键仍待真机确认（`XCUIDevice.Button` 无 `.lock`，`simctl` 也无锁屏命令）                                                                                                                                                                       |
+| 从备份文件导入恢复   | 通过 | 更多 →「同步与数据」→「导入备份」拉起系统文档选择器，从「我的 iPhone」选中此前导出的 1 条记录备份 →「备份并继续」→ 系统保存面板存出安全备份 `lifelog-real-before-import.json` → 工作区由 25 条精确还原为备份中的 1 条，且导入后自动断开同步（`linkedRemote: null`），不会误推远端。测后已从备份还原工作区                                                                                                                                   |
+| 点击通知唤起提醒中心 | 受限 | 定时通知本身多次准时投递；代码链路完整（`TimeFlowPlugin.didReceive` 置 `openRequested` 并发 `timeflow-open-reminders`，前端在挂载／`pageshow`／事件三处调用 `takeOpen` 打开提醒中心）。但 iOS 27 模拟器的通知中心由独立远程进程渲染（辅助功能日志持续报 `kAXErrorServerNotFound`），XCUITest 合成的点击落在正确坐标上也不触发系统默认打开动作，故**点击唤起需真机确认**                                                                     |
 
 ### 无鼠标驱动：独立 XCUITest 工程
 
@@ -86,7 +89,10 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 ```bash
 node scripts/ios-uitest.mjs <模拟器 UDID>                    # 构建并运行
 node scripts/ios-uitest.mjs <模拟器 UDID> --without-building # 复用上次构建，断网时也能跑
+node scripts/ios-uitest.mjs <模拟器 UDID> --only testFiveTabsRender
 ```
+
+现有用例：`testFiveTabsRender`（五标签页渲染）、`testCreateTimerRecord`（真实 UI 创建计时记录，可配合断网测离线补传，备注文案由 `LIFELOG_UITEST_NOTE` 覆盖）、`testTimerSurvivesBackgroundSuspension`（切后台 70 秒后计时不冻结）、`testImportBackupFromFiles`（从「文件」导入备份，**会覆盖工作区**，只在一次性 QA 模拟器上用 `--only` 单独跑）。
 
 SpringBoard 交互要点：用 `XCUIApplication(bundleIdentifier: "com.apple.springboard")` 操作主屏；长按空白处进入编辑模式后点「编辑 → 添加小组件」；小组件内容运行在扩展进程中，按 Home 返回后需等页面稳定再查找按钮（必要时跨页滑动查找）。
 
