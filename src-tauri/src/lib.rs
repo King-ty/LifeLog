@@ -114,7 +114,7 @@ async fn credential_write(vault: tauri::State<'_, Vault>, value: Credential) -> 
         let raw = serde_json::to_string(&value).map_err(|_| "无法保存令牌")?;
         entry
             .set_password(&raw)
-            .map_err(|_| "无法写入系统钥匙串，令牌未保存".into())
+            .map_err(|error| format!("无法写入系统钥匙串，令牌未保存（{error}）"))
     }
 }
 

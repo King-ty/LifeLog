@@ -2,15 +2,26 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use windows::{
-    core::HSTRING,
+    core::{w, HSTRING},
     Data::Xml::Dom::XmlDocument,
     Foundation::DateTime,
-    Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
+    Win32::{
+        System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
+        UI::Shell::SetCurrentProcessExplicitAppUserModelID,
+    },
     UI::Notifications::{
         NotificationSetting, ScheduledToastNotification, ToastNotification,
         ToastNotificationManager,
     },
 };
+
+const APP_USER_MODEL_ID: &str = "app.timeflow.desktop";
+
+/// Unpackaged Win32 processes only get toast notifications for the shortcut's
+/// AppUserModelID once the process claims the same ID.
+pub fn register_app_identity() {
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("app.timeflow.desktop")) };
+}
 
 fn escape(text: &str) -> String {
     text.chars()
@@ -46,9 +57,16 @@ pub fn perform(input: Value) -> Result<Value, String> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| "系统提醒初始化失败")?;
     let _apartment = Apartment;
     let result = (|| -> windows::core::Result<Value> {
-        let application_id = HSTRING::from("app.timeflow.desktop");
+        let application_id = HSTRING::from(APP_USER_MODEL_ID);
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&application_id)?;
-        let authorized = notifier.Setting()? == NotificationSetting::Enabled;
+        // Unpackaged apps have no notification-settings entry until Windows sees
+        // their first toast, and Setting() reports ELEMENT_NOT_FOUND instead of a
+        // default. Treat a missing entry as allowed and let Show/AddToSchedule be
+        // the real gate, matching notify-rust and tauri-plugin-notification.
+        let authorized = match notifier.Setting() {
+            Ok(setting) => setting == NotificationSetting::Enabled,
+            Err(_) => true,
+        };
         match input["operation"].as_str().unwrap_or("") {
             "status" | "authorize" => return Ok(json!({"supported":true,"authorized":authorized})),
             "send" => {
@@ -149,5 +167,10 @@ pub fn perform(input: Value) -> Result<Value, String> {
         }
         Ok(out)
     })();
-    result.map_err(|_| "系统提醒操作失败，请检查 Windows 通知设置".into())
+    result.map_err(|error| {
+        format!(
+            "系统提醒操作失败（0x{:08X}），请检查 Windows 通知设置",
+            error.code().0
+        )
+    })
 }

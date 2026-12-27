@@ -22,7 +22,7 @@
 
 - **macOS**：当前没有付费 Apple 开发者账号，因此 DMG **未经 Apple 公证**，首次打开需按 [安装指南](INSTALL.zh-CN.md#macos) 放行；系统小组件依赖付费账号的 App Group，未公证包不包含它，可改用应用内快捷小窗。后续若开通 Developer ID，再补公证包与系统小组件。
 - **Android**：使用项目自维护的发布密钥，同一密钥的后续版本可直接覆盖升级；早期自己编译的调试包签名不同，需先导出备份再迁移（见 [安装指南](INSTALL.zh-CN.md#android)）。
-- **Windows**：说明 x64 与 WebView2 要求，未签名可能触发 SmartScreen；Windows 11 真机的通知／睡眠场景仍待反馈。
+- **Windows**：说明 x64 与 WebView2 要求，未签名可能触发 SmartScreen。已在 Windows 11 虚拟机（ARM64 转译 x64）验收核心流程、通知、托盘与睡眠后计时，详见 [Windows 测试手册](WINDOWS-TESTING.zh-CN.md)；实体 x64 机器的表现仍待用户反馈。注意 `v0.3.1` 的 Windows 系统通知与 `timeflow://` 协议存在已知缺陷，已在后续版本修复。
 - **iOS**：需要 Apple Developer Program 与分发签名，且尚未完成 iPhone 真机验收，暂不提供；模拟器 `.app` 不可供手机安装。
 - **HarmonyOS NEXT**：需要华为发布签名与含代理提醒能力的发布 Profile；绑定开发设备的调试 HAP 不公开。
 

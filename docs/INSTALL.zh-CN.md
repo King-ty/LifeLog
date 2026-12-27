@@ -19,7 +19,7 @@
 
 请先核对下载文件的 SHA-256 与仓库来源，不要对来路不明的包执行上述操作。
 
-该版本**不包含系统小组件**（WidgetKit 扩展与 App Group 需要付费账号的签名），请改用应用内的「快捷小窗」。后续若提供经 Developer ID 签名并公证的版本，会在 Release 中单独标注。
+该版本**不包含系统小组件**（WidgetKit 扩展与 App Group 需要付费账号的签名），请改用应用内的「快捷小窗」。有 Xcode 的开发者可用自己的免费 Apple ID 在本机签名一份带小组件的版本自用，步骤见 [`native/macos-widgets/README.md`](../native/macos-widgets/README.md#sign-an-explicit-staging-app)。后续若提供经 Developer ID 签名并公证的版本，会在 Release 中单独标注。
 
 原 TimeFlow 改名后仍保留原应用身份和数据路径，不需要手动移动记录文件。
 
@@ -46,7 +46,14 @@
 
 提供 Intel／AMD x64 安装器，Windows 11 为主要目标。运行 `LifeLog_…_x64-setup.exe`，按安装向导操作。运行需要 WebView2；其安装结果及网络要求以安装器提示为准。
 
-当前没有商业 Authenticode 证书，系统可能显示未知发布者或 SmartScreen 提示。请先核对仓库、版本与校验值；不要关闭系统安全功能。Windows 云端已验证全新安装、WebView2、系统凭据和保存；Windows 11 真机通知、睡眠与旧版升级仍需反馈。
+当前没有商业 Authenticode 证书，下载和运行时会出现两轮系统提示（Windows 11 + Edge 实测）：
+
+1. **下载时**：Edge 会先把安装包扣住（下载目录里显示为 `未确认 ….crdownload`），提示「通常不会下载 LifeLog_…_x64-setup.exe。请在打开前确保信任…」。点 **查看更多 → 保留 → 仍然保留** 即可保存。
+2. **运行时**：可能出现蓝色的「Windows 已保护你的电脑」，点 **更多信息 → 仍要运行**。
+
+放行前请先核对仓库、版本与 `SHA256SUMS.txt` 校验值；不要为此关闭系统安全功能。若设备由单位或学校管理并开启了 Smart App Control 等策略，未签名程序可能被直接禁止运行且无放行选项。
+
+Windows 云端已验证全新安装、WebView2、系统凭据、保存与旧版覆盖升级；Windows 11 虚拟机已验收核心流程、备份恢复、1 万条数据、通知与点击唤起、托盘、中文输入法、睡眠后计时与高缩放布局（见 [Windows 测试手册](WINDOWS-TESTING.zh-CN.md)），实体 x64 机器的表现仍欢迎反馈。
 
 ## iOS
 

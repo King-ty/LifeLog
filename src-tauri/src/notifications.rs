@@ -79,7 +79,10 @@ extern "C" fn notification_event(event: i32) {
 
 pub fn setup(app: &tauri::AppHandle) {
     #[cfg(windows)]
-    opened_from_arguments(app, &std::env::args().collect::<Vec<_>>());
+    {
+        windows_backend::register_app_identity();
+        opened_from_arguments(app, &std::env::args().collect::<Vec<_>>());
+    }
     #[cfg(target_os = "macos")]
     {
         let _ = APP.set(app.clone());

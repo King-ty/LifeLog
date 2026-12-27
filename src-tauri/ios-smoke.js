@@ -96,6 +96,21 @@ void (async () => {
           throw new Error('Keychain did not survive relaunch');
         checks.push('running-timer-and-keychain-survive-relaunch');
         await click(['结束计时', 'Stop timer']);
+        const roundUp = await wait(
+          async () =>
+            entries(await snapshot()).some(
+              (item) => item.id === id && item.endedAt,
+            ) ||
+            [...document.querySelectorAll('button')].find(
+              (button) =>
+                !button.disabled &&
+                ['补足到 1 分钟', 'Round up to 1 min'].includes(
+                  button.textContent?.trim() ?? '',
+                ),
+            ),
+          'short timer prompt or saved stop',
+        );
+        if (typeof roundUp !== 'boolean') roundUp.click();
         await wait(
           async () =>
             entries(await snapshot()).find(
@@ -125,6 +140,45 @@ void (async () => {
         if (document.documentElement.scrollWidth > window.innerWidth + 1)
           throw new Error('iOS homepage overflows the viewport');
         checks.push('homepage-date-controls-and-horizontal-bounds');
+        const tabs = [
+          ['计划', 'Planned'],
+          ['随记', 'Notes'],
+          ['统计', 'Insights'],
+          ['更多', 'More'],
+          ['记录', 'Record'],
+        ];
+        for (const labels of tabs) {
+          const button = await wait(
+            () =>
+              [...document.querySelectorAll('nav.mobile-nav button')].find(
+                (item) => labels.includes(item.innerText.trim()),
+              ),
+            `mobile tab ${labels[0]}`,
+          );
+          button.click();
+          await wait(
+            () => button.getAttribute('aria-current') === 'page',
+            `mobile tab ${labels[0]} active`,
+          );
+          await wait(
+            () =>
+              (document.querySelector('main')?.innerText || '').trim().length >
+              8,
+            `mobile tab ${labels[0]} content`,
+          );
+          if (document.documentElement.scrollWidth > window.innerWidth + 1)
+            throw new Error(`iOS tab overflows the viewport: ${labels[0]}`);
+        }
+        checks.push('mobile-five-tabs-render-without-overflow');
+        const created = await invoke('backups_create');
+        const listed = await invoke('backups_list');
+        if (!created?.id || !listed.some((item) => item.id === created.id))
+          throw new Error('iOS local backup was not listed after creation');
+        const raw = await invoke('backups_read', { id: created.id });
+        JSON.parse(raw);
+        if (!raw.includes(id))
+          throw new Error('iOS local backup does not contain the saved record');
+        checks.push('native-backup-create-list-read');
       }
     }
     const lock = await invoke('sync_acquire');

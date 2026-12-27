@@ -44,8 +44,8 @@ export function updateIosWidgetsProject(source, config) {
       - path: ../../../native/ios-widgets/WidgetRuntime.swift
       - path: ../../../native/ios-widgets/TimerActionIntent.swift
       - path: ../../../native/ios/Sources/WidgetHost.swift
-      - path: ../../../native/macos-widgets/en.lproj
-      - path: ../../../native/macos-widgets/zh-Hans.lproj
+      - path: ../../../native/macos-widgets/en.lproj/Localizable.strings
+      - path: ../../../native/macos-widgets/zh-Hans.lproj/Localizable.strings
       - path: WidgetSupport/widget-runtime.js
         buildPhase: resources
     settings:

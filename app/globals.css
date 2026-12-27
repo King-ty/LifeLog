@@ -1143,6 +1143,9 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 9px;
+  /* WebKit shrinks this flex item below its content width inside a
+     line-clamped select value, truncating even short labels like 未分类. */
+  flex: 1;
   min-width: 0;
 }
 .picker-option-icon {

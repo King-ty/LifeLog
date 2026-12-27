@@ -12,7 +12,9 @@ export function updateIosProject(source, config) {
     CFBundleVersion: ios?.bundleVersion,
   };
   const marker = '# LifeLog iOS widgets (generated)';
-  const suffix = source.includes(marker) ? marker + source.split(marker)[1] : '';
+  const suffix = source.includes(marker)
+    ? marker + source.split(marker)[1]
+    : '';
   let project = source.split(marker)[0];
   for (const [key, value] of Object.entries(values)) {
     if (typeof value !== 'string' || !/^\d+(?:\.\d+){0,2}$/.test(value))
@@ -48,6 +50,18 @@ export function updateIosProject(source, config) {
   project = project.replace('npm run -- tauri ios xcode-script', script);
   if (!project.includes(script))
     throw new Error('Unrecognized iOS build script');
+  // Without this setting actool compiles Assets.xcassets without emitting
+  // CFBundleIcons, leaving the Home Screen and notifications with a blank grid.
+  if (!project.includes('ASSETCATALOG_COMPILER_APPICON_NAME:')) {
+    const anchor = /^( {4}settings:\n {6}base:\n)/gm;
+    if ([...project.matchAll(anchor)].length !== 1)
+      throw new Error('Unrecognized iOS app target settings');
+    project = project.replace(
+      anchor,
+      (match) =>
+        `${match}        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n`,
+    );
+  }
   // Xcode 27 requires a concrete scene configuration at launch. Single-scene
   // mode preserves LifeLog's one-workspace/one-WebView lifecycle. Tao >= 0.37
   // supports this without advertising extra iPad windows.
