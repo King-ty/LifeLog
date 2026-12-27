@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LifeLog 隐私政策</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fg: #1f2328;
+        --muted: #59636e;
+        --bg: #ffffff;
+        --accent: #504bd6;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fg: #e6edf3;
+          --muted: #9198a1;
+          --bg: #0d1117;
+          --accent: #9b93f5;
+        }
+      }
+      body {
+        margin: 0 auto;
+        max-width: 46rem;
+        padding: 2.5rem 1.25rem 4rem;
+        font:
+          16px/1.75 -apple-system, BlinkMacSystemFont, 'PingFang SC',
+          'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      h1 {
+        font-size: 1.75rem;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 2rem 0 0.5rem;
+      }
+      p,
+      li {
+        margin: 0.5rem 0;
+      }
+      ul {
+        padding-left: 1.25rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin-bottom: 1.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>LifeLog 隐私政策</h1>
+    <p class="meta">生效日期：2026 年 12 月 27 日 · 适用版本：LifeLog 0.3.3 及后续版本</p>
+
+    <p>
+      LifeLog 是一款本地优先的时间记录与生活日志应用。本政策说明 LifeLog
+      如何处理你的数据。第三方自行修改或重新打包的版本可能有所不同，请确认安装来源。
+    </p>
+
+    <h2>一、我们收集哪些信息</h2>
+    <p>
+      <strong>LifeLog 不运营云端账号系统，也不收集你的个人信息。</strong>
+      应用未接入广告、行为统计、崩溃上报或任何由开发者运营的数据收集服务；无需注册账号即可使用全部核心功能。
+    </p>
+
+    <h2>二、你的记录保存在哪里</h2>
+    <ul>
+      <li>
+        时间记录、计划、待办、随手记、习惯打卡以及本机历史备份，<strong>默认仅保存在你的设备上</strong>。网页版使用浏览器站点存储，原生应用使用系统提供的应用私有存储。
+      </li>
+      <li>
+        只有当你主动在设置中配置 GitHub 或 Gitee 同步时，应用才会把工作区内容发送到<strong>你自己指定的数据仓库</strong>；命令行工具按你配置的
+        Git 远端同步。上述服务商按其各自的隐私政策处理这些请求和内容。
+      </li>
+      <li>
+        应用内打开帮助、同步配置或其他外部链接时，系统浏览器会访问对应站点。网页版的托管方（如
+        GitHub Pages）可能按其政策记录常规访问日志。
+      </li>
+    </ul>
+
+    <h2>三、凭据与加密边界</h2>
+    <ul>
+      <li>
+        原生应用通过系统安全存储（如 HarmonyOS Asset Store、iOS Keychain、Android
+        Keystore、系统钥匙串）保存你选择记住的 GitHub／Gitee 访问令牌；网页版在你勾选「记住令牌」时存入浏览器站点存储。
+      </li>
+      <li>
+        访问令牌<strong>不会</strong>写入工作区 JSON、完整备份或 Git 数据文件。
+      </li>
+      <li>
+        可选的「设备名称」仅保存在当前设备；填写后会写入新开始的计时记录扩展字段，随工作区同步到你的数据仓库，用于在其他设备上识别计时来源；留空则不写入。
+      </li>
+      <li>
+        工作区与 Git 内容目前<strong>未做端到端加密</strong>。请使用私有数据仓库，并开启设备锁屏与磁盘保护。
+      </li>
+    </ul>
+
+    <h2>四、系统权限用途</h2>
+    <ul>
+      <li><strong>网络</strong>：仅用于连接你自己配置的同步仓库。断网时全部记录功能正常可用。</li>
+      <li>
+        <strong>通知与代理提醒</strong>：在你为日程或待办开启提醒后，由系统在指定时间弹出通知。拒绝授权不影响计时与记录。
+      </li>
+      <li>
+        <strong>文件选择器</strong>：仅在你主动导入备份或导出文件时访问你所选择的文件，不会扫描相册、联系人或其他文件。
+      </li>
+      <li>
+        <strong>桌面服务卡片</strong>：在本机主应用与卡片之间传递展示快照与操作请求。卡片与通知内容可能在桌面或锁屏被旁人看到，可按系统设置隐藏。
+      </li>
+    </ul>
+    <p>
+      计时功能仅保存开始与结束的时间点，退出应用后重新打开仍可计算时长，不需要持续录音、定位或常驻后台进程。
+    </p>
+
+    <h2>五、导出、删除与你的权利</h2>
+    <ul>
+      <li>你可以随时导出完整的 JSON 备份或 CSV 文件，并在回收站中恢复已删除的记录。</li>
+      <li>你可以在设置中断开同步并清除本机保存的访问令牌；吊销令牌请在对应的 GitHub／Gitee 账号设置中操作。</li>
+      <li>
+        由于数据保存在你的设备和你自己的仓库中，卸载应用、清除应用数据或删除对应仓库即可彻底移除数据。请注意：Git
+        提交历史、其他设备副本和已导出的备份文件可能仍保留此前内容。
+      </li>
+    </ul>
+
+    <h2>六、未成年人</h2>
+    <p>LifeLog 不面向未成年人收集任何个人信息，也不包含社交、付费或用户生成内容分发功能。</p>
+
+    <h2>七、政策更新与联系方式</h2>
+    <p>
+      本政策如有更新，会在本页面公布并更新生效日期。如对本政策或应用的数据处理有任何疑问，欢迎通过开源仓库
+      <a href="https://github.com/King-ty/LifeLog/issues">GitHub Issues</a>
+      联系我们。提交问题时请不要附上个人真实记录、访问令牌或完整备份文件。
+    </p>
+    <p>
+      项目主页：<a href="https://github.com/King-ty/LifeLog">https://github.com/King-ty/LifeLog</a>
+    </p>
+  </body>
+</html>
