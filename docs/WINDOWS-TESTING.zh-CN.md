@@ -150,6 +150,33 @@ cargo xwin build --release --target x86_64-pc-windows-msvc \
 
 修复：桌面端与移动端统一为 10 秒。修复后 1 万条数据冷启动不再出现误报。
 
+## 补充验收（2026-12-27，v0.3.2 ＋ 定时通知修复）
+
+| 检查项                 | 结果 | 说明                                                                                                                                                                                                                                                     |
+| ---------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 真离线记录与自动补传   | 通过 | 用防火墙规则拦截出站 443（客户机内 `curl` 返回失败）→ 离线新建并保存记录（远端确认 404）→ 删除规则后 **20 秒内自动补传**成功，全程未手动点同步                                                                                                           |
+| 双端真实冲突与解决     | 通过 | Windows 离线改记录为 `Conflict from Windows`，iOS 模拟器在线改为 `Conflict from iOS` 并推送 → Windows 恢复联网后约 60 秒出现冲突（侧栏红标 `1`，对比页并排展示两版）→ 选「保留本机版本」并确认 → 远端更新为本机版本，iOS 重启后收敛，两端 `conflicts: 0` |
+| 定时提醒到点触发与唤起 | 通过 | 用 CLI 排定 2 分钟后的日程 → 提醒中心显示「已交给系统 1 条提醒」→ `taskkill /f` 结束全部进程 → 到点通知中心准时出现 → 点击通知冷启动应用并直达「提醒中心」                                                                                               |
+
+### 本轮发现并修复的问题
+
+**5. 定时提醒全部排队失败（`0x803E0120`）**
+
+现象：提醒中心显示「系统提醒排队失败」「已交给系统 0 条提醒」，即时测试通知正常，但到点不会弹出任何系统通知。
+
+根因：Windows 要求 `ScheduledToastNotification.Id` **不超过 15 个字符**（与 `ToastNotification` 的 16 字符上限不同），原代码统一截断到 16 位，导致 `AddToSchedule()` 抛出 `0x803E0120`（"用于计划通知的开发人员 ID 的大小过大"）。用 PowerShell 对照实验确认：16 位必失败、15 位成功。
+
+修复（`src-tauri/src/notifications_windows.rs`）：`short_id()` 截断改为 15 位，排队失败文案附带 `0x{:08X}` 错误码，并补单元测试 `scheduled_toast_ids_fit_the_windows_limit`。修复后按上表实测到点弹出并点击唤起通过。
+
+### 本轮补充的环境坑
+
+13. **不要用禁用网卡的方式模拟离线**：在客户机里禁用 NetKVM 网卡会让虚拟机直接崩溃重启。改用防火墙拦截出站 HTTPS，随时可撤销且只影响网络：
+    ```powershell
+    New-NetFirewallRule -DisplayName 'LifeLog QA Offline' -Direction Outbound -Protocol TCP -RemotePort 443 -Action Block
+    Remove-NetFirewallRule -DisplayName 'LifeLog QA Offline'
+    ```
+14. **guest agent 执行 CLI 时要显式指定工作区**：`execute` 以 SYSTEM 身份运行，默认工作区路径与桌面用户不同，需加 `set TIMEFLOW_DIR=C:\Users\<用户名>\.local\share\timeflow&&`；CLI 的时间参数要写完整的 `YYYY-MM-DDTHH:mm`，与已有记录重叠时加 `--allow-overlap`。
+
 ### 测试环境另外三条坑（影响凭据与同步）
 
 10. **计划任务启动会导致钥匙串写入失败**：用 `Register-ScheduledTask -LogonType Interactive` 拉起的进程没有完整登录会话，`credential_write` 会报 `Windows ERROR_NO_SUCH_LOGON_SESSION`。**测凭据和同步必须从桌面图标／开始菜单（Explorer）启动**。现已把底层系统错误附在提示里，便于一眼区分。
