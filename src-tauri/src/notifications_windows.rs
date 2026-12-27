@@ -42,7 +42,10 @@ fn content(item: &Value) -> windows::core::Result<XmlDocument> {
     Ok(xml)
 }
 fn short_id(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value))[..16].into()
+    // Windows rejects a 16-character ScheduledToastNotification.Id with
+    // 0x803E0120 ("developer ID size is too large"); 15 hex chars still give
+    // 60 bits of SHA-256, far beyond the 60-reminder queue.
+    format!("{:x}", Sha256::digest(value))[..15].into()
 }
 
 pub fn perform(input: Value) -> Result<Value, String> {
@@ -154,10 +157,14 @@ pub fn perform(input: Value) -> Result<Value, String> {
                     scheduled.SetGroup(&HSTRING::from(&group))?;
                     notifier.AddToSchedule(&scheduled)
                 })();
-                if queued.is_ok() {
-                    accepted.push(item["key"].clone());
-                } else {
-                    failure = Some("系统提醒排队失败，请重开 App 后重试；应用内提醒仍保留");
+                match queued {
+                    Ok(()) => accepted.push(item["key"].clone()),
+                    Err(error) => {
+                        failure = Some(format!(
+                            "系统提醒排队失败（0x{:08X}），请重开 App 后重试；应用内提醒仍保留",
+                            error.code().0
+                        ));
+                    }
                 }
             }
         }
@@ -173,4 +180,16 @@ pub fn perform(input: Value) -> Result<Value, String> {
             error.code().0
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_id;
+
+    #[test]
+    fn scheduled_toast_ids_fit_the_windows_limit() {
+        let id = short_id("timeflow.default.plan:123");
+        assert_eq!(id.len(), 15);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
 }
