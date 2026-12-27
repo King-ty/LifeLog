@@ -52,20 +52,20 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 
 ## 验收记录（2026-12-26，iPhone 17 / iOS 27.3）
 
-| 检查项           | 结果 | 说明                                                                                                                           |
-| ---------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 构建与安装       | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                              |
-| 启动与首页渲染   | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                         |
-| 原生存储初始化   | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                       |
-| 小组件扩展       | 通过 | `LifeLogWidgets.appex` 内嵌、`lifelog://` Scheme 注册、主程序发布快照；系统图库可见 6 张卡片，已添加到主屏并验证开始／结束计时 |
-| 自动化冒烟       | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                     |
-| 五标签页走查     | 通过 | 冒烟 `verify` 阶段依次切换计划／随记／统计／更多／记录，校验 `aria-current` 切换、主区域渲染与无横向溢出                       |
-| 本机备份闭环     | 通过 | 冒烟调用原生 `backups_create` → `backups_list` → `backups_read`，备份可解析且包含已保存记录                                    |
-| 分享到文件导出   | 通过 | 本机历史备份点「导出」直接拉起「存储到文件」，保存后文件真实落在「我的 iPhone」（2,895 字节合法 `timeflow-backup` v1）         |
-| 小组件上屏与交互 | 通过 | 主屏卡片点「开始计时」→ 按钮变为「结束计时」（不打开 App）；再点结束 → 自动补足到 1 分钟，卡片刷新为 `0:01 投入 · 未分类`      |
-| 通知权限与投递   | 通过 | 系统弹窗「"LifeLog" 想给你发送通知」授权后显示「已开启」，测试通知真实进入通知中心                                             |
-| GitHub 同步      | 未测 | 模拟器未配置测试令牌                                                                                                           |
-| 真机与分发签名   | 未测 | 按当前策略不做真机验收，待用户反馈；免费 Apple ID 仅能自签 3 个 App 且 7 天过期，不能用于公开分发                              |
+| 检查项           | 结果 | 说明                                                                                                                                                                                          |
+| ---------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 构建与安装       | 通过 | `arm64-sim` 包一次构建成功，`simctl install` 正常                                                                                                                                             |
+| 启动与首页渲染   | 通过 | 记录／计划／随记／统计／更多五个标签、计时卡片、时间轴、未记录时段正常                                                                                                                        |
+| 原生存储初始化   | 通过 | App Group `group.app.timeflow.mobile` 内生成 `workspace/`（4 个默认分类、`manifest.json`、`state.json`）                                                                                      |
+| 小组件扩展       | 通过 | `LifeLogWidgets.appex` 内嵌、`lifelog://` Scheme 注册、主程序发布快照；系统图库可见 6 张卡片，已添加到主屏并验证开始／结束计时                                                                |
+| 自动化冒烟       | 通过 | `start`／`resume`／`verify` 三阶段全部通过                                                                                                                                                    |
+| 五标签页走查     | 通过 | 冒烟 `verify` 阶段依次切换计划／随记／统计／更多／记录，校验 `aria-current` 切换、主区域渲染与无横向溢出                                                                                      |
+| 本机备份闭环     | 通过 | 冒烟调用原生 `backups_create` → `backups_list` → `backups_read`，备份可解析且包含已保存记录                                                                                                   |
+| 分享到文件导出   | 通过 | 本机历史备份点「导出」直接拉起「存储到文件」，保存后文件真实落在「我的 iPhone」（2,895 字节合法 `timeflow-backup` v1）                                                                        |
+| 小组件上屏与交互 | 通过 | 主屏卡片点「开始计时」→ 按钮变为「结束计时」（不打开 App）；再点结束 → 自动补足到 1 分钟，卡片刷新为 `0:01 投入 · 未分类`                                                                     |
+| 通知权限与投递   | 通过 | 系统弹窗「"LifeLog" 想给你发送通知」授权后显示「已开启」，测试通知真实进入通知中心                                                                                                            |
+| GitHub 同步      | 通过 | 与测试仓库完成真实双向同步：下行拉到 Android／鸿蒙／Windows 的记录与习惯（`baselineHead` 与远端一致），上行推送本机补记并在远端核对 `createdOnDeviceId`；杀进程重启后凭据与「已同步」状态保持 |
+| 真机与分发签名   | 未测 | 按当前策略不做真机验收，待用户反馈；免费 Apple ID 仅能自签 3 个 App 且 7 天过期，不能用于公开分发                                                                                             |
 
 ### 本次发现并修复的问题
 
@@ -85,3 +85,9 @@ Xcode 27 起原来的 `Simulator.app` 已由 `/Applications/Xcode.app/Contents/A
 
 3. **iOS 应用图标未生效**：主屏、通知中心与小组件图库中均显示白色网格占位图。根因是生成的 Xcode 工程缺少 `ASSETCATALOG_COMPILER_APPICON_NAME`，`actool` 只编译资产目录却不生成 `CFBundleIcons`。已在 `scripts/ios-project.mjs` 中补上该设置，产物现包含 `Assets.car`、`AppIcon60x60@2x.png` 与 `CFBundleIcons`。
 4. **小组件图库名称与描述未本地化**：中文系统下选择页显示英文 `Statistics & record`。有两个叠加原因：一是 `scripts/ios-widgets-project.mjs` 把 `.lproj` 目录当普通源文件引用，XcodeGen 未生成变体组，导致 iOS 扩展包里根本没有 `Localizable.strings`；二是 Swift 侧用运行时 `Locale.current` 拼普通 `String`，系统图库解析不到。已改为直接引用 `Localizable.strings` 文件，并把 5 张卡片的名称与描述改为 `LocalizedStringResource`（带 `defaultValue` 兜底），中英文词条写入共用的 `native/macos-widgets/*.lproj/Localizable.strings`。iOS 扩展包已确认含中英文 `.lproj`，共用源码的 macOS 小组件同步重新编译通过。
+
+### 在模拟器里填写表单的可靠做法
+
+- **用共享剪贴板粘贴，不要逐字键入**：DeviceHub 菜单 `Edit → Use Shared Clipboard` 开启后，Mac 上 `pbcopy` 再点 `Edit → Send Clipboard`，随后在输入框按 `Cmd+V`。逐字 `keystroke` 会被模拟器里的中文输入法候选栏吞键或打乱焦点。
+- **点击坐标按 DeviceHub 窗口截图量，不要按 `simctl` 截图换算**：两者在窗口缩放后容易偏差；点击前先截一次窗口确认目标像素，再除以 2 加上窗口 `position`。
+- **每次点击输入框后页面会因键盘弹出而上滚**，不要连续盲点两次。
