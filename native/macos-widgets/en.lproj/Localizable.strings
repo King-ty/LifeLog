@@ -13,3 +13,13 @@
 "Authorization" = "Authorization";
 "Time zone" = "Time zone";
 "Day" = "Day";
+"widget.stats.name" = "Statistics & record";
+"widget.stats.description" = "Time distribution, timer and manual entry";
+"widget.agenda.name" = "Agenda";
+"widget.agenda.description" = "View plans, add an event or a to-do";
+"widget.notes.name" = "Notes";
+"widget.notes.description" = "Your latest note and a quick way to write";
+"widget.habits.name" = "Today's habits";
+"widget.habits.description" = "Three habits with check-in, quick add and timers";
+"widget.habit.name" = "One habit";
+"widget.habit.description" = "Track one habit and record progress";

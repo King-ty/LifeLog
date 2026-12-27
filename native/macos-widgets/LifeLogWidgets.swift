@@ -284,8 +284,11 @@ struct StatisticsWidget: Widget {
   let kind = "LifeLogStatisticsRecord"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CardsProvider()) { CombinedCard(entry: $0) }
-      .configurationDisplayName(copy("统计与记录", "Statistics & record")).description(
-        copy("圆环与分类、计时和补记", "Time distribution, timer and manual entry")
+      .configurationDisplayName(
+        LocalizedStringResource("widget.stats.name", defaultValue: "Statistics & record")
+      ).description(
+        LocalizedStringResource(
+          "widget.stats.description", defaultValue: "Time distribution, timer and manual entry")
       ).supportedFamilies([.systemMedium]).contentMarginsDisabled()
   }
 }
@@ -293,8 +296,11 @@ struct AgendaWidget: Widget {
   let kind = "LifeLogAgenda"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CardsProvider()) { AgendaCard(entry: $0) }
-      .configurationDisplayName(copy("日程", "Agenda")).description(
-        copy("查看安排，新建日程或待办", "View plans, add an event or a to-do")
+      .configurationDisplayName(
+        LocalizedStringResource("widget.agenda.name", defaultValue: "Agenda")
+      ).description(
+        LocalizedStringResource(
+          "widget.agenda.description", defaultValue: "View plans, add an event or a to-do")
       ).supportedFamilies([.systemMedium]).contentMarginsDisabled()
   }
 }
@@ -302,8 +308,11 @@ struct NoteWidget: Widget {
   let kind = "LifeLogNotes"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CardsProvider()) { NoteCard(entry: $0) }
-      .configurationDisplayName(copy("随记", "Notes")).description(
-        copy("查看最近的随记，写下一句话", "Your latest note and a quick way to write")
+      .configurationDisplayName(
+        LocalizedStringResource("widget.notes.name", defaultValue: "Notes")
+      ).description(
+        LocalizedStringResource(
+          "widget.notes.description", defaultValue: "Your latest note and a quick way to write")
       ).supportedFamilies([.systemSmall]).contentMarginsDisabled()
   }
 }

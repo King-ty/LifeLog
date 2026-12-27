@@ -453,8 +453,11 @@ struct HabitsWidget: Widget {
     AppIntentConfiguration(
       kind: "LifeLogHabits", intent: HabitsConfiguration.self, provider: HabitsProvider()
     ) { HabitListWidgetView(entry: $0) }
-    .configurationDisplayName(copy("今日习惯", "Today's habits")).description(
-      copy("三个常用习惯，直接打卡、增加数量或计时", "Three habits with check-in, quick add and timers")
+    .configurationDisplayName(
+      LocalizedStringResource("widget.habits.name", defaultValue: "Today's habits")
+    ).description(
+      LocalizedStringResource(
+        "widget.habits.description", defaultValue: "Three habits with check-in, quick add and timers")
     )
     .supportedFamilies([.systemSmall, .systemMedium]).contentMarginsDisabled()
   }
@@ -465,8 +468,11 @@ struct SingleHabitWidget: Widget {
       kind: "LifeLogSingleHabit", intent: SingleHabitConfiguration.self,
       provider: SingleHabitProvider()
     ) { SingleHabitCard(entry: $0) }
-    .configurationDisplayName(copy("单个习惯", "One habit")).description(
-      copy("专注一个习惯，查看进度和快速打卡", "Track one habit and record progress")
+    .configurationDisplayName(
+      LocalizedStringResource("widget.habit.name", defaultValue: "One habit")
+    ).description(
+      LocalizedStringResource(
+        "widget.habit.description", defaultValue: "Track one habit and record progress")
     )
     .supportedFamilies([.systemSmall]).contentMarginsDisabled()
   }

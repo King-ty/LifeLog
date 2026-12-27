@@ -81,7 +81,7 @@ Xcode 27 起原来的 `Simulator.app` 已由 `/Applications/Xcode.app/Contents/A
 3. 常用系统动作可直接走菜单，比模拟手势稳定：`Controls → Home` 回主屏；搜索框输入可用 `System Events` 的 `keystroke` 直接打字。
 4. 下拉通知中心要从屏幕左上角（时钟位置）慢速拖拽，速度太快不会触发。
 
-### 已记录的待修问题
+### 本轮发现并修复的问题（第二批）
 
-1. **iOS 应用图标未生效**：主屏、通知中心与小组件图库中 LifeLog 均显示为白色网格占位图，说明图标资源未正确打入 iOS 包。
-2. **小组件图库名称与描述未本地化**：中文系统下，小组件选择页仍显示英文 `Statistics & record`／`Time distribution, timer and manual entry`（卡片内部文字已是中文）。
+3. **iOS 应用图标未生效**：主屏、通知中心与小组件图库中均显示白色网格占位图。根因是生成的 Xcode 工程缺少 `ASSETCATALOG_COMPILER_APPICON_NAME`，`actool` 只编译资产目录却不生成 `CFBundleIcons`。已在 `scripts/ios-project.mjs` 中补上该设置，产物现包含 `Assets.car`、`AppIcon60x60@2x.png` 与 `CFBundleIcons`。
+4. **小组件图库名称与描述未本地化**：中文系统下选择页显示英文 `Statistics & record`。有两个叠加原因：一是 `scripts/ios-widgets-project.mjs` 把 `.lproj` 目录当普通源文件引用，XcodeGen 未生成变体组，导致 iOS 扩展包里根本没有 `Localizable.strings`；二是 Swift 侧用运行时 `Locale.current` 拼普通 `String`，系统图库解析不到。已改为直接引用 `Localizable.strings` 文件，并把 5 张卡片的名称与描述改为 `LocalizedStringResource`（带 `defaultValue` 兜底），中英文词条写入共用的 `native/macos-widgets/*.lproj/Localizable.strings`。iOS 扩展包已确认含中英文 `.lproj`，共用源码的 macOS 小组件同步重新编译通过。

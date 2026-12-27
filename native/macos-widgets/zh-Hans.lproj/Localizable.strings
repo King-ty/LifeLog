@@ -13,3 +13,13 @@
 "Authorization" = "授权";
 "Time zone" = "时区";
 "Day" = "日期";
+"widget.stats.name" = "统计与记录";
+"widget.stats.description" = "圆环与分类、计时和补记";
+"widget.agenda.name" = "日程";
+"widget.agenda.description" = "查看安排，新建日程或待办";
+"widget.notes.name" = "随记";
+"widget.notes.description" = "查看最近的随记，写下一句话";
+"widget.habits.name" = "今日习惯";
+"widget.habits.description" = "三个常用习惯，直接打卡、增加数量或计时";
+"widget.habit.name" = "单个习惯";
+"widget.habit.description" = "专注一个习惯，查看进度和快速打卡";

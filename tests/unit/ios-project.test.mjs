@@ -39,6 +39,7 @@ void test('Preparing an existing iOS project updates release metadata without di
   assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER: app\.timeflow\.mobile/);
   assert.match(project, /name: timeflow-desktop/);
   assert.match(project, /DEVELOPMENT_TEAM: TESTTEAM/);
+  assert.match(project, /ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon/);
   assert.match(project, /UIApplicationSupportsMultipleScenes: false/);
   assert.match(project, /UISceneDelegateClassName: TaoSceneDelegate/);
   assert.match(project, /UIWindowSceneSessionRoleApplication:/);
