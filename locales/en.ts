@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '历史记录读取中断，当前只显示部分结果。':
+    'History lookup was interrupted. Results are incomplete.',
+  '还有 {{count}} 条历史数据待同步，仅显示本机结果。':
+    '{{count}} historical items are still syncing. Showing local results only.',
+  重新搜索: 'Search again',
   '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。':
     'Backup exported. This file exceeds the 64 MiB restore limit here. Restore it with the CLI.',
   '备份已导出，可在本机离线恢复。':

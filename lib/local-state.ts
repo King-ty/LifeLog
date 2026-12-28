@@ -17,6 +17,8 @@ export type Flight = {
 export type LocalState = {
   version: 1;
   revision: number;
+  /** Count of known remote bodies still unavailable on this device. */
+  historyRemaining?: number;
   syncOwner?: string | null;
   workspace: Workspace;
   deviceId: string;

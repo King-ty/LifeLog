@@ -1,5 +1,5 @@
 'use client';
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, useEffect } from 'react';
 import {
   CalendarDays,
   CircleCheck,
@@ -16,12 +16,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  buildSearchIndex,
+  progressiveIndex,
+  type SearchDocument,
   searchSnippet,
   searchWorkspace,
   type SearchKind,
   type SearchResult,
 } from '@/lib/workspace-search';
+import { getPlatform } from '@/lib/platform';
 import type { LocalState } from '@/lib/browser-store';
 
 export function WorkspaceSearchDialog({
@@ -46,23 +48,79 @@ export function WorkspaceSearchDialog({
   const [limit, setLimit] = useState(50);
   const input = useRef<HTMLInputElement>(null);
   const deferredQuery = useDeferredValue(query);
-  // Keep recurrence targets current without rebuilding on every timer tick.
-  const searchTime = Math.floor(now / 60_000) * 60_000;
-  const index = useMemo(
-    () =>
-      open
-        ? buildSearchIndex(state.workspace, state.conflicts, searchTime)
-        : [],
-    [open, state.workspace, state.conflicts, searchTime],
-  );
+  const [cache] = useState(() => new Map<string, SearchDocument>());
+  const [retry, setRetry] = useState(0);
+  const searchTime = Math.floor(now / 60000) * 60000;
+  const enabled = open && !!query.trim();
+  const [indexed, setIndexed] = useState<{
+    state: LocalState;
+    at: number;
+    index: SearchDocument[];
+    complete: boolean;
+    incomplete?: boolean;
+  }>();
+  const ready = indexed?.state === state && indexed.at === searchTime;
+  const finished = !!(ready && indexed?.complete);
+  useEffect(() => {
+    if (!enabled || finished) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const run = async () => {
+      const store = getPlatform().workspace;
+      const history = state.workspace.entryWindow
+        ? store.history?.(state, signal)
+        : undefined;
+      let latest: SearchDocument[] = [];
+      try {
+        for await (const page of progressiveIndex(
+          state.workspace,
+          state.conflicts,
+          searchTime,
+          { cache, signal, history },
+        )) {
+          if (signal.aborted) return;
+          latest = page.index;
+          setIndexed({ state, at: searchTime, ...page });
+        }
+      } catch {
+        if (!signal.aborted)
+          setIndexed({
+            state,
+            at: searchTime,
+            index: latest,
+            complete: false,
+            incomplete: true,
+          });
+      }
+    };
+    void run();
+    return () => controller.abort();
+  }, [enabled, finished, state, searchTime, cache, retry]);
+  const failed = ready && !!indexed?.incomplete;
+  const partial = !!state.historyRemaining;
+  const searching =
+    enabled && (query !== deferredQuery || (!finished && !failed));
   const results = useMemo(
     () =>
-      searchWorkspace(index, deferredQuery, {
-        kind: kind || undefined,
-        includeDeleted,
-        limit,
-      }),
-    [index, deferredQuery, kind, includeDeleted, limit],
+      searchWorkspace(
+        ready && enabled && query === deferredQuery ? indexed.index : [],
+        deferredQuery,
+        {
+          kind: kind || undefined,
+          includeDeleted,
+          limit,
+        },
+      ),
+    [
+      indexed,
+      query,
+      enabled,
+      ready,
+      deferredQuery,
+      kind,
+      includeDeleted,
+      limit,
+    ],
   );
   const kinds = [
     { id: 'entry' as const, label: tr('时间记录'), icon: Clock3 },
@@ -140,16 +198,34 @@ export function WorkspaceSearchDialog({
           </label>
         </div>
         <output className="muted" aria-live="polite">
-          {query !== deferredQuery
-            ? tr('正在搜索…')
-            : query.trim()
-              ? tr('找到 {{count}} 项结果', { count: results.total })
-              : tr('多个关键词用空格分隔，搜索只在本机进行。')}
+          {!query.trim()
+            ? tr('多个关键词用空格分隔，搜索只在本机进行。')
+            : searching
+              ? tr('正在搜索…')
+              : failed
+                ? tr('历史记录读取中断，当前只显示部分结果。')
+                : partial
+                  ? tr('还有 {{count}} 条历史数据待同步，仅显示本机结果。', {
+                      count: state.historyRemaining!,
+                    })
+                  : tr('找到 {{count}} 项结果', { count: results.total })}
+          {enabled && failed && (
+            <Button
+              variant="link"
+              onClick={() => {
+                cache.clear();
+                setIndexed(undefined);
+                setRetry((v) => v + 1);
+              }}
+            >
+              {tr('重新搜索')}
+            </Button>
+          )}
         </output>
         <div
           className="workspace-search-results"
           aria-label={tr('搜索结果')}
-          aria-busy={query !== deferredQuery}
+          aria-busy={searching}
         >
           {results.items.map((result) => {
             const type = kinds.find((item) => item.id === result.kind)!;
@@ -205,11 +281,15 @@ export function WorkspaceSearchDialog({
               </button>
             );
           })}
-          {query.trim() && query === deferredQuery && !results.total && (
-            <p className="workspace-search-empty">
-              {tr('没有匹配结果，试试减少关键词或包含回收站。')}
-            </p>
-          )}
+          {query.trim() &&
+            query === deferredQuery &&
+            finished &&
+            !partial &&
+            !results.total && (
+              <p className="workspace-search-empty">
+                {tr('没有匹配结果，试试减少关键词或包含回收站。')}
+              </p>
+            )}
           {results.total > results.items.length && (
             <Button variant="outline" onClick={() => setLimit(limit + 50)}>
               {tr('查看更多，剩余 {{count}} 条', {

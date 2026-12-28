@@ -1,5 +1,10 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '历史记录读取中断，当前只显示部分结果。':
+    '历史记录读取中断，当前只显示部分结果。',
+  '还有 {{count}} 条历史数据待同步，仅显示本机结果。':
+    '还有 {{count}} 条历史数据待同步，仅显示本机结果。',
+  重新搜索: '重新搜索',
   '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。':
     '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。',
   '备份已导出，可在本机离线恢复。': '备份已导出，可在本机离线恢复。',
