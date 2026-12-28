@@ -1,5 +1,11 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  时间盘: '时间盘',
+  分类占比: '分类占比',
+  今日剩余: '今日剩余',
+  '已记录 {{value}}': '已记录 {{value}}',
+  '时段密集，时间盘仅显示部分色块。全部记录可在时间轴中查看。':
+    '时段密集，时间盘仅显示部分色块。全部记录可在时间轴中查看。',
   调整首页布局: '调整首页布局',
   '这一天没有空白时段。': '这一天没有空白时段。',
   即将开始的日程: '即将开始的日程',

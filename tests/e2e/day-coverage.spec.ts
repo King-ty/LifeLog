@@ -41,6 +41,7 @@ test('分类排行可以按全天、已过去和投入切换占比', async ({ pa
     end: '2026-09-21T06:00',
   });
 
+  await button(page, '分类占比').click();
   const rank = page.locator('.ranking .rank-row').first();
   await expect(rank).toContainText('25.0%');
   await button(page, '已过去时间').click();

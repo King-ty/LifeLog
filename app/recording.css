@@ -436,6 +436,90 @@
     margin-bottom: 10px;
   }
 }
+.today-analysis .daily-mode {
+  margin: 12px 0;
+}
+.day-dial {
+  --dial-future: color-mix(in srgb, var(--primary) 6%, var(--card));
+  --dial-gap: color-mix(in srgb, var(--text-secondary) 19%, var(--card));
+  font-variant-numeric: tabular-nums;
+}
+.day-dial .day-dial-face {
+  display: block;
+  width: min(100%, 358px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+.dial-segment[role='button'],
+.dial-segment[data-count]:not([data-count='0']) {
+  cursor: pointer;
+}
+.dial-segment[role='button']:hover,
+.dial-segment.is-selected {
+  filter: brightness(0.91);
+}
+.dial-segment[role='button']:focus-visible {
+  outline: none;
+  filter: drop-shadow(0 0 2px var(--primary));
+}
+.dial-tick {
+  fill: var(--muted-foreground);
+  font-size: 9.3px;
+  font-weight: 520;
+}
+.dial-tick.cardinal {
+  fill: var(--foreground);
+  font-weight: 680;
+  font-size: 11px;
+}
+.dial-caption,
+.dial-secondary {
+  fill: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.dial-figure {
+  fill: var(--foreground);
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -0.35px;
+}
+.dial-summary {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 8px;
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
+}
+.dial-summary span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.dial-summary strong {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--foreground);
+  margin-top: 4px;
+}
+.dial-summary span + span {
+  border-inline-start: 1px solid var(--border);
+}
+.dial-toggle,
+.dial-toggle label,
+.dial-overlaps button,
+.dial-details > div,
+.dial-plans button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .home-focus {
   display: grid;
   align-content: start;

@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { CommonCategories } from '@/components/common-categories';
 import { useDevicePreference } from '@/hooks/use-device-preference';
-import { isList } from '@/lib/device-layout';
+import { isList, oneOf } from '@/lib/device-layout';
+import { DayDial } from '@/components/day-dial';
 import {
   LayoutButton,
   ModuleBlock,
@@ -223,6 +224,19 @@ export function TodayWorkspace({
       onAll={() => openRecords('all', 'all', { from: r.from, to: r.to })}
     />
   );
+  const [homeView, setHomeView] = useDevicePreference<'clock' | 'share'>(
+    'home.view',
+    'clock',
+    oneOf('clock', 'share'),
+  );
+  const validEntries = useMemo(() => {
+    const excluded = new Set(
+      state.conflicts
+        .filter((c) => c.collection === 'entries')
+        .map((c) => c.entityId),
+    );
+    return dayEntries.filter((e) => !excluded.has(e.id));
+  }, [dayEntries, state.conflicts]);
   const daily = (
     <>
       <div className="date-nav">
@@ -275,7 +289,42 @@ export function TodayWorkspace({
         )}
       </div>
 
-      {distribution(todayReport)}
+      <fieldset
+        aria-label={tr('每日时间分布')}
+        className="segmented daily-mode"
+      >
+        <button
+          type="button"
+          aria-pressed={homeView === 'clock'}
+          onClick={() => setHomeView('clock')}
+        >
+          {tr('时间盘')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={homeView === 'share'}
+          onClick={() => setHomeView('share')}
+        >
+          {tr('分类占比')}
+        </button>
+      </fieldset>
+      {homeView === 'clock' ? (
+        <>
+          <DayDial
+            key={selectedDate + zone}
+            current={todayReport}
+            entries={validEntries}
+            date={selectedDate}
+            now={now}
+            openEntry={openEntry}
+          />
+          <div className="dial-toggle">
+            <span>{tr('当前按 {{zone}} 显示', { zone })}</span>
+          </div>
+        </>
+      ) : (
+        distribution(todayReport)
+      )}
     </>
   );
   const agenda = (
