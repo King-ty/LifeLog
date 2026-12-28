@@ -1,5 +1,12 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  同时计时: '同时计时',
+  选择计时器: '选择计时器',
+  '只能选择 --parallel 或 --switch ID': '只能选择 --parallel 或 --switch ID',
+  '已有计时，请使用 --parallel 并行或 --switch ID 切换。':
+    '已有计时，请使用 --parallel 并行或 --switch ID 切换。',
+  '正在进行多项计时，请用 --id 选择要结束的记录。':
+    '正在进行多项计时，请用 --id 选择要结束的记录。',
   实际记录的开始时间不能在未来: '实际记录的开始时间不能在未来',
   '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。':
     '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。',

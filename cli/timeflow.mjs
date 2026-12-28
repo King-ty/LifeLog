@@ -32,7 +32,8 @@ import {
   entryEditPreview,
 } from '../lib/entry-organizer.ts';
 import { resolveEntryGroup } from '../lib/entry-edit-conflicts.ts';
-import { planTimerStop } from '../lib/entry-time.ts';
+import { planTimerStop, runningTimers } from '../lib/entry-time.ts';
+import { applyQuickAction } from '../lib/quick-actions.ts';
 import {
   buildSearchIndex,
   searchWorkspace,
@@ -166,8 +167,8 @@ project list|show ID|edit ID|done ID|reopen ID|archive ID|unarchive ID|delete ID
 project budget ID --week YYYY-MM-DD --minutes 分钟|none（none 恢复默认）
 project report [ID] [--week|--month|--from 日期 --to 日期] [--format csv]
   task/plan add/edit、start/add/edit 可加 --project ID|none
-start [--text 内容] [--category 分类]    开始计时，可先填写内容
-stop [--id ID] [--text 内容] [--keep|--discard]  不足 1 分钟需保留实际时长或放弃
+start [--text 内容] [--category 分类] [--parallel | --switch ID]    开始、并行或切换计时
+stop [--id ID] [--text 内容] [--keep|--discard]  不足 1 分钟需保留实际时长或放弃，多项计时需指定 ID
 add --from ISO --to ISO [--text 内容]    补记时间，可用 --timezone 指定时区
 edit ID [--text 内容] [--from ISO]       编辑现有或进行中记录
 repeat ID                            再做一次，开启新计时
@@ -998,6 +999,34 @@ function shortChoice(entry, at) {
   if (plan.kind !== 'short') return;
   return flags.discard ? 'discard' : flags.keep ? 'keep' : undefined;
 }
+function beginTimer(w, m, create) {
+  const at = now(),
+    running = runningTimers(w.entries, m.deviceId).all;
+  if (flags.switch && flags.parallel)
+    throw new Error(tr('只能选择 --parallel 或 --switch ID'));
+  if (running.length && !flags.switch && !flags.parallel)
+    throw new Error(
+      tr('已有计时，请使用 --parallel 并行或 --switch ID 切换。'),
+    );
+  const target = flags.switch ? entryBy(w, flags.switch) : undefined;
+  if (target && (target.deletedAt || target.endedAt))
+    throw new AppError('timer.stale');
+  const id = uid();
+  applyQuickAction(
+    w,
+    m,
+    {
+      id,
+      workspaceId: w.manifest.workspaceId,
+      kind: target ? 'switch' : 'start',
+      stopId: target?.id,
+      shortChoice: target ? shortChoice(target, at) : undefined,
+      input: { startedAt: at, endedAt: null, timeZone: zone },
+    },
+    create,
+  );
+  return w.entries.find((e) => e.id === id);
+}
 function categoryId(w) {
   if (!flags.category || flags.category === 'none') return null;
   const c = w.categories.filter(
@@ -1421,7 +1450,10 @@ try {
         await mutate((w, m) => {
           const h = habitBy(w, arg);
           assertHabitEditable(w, h.id, m.conflicts || []);
-          if (sub === 'start') return startHabit(w, h.id, m.deviceId, zone);
+          if (sub === 'start')
+            return beginTimer(w, m, (ws, at) =>
+              startHabit(ws, h.id, m.deviceId, zone, at),
+            );
           if (sub === 'edit')
             return updateHabit(
               w,
@@ -1743,17 +1775,14 @@ try {
     } else if (sub === 'start') {
       out(
         await mutate((w, m) =>
-          record(
-            w,
-            {
-              startedAt: now(),
-              endedAt: null,
-              timeZone: zone,
-              source: 'timer',
-            },
-            m.deviceId,
-            flags.task,
-            arg,
+          beginTimer(w, m, (ws, at) =>
+            record(
+              ws,
+              { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+              m.deviceId,
+              flags.task,
+              arg,
+            ),
           ),
         ),
       );
@@ -1882,16 +1911,13 @@ try {
       if (!arg) throw new Error('请指定任务 ID');
       out(
         await mutate((w, m) =>
-          record(
-            w,
-            {
-              startedAt: now(),
-              endedAt: null,
-              timeZone: zone,
-              source: 'timer',
-            },
-            m.deviceId,
-            arg,
+          beginTimer(w, m, (ws, at) =>
+            record(
+              ws,
+              { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+              m.deviceId,
+              arg,
+            ),
           ),
         ),
       );
@@ -1933,14 +1959,17 @@ try {
   } else if (cmd === 'repeat')
     out(
       await mutate((w, m) =>
-        repeatEntry(
-          w,
-          entryBy(w, sub).id,
-          m.deviceId,
-          zone,
-          now(),
-          m.conflicts,
-        ),
+        beginTimer(w, m, (ws, at) => {
+          const source = entryBy(w, sub);
+          return repeatEntry(
+            { ...ws, entries: [source] },
+            source.id,
+            m.deviceId,
+            zone,
+            at,
+            m.conflicts,
+          );
+        }),
       ),
     );
   else if (['split', 'merge', 'bulk-edit'].includes(cmd)) {
@@ -2001,37 +2030,40 @@ try {
   else if (cmd === 'start')
     out(
       await mutate((w, m) =>
-        record(
-          w,
-          { startedAt: now(), endedAt: null, timeZone: zone, source: 'timer' },
-          m.deviceId,
+        beginTimer(w, m, (ws, at) =>
+          record(
+            ws,
+            { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+            m.deviceId,
+          ),
         ),
       ),
     );
   else if (cmd === 'stop')
     out(
       await mutate((w, m) => {
-        const e = flags.id
-          ? entryBy(w, flags.id)
-          : w.entries.find(
-              (e) =>
-                !e.deletedAt &&
-                !e.endedAt &&
-                e.createdOnDeviceId === m.deviceId,
-            );
+        const running = runningTimers(w.entries, m.deviceId).all;
+        if (!flags.id && running.length > 1)
+          throw new Error(tr('正在进行多项计时，请用 --id 选择要结束的记录。'));
+        const e = flags.id ? entryBy(w, flags.id) : running[0];
         if (!e) throw new Error('本机没有正在计时的记录，请用 --id 指定');
         if (e.endedAt || e.deletedAt) throw new Error('记录已结束或已删除');
         const at = now(),
           choice = shortChoice(e, at);
         if (choice === 'discard')
           return updateEntry(w, e.id, { deletedAt: at });
-        return updateEntry(w, e.id, {
-          endedAt: at,
-          endTimeZone: zone,
-          ...(flags.text !== undefined
-            ? { description: String(flags.text) }
-            : {}),
+        applyQuickAction(w, m, {
+          id: uid(),
+          workspaceId: w.manifest.workspaceId,
+          kind: 'stop',
+          entryId: e.id,
+          at,
+          timeZone: zone,
+          shortChoice: choice,
         });
+        return flags.text !== undefined
+          ? updateEntry(w, e.id, { description: String(flags.text) })
+          : entryBy(w, e.id);
       }),
     );
   else if (cmd === 'add')

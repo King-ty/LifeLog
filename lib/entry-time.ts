@@ -1,7 +1,6 @@
 import type { Entry } from './core.ts';
 
 export const MIN_ENTRY_MS = 60_000;
-
 export const CLOCK_TOLERANCE_MS = 60_000;
 
 export function clockAhead(
@@ -22,22 +21,24 @@ export function floorMinute(ms: number) {
   return Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS;
 }
 
-/** Split running timers into this device's timer (at most one) and timers
- * synced from other devices, newest first. */
+/** All active entries, stable newest-first order across devices. */
 export function runningTimers<
   T extends Pick<
     Entry,
-    'endedAt' | 'deletedAt' | 'createdOnDeviceId' | 'startedAt'
+    'id' | 'endedAt' | 'deletedAt' | 'createdOnDeviceId' | 'startedAt'
   >,
->(entries: T[], deviceId: string | undefined) {
-  if (!deviceId)
-    return { local: undefined as T | undefined, remote: [] as T[] };
-  const running = entries.filter((e) => !e.deletedAt && !e.endedAt);
+>(entries: readonly T[], deviceId?: string) {
+  const all = entries
+    .filter((e) => !e.deletedAt && !e.endedAt)
+    .sort(
+      (a, b) =>
+        Date.parse(b.startedAt) - Date.parse(a.startedAt) ||
+        a.id.localeCompare(b.id),
+    );
   return {
-    local: running.find((e) => e.createdOnDeviceId === deviceId),
-    remote: running
-      .filter((e) => e.createdOnDeviceId !== deviceId)
-      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)),
+    all,
+    local: all.filter((e) => e.createdOnDeviceId === deviceId),
+    remote: all.filter((e) => e.createdOnDeviceId !== deviceId),
   };
 }
 

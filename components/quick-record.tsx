@@ -1,7 +1,4 @@
 'use client';
-import { planTimerStop } from '@/lib/entry-time';
-import { ShortTimerDialog } from '@/components/short-timer-dialog';
-import type { ShortStopRequest } from '@/hooks/use-running-timer';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -21,6 +18,9 @@ import { Picker, CategoryIcon } from '@/components/timeflow-controls';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { LiveClock } from '@/components/live-duration';
 import { dateKey, report, uid } from '@/lib/core';
+import { planTimerStop, runningTimers } from '@/lib/entry-time';
+import { ShortTimerDialog } from '@/components/short-timer-dialog';
+import type { ShortStopRequest } from '@/hooks/use-running-timer';
 import type { LocalState } from '@/lib/local-state';
 import type { QuickAction } from '@/lib/quick-actions';
 import { getPlatform } from '@/lib/platform';
@@ -68,6 +68,7 @@ export function QuickRecord({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<QuickAction | null>(null);
   const [error, setError] = useState('');
+  const [target, setTarget] = useState<string>('');
   const [short, setShort] = useState<ShortStopRequest | null>(null);
   const [widgetRequested, setWidgetRequested] = useState(false);
   const focusedNoteRequest = useRef(0);
@@ -99,10 +100,11 @@ export function QuickRecord({
     return () => onDirty(false);
   }, [dirty, onDirty]);
   const running = useMemo(
-    () => state.workspace.entries.filter((e) => !e.deletedAt && !e.endedAt),
-    [state.workspace.entries],
+    () => runningTimers(state.workspace.entries, state.deviceId).all,
+    [state.workspace.entries, state.deviceId],
   );
-  const active = running.find((e) => e.createdOnDeviceId === state.deviceId);
+  const active =
+    running.length === 1 ? running[0] : running.find((e) => e.id === target);
   const today = dateKey(now, zone);
   const todayReport = useMemo(
     () =>
@@ -161,7 +163,9 @@ export function QuickRecord({
       await save(action);
       setPending(null);
       if (action.kind === 'note') setText('');
+      if (action.kind === 'stop') setTarget('');
       if (action.kind === 'start' || action.kind === 'switch') {
+        setTarget(action.id);
         setDescription('');
         setCategory('none');
       }
@@ -269,7 +273,20 @@ export function QuickRecord({
           onSave={(r) => void r.commit('keep')}
           onDiscard={(r) => void r.commit('discard')}
         />
-
+        {running.length > 1 && (
+          <Picker
+            label={tr('选择计时器')}
+            value={active?.id ?? 'none'}
+            onChange={setTarget}
+            options={[
+              { value: 'none', label: tr('选择计时器') },
+              ...running.map((e) => ({
+                value: e.id,
+                label: e.description || tr('待补充内容'),
+              })),
+            ]}
+          />
+        )}
         <div className="quick-record-timer">
           <span>{active ? tr('正在计时') : tr('准备记录')}</span>
           <strong className="quick-record-clock">
@@ -289,6 +306,7 @@ export function QuickRecord({
                   ...identity(),
                   kind: 'stop',
                   entryId: active.id,
+                  expectedStart: active.startedAt,
                   at: new Date().toISOString(),
                   timeZone: zone,
                 })
@@ -328,10 +346,19 @@ export function QuickRecord({
                 })),
             ]}
           />
-          <Button className="primary" onClick={() => begin(!!active)}>
+          <Button
+            className="primary"
+            disabled={running.length > 1 && !active}
+            onClick={() => begin(!!active)}
+          >
             {active ? <ArrowRightLeft size={16} /> : <Play size={16} />}{' '}
             {active ? tr('切换活动') : tr('开始计时')}
           </Button>
+          {!!running.length && (
+            <Button variant="outline" onClick={() => begin(false)}>
+              ＋ {tr('同时计时')}
+            </Button>
+          )}
           {active && (
             <p className="microcopy">
               {tr('结束当前一段，并在同一时刻开始下一段。')}

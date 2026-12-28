@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  同时计时: 'Start in parallel',
+  选择计时器: 'Choose timer',
+  '只能选择 --parallel 或 --switch ID': 'Choose --parallel or --switch ID.',
+  '已有计时，请使用 --parallel 并行或 --switch ID 切换。':
+    'A timer is running. Use --parallel or --switch ID.',
+  '正在进行多项计时，请用 --id 选择要结束的记录。':
+    'Several timers are running. Use --id to choose which to stop.',
   实际记录的开始时间不能在未来: 'An actual entry cannot start in the future.',
   '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。':
     'A record is over a minute ahead of this device. Check your clock or adjust its start and end.',

@@ -72,7 +72,10 @@ export function useRunningTimer({
   const activeSave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftWrite = useRef<Promise<void> | null>(null);
 
-  const { local: active, remote: remoteRunning } = useMemo(
+  const {
+    local: [active],
+    remote: remoteRunning,
+  } = useMemo(
     () => runningTimers(w?.entries || [], deviceId),
     [w?.entries, deviceId],
   );

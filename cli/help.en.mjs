@@ -17,8 +17,8 @@ project list|show ID|edit ID|done ID|reopen ID|archive ID|unarchive ID|delete ID
 project budget ID --week YYYY-MM-DD --minutes MINUTES|none (restore default)
 project report [ID] [--week|--month|--from DATE --to DATE] [--format csv]
   task/plan add/edit and start/add/edit accept --project ID|none
-start [--text TEXT] [--category NAME]       Start a timer; description is optional
-stop [--id ID] [--text TEXT] [--keep|--discard]  Stop a timer (under 1 min needs --keep or --discard)
+start [--text TEXT] [--category NAME] [--parallel | --switch ID]  Start, add or switch a timer
+stop [--id ID] [--text TEXT] [--keep|--discard]  Save elapsed time or discard when under one minute
 add --from ISO --to ISO [--text TEXT]       Log time; --timezone sets input time zone
 edit ID [--text TEXT] [--from ISO] [--to ISO]  Edit an entry
 repeat ID                                 Start a fresh timer from an entry

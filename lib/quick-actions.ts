@@ -1,13 +1,13 @@
 import {
   addEntry,
   updateEntry,
-  validateWorkspace,
+  type Entry,
   type Workspace,
   type EntryInput,
 } from './core.ts';
 import { addNote } from './notes.ts';
-import { AppError } from './errors.ts';
 import { planTimerStop, type ShortChoice } from './entry-time.ts';
+import { AppError } from './errors.ts';
 import type { LocalState } from './local-state.ts';
 
 type Identity = {
@@ -16,7 +16,6 @@ type Identity = {
   shortChoice?: ShortChoice;
   expectedStart?: string;
 };
-
 export type QuickAction = Identity &
   (
     | { kind: 'start' | 'switch'; input: EntryInput; stopId?: string }
@@ -32,6 +31,7 @@ export function applyQuickAction(
   w: Workspace,
   state: Pick<LocalState, 'deviceId' | 'conflicts'>,
   action: QuickAction,
+  create?: (ws: Workspace, at: string) => Entry,
 ) {
   if (w.manifest.workspaceId !== action.workspaceId)
     throw new Error('工作区已变化，请重新打开快捷记录');
@@ -59,69 +59,74 @@ export function applyQuickAction(
     )
   )
     throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
-  const target = stopId ? w.entries.find((e) => e.id === stopId) : undefined;
+  if (action.kind === 'note') {
+    const note = addNote(w, action.date, action.text, state.deviceId);
+    note.id = action.id;
+    return { id: note.id, changed: true };
+  }
+  const targetIndex = stopId ? w.entries.findIndex((e) => e.id === stopId) : -1;
+  const target = w.entries[targetIndex];
   if (stopId && (!target || target.deletedAt)) throw new Error('记录不存在');
   if (action.kind === 'stop' && target?.endedAt)
     return { id: target.id, changed: false };
   if (
-    action.kind === 'switch' &&
-    (target?.endedAt || target?.createdOnDeviceId !== state.deviceId)
+    action.kind !== 'start' &&
+    (!target ||
+      target.endedAt ||
+      (action.expectedStart && action.expectedStart !== target.startedAt))
   )
-    throw new Error('当前计时已变化，请重新选择');
-
-  // Copy only the collections these operations can change. Validation failure
-  // leaves the original untouched, including tags and an unfinished timer.
+    throw new AppError('timer.stale');
+  const at = action.kind === 'stop' ? action.at : action.input.startedAt;
+  const zone = action.kind === 'stop' ? action.timeZone : action.input.timeZone;
+  // Keep the old record and all new tags isolated until the second half of
+  // the switch has also passed validation. Never copy the historical list.
   const next: Workspace = {
     ...w,
-    entries: [...w.entries],
+    entries: target ? [target] : [],
     tags: [...w.tags],
-    notes: [...w.notes],
+    plans: create ? [...w.plans] : w.plans,
     manifest: {
       ...w.manifest,
       requiredFeatures: [...w.manifest.requiredFeatures],
     },
   };
-  if (target && (action.kind === 'stop' || action.kind === 'switch')) {
-    if (action.expectedStart && action.expectedStart !== target.startedAt)
-      throw new AppError('timer.stale');
-    const instant = action.kind === 'stop' ? action.at : action.input.startedAt;
-    const plan = planTimerStop(target, Date.parse(instant));
+  let stopped: Entry | undefined;
+  if (target) {
+    const plan = planTimerStop(target, Date.parse(at));
     if (plan.kind === 'invalid') throw new AppError('timer.reversed');
     if (plan.kind === 'short' && !action.shortChoice)
       throw new AppError('timer.short');
-    if (plan.kind === 'short' && action.shortChoice === 'discard')
-      updateEntry(next, target.id, { deletedAt: instant });
-    else {
+    if (plan.kind === 'short' && action.shortChoice === 'discard') {
+      stopped = updateEntry(next, target.id, { deletedAt: at });
+    } else {
       if (!plan.endedAt) throw new AppError('timer.reversed');
-      updateEntry(next, target.id, {
+      stopped = updateEntry(next, target.id, {
         endedAt: plan.endedAt,
-        endTimeZone:
-          action.kind === 'stop' ? action.timeZone : action.input.timeZone,
+        endTimeZone: zone,
       });
     }
   }
-  if (action.kind === 'note') {
-    const note = addNote(next, action.date, action.text, state.deviceId);
-    note.id = action.id;
-  } else if (action.kind !== 'stop') {
+  let created: Entry | undefined;
+  if (action.kind !== 'stop') {
     if (action.input.endedAt) throw new Error('快捷计时必须从进行中开始');
-    const startedAt = action.input.startedAt;
-    const entry = addEntry(
-      next,
-      { ...action.input, startedAt, endedAt: null, source: 'timer' },
-      state.deviceId,
-    );
-    entry.id = action.id;
+    created = create
+      ? create(next, at)
+      : addEntry(
+          next,
+          { ...action.input, startedAt: at, endedAt: null, source: 'timer' },
+          state.deviceId,
+        );
+    if (created.endedAt || created.deletedAt || created.startedAt !== at)
+      throw new AppError('timer.stale');
+    created.id = action.id;
   }
-  validateWorkspace(next);
-  Object.assign(w, {
-    entries: next.entries,
-    tags: next.tags,
-    notes: next.notes,
-    manifest: next.manifest,
-  });
-  return {
-    id: action.kind === 'stop' ? action.entryId : action.id,
-    changed: true,
-  };
+  if (stopped) w.entries[targetIndex] = stopped;
+  if (created) w.entries.push(created);
+  if (w.tags.length !== next.tags.length) w.tags = next.tags;
+  if (w.plans.length !== next.plans.length) w.plans = next.plans;
+  if (
+    w.manifest.requiredFeatures.length !== next.manifest.requiredFeatures.length
+  )
+    w.manifest = next.manifest;
+  return { id: created?.id ?? target.id, changed: true };
 }

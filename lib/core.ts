@@ -454,13 +454,6 @@ export function ensureTags(w: Workspace, names: string[]) {
     .sort();
 }
 export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
-  if (
-    !input.endedAt &&
-    w.entries.some(
-      (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === deviceId,
-    )
-  )
-    throw new Error('本机已有正在计时的记录，请先结束');
   const now = new Date().toISOString();
   const linkedPlan = w.plans.find((p) => p.id === input.planId);
   const startedAt = input.startedAt;

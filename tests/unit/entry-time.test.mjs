@@ -148,20 +148,17 @@ void test('runningTimers separates this device from synced timers, newest remote
   );
   removed.deletedAt = '2026-09-01T07:50:00Z';
   const split = runningTimers(w.entries, device);
-  assert.equal(split.local?.id, mine.id);
+  assert.equal(split.local[0]?.id, mine.id);
   assert.deepEqual(
     split.remote.map((e) => e.id),
     [newer.id, older.id],
   );
   assert.ok(!split.remote.some((e) => e.id === finished.id));
-  assert.deepEqual(runningTimers(w.entries, undefined), {
-    local: undefined,
-    remote: [],
-  });
+  assert.equal(runningTimers(w.entries).all.length, 3);
 });
 
-void test('CLI refuses to stop under one minute unless --keep or --discard is given', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'timeflow-minute-cli-'));
+void test('CLI requires an explicit decision on short intervals and targets only the selected timer', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'timeflow-timer-cli-'));
   const run = (args) =>
     spawnSync(
       process.execPath,
@@ -179,23 +176,29 @@ void test('CLI refuses to stop under one minute unless --keep or --discard is gi
     );
   try {
     assert.equal(run(['init']).status, 0);
-    const beforeStart = Date.now();
     const started = JSON.parse(run(['start', '--text', 'short']).stdout);
-    assert.ok(
-      Date.parse(started.startedAt) >= beforeStart &&
-        Date.parse(started.startedAt) <= Date.now(),
-    );
+    assert.ok(Math.abs(Date.now() - Date.parse(started.startedAt)) < 10000);
     const refused = run(['stop']);
     assert.equal(refused.status, 2);
     assert.match(refused.stderr, /--keep/);
     const running = JSON.parse(run(['status']).stdout);
     assert.ok(JSON.stringify(running).includes(started.id));
     const rounded = JSON.parse(run(['stop', '--keep']).stdout);
-    assert.equal(
-      Date.parse(rounded.endedAt) - Date.parse(rounded.startedAt) < 60000,
-      true,
-    );
+    const elapsed = Date.parse(rounded.endedAt) - Date.parse(rounded.startedAt);
+    assert.ok(elapsed > 0 && elapsed < 60000);
     const second = JSON.parse(run(['start']).stdout);
+    assert.equal(run(['start']).status, 2);
+    const parallel = JSON.parse(run(['start', '--parallel']).stdout);
+    assert.equal(run(['stop', '--keep']).status, 2);
+    const third = JSON.parse(
+      run(['start', '--switch', parallel.id, '--keep']).stdout,
+    );
+    const runningAfter = JSON.parse(run(['status']).stdout).running;
+    assert.deepEqual(
+      new Set(runningAfter.map((e) => e.id)),
+      new Set([second.id, third.id]),
+    );
+    assert.equal(run(['stop', '--id', third.id, '--keep']).status, 0);
     const discarded = JSON.parse(run(['stop', '--discard']).stdout);
     assert.equal(discarded.id, second.id);
     assert.ok(discarded.deletedAt);
