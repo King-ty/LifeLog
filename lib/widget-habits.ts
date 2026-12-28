@@ -244,6 +244,8 @@ export function applyHabitWidgetRequest(
       workspaceId: r.workspaceId!,
       kind: 'stop',
       entryId: e.id,
+      shortChoice: r.shortChoice,
+      expectedStart: r.expectedStart,
       at: r.at,
       timeZone: r.timeZone,
     });

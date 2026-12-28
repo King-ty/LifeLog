@@ -1,3 +1,4 @@
+import { clearEditedStop, reconcileStops } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import {
@@ -505,6 +506,7 @@ export function updateEntry(w: Workspace, id: string, patch: Partial<Entry>) {
     createdAt: prev.createdAt,
     updatedAt: new Date().toISOString(),
   };
+  clearEditedStop(prev, next);
   validateEntry(next, w);
   w.entries[index] = next;
   return next;
@@ -1511,8 +1513,8 @@ export function mergeWorkspaces(
     localValue: T | undefined,
     remoteValue: T | undefined,
   ): T | undefined {
-    const b = baseValue as Record<string, unknown> | undefined,
-      l = localValue as Record<string, unknown> | undefined,
+    const b = baseValue as Record<string, unknown> | undefined;
+    let l = localValue as Record<string, unknown> | undefined,
       r = remoteValue as Record<string, unknown> | undefined;
     if (canonical(l) === canonical(r)) return clone(localValue);
     if (b !== undefined && canonical(l) === canonical(b))
@@ -1548,6 +1550,10 @@ export function mergeWorkspaces(
     }
     if (!b || !!l.deletedAt !== !!r.deletedAt)
       return conflict(collection, id, baseValue, localValue, remoteValue);
+    if (collection === 'entries') {
+      const pair = reconcileStops(b as Entry, l as Entry, r as Entry);
+      if (pair) [l, r] = pair;
+    }
     if (collection === 'tasks') {
       // Dates, instants and reminder anchors form one semantic edit. Do not
       // splice a new date into another device's reminder or time-zone choice.

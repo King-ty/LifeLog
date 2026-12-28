@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   clone,
   uid,
+  mergeWorkspaces,
   duration,
   report,
   updateEntry,
   toFiles,
   fromFiles,
+  canonical,
 } from '../../lib/core.ts';
 import { initialState } from '../../lib/local-state.ts';
 import { applyQuickAction } from '../../lib/quick-actions.ts';
@@ -97,4 +99,59 @@ void test('parallel timers across devices, stale explicit targets, rollback and 
     w.entries.find((e) => e.id === second.id).description,
     'Changed on another device',
   );
+});
+for (const delta of [0, 59, 60, 61])
+  void test(
+    'duplicate stop from two devices with ' +
+      delta +
+      's difference is symmetric',
+    () => {
+      const s = initialState(),
+        a = begin(s),
+        l = clone(s),
+        r = clone(s);
+      r.deviceId = uid();
+      stop(l, a.id, 300);
+      stop(r, a.id, 300 + delta);
+      const merge = (x, y) =>
+        mergeWorkspaces(s.workspace, x.workspace, y.workspace);
+      const forward = merge(l, r),
+        backward = merge(r, l);
+      for (const result of [forward, backward]) {
+        assert.equal(result.conflicts.length, Number(delta > 60));
+        if (delta <= 60)
+          assert.equal(result.workspace.entries[0].endedAt, iso(300));
+      }
+      if (delta <= 60)
+        assert.equal(
+          canonical(forward.workspace),
+          canonical(backward.workspace),
+        );
+      updateEntry(r.workspace, a.id, { endedAt: iso(301) });
+      assert.equal(
+        merge(l, r).conflicts.length,
+        1,
+        'manual correction has no duplicate-stop evidence',
+      );
+    },
+  );
+
+void test('stop tolerance never hides a description conflict or deletion, independent edits survive the earlier stop', () => {
+  const s = initialState(),
+    a = begin(s),
+    l = clone(s),
+    r = clone(s);
+  r.deviceId = uid();
+  stop(l, a.id, 301);
+  stop(r, a.id, 360);
+  const merge = () => mergeWorkspaces(s.workspace, l.workspace, r.workspace);
+  updateEntry(r.workspace, a.id, { description: 'extra context' });
+  const independent = merge();
+  assert.equal(independent.conflicts.length, 0);
+  assert.equal(independent.workspace.entries[0].description, 'extra context');
+  assert.equal(independent.workspace.entries[0].endedAt, iso(301));
+  updateEntry(l.workspace, a.id, { description: 'different context' });
+  assert.equal(merge().conflicts.length, 1);
+  updateEntry(r.workspace, a.id, { deletedAt: iso(375) });
+  assert.equal(merge().conflicts.length, 1);
 });

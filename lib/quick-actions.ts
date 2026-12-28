@@ -1,3 +1,4 @@
+import { stoppedExtensions } from './timer-origin.ts';
 import {
   addEntry,
   updateEntry,
@@ -113,6 +114,7 @@ export function applyQuickAction(
       stopped = updateEntry(next, target.id, {
         endedAt: plan.endedAt,
         endTimeZone: zone,
+        extensions: stoppedExtensions(target, action.id, plan.endedAt, zone),
       });
     }
   }
