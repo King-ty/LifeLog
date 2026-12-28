@@ -2,7 +2,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Pin, PinOff, Plus, ChevronDown } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
-import { CategoryIcon } from '@/components/timeflow-controls';
+import { CategoryIcon } from '@/components/category-icon';
 import { useDevicePreference } from '@/hooks/use-device-preference';
 import { isList, toggleItem } from '@/lib/device-layout';
 import { commonCategories } from '@/lib/common-categories';

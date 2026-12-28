@@ -128,6 +128,7 @@ import { useEntryEditor } from '@/hooks/use-entry-editor';
 import { useCategoryEditor } from '@/hooks/use-category-editor';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
+import { TimerDialogs } from '@/components/timer-dialogs';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import { registerQuickCategory } from '@/lib/quick-category';
 import { nextCategoryColor } from '@/lib/taxonomy';
@@ -151,15 +152,6 @@ const CategoryEditorDialog = deferredPanel<
 >(() =>
   import('@/components/category-editor-dialog').then((module) => ({
     default: module.CategoryEditorDialog,
-  })),
-);
-const TimerDialogs = deferredPanel<
-  import('react').ComponentProps<
-    typeof import('@/components/timer-dialogs').TimerDialogs
-  >
->(() =>
-  import('@/components/timer-dialogs').then((module) => ({
-    default: module.TimerDialogs,
   })),
 );
 const ConflictReview = deferredPanel<
