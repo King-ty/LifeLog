@@ -1,5 +1,26 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '无法安全替换本机 Git 缓存，已保留原数据':
+    '无法安全替换本机 Git 缓存，已保留原数据',
+  '请运行 timeflow cache status 或 timeflow cache clear':
+    '请运行 timeflow cache status 或 timeflow cache clear',
+  '本机尚无可核实的最新版本，完成同步后再清理缓存':
+    '本机尚无可核实的最新版本，完成同步后再清理缓存',
+  业务数据: '业务数据',
+  可清缓存: '可清缓存',
+  本机备份: '本机备份',
+  清理缓存: '清理缓存',
+  暂时无法读取: '暂时无法读取',
+  '已清理 {{size}}，离线记录和备份均已保留。':
+    '已清理 {{size}}，离线记录和备份均已保留。',
+  '可清缓存为空。': '可清缓存为空。',
+  '缓存暂时无法清理，请稍后重试。': '缓存暂时无法清理，请稍后重试。',
+  '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。':
+    '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。',
+  '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。':
+    '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。',
+  存储空间用量: '存储空间用量',
+  '正在清理…': '正在清理…',
   正在下载历史数据: '正在下载历史数据',
   历史数据尚未下载完: '历史数据尚未下载完',
   '已校验 {{count}} / {{total}} 个文件': '已校验 {{count}} / {{total}} 个文件',

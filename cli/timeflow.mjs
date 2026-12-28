@@ -24,6 +24,13 @@ import {
   assertHabitEditable,
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
+import {
+  cacheThreshold,
+  compactGitCache,
+  maintainGitCache,
+  recoverGitCache,
+  storageBytes,
+} from './repository-cache.mjs';
 import { fileStore, commandScope } from './file-store.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
@@ -224,6 +231,7 @@ start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv]
 import FILE [--replace]                导入同格式 JSON；替换前自动备份
+cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
 backup restore ID                     恢复快照；先保存当前数据并断开远端
@@ -1133,10 +1141,55 @@ function requireConfirmedFlight(meta) {
       '桌面端有尚未确认的仓库提交，请先打开桌面 App 完成同步确认，再使用 CLI 同步或更换仓库',
     );
 }
+async function inspectCache(command) {
+  if (command !== 'status' && command !== 'clear')
+    throw new AppError('cache.usage');
+  const release = await acquireLock('sync.lock', 200);
+  try {
+    await recoverGitCache(local, git);
+    const cache = join(local, 'repository.git');
+    await checkWorkspacePath(cache, true);
+    return await lock(async () => {
+      const { workspace, meta } = await load();
+      const businessBytes = Object.values(toFiles(workspace)).reduce(
+        (sum, body) => sum + Buffer.byteLength(body),
+        0,
+      );
+      const backupBytes = await storageBytes(join(local, 'backups'));
+      let result;
+      if (command === 'clear') {
+        if (meta.flight || meta.historyRemaining || meta.syncOwner)
+          throw new AppError('cache.unconfirmed');
+        result = await compactGitCache(local, meta.baselineHead, git);
+      }
+      return {
+        businessBytes,
+        backupBytes,
+        gitCacheBytes: await storageBytes(cache),
+        budgetBytes: await cacheThreshold(cache),
+        ...(result
+          ? { reclaimedBytes: result.reclaimed, verified: result.verified }
+          : {}),
+      };
+    });
+  } finally {
+    await release();
+  }
+}
 async function sync() {
   const release = await acquireLock('sync.lock', 200);
   try {
-    return await syncLocked();
+    await recoverGitCache(local, git);
+    await checkWorkspacePath(join(local, 'repository.git'), true);
+    const result = await syncLocked();
+    try {
+      if (result.commit) await maintainGitCache(local, result.commit, git);
+    } catch {
+      // Maintenance cannot turn a confirmed commit into an unknown result.
+      await recoverGitCache(local, git).catch(() => {});
+      result.cacheMaintenance = 'deferred';
+    }
+    return result;
   } finally {
     await release();
   }
@@ -2309,6 +2362,38 @@ try {
       await atomic(resolve(String(flags.output)), content);
       out({ exported: String(flags.output) });
     } else console.log(content);
+  } else if (cmd === 'cache') out(await inspectCache(sub));
+  else if (cmd === 'backup' && sub === 'compact') {
+    // Large legacy exports contain indentation for the workspace, baseline
+    // and snapshots. Validate on desktop before emitting a new offline file.
+    if (!arg || typeof flags.output !== 'string')
+      throw new AppError('file.compactUsage');
+    const target = resolve(flags.output);
+    if (await statIfPresent(target)) throw new AppError('file.compactExists');
+    const raw = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        await readFile(resolve(arg)),
+      ),
+    );
+    const { workspace, recovery } = parseBackup(raw);
+    const compact = JSON.stringify(
+      localBackup(workspace, recovery, raw.exportedAt),
+    );
+    const bytes = Buffer.byteLength(compact);
+    const staged = target + '.tmp-' + uid();
+    await atomic(staged, compact);
+    try {
+      // Exclusive publication keeps even a concurrent destination intact.
+      await link(staged, target);
+      await syncDirectory(dirname(target));
+    } finally {
+      await rm(staged, { force: true });
+    }
+    out({
+      bytes,
+      entries: workspace.entries.length,
+      fitsImportLimit: bytes <= MAX_IMPORT_BYTES,
+    });
   } else if (cmd === 'backup' && sub !== 'restore') {
     if (sub === 'list') out(await lock(listLocalBackups));
     else if (sub === 'create')

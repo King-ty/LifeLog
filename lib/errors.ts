@@ -1,6 +1,10 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'cache.unsafe': '无法安全替换本机 Git 缓存，已保留原数据',
+  'cache.usage': '请运行 timeflow cache status 或 timeflow cache clear',
+  'cache.unconfirmed': '本机尚无可核实的最新版本，完成同步后再清理缓存',
+
   'file.backupInvalid': '备份格式或同步恢复信息无效，未替换本机数据',
   'entry.futureStart': '实际记录的开始时间不能在未来',
   'timer.short': '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',

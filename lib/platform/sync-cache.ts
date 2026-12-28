@@ -1,5 +1,6 @@
 import { DEVICE_KEYS } from '../device-settings.ts';
 
+export const SYNC_CACHE_BYTES = 32 * 1024 * 1024;
 export type SyncCache = { key: string; blobs: [string, string][] };
 
 // Disposable acceleration only. No workspace, credential or transaction state.
@@ -47,7 +48,41 @@ type StagedBlob = [sha: string, text: string];
 const downloadRange = (scope: string) =>
   IDBKeyRange.bound(['download', scope], ['download', scope, []]);
 
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+export function budgetedBodies(
+  blobs: [string, string][],
+  limit = SYNC_CACHE_BYTES,
+) {
+  const result: [string, string][] = [];
+  let bytes = 0;
+  for (const pair of blobs) {
+    if (
+      !Array.isArray(pair) ||
+      pair.length !== 2 ||
+      pair.some((value) => typeof value !== 'string')
+    )
+      continue;
+    const [oid, text] = pair;
+    const cost = Math.max(text.length * 2, byteLength(text)) + byteLength(oid);
+    if (bytes + cost > limit) continue;
+    result.push(pair);
+    bytes += cost;
+  }
+  return result;
+}
+
 export const syncCache = {
+  async bodyBytes(): Promise<number | null> {
+    try {
+      const value: SyncCache | undefined = await access('readonly', (store) =>
+        store.get('snapshot'),
+      );
+      if (!value) return 0;
+      return byteLength(JSON.stringify(value.blobs));
+    } catch {
+      return null;
+    }
+  },
   // First-download checkpoints are kept apart from the disposable body
   // cache. They are never consulted without re-reading the authenticated
   // branch and checking each object id against the new tree.
@@ -114,7 +149,11 @@ export const syncCache = {
   },
   async write(value: SyncCache): Promise<void> {
     try {
-      await access('readwrite', (store) => store.put(value, 'snapshot'));
+      const blobs = budgetedBodies(value.blobs);
+      if (!blobs.length) return await this.clearBodies();
+      await access('readwrite', (store) =>
+        store.put({ key: value.key, blobs }, 'snapshot'),
+      );
     } catch {
       /* A missing/full/evicted cache must never fail a sync. */
     }

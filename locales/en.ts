@@ -1,5 +1,27 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '无法安全替换本机 Git 缓存，已保留原数据':
+    'Could not safely replace the local Git cache. Existing data was kept.',
+  '请运行 timeflow cache status 或 timeflow cache clear':
+    'Run timeflow cache status or timeflow cache clear.',
+  '本机尚无可核实的最新版本，完成同步后再清理缓存':
+    'Finish syncing before cleaning the cache. The latest local version cannot be verified yet.',
+  业务数据: 'Workspace data',
+  可清缓存: 'Clearable cache',
+  本机备份: 'Local backups',
+  清理缓存: 'Clear cache',
+  暂时无法读取: 'Unavailable',
+  '已清理 {{size}}，离线记录和备份均已保留。':
+    'Cleared {{size}}. Offline records and backups are intact.',
+  '可清缓存为空。': 'No cached content to clear.',
+  '缓存暂时无法清理，请稍后重试。':
+    'Unable to clear cached content. Try again later.',
+  '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。':
+    'Estimates use file contents. The sync cache is limited to {{size}}. Clearing keeps all years, pending edits, merge history and download progress.',
+  '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。':
+    'The CLI Git cache is separate. Use timeflow cache status to inspect it or timeflow cache clear to clean it.',
+  存储空间用量: 'Storage usage',
+  '正在清理…': 'Clearing…',
   正在下载历史数据: 'Downloading history',
   历史数据尚未下载完: 'History download incomplete',
   '已校验 {{count}} / {{total}} 个文件':

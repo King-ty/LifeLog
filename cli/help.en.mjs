@@ -71,6 +71,7 @@ start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
 export --output FILE [--format json|csv]
 import FILE [--replace]                    Import compatible JSON; back up before replacing
+cache status / clear                      Measure storage or verify and keep a shallow Git cache
 backup list / create                      List local snapshots or create one now
 backup export ID --output FILE            Export a snapshot without connection tokens
 backup restore ID                         Back up current data, disconnect, then restore

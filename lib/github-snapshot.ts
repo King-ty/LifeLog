@@ -9,6 +9,7 @@ import {
   type TreeVersions,
 } from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
+import { SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
 
@@ -22,7 +23,7 @@ export type GitRef = { object: { sha: string } };
 export type GraphResult<T> = { data?: T; errors?: { message: string }[] };
 export const repoRoot = (c: RemoteConfig) =>
   '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo);
-export const CACHE_BYTES = 32 * 1024 * 1024;
+export const CACHE_BYTES = SYNC_CACHE_BYTES;
 export const MAX_FILES = 60000,
   MAX_BYTES = 64 * 1024 * 1024,
   SYNC_CAPACITY_WARN_RATIO = 0.8;

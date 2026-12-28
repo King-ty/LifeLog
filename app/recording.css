@@ -824,3 +824,35 @@
 .download-notice progress::-moz-progress-bar {
   background: var(--primary);
 }
+
+.storage-usage {
+  margin-block: 14px;
+}
+.storage-usage dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  margin-bottom: 8px;
+}
+.storage-usage dl div {
+  padding: 12px clamp(7px, 1.25vw, 16px);
+  overflow-wrap: anywhere;
+}
+.storage-usage dl div + div {
+  border-inline-start: 1px solid var(--border);
+}
+.storage-usage dt,
+.storage-usage output {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.storage-usage dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: clamp(13px, 1.5vw, 18px);
+  margin-top: 4px;
+}
+.storage-usage button {
+  margin: 10px 10px 0 0;
+}

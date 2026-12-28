@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Field, Picker } from '@/components/timeflow-controls';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
+import { StorageUsage } from '@/components/storage-usage';
 import { LocalBackups } from '@/components/local-backups';
 import { LanguageSettings } from '@/components/language-settings';
 import { ThemeSettings } from '@/components/theme-settings';
@@ -764,6 +765,13 @@ export function SettingsWorkspace({
             <h2>{tr('本地存储')}</h2>
             <CircleCheck size={19} />
           </div>
+          {!demo && (
+            <StorageUsage
+              workspaceBytes={capacity.bytes}
+              revision={state.revision}
+              disabled={syncing || busy}
+            />
+          )}
           <p className="muted leading-7">
             {getPlatform().navigation
               ? tr(
