@@ -1,3 +1,10 @@
+import {
+  entryPath,
+  locateWorkspace,
+  locationsOf,
+  observeEntryPath,
+  type EntryLocations,
+} from './entry-path.ts';
 import { intervalCoverage } from './time-coverage.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 import { validateHabit, validateHabitLog } from './habit-validation.ts';
@@ -1339,7 +1346,10 @@ export function categoryBreakdown(r: ReturnType<typeof report>) {
   ];
 }
 
-export function toFiles(w: Workspace): Record<string, string> {
+export function toFiles(
+  w: Workspace,
+  locations = locationsOf(w),
+): Record<string, string> {
   const files: Record<string, string> = {};
   // Keep portable JSON stable across JavaScript insertion order and Rust's
   // sorted object maps. Preserve array order and all fields, including audits.
@@ -1373,22 +1383,14 @@ export function toFiles(w: Workspace): Record<string, string> {
   for (const h of w.habits || []) files['habits/' + h.id + '.json'] = encode(h);
   for (const log of w.habitLogs || [])
     files['habit-logs/' + log.id + '.json'] = encode(log);
-  for (const e of w.entries)
-    files[
-      'entries/' +
-        e.createdAt.slice(0, 4) +
-        '/' +
-        e.createdAt.slice(5, 7) +
-        '/' +
-        e.id +
-        '.json'
-    ] = encode(e);
+  for (const e of w.entries) files[entryPath(e, locations)] = encode(e);
   return files;
 }
 export function fromFiles(files: Record<string, string>): Workspace | null {
   if (!files['manifest.json']) return null;
   const parse = (path: string) => JSON.parse(files[path]);
-  return validateWorkspace({
+  const locations: EntryLocations = {};
+  const workspace = validateWorkspace({
     manifest: parse('manifest.json'),
     preferences: parse('preferences.json'),
     habits: Object.keys(files)
@@ -1423,8 +1425,13 @@ export function fromFiles(files: Record<string, string>): Workspace | null {
       .map(parse),
     entries: Object.keys(files)
       .filter((p) => /^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(p))
-      .map(parse),
+      .map((path) => {
+        const entry = parse(path);
+        observeEntryPath(locations, path, entry);
+        return entry;
+      }),
   });
+  return locateWorkspace(workspace, locations);
 }
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';

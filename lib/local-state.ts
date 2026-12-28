@@ -11,6 +11,7 @@ export type Flight = {
   expectedHead: string;
   captured: Workspace;
   sent: Workspace;
+  sentLocations?: import('./entry-path.ts').EntryLocations;
   upload?: import('./github-upload.ts').UploadProgress;
 };
 export type LocalState = {
@@ -25,6 +26,7 @@ export type LocalState = {
   nativeRemoteUrl?: string;
   baseline: Workspace | null;
   baselineHead: string | null;
+  baselineLocations?: import('./entry-path.ts').EntryLocations;
   conflicts: Conflict[];
   lastSyncedAt: string | null;
   flight: Flight | null;

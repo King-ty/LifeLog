@@ -271,8 +271,8 @@ void test('CLI language flag overrides environment and leaves machine output and
     const path = join(
       root,
       'entries',
-      entry.createdAt.slice(0, 4),
-      entry.createdAt.slice(5, 7),
+      entry.startedAt.slice(0, 4),
+      entry.startedAt.slice(5, 7),
       entry.id + '.json',
     );
     const before = await readFile(path, 'utf8');

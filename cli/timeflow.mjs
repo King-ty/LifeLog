@@ -1,4 +1,5 @@
 #!/usr/bin/env -S node --experimental-strip-types
+import { locationsOf, retainedLocations } from '../lib/entry-path.ts';
 import {
   addProject,
   updateProject,
@@ -615,12 +616,15 @@ async function lock(fn) {
 }
 async function save(workspace, meta, { forceBackup = false } = {}) {
   validateWorkspace(workspace);
-  const files = toFiles(workspace);
   const previous = (await exists(join(dir, 'manifest.json')))
     ? await scan()
     : {};
-  if (previous['manifest.json']) {
-    const previousWorkspace = fromFiles(previous);
+  const previousWorkspace = fromFiles(previous);
+  const files = toFiles(
+    workspace,
+    retainedLocations(previousWorkspace, workspace),
+  );
+  if (previousWorkspace) {
     if (
       forceBackup ||
       workspaceFingerprint(previousWorkspace) !==
@@ -1150,6 +1154,7 @@ async function syncLocked() {
           ];
           current.meta.baseline = clone(remote);
           current.meta.baselineHead = head;
+          current.meta.baselineLocations = locationsOf(remote);
           current.meta.linkedWorkspaceId = remote.manifest.workspaceId;
           current.meta.linkedRemote = selectedRemote;
           current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -1187,6 +1192,7 @@ async function syncLocked() {
           );
           current.meta.baseline = remote;
           current.meta.baselineHead = head;
+          current.meta.baselineLocations = locationsOf(remote);
           current.meta.revision++;
           await save(additional.workspace, current.meta);
         });
@@ -1196,7 +1202,8 @@ async function syncLocked() {
         );
       }
       const previous = remote ? toFiles(remote) : {},
-        files = toFiles(merged.workspace);
+        locations = retainedLocations(remote, merged.workspace),
+        files = toFiles(merged.workspace, locations);
       let commit = head;
       if (canonical(previous) !== canonical(files)) {
         const index = join(local, 'sync-index-' + uid());
@@ -1212,23 +1219,24 @@ async function syncLocked() {
           git(cache, head ? ['read-tree', head] : ['read-tree', '--empty'], {
             env,
           });
+          // This index belongs to a bare cache. --index-info accepts both
+          // additions and removals without consulting a working directory.
+          const changes = [];
           for (const [path, text] of Object.entries(files)) {
+            if (previous[path] === text) continue;
             const sha = git(cache, ['hash-object', '-w', '--stdin'], {
               input: text,
             });
-            git(
-              cache,
-              [
-                'update-index',
-                '--add',
-                '--cacheinfo',
-                '100644,' + sha + ',' + path,
-              ],
-              { env },
-            );
+            changes.push('100644 ' + sha + '\t' + path + '\0');
           }
-          for (const p of Object.keys(previous).filter((p) => !(p in files)))
-            git(cache, ['update-index', '--force-remove', p], { env });
+          for (const path of Object.keys(previous))
+            if (!Object.hasOwn(files, path))
+              changes.push('0 ' + '0'.repeat(head.length) + '\t' + path + '\0');
+          if (changes.length)
+            git(cache, ['update-index', '-z', '--index-info'], {
+              env,
+              input: changes.join(''),
+            });
           const tree = git(cache, ['write-tree'], { env });
           commit = git(
             cache,
@@ -1265,6 +1273,7 @@ async function syncLocked() {
         );
         current.meta.baseline = clone(merged.workspace);
         current.meta.baselineHead = commit;
+        current.meta.baselineLocations = locations;
         current.meta.linkedWorkspaceId = merged.workspace.manifest.workspaceId;
         current.meta.linkedRemote = selectedRemote;
         current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -2226,6 +2235,7 @@ try {
         if (flags.replace || restoringSnapshot) {
           current.meta.baseline = null;
           current.meta.baselineHead = null;
+          delete current.meta.baselineLocations;
           current.meta.remote = null;
           current.meta.flight = null;
           current.meta.entryUndo = null;
@@ -2288,6 +2298,7 @@ try {
           }
           m.baseline = null;
           m.baselineHead = null;
+          delete m.baselineLocations;
           m.connectionRevision = (m.connectionRevision || 0) + 1;
           m.autoBlocked = null;
           m.autoBlockedError = null;

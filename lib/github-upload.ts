@@ -1,3 +1,4 @@
+import { retainedLocations } from './entry-path.ts';
 import { toFiles, type Workspace } from './core.ts';
 import type { Flight, RemoteConfig } from './local-state.ts';
 import {
@@ -33,8 +34,9 @@ export function fileChanges(
 // Retain existence only for changed paths; providers can build one upload plan
 // without re-encoding the entire workspace for each preflight/publish step.
 export function fileChangePlan(previous: Workspace | null, next: Workspace) {
+  const locations = retainedLocations(previous, next);
   const before = previous ? toFiles(previous) : {},
-    after = toFiles(next);
+    after = toFiles(next, locations);
   if (syncCapacityFromFiles(after).exceeded)
     throw new SyncError('sync.capacity', 'blocked');
   const changes: Change[] = [
@@ -56,6 +58,7 @@ export function fileChangePlan(previous: Workspace | null, next: Workspace) {
       })),
   ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
+    locations,
     changes,
     existing: new Set(
       changes

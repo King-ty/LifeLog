@@ -1,4 +1,9 @@
 import {
+  locationsOf,
+  locateWorkspace,
+  type EntryLocations,
+} from './entry-path.ts';
+import {
   clone,
   mergeWorkspaces,
   uid,
@@ -147,7 +152,11 @@ function encode(value: string) {
 export async function readRemote(
   config: RemoteConfig,
   token: Auth,
-  cached?: { head: string | null; workspace: Workspace | null },
+  cached?: {
+    head: string | null;
+    workspace: Workspace | null;
+    locations?: EntryLocations;
+  },
 ) {
   if (!(typeof token === 'string' ? token : token.token).trim())
     throw new Error('请填写仅用于此仓库的访问令牌');
@@ -167,8 +176,11 @@ export async function readRemote(
   return {
     head,
     workspace:
-      cached && cached.head === head && cached.workspace
-        ? clone(cached.workspace)
+      cached &&
+      cached.head === head &&
+      cached.workspace &&
+      (cached.locations || !cached.workspace.entries.length)
+        ? locateWorkspace(clone(cached.workspace), cached.locations ?? {})
         : await readSnapshot(
             config,
             (path, init) => request(path, token, init),
@@ -323,6 +335,7 @@ async function syncUnlocked(
     const current = await readRemote(config, auth, {
       head: original.baselineHead,
       workspace: original.baseline,
+      locations: original.baselineLocations,
     });
     if (
       original.flight.upload &&
@@ -341,7 +354,14 @@ async function syncUnlocked(
           guard(s);
           if (s.flight?.batchId !== flight.batchId)
             throw new SyncError('sync.uploadInvalid', 'blocked');
-          integrate(s, flight.captured, flight.sent, oid, true);
+          integrate(
+            s,
+            flight.captured,
+            flight.sent,
+            oid,
+            true,
+            flight.sentLocations,
+          );
         });
       // A competing writer won the final compare-and-swap. Start a fresh merge.
       await transact((s) => {
@@ -356,6 +376,7 @@ async function syncUnlocked(
       await readRemote(config, auth, {
         head: original.baselineHead,
         workspace: original.baseline,
+        locations: original.baselineLocations,
       })
     ).head;
     let found = false,
@@ -394,7 +415,16 @@ async function syncUnlocked(
       if (!recovered) throw new SyncError('sync.invalidSnapshot', 'blocked');
       await transact((s) => {
         guard(s);
-        integrate(s, original.flight!.captured, recovered, cursor, true);
+        integrate(
+          s,
+          original.flight!.captured,
+          recovered,
+          cursor,
+          true,
+          config.provider === 'gitee'
+            ? locationsOf(recovered)
+            : original.flight!.sentLocations,
+        );
       });
     } else
       await transact((s) => {
@@ -409,6 +439,7 @@ async function syncUnlocked(
     const { head, workspace: remote } = await readRemote(config, auth, {
       head: original.baselineHead,
       workspace: original.baseline,
+      locations: original.baselineLocations,
     });
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
@@ -452,6 +483,7 @@ async function syncUnlocked(
           ongoing.conflicts,
         );
         s.baseline = remote;
+        s.baselineLocations = locationsOf(remote);
         s.baselineHead = head;
         delete s.dirty;
         s.revision++;
@@ -463,7 +495,7 @@ async function syncUnlocked(
     if (!changes.length) {
       return transact((s) => {
         guard(s);
-        integrate(s, captured, merged.workspace, head, true);
+        integrate(s, captured, merged.workspace, head, true, plan.locations);
       });
     }
     const gitee =
@@ -479,6 +511,7 @@ async function syncUnlocked(
       expectedHead: head,
       captured,
       sent: merged.workspace,
+      sentLocations: plan.locations,
       ...(upload ? { upload } : {}),
     };
     await transact((s) => {
@@ -504,7 +537,7 @@ async function syncUnlocked(
         guard(s);
         if (s.flight?.batchId !== batchId)
           throw new SyncError('sync.uploadInvalid', 'blocked');
-        integrate(s, captured, merged.workspace, oid, true);
+        integrate(s, captured, merged.workspace, oid, true, plan.locations);
       });
     }
     if (gitee) {
@@ -598,7 +631,7 @@ async function syncUnlocked(
       guard(s);
       if (s.flight?.batchId !== batchId)
         throw new Error('在途批次已变化，请重新核对');
-      integrate(s, captured, merged.workspace, oid, true);
+      integrate(s, captured, merged.workspace, oid, true, plan.locations);
     });
   }
   throw new SyncError('sync.concurrent', 'retry');
@@ -653,6 +686,7 @@ export async function adoptRemote(
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
+        s.baselineLocations = locationsOf(remote.workspace);
         s.baselineHead = remote.head;
         delete s.dirty;
         s.linkedWorkspaceId = remote.workspace!.manifest.workspaceId;

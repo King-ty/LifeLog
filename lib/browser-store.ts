@@ -1,3 +1,4 @@
+import { locationsOf } from './entry-path.ts';
 import {
   uid,
   clone,
@@ -81,12 +82,14 @@ export function integrate(
   remote: Workspace,
   head: string,
   confirmed: boolean,
+  locations = locationsOf(remote),
 ) {
   const next = mergeWorkspaces(captured, s.workspace, remote);
   s.workspace = next.workspace;
   s.conflicts = combineConflicts(s.conflicts, next.conflicts);
   s.baseline = clone(remote);
   s.baselineHead = head;
+  s.baselineLocations = locations;
   s.linkedWorkspaceId = remote.manifest.workspaceId;
   s.linkedRemoteKey = remoteKey(s.remote);
   s.flight = null;
@@ -143,6 +146,7 @@ export function joinRemoteState(
   s.workspace = joined.workspace;
   s.conflicts = combineConflicts(s.conflicts, joined.conflicts);
   s.baseline = clone(remote);
+  s.baselineLocations = locationsOf(remote);
   s.baselineHead = head;
   s.linkedWorkspaceId = remote.manifest.workspaceId;
   s.linkedRemoteKey = remoteKey(s.remote);
@@ -238,6 +242,7 @@ export function restoreBackupState(s: LocalState, value: unknown) {
   s.workspace = clone(parsed.workspace);
   s.entryUndo = null;
   s.baseline = null;
+  delete s.baselineLocations;
   s.dirty = true;
   s.baselineHead = null;
   s.remote = null;

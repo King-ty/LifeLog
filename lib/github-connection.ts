@@ -131,6 +131,7 @@ export async function saveGithubConnection(
           s.linkedRemoteKey ||= beforeKey;
         }
         s.baseline = null;
+        delete s.baselineLocations;
         s.baselineHead = null;
         s.lastSyncedAt = null;
         s.connectionRevision = (s.connectionRevision || 0) + 1;

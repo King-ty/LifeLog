@@ -47,7 +47,7 @@ void test('CLI small edits preserve untouched files and recover an interrupted s
       c = add('unaffected');
     const path = (id) => {
       const entry = [a, b, c].find((item) => item.id === id);
-      return `entries/${entry.createdAt.slice(0, 4)}/${entry.createdAt.slice(5, 7)}/${id}.json`;
+      return `entries/${entry.startedAt.slice(0, 4)}/${entry.startedAt.slice(5, 7)}/${id}.json`;
     };
     const untouched = await stat(join(root, path(a.id)));
     run(root, ['edit', b.id, '--text', 'only this file changes']);
