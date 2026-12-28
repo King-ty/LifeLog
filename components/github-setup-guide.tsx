@@ -122,7 +122,7 @@ export function GitHubSetupGuide({
                 <h3>{tr('准备一个私有数据仓库')}</h3>
                 <p>
                   {tr('仓库可命名为 ')}
-                  <code>timeflow-data</code>
+                  <code>LifeLog-data</code>
                   {tr(
                     '，可见性选 Private（私有）， 并添加 README，让默认分支已有一次提交。已经有数据仓库可跳过这一步。',
                   )}
@@ -189,7 +189,7 @@ export function GitHubSetupGuide({
                 <h3>{tr('回到下方表单，保存并同步')}</h3>
                 <p>
                   {tr('假设仓库地址是')}{' '}
-                  <code>https://github.com/your-name/timeflow-data</code>：
+                  <code>https://github.com/your-name/LifeLog-data</code>：
                 </p>
                 <dl className="github-guide-fields">
                   <div>
@@ -201,7 +201,7 @@ export function GitHubSetupGuide({
                   <div>
                     <dt>{tr('仓库名称')}</dt>
                     <dd>
-                      <code>timeflow-data</code>
+                      <code>LifeLog-data</code>
                     </dd>
                   </div>
                   <div>
