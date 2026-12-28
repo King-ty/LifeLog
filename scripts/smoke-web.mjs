@@ -385,7 +385,7 @@ async function run() {
     );
 
     await step(
-      'manual entry rejects same-minute ranges and saves valid ones',
+      'manual entry rejects equal boundaries and saves valid ones',
       async () => {
         await click('补记');
         await waitFor(`text().includes('补记一段时间')`, 'manual entry dialog');
@@ -423,8 +423,8 @@ async function run() {
         assert.ok(await setRange('2026-09-18T09:00', '2026-09-18T09:00'));
         await click('保存记录');
         await waitFor(
-          `document.querySelector('.form-error')?.textContent.includes('记录时间太短')`,
-          'same-minute error',
+          `document.querySelector('.form-error')?.textContent.includes('结束时间必须晚于开始时间')`,
+          'equal boundaries error',
         );
         assert.ok(await setRange('2026-09-18T09:00', '2026-09-18T09:30'));
         await click('保存记录');
