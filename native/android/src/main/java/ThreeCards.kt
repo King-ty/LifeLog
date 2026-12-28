@@ -24,7 +24,7 @@ class ThreeCards(private val context: Context, private val view: JSONObject?,
     private fun ring(rows: JSONArray): Bitmap {
         val bitmap = Bitmap.createBitmap(288, 288, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 28f; color = Color.rgb(233, 234, 244) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 28f; color = context.getColor(R.color.card_track) }
         val bounds = RectF(18f, 18f, 270f, 270f)
         canvas.drawArc(bounds, -90f, 360f, false, paint)
         var angle = -90f

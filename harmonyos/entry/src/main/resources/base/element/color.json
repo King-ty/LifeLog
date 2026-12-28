@@ -3,6 +3,42 @@
     {
       "name": "start_background",
       "value": "#F7F7FC"
+    },
+    {
+      "name": "card_bg",
+      "value": "#FAFAFF"
+    },
+    {
+      "name": "card_button_soft",
+      "value": "#EEEEFB"
+    },
+    {
+      "name": "card_accent_fill",
+      "value": "#5B5FEF"
+    },
+    {
+      "name": "card_track",
+      "value": "#EBEDF6"
+    },
+    {
+      "name": "card_on_accent",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "card_text",
+      "value": "#555C77"
+    },
+    {
+      "name": "card_muted",
+      "value": "#858B9F"
+    },
+    {
+      "name": "card_accent",
+      "value": "#5B5FEF"
+    },
+    {
+      "name": "card_danger",
+      "value": "#B44F63"
     }
   ]
 }

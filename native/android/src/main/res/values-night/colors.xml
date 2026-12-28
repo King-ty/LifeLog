@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="card_bg">#1C2236</color>
+    <color name="card_border">#333C57</color>
+    <color name="card_button_soft">#2B3454</color>
+    <color name="card_accent_fill">#5B5FEF</color>
+    <color name="card_accent">#9EA4FF</color>
+    <color name="card_track">#333C57</color>
+    <color name="card_on_accent">#FFFFFF</color>
+    <color name="card_title">#F2F4FB</color>
+    <color name="card_text">#DCE1F0</color>
+    <color name="card_muted">#9AA4BF</color>
+</resources>

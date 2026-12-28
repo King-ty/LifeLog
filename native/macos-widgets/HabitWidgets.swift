@@ -380,7 +380,7 @@ struct HabitListCard: View {
           }
         }.frame(height: 18)
       }
-    }.foregroundStyle(Color(red: 0.23, green: 0.24, blue: 0.34)).padding(
+    }.foregroundStyle(titleInk).padding(
       .horizontal, compact ? 11 : 14
     ).padding(.vertical, 10).containerBackground(
       cardBackground, for: .widget
@@ -438,7 +438,7 @@ struct SingleHabitCard: View {
         ).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(accent)
         Spacer()
       }
-    }.foregroundStyle(Color(red: 0.23, green: 0.24, blue: 0.34)).padding(13).containerBackground(
+    }.foregroundStyle(titleInk).padding(13).containerBackground(
       cardBackground, for: .widget
     ).widgetURL(link(card, "habits"))
   }
