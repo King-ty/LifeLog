@@ -1,5 +1,6 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '日程 {{name}}': '日程 {{name}}',
   '{{count}} 项同时进行，查看详情': '{{count}} 项同时进行，查看详情',
   '{{count}} 项同时进行': '{{count}} 项同时进行',
   同时进行的活动: '同时进行的活动',

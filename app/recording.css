@@ -520,6 +520,22 @@
   gap: 8px;
   min-width: 0;
 }
+.dial-toggle {
+  flex-wrap: wrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-top: 6px;
+}
+.dial-toggle label {
+  min-height: 36px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dial-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
 .dial-overlaps button {
   color: var(--primary);
   font-size: 13px;
@@ -569,6 +585,29 @@
   border-radius: 4px;
   min-width: 1px;
 }
+.dial-plans > button {
+  width: 100%;
+  text-align: start;
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 9px 0;
+}
+.dial-plans i {
+  width: 15px;
+  flex-shrink: 0;
+  border-top: 3px dashed;
+}
+.dial-plans > button > span {
+  flex: 1;
+}
+.dial-plans span small {
+  display: block;
+}
+.dial-plans > button > small {
+  max-width: 46%;
+  text-align: end;
+}
+
 .home-focus {
   display: grid;
   align-content: start;

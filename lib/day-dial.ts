@@ -1,10 +1,11 @@
-import type { Entry } from './core.ts';
+import type { Entry, Plan } from './core.ts';
 type Span = { start: number; end: number };
 export type DialItem = Span & {
   id: string;
   label: string;
   color: string;
   entry?: Entry;
+  plan?: Plan;
 };
 export type DialSlice = Span & { items: DialItem[]; count: number };
 
@@ -60,4 +61,16 @@ export function concurrentItems(items: readonly DialItem[], slice: Span) {
     .sort(
       (a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id),
     );
+}
+export function dialTime(x: number, y: number, bounds: Span, allowed: Span) {
+  const fraction = (Math.atan2(x - 150, 150 - y) / (Math.PI * 2) + 1) % 1;
+  const at = bounds.start + fraction * (bounds.end - bounds.start);
+  const lower = Math.ceil(allowed.start / 60000) * 60000;
+  return Math.max(
+    lower,
+    Math.min(
+      Math.floor((allowed.end - 1) / 60000) * 60000,
+      Math.round(at / 60000) * 60000,
+    ),
+  );
 }

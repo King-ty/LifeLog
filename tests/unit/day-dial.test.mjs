@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dialSlices, concurrentItems } from '../../lib/day-dial.ts';
+import { dialSlices, concurrentItems, dialTime } from '../../lib/day-dial.ts';
 void test('only the overlapping half-hour splits into rings; touching boundaries stay single', () => {
   const items = [
     { id: 'bus', start: 480, end: 540 },
@@ -31,4 +31,16 @@ void test('only the overlapping half-hour splits into rings; touching boundaries
   assert.equal(first.items.length, 6);
   assert.equal(first.count, 10000);
   assert.equal(concurrentItems(dense, first).length, 10000);
+});
+void test('clock coordinates follow the same day length as the dated time scale', () => {
+  const day = { start: 0, end: 86400000 };
+  for (const [x, y, h] of [
+    [150, 35, 0],
+    [255, 150, 6],
+    [150, 245, 12],
+    [50, 150, 18],
+  ])
+    assert.equal(dialTime(x, y, day, day), h * 3600000);
+  const short = { start: 0, end: 23 * 3600000 };
+  assert.equal(dialTime(150, 245, short, short), 11.5 * 3600000);
 });

@@ -22,12 +22,13 @@ import {
 import { CommonCategories } from '@/components/common-categories';
 import { useDevicePreference } from '@/hooks/use-device-preference';
 import { isList, oneOf } from '@/lib/device-layout';
-import { DayDial } from '@/components/day-dial';
 import {
   LayoutButton,
   ModuleBlock,
   useModuleLayout,
 } from '@/components/module-layout';
+import { planList } from '@/lib/plans';
+import { DayDial } from '@/components/day-dial';
 import { dayPortion } from '@/lib/time-coverage';
 import { concurrentSwitches } from '@/lib/timer-origin';
 import { useI18n } from '@/components/i18n-provider';
@@ -120,7 +121,12 @@ export function TodayWorkspace({
   action: (fn: () => Promise<unknown>) => Promise<void>;
   setPage: (page: string) => void;
   navigatePage: (page: string) => void;
-  openCalendar: (taskId?: string, planId?: string, projectId?: string) => void;
+  openCalendar: (
+    taskId?: string,
+    planId?: string,
+    projectId?: string,
+    start?: number,
+  ) => void;
   openConflicts: (id?: string) => void;
   openEntry: EntryEditor['openEntry'];
   openInterval: (interval: TimeInterval) => void;
@@ -229,6 +235,10 @@ export function TodayWorkspace({
     'clock',
     oneOf('clock', 'share'),
   );
+  const plans = useMemo(
+    () => planList(w, { from: selectedDate, to: selectedDate }, zone),
+    [w, selectedDate, zone],
+  );
   const validEntries = useMemo(() => {
     const excluded = new Set(
       state.conflicts
@@ -316,7 +326,11 @@ export function TodayWorkspace({
             entries={validEntries}
             date={selectedDate}
             now={now}
+            plans={plans}
             openEntry={openEntry}
+            openGap={openInterval}
+            openPlan={(id) => openCalendar(undefined, id)}
+            newPlan={(at) => openCalendar(undefined, undefined, undefined, at)}
           />
           <div className="dial-toggle">
             <span>{tr('当前按 {{zone}} 显示', { zone })}</span>

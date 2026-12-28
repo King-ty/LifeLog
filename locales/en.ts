@@ -1,5 +1,6 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '日程 {{name}}': 'Plan · {{name}}',
   '{{count}} 项同时进行，查看详情':
     '{{count}} simultaneous activities. View details',
   '{{count}} 项同时进行': '{{count}} simultaneous activities',

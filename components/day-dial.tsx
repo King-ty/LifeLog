@@ -1,14 +1,15 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
-import { rangeBounds, timeLabel, type Entry } from '@/lib/core';
+import { rangeBounds, timeLabel, type Entry, type Plan } from '@/lib/core';
 import type { InsightReport } from '@/lib/insights';
 import type { TimeInterval } from '@/lib/entry-intervals';
 import {
   dialSlices,
   concurrentItems,
+  dialTime,
   type DialItem,
   type DialSlice,
 } from '@/lib/day-dial';
@@ -27,18 +28,27 @@ function arc(from: number, to: number, radius: number) {
   return `M ${a.x} ${a.y} A ${radius} ${radius} 0 ${to - from > 0.5 ? 1 : 0} 1 ${b.x} ${b.y}`;
 }
 
+const emptyPlans: Plan[] = [];
 export function DayDial({
   entries,
   current,
   date,
   now,
+  plans = emptyPlans,
   openEntry,
+  openGap,
+  openPlan,
+  newPlan,
 }: {
   entries: Entry[];
   current: InsightReport;
   date: string;
   now: number;
+  plans?: Plan[];
   openEntry: (e: Entry) => void;
+  openGap?: (interval: TimeInterval) => void;
+  openPlan?: (id: string) => void;
+  newPlan?: (start: number) => void;
 }) {
   const { tr, duration, axisDuration, dateTime } = useI18n();
   const zone = current.timeZone;
@@ -51,7 +61,8 @@ export function DayDial({
   const [limit, setLimit] = useState(12);
   const model = useMemo(() => {
     const categories = new Map(current.categories.map((c) => [c.id, c]));
-    const actual: DialItem[] = [];
+    const actual: DialItem[] = [],
+      schedule: DialItem[] = [];
     for (const entry of entries) {
       const start = Math.max(bounds.start, Date.parse(entry.startedAt)),
         end = Math.min(
@@ -69,14 +80,42 @@ export function DayDial({
         color: c?.color || '#8191af',
       });
     }
+    for (const plan of plans) {
+      if (
+        plan.deletedAt ||
+        plan.schedule.kind !== 'timed' ||
+        plan.outcome?.status === 'skipped'
+      )
+        continue;
+      const start = Math.max(elapsed, Date.parse(plan.schedule.start)),
+        end = Math.min(bounds.end, Date.parse(plan.schedule.end));
+      if (!(end > start)) continue;
+      schedule.push({
+        id: plan.id,
+        start,
+        end,
+        plan,
+        label: plan.title,
+        color: categories.get(plan.categoryId ?? '')?.color || '#7085db',
+      });
+    }
     const past = dialSlices(actual, { start: bounds.start, end: elapsed });
+    const future = dialSlices(schedule, { start: elapsed, end: bounds.end });
     const overlaps =
       expanded == null
         ? undefined
         : past.find((s) => s.start === expanded && s.count > 1);
     const detail = overlaps ? concurrentItems(actual, overlaps) : [];
-    return { actual, past, overlaps, detail };
-  }, [current.categories, entries, bounds, now, elapsed, tr, expanded]);
+    return {
+      actual,
+      schedule,
+      past,
+      future,
+      overlaps,
+      detail,
+      planned: dialSlices(schedule, bounds),
+    };
+  }, [current.categories, entries, bounds, now, elapsed, tr, plans, expanded]);
   const stamp = (at: number) =>
     at === bounds.end
       ? '24:00'
@@ -96,29 +135,58 @@ export function DayDial({
   };
   const crowded = model.past.length > 650;
   const visible = crowded ? model.past.slice(0, 650) : model.past;
-
   function arcButton(
     slot: DialSlice,
-    kind: 'gap' | 'actual',
+    kind: 'gap' | 'actual' | 'future' | 'plan',
     item?: DialItem,
     lane = 0,
   ) {
-    const gap = kind === 'gap';
-    const overlap = slot.count > 1;
-    const width = 39 / Math.max(1, slot.items.length);
+    const future = kind === 'future',
+      gap = kind === 'gap',
+      plan = kind === 'plan',
+      overlap = kind === 'actual' && slot.count > 1;
+    const count = plan || item ? slot.items.length : 1;
+    const width = 39 / Math.max(1, count);
     const radius = 108 - width * (lane + 0.5);
     const description =
       label(slot) +
       ' · ' +
-      (gap
-        ? tr('未记录')
-        : overlap
-          ? tr('{{count}} 项同时进行，查看详情', { count: slot.count })
-          : item!.label);
-    const enabled = !!item?.entry;
-    function activate() {
-      if (overlap) return toggle(slot);
+      (future
+        ? tr('新建日程')
+        : gap
+          ? tr('补记')
+          : overlap
+            ? tr('{{count}} 项同时进行，查看详情', { count: slot.count })
+            : plan
+              ? tr('日程 {{name}}', { name: item!.label })
+              : item!.label);
+    const enabled = future
+      ? !!newPlan
+      : gap
+        ? !!openGap
+        : plan
+          ? !!openPlan
+          : true;
+    function activate(event?: MouseEvent<SVGPathElement>) {
+      if (!enabled) return;
+      if (overlap) {
+        toggle(slot);
+        return;
+      }
       if (item?.entry) openEntry(item.entry);
+      else if (item?.plan) openPlan?.(item.plan.id);
+      else if (gap) openGap?.({ start: slot.start, end: slot.end });
+      else if (future) {
+        const svg = event?.currentTarget.ownerSVGElement;
+        const matrix = svg?.getScreenCTM();
+        if (svg && matrix && event?.detail) {
+          const pt = svg.createSVGPoint();
+          pt.x = event.clientX;
+          pt.y = event.clientY;
+          const local = pt.matrixTransform(matrix.inverse());
+          newPlan?.(dialTime(local.x, local.y, bounds, slot));
+        } else newPlan?.(Math.ceil(slot.start / 60000) * 60000);
+      }
     }
     const interactive = enabled && (!overlap || lane === 0);
     return (
@@ -131,8 +199,12 @@ export function DayDial({
         }
         d={arc(ratio(slot.start), ratio(slot.end), radius)}
         fill="none"
-        stroke={item?.color ?? 'var(--dial-gap)'}
+        stroke={
+          item?.color ?? (future ? 'var(--dial-future)' : 'var(--dial-gap)')
+        }
         strokeWidth={Math.max(1, width - (item ? 1 : 0))}
+        strokeDasharray={plan ? '4 2.5' : undefined}
+        strokeOpacity={plan ? 0.64 : 1}
         role={interactive ? 'button' : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-label={interactive ? description : undefined}
@@ -162,7 +234,8 @@ export function DayDial({
     0,
   );
   const singleDay = current.from === current.to;
-  const showRemaining = elapsed > bounds.start && elapsed < bounds.end;
+  const showRemaining =
+    !!openGap && elapsed > bounds.start && elapsed < bounds.end;
   return (
     <div className="day-dial">
       <svg
@@ -176,6 +249,15 @@ export function DayDial({
             ? slot.items.map((item, i) => arcButton(slot, 'actual', item, i))
             : arcButton(slot, 'gap'),
         )}
+        {newPlan &&
+          model.future
+            .filter((s) => !s.count)
+            .map((slot) => arcButton(slot, 'future'))}
+        {model.planned
+          .filter((s) => s.count)
+          .map((slot) =>
+            slot.items.map((item, i) => arcButton(slot, 'plan', item, i)),
+          )}
         {Array.from({ length: Math.ceil(hours * 4) }, (_, i) => {
           const f = i / (hours * 4),
             major = i % 4 === 0;
@@ -238,7 +320,7 @@ export function DayDial({
           )}
         </p>
       )}
-      {singleDay && (
+      {singleDay && openGap && (
         <div className="dial-summary">
           <span>
             {tr('累计投入')}
@@ -310,6 +392,21 @@ export function DayDial({
             </Button>
           )}
         </section>
+      )}
+      {model.schedule.length > 0 && (
+        <div className="dial-plans">
+          {model.schedule.map((p) => {
+            return (
+              <button type="button" key={p.id} onClick={() => openPlan?.(p.id)}>
+                <i style={{ borderColor: p.color }} />
+                <span>
+                  {p.label}
+                  <small>{label(p)}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );

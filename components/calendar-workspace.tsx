@@ -103,6 +103,7 @@ type Props = {
   initialTaskId?: string | null;
   initialProjectId?: string | null;
   initialHabitId?: string | null;
+  initialStart?: number;
   initialPlanId?: string | null;
   initialCreate?: boolean;
   initialDate?: string;
@@ -132,6 +133,7 @@ export function CalendarWorkspace({
   openTask,
   showConflicts,
   initialTaskId,
+  initialStart,
   initialPlanId,
   initialProjectId,
   initialHabitId,
@@ -219,7 +221,7 @@ export function CalendarWorkspace({
     const instant = task ? taskInstant(raw, task) : null;
     const start = instant
       ? Date.parse(instant.at)
-      : Math.floor(Date.now() / 60000) * 60000;
+      : (initialStart ?? Math.floor(Date.now() / 60000) * 60000);
     return {
       start,
       end:

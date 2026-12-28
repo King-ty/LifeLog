@@ -411,6 +411,7 @@ export default function TimeFlowApp() {
     [page, setPage] = useState('today'),
     [focusedTask, setFocusedTask] = useState<string | null>(null),
     [calendarFocus, setCalendarFocus] = useState<{
+      start?: number;
       create?: boolean;
       date?: string;
       projectId?: string;
@@ -753,8 +754,16 @@ export default function TimeFlowApp() {
       </>
     );
   }
-  function openCalendar(taskId?: string, planId?: string, projectId?: string) {
+  function openCalendar(
+    taskId?: string,
+    planId?: string,
+    projectId?: string,
+    start?: number,
+  ) {
     setCalendarFocus((previous) => ({
+      start,
+      create: start !== undefined,
+      date: start !== undefined ? dateKey(start, zone) : undefined,
       taskId,
       planId,
       projectId,
@@ -1938,6 +1947,7 @@ export default function TimeFlowApp() {
             now={now}
             zone={zone}
             initialTaskId={calendarFocus.taskId}
+            initialStart={calendarFocus.start}
             initialPlanId={calendarFocus.planId}
             initialProjectId={calendarFocus.projectId}
             initialCreate={calendarFocus.create}

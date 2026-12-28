@@ -84,3 +84,53 @@ test('仅实际重叠区间分层，键盘可展开并行详情并查看累计�
   await overlap.first().press('Space');
   await expect(daily.locator('.dial-details')).toHaveCount(0);
 });
+
+test('时间盘空档、实际、未来与日程四类入口', async ({ page }, info) => {
+  await openApp(page);
+  await addManualEntry(page, {
+    text: '早课',
+    start: '2026-09-21T08:00',
+    end: '2026-09-21T09:00',
+  });
+  const face = page.locator('.day-dial-face');
+  const dialog = page.getByRole('dialog');
+  await face.locator('[data-kind=actual]').first().press('Enter');
+  await expect(dialog.getByLabel('做了什么')).toHaveValue('早课');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await face.locator('[data-kind=gap]').first().press('Enter');
+  await expect(dialog.getByLabel('开始时间', { exact: true })).toHaveValue(
+    '2026-09-21T00:00',
+  );
+  await expect(dialog.getByLabel('结束时间', { exact: true })).toHaveValue(
+    '2026-09-21T08:00',
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  const box = (await face.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height / 2);
+  await expect(dialog.getByLabel('开始时间：时间')).toHaveValue(/^1[78]:/);
+  await dialog.getByLabel('做什么').fill('晚间散步');
+  await dialog.getByLabel('开始时间：时间').fill('18:00');
+  await button(page, '保存日程').click();
+  await expect(dialog).toBeHidden();
+  await page
+    .locator('.sidebar-nav')
+    .getByRole('button', { name: '今天', exact: true })
+    .click();
+  await face.locator('[data-kind=plan]').first().press('Enter');
+  await expect(dialog).toContainText('晚间散步');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await page
+    .locator('.sidebar-nav')
+    .getByRole('button', { name: '今天', exact: true })
+    .click();
+  await page.clock.fastForward(10 * 3600000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(face.locator('[data-kind=plan]')).toHaveCount(0);
+  await expect(page.locator('.dial-summary')).toContainText('累计投入1 小时');
+  await page.screenshot({
+    path: info.outputPath('home-desktop.png'),
+    fullPage: true,
+  });
+});
