@@ -167,3 +167,21 @@
   width: 36px;
   height: 36px;
 }
+
+.insight-overview .module-block + .module-block {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.overview-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--text-secondary);
+}
+.insight-overview .insight-heading h2 {
+  display: none;
+}
+.insight-overview .insight-heading .microcopy {
+  margin-top: 0;
+}

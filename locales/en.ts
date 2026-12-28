@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  综合概览: 'Overview',
+  每日投入趋势: 'Daily trend',
+  调整统计布局: 'Edit overview',
+  '所有模块已隐藏，可随时调整布局。':
+    'All sections are hidden. Edit the layout to show them again.',
   占比基准: 'Percentage basis',
   分类时长排行: 'Time by category',
   已过去时间: 'Time elapsed',

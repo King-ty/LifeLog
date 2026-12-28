@@ -1,5 +1,9 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  综合概览: '综合概览',
+  每日投入趋势: '每日投入趋势',
+  调整统计布局: '调整统计布局',
+  '所有模块已隐藏，可随时调整布局。': '所有模块已隐藏，可随时调整布局。',
   占比基准: '占比基准',
   分类时长排行: '分类时长排行',
   已过去时间: '已过去时间',
