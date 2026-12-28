@@ -130,7 +130,10 @@ test.describe('计时补充', () => {
         '设备名称已保存',
       );
       await nav(a.page, '今天');
-      await waitForMidMinute(a.page);
+      // The two independent browser contexts start their test clocks at
+      // different wall times. Set explicit instants for this five-second handoff.
+      const start = Date.parse('2026-09-21T10:00:12+08:00');
+      await a.page.clock.setSystemTime(start);
       await a.page.getByLabel('正在做什么').fill('远程写代码');
       await button(a.page, '开始计时').click();
       await expect(button(a.page, '结束计时')).toBeVisible();
@@ -152,6 +155,7 @@ test.describe('计时补充', () => {
       await expect(confirm).toBeHidden();
       await expect(button(b.page, '开始计时')).toBeVisible();
 
+      await b.page.clock.setSystemTime(start + 5000);
       await banner.getByRole('button', { name: '结束', exact: true }).click();
       await confirmShortStop(b.page, '保留实际时长');
       await expect(b.page.locator('.remote-running-row')).toHaveCount(0);
