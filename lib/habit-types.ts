@@ -28,6 +28,7 @@ export type Habit = {
   startDate: string;
   goals: HabitGoal[];
   pauses: { from: string; to: string | null }[]; // Inclusive local dates.
+  progressReminder?: boolean;
   reminder: { time: string; mode: 'local' | 'fixed'; timeZone: string } | null;
   archivedAt: string | null;
   deletedAt: string | null;

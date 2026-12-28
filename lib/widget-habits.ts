@@ -74,6 +74,7 @@ export function widgetHabits(
     habitWeek(date),
     shiftDate(habitWeek(date), 6),
     state.conflicts,
+    now,
   );
   const rows = (w.habits || [])
     .filter((h) => !h.deletedAt && !h.archivedAt)

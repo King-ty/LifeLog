@@ -179,7 +179,9 @@ export function ReminderCenter({
   const serial = useRef(serialReminderRunner());
   const demoLedger = useRef<ReminderLedger>({ enabled: false, receipts: {} });
   const key = state.workspace.manifest.workspaceId;
-  const minuteTick = Math.floor(now / 60000) * 60000;
+  const minuteTick = state.workspace.habits?.some((h) => h.progressReminder)
+    ? now
+    : Math.floor(now / 60000) * 60000;
   const checkTick = Math.floor(now / 15000);
   const items = useMemo(
     () => reminderItems(state.workspace, minuteTick, zone, state.conflicts),

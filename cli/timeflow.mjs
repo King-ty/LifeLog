@@ -152,7 +152,7 @@ Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en
 init                                  创建本地数据工作区
 habit add 名称 [--kind check|quantity|duration --target 数量 --unit 单位]
   时长来源可选 --match direct|category|tag [--match-id 分类或标签ID]
-  目标范围 --bound min|max|range [--upper 上限分钟数]
+  目标范围 --bound min|max|range [--upper 上限分钟数] [--goal-alert on|off]
   [--frequency daily|weekdays|weekly-days|weekly-total --days 3 --weekdays 1,3,5]
   [--date 开始日期 --remind HH:mm --group any|morning|daytime|evening]
 habit list|show ID|edit ID|pause ID|resume ID|archive ID|unarchive ID
@@ -765,7 +765,15 @@ function habitGoalInput(h) {
   };
 }
 function habitInput(w) {
+  if (
+    flags['goal-alert'] !== undefined &&
+    !['on', 'off'].includes(flags['goal-alert'])
+  )
+    throw new Error(tr('习惯目标或频率无效'));
   return {
+    ...(flags['goal-alert'] !== undefined
+      ? { progressReminder: flags['goal-alert'] === 'on' }
+      : {}),
     ...(flags.name !== undefined ? { name: String(flags.name) } : {}),
     ...(flags.notes !== undefined ? { notes: String(flags.notes) } : {}),
     ...(flags.color !== undefined ? { color: String(flags.color) } : {}),

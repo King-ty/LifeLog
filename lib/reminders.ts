@@ -1,3 +1,4 @@
+import { goalReminders } from './goal-reminders.ts';
 import {
   habitIndex,
   habitDay,
@@ -22,7 +23,14 @@ export type ReminderItem = {
   title: string;
   due: number;
   startsAt: number;
-  basis?: 'planned' | 'deadline' | 'custom' | 'schedule' | 'habit';
+  basis?:
+    | 'planned'
+    | 'deadline'
+    | 'custom'
+    | 'schedule'
+    | 'habit'
+    | 'goal'
+    | 'limit';
   allDayDate?: string;
 };
 export type ReminderReceipt = {
@@ -188,9 +196,12 @@ export function reminderItems(
       }
     }
   }
-  return [...planItems, ...taskItems, ...habitItems].sort(
-    (a, b) => a.due - b.due || a.key.localeCompare(b.key),
-  );
+  return [
+    ...planItems,
+    ...taskItems,
+    ...habitItems,
+    ...goalReminders(w, now, zone, conflicts),
+  ].sort((a, b) => a.due - b.due || a.key.localeCompare(b.key));
 }
 export function pendingReminders(
   items: ReminderItem[],

@@ -40,6 +40,7 @@ export function habitIndex(
   from: string,
   to: string,
   conflicts: Conflict[] = [],
+  liveUntil?: number,
 ): HabitIndex {
   if (
     !validDate(from) ||
@@ -91,11 +92,17 @@ export function habitIndex(
   }
   const bounds = new Map<string, { start: number; end: number }>();
   for (const e of w.entries) {
-    if (e.deletedAt || !e.endedAt || locked.has('entries:' + e.id)) continue;
+    if (
+      e.deletedAt ||
+      (!e.endedAt && liveUntil === undefined) ||
+      locked.has('entries:' + e.id)
+    )
+      continue;
     const candidates = lookup.candidates(e);
     if (!candidates.length) continue;
     const start = Date.parse(e.startedAt),
-      end = Date.parse(e.endedAt);
+      end = e.endedAt ? Date.parse(e.endedAt) : liveUntil!;
+    if (end <= start) continue;
     const first = dateKey(start, e.startTimeZone),
       last = dateKey(end - 1, e.startTimeZone);
     if (last < from || first > to) continue;
@@ -326,4 +333,43 @@ export function habitsCsv(
   return (
     '\ufeff' + rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n'
   );
+}
+
+/** Only merge the active intervals. Reports, exports and corrections keep
+ * their shared immutable finished-only index. */
+export function withRunningTime(
+  index: HabitIndex,
+  active: Workspace,
+  from: string,
+  to: string,
+  conflicts: Conflict[],
+  now: number,
+): HabitIndex {
+  if (!active.entries.length) return index;
+  const live = habitIndex(
+    { ...active, habitLogs: [] },
+    from,
+    to,
+    conflicts,
+    now,
+  );
+  const days = new Map(index.days);
+  for (const [id, values] of live.days) {
+    const merged = new Map(days.get(id));
+    for (const [date, row] of values) {
+      const prior = merged.get(date);
+      merged.set(
+        date,
+        prior
+          ? {
+              ...prior,
+              recorded: prior.recorded + row.recorded,
+              entries: [...prior.entries, ...row.entries],
+            }
+          : row,
+      );
+    }
+    days.set(id, merged);
+  }
+  return { days, blocked: index.blocked };
 }

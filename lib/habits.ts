@@ -48,6 +48,7 @@ export type HabitInput = Pick<Habit, 'name' | 'kind'> &
       | 'projectId'
       | 'tagIds'
       | 'timeOfDay'
+      | 'progressReminder'
       | 'reminder'
     >
   > & {
@@ -79,6 +80,9 @@ export function addHabit(w: Workspace, input: HabitInput, deviceId: string) {
     startDate: input.startDate,
     goals: [{ ...clone(input.goal), effectiveFrom: input.startDate }],
     pauses: [],
+    ...(input.progressReminder !== undefined
+      ? { progressReminder: input.progressReminder }
+      : {}),
     reminder: input.reminder || null,
     archivedAt: null,
     deletedAt: null,
@@ -109,6 +113,7 @@ export function updateHabit(
       | 'projectId'
       | 'tagIds'
       | 'timeOfDay'
+      | 'progressReminder'
       | 'reminder'
       | 'order'
       | 'archivedAt'

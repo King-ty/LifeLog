@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '含进行中的计时，结束后计入统计':
+    'Includes running timers. Reports count finished entries only.',
+  达标时提醒我: 'Notify me when I reach my goal',
+  超限时提醒我: 'Notify me when I go over the limit',
+  达标和超限时提醒我: 'Notify me when I reach the minimum or go over the limit',
+  时间目标已达标: 'Time goal reached',
+  时间目标已超限: 'Time limit exceeded',
   '最多 {{value}}': 'Up to {{value}}',
   已超出上限: 'Over the limit',
   尚未达到下限: 'Below the minimum',

@@ -66,6 +66,8 @@ export function validateHabit(h: Habit, w: Workspace) {
     !h.goals.length ||
     h.goals[0]?.effectiveFrom !== h.startDate ||
     !Array.isArray(h.pauses) ||
+    (h.progressReminder !== undefined &&
+      (typeof h.progressReminder !== 'boolean' || h.kind !== 'duration')) ||
     !Array.isArray(h.tagIds) ||
     !timestamp(h.createdAt) ||
     !timestamp(h.updatedAt) ||

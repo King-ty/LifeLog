@@ -121,6 +121,7 @@ export function HabitEditor({
         .filter(Boolean)
         .join(', ') || '',
     notes: habit?.notes || '',
+    progressReminder: habit?.progressReminder || false,
     reminder: habit?.reminder?.time || '',
     reminderMode: habit?.reminder?.mode || 'local',
   });
@@ -191,6 +192,10 @@ export function HabitEditor({
           categoryId: form.categoryId === 'none' ? null : form.categoryId,
           projectId: form.projectId === 'none' ? null : form.projectId,
           tagIds: ensureTags(ws, form.tags.split(/[,，]/)),
+          ...(form.kind === 'duration' &&
+          (form.progressReminder || habit?.progressReminder !== undefined)
+            ? { progressReminder: form.progressReminder }
+            : {}),
           reminder: form.reminder
             ? {
                 time: form.reminder,
@@ -543,6 +548,22 @@ export function HabitEditor({
               <p className="muted">
                 {tr('时长目标以分钟计，可直接计时或关联已有记录。')}
               </p>
+            )}
+            {form.kind === 'duration' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.progressReminder}
+                  onChange={(e) =>
+                    patch({ progressReminder: e.target.checked })
+                  }
+                />
+                {form.bound === 'max'
+                  ? tr('超限时提醒我')
+                  : form.bound === 'range'
+                    ? tr('达标和超限时提醒我')
+                    : tr('达标时提醒我')}
+              </label>
             )}
             <details className="habit-extra">
               <summary>{tr('更多选项')}</summary>

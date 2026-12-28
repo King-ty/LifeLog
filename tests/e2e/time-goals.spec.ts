@@ -73,3 +73,28 @@ test('区间输入检查上下限，保存后显示完整范围', async ({ page 
   await expect(card).toContainText('7 小时 – 9 小时');
   await expect(card).toContainText('尚未达到下限');
 });
+
+test('目标跨过门槛时更新进度，用户可以继续计时', async ({ page }) => {
+  await openApp(page);
+  await openGoals(page);
+  await button(page, '新建习惯').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('名称').fill('速读');
+  await pickOption(page, '打卡方式', '累计时长');
+  await dialog.getByLabel('每日目标量').fill('1');
+  await dialog.getByRole('checkbox', { name: '达标时提醒我' }).check();
+  await dialog.getByRole('button', { name: '保存习惯' }).click();
+  await expect(dialog).toBeHidden();
+  const row = page.locator('.habit-card', { hasText: '速读' });
+  await row.getByRole('button', { name: '计时', exact: true }).click();
+  const stop = row.getByRole('button', { name: '结束', exact: true });
+  await expect(stop).toBeVisible();
+  await expect(row).not.toHaveClass(/is-complete/);
+  await page.clock.fastForward(62000);
+  await expect(row).toHaveClass(/is-complete/);
+  await expect(row).toContainText('含进行中的计时');
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(row).not.toContainText('含进行中的计时');
+  await expect(row).toHaveClass(/is-complete/);
+});

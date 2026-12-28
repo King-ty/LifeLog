@@ -279,3 +279,102 @@ void test('reject ambiguous ranges and incompatible goal kinds before mutation',
   assert.equal(w.habits.length, 0);
   assert.ok(!w.manifest.requiredFeatures.includes('time-goals-v1'));
 });
+
+import { withRunningTime } from '../../lib/habit-progress.ts';
+import { goalReminders } from '../../lib/goal-reminders.ts';
+import {
+  reminderItems,
+  claimNotifications,
+  settleNotifications,
+} from '../../lib/reminders.ts';
+import { scheduledCandidates } from '../../lib/reminder-scheduler.ts';
+void test('running goals update separately from finished reports, signal once and never stop a timer', () => {
+  const w = createWorkspace(),
+    h = goal(w, { bound: 'range', upper: 40 });
+  const entry = startHabit(w, h.id, 'alpha', 'UTC', day + 'T10:00:00Z');
+  const start = Date.parse(entry.startedAt),
+    minute = 60000,
+    at = start + 30 * minute;
+  assert.deepEqual(goalReminders(w, at, 'UTC'), []);
+  const enabled = updateHabit(w, h.id, { progressReminder: true });
+  const formal = habitIndex(w, day, day);
+  const live = withRunningTime(formal, w, day, day, [], at);
+  assert.equal(habitDay(enabled, day, formal).recorded, 0);
+  assert.equal(habitDay(enabled, day, live).recorded, 30);
+  assert.equal(habitStatistics(enabled, day, day, formal, day).total, 0);
+  const alarms = reminderItems(w, at, 'UTC');
+  assert.deepEqual(
+    alarms.map((r) => [r.basis, r.due]),
+    [
+      ['goal', at],
+      ['limit', start + 40 * minute + 1],
+    ],
+  );
+  const ledger = { enabled: true, receipts: {} };
+  assert.equal(
+    claimNotifications(alarms, { enabled: false, receipts: {} }, at).length,
+    0,
+  );
+  const claimed = claimNotifications(alarms, ledger, at);
+  assert.equal(claimed.length, 1);
+  settleNotifications(claimed, ledger, at, 'delivered');
+  assert.equal(
+    claimNotifications(reminderItems(w, at + 20000, 'UTC'), ledger, at + 20000)
+      .length,
+    0,
+  );
+  assert.equal(
+    claimNotifications(alarms, ledger, start + 40 * minute).length,
+    0,
+  );
+  assert.equal(
+    claimNotifications(alarms, ledger, start + 40 * minute + 1).length,
+    1,
+  );
+  assert.equal(entry.endedAt, null);
+  entry.endedAt = new Date(at + minute).toISOString();
+  assert.equal(habitDay(enabled, day, habitIndex(w, day, day)).recorded, 31);
+  assert.equal(goalReminders(w, at + minute, 'UTC').length, 1);
+  updateHabit(w, h.id, { progressReminder: false });
+  assert.equal(goalReminders(w, at + minute, 'UTC').length, 0);
+});
+void test('concurrent alarms are rescheduled when a timer ends, independent of disabled goals and conflicts', () => {
+  const w = createWorkspace(),
+    categoryId = w.categories[0].id;
+  const h = goal(w, {
+    match: { by: 'category', id: categoryId },
+    bound: 'max',
+  });
+  goal(w, { match: { by: 'category', id: categoryId } });
+  updateHabit(w, h.id, { progressReminder: true });
+  const a = startHabit(w, h.id, 'alpha', 'UTC', day + 'T10:00:00Z');
+  const b = startHabit(w, h.id, 'beta', 'UTC', day + 'T10:10:00Z');
+  const now = Date.parse(b.startedAt);
+  const ledger = { enabled: true, receipts: {} };
+  const first = scheduledCandidates(
+    reminderItems(w, now, 'UTC'),
+    ledger,
+    now,
+    'UTC',
+  );
+  assert.equal(first.length, 1);
+  assert.equal(first[0].due, now + 10 * 60000 + 1);
+  b.endedAt = day + 'T10:11:00Z';
+  const second = scheduledCandidates(
+    reminderItems(w, now + 60000, 'UTC'),
+    ledger,
+    now + 60000,
+    'UTC',
+  );
+  assert.equal(second[0].key, first[0].key);
+  assert.equal(second[0].due, now + 19 * 60000 + 1);
+  assert.equal(a.endedAt, null);
+  assert.equal(
+    goalReminders(w, now, 'UTC', [
+      { collection: 'entries', entityId: a.id, local: a },
+    ]).length,
+    0,
+  );
+  a.endedAt = day + 'T10:12:00Z';
+  assert.equal(goalReminders(w, now + 120000, 'UTC').length, 0);
+});

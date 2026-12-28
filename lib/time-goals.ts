@@ -57,7 +57,7 @@ export function timeGoalLookup(w: Workspace) {
 
 export function declareTimeGoals(w: Workspace, habit: Habit) {
   if (
-    habit.goals.some((g) => g.match || g.bound) &&
+    (habit.progressReminder || habit.goals.some((g) => g.match || g.bound)) &&
     !w.manifest.requiredFeatures.includes('time-goals-v1')
   )
     w.manifest.requiredFeatures.push('time-goals-v1');

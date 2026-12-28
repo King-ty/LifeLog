@@ -1,5 +1,11 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '含进行中的计时，结束后计入统计': '含进行中的计时，结束后计入统计',
+  达标时提醒我: '达标时提醒我',
+  超限时提醒我: '超限时提醒我',
+  达标和超限时提醒我: '达标和超限时提醒我',
+  时间目标已达标: '时间目标已达标',
+  时间目标已超限: '时间目标已超限',
   '最多 {{value}}': '最多 {{value}}',
   已超出上限: '已超出上限',
   尚未达到下限: '尚未达到下限',

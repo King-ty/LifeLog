@@ -35,6 +35,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
 import { useDevicePreference } from '@/hooks/use-device-preference';
+import { useGoalProgress } from '@/hooks/use-goal-progress';
 import { goalResult } from '@/lib/time-goals';
 import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
@@ -333,6 +334,14 @@ export function HabitsWorkspace({
   const index = useMemo(
     () => habitIndex(w, indexFrom, indexTo, state.conflicts),
     [w, indexFrom, indexTo, state.conflicts],
+  );
+  const progress = useGoalProgress(
+    w,
+    state.conflicts,
+    index,
+    indexFrom,
+    indexTo,
+    now,
   );
   const visible = useMemo(
     () =>
@@ -664,8 +673,8 @@ export function HabitsWorkspace({
       )}
       <div className="habit-list" data-style={appearance}>
         {limited.map((h) => {
-          const d = habitDay(h, selectedDate, index),
-            period = habitPeriod(h, selectedDate, index),
+          const d = habitDay(h, selectedDate, progress),
+            period = habitPeriod(h, selectedDate, progress),
             locked = index.blocked.has(h.id);
           const running = active?.habitId === h.id;
           const range =
@@ -786,13 +795,18 @@ export function HabitsWorkspace({
                         : tr('在目标区间内')}
                 </p>
               )}
-              {running && (
-                <p className="habit-running">
-                  <Clock3 size={14} />
-                  <LiveDuration starts={[displayStart || active.startedAt]} />
-                  <span>{tr('结束计时后计入进度')}</span>
-                </p>
-              )}
+              {selectedDate === today &&
+                (running || d.entries.some((e) => !e.endedAt)) && (
+                  <p className="habit-running">
+                    <Clock3 size={14} />
+                    {active && running && (
+                      <LiveDuration
+                        starts={[displayStart || active.startedAt]}
+                      />
+                    )}
+                    <span>{tr('含进行中的计时，结束后计入统计')}</span>
+                  </p>
+                )}
               {locked ? (
                 <Button
                   size="sm"
