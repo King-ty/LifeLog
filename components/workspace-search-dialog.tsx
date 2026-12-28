@@ -24,10 +24,12 @@ import {
   type SearchResult,
 } from '@/lib/workspace-search';
 import { getPlatform } from '@/lib/platform';
+import { PendingMonths } from '@/components/download-notice';
 import type { LocalState } from '@/lib/browser-store';
 
 export function WorkspaceSearchDialog({
   state,
+  download,
   zone,
   now,
   open,
@@ -35,6 +37,7 @@ export function WorkspaceSearchDialog({
   onSelect,
 }: {
   state: LocalState;
+  download?: LocalState['historyProgress'];
   zone: string;
   now: number;
   open: boolean;
@@ -155,6 +158,11 @@ export function WorkspaceSearchDialog({
         <DialogDescription>
           {tr('查找记录、待办、日程、习惯和随手记，点击结果打开。')}
         </DialogDescription>
+        {partial && download?.oldest && (
+          <p className="microcopy">
+            <PendingMonths progress={download} />
+          </p>
+        )}
         <div className="workspace-search-input">
           <Search size={18} />
           <Input
@@ -206,7 +214,9 @@ export function WorkspaceSearchDialog({
                 ? tr('历史记录读取中断，当前只显示部分结果。')
                 : partial
                   ? tr('还有 {{count}} 条历史数据待同步，仅显示本机结果。', {
-                      count: state.historyRemaining!,
+                      count: download
+                        ? download.total - download.downloaded
+                        : state.historyRemaining!,
                     })
                   : tr('找到 {{count}} 项结果', { count: results.total })}
           {enabled && failed && (

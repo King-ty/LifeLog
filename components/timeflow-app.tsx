@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
+import { DownloadNotice } from '@/components/download-notice';
 import { useGithubSync } from '@/hooks/use-github-sync';
 import { useDesktop } from '@/hooks/use-desktop';
 import { getPlatform } from '@/lib/platform';
@@ -1626,6 +1627,7 @@ export default function TimeFlowApp() {
               zone={zone}
               now={now}
               openRequest={searchRequest}
+              download={githubSync.download}
               onSelect={(result) => {
                 if (result.conflict) {
                   openConflicts(result.id);
@@ -1723,6 +1725,13 @@ export default function TimeFlowApp() {
             </Button>
           </div>
         </header>
+        {githubSync.download && (
+          <DownloadNotice
+            progress={githubSync.download}
+            running={syncing}
+            ready={!!state.historyProgress?.ready}
+          />
+        )}
         {ahead && (
           <section className="overlap-notice">
             {tr(

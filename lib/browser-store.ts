@@ -1,3 +1,4 @@
+import { AppError } from './errors.ts';
 import { locationsOf } from './entry-path.ts';
 import { parseBackup } from './backup-format.ts';
 export { parseBackup };
@@ -40,7 +41,11 @@ export function readRecordingView(): Promise<LocalState> {
 export const listLocalBackups = () => getPlatform().workspace.backups.list();
 export const readLocalBackup = (id: string) =>
   getPlatform().workspace.backups.read(id);
-export const createLocalBackup = () => getPlatform().workspace.backups.create();
+export async function createLocalBackup() {
+  if ((await readRecordingView()).historyRemaining)
+    throw new AppError('storage.incomplete');
+  return getPlatform().workspace.backups.create();
+}
 export async function mutateWorkspace(
   change: (w: Workspace, state: LocalState) => void,
   options: {
@@ -97,6 +102,10 @@ export async function mutateWorkspace(
     { forceBackup: options.forceBackup },
   );
 }
+export function finishHistory(s: LocalState) {
+  delete s.historyRemaining;
+  delete s.historyProgress;
+}
 export function integrate(
   s: LocalState,
   captured: Workspace,
@@ -105,6 +114,7 @@ export function integrate(
   confirmed: boolean,
   locations = locationsOf(remote),
 ) {
+  finishHistory(s);
   const next = mergeWorkspaces(captured, s.workspace, remote);
   s.workspace = next.workspace;
   s.conflicts = combineConflicts(s.conflicts, next.conflicts);
@@ -131,6 +141,7 @@ export async function exportBackup(demo?: LocalState) {
 }
 
 export function backup(s: LocalState) {
+  if (s.historyRemaining) throw new AppError('storage.incomplete');
   requireComplete(s.workspace);
   return {
     format: 'timeflow-backup',
@@ -185,6 +196,7 @@ export function joinRemoteState(
   return joined;
 }
 export const workspaceDirty = (s: LocalState) =>
+  !!s.historyRemaining ||
   !!s.flight ||
   (typeof s.dirty === 'boolean'
     ? s.dirty
@@ -197,6 +209,7 @@ export function remoteKey(c: RemoteConfig | null) {
 export function restoreBackupState(s: LocalState, value: unknown) {
   const parsed = parseBackup(value),
     recovery = parsed.recovery;
+  finishHistory(s);
   s.workspace = clone(parsed.workspace);
   s.entryUndo = null;
   s.baseline = null;

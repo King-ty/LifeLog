@@ -1145,6 +1145,11 @@ async function syncLocked() {
   let captured = await lock(load),
     meta = captured.meta;
   requireConfirmedFlight(meta);
+  if (
+    meta.historyProgress &&
+    meta.historyProgress.key !== remoteKey(meta.remote)
+  )
+    throw new AppError('storage.incomplete');
   if (!meta.remote) throw new Error('请先配置 remote set');
   const selectedRemote = JSON.stringify(meta.remote);
   const connectionRevision = meta.connectionRevision || 0;
@@ -1205,6 +1210,13 @@ async function syncLocked() {
         git,
         movingRepository ? null : meta,
       );
+      if (
+        meta.historyRemaining &&
+        (!remote ||
+          (meta.historyProgress?.ready &&
+            remote.manifest.workspaceId !== meta.linkedWorkspaceId))
+      )
+        throw new AppError('storage.incomplete');
       if (!remote && meta.baseline)
         throw new Error('远端清单被删除，请恢复文件后再同步');
       if (
@@ -1235,6 +1247,8 @@ async function syncLocked() {
             },
           ];
           current.meta.baseline = clone(remote);
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
           current.meta.baselineHead = head;
           current.meta.baselineLocations = locationsOf(remote);
           current.meta.linkedWorkspaceId = remote.manifest.workspaceId;
@@ -1273,6 +1287,8 @@ async function syncLocked() {
             additional.conflicts,
           );
           current.meta.baseline = remote;
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
           current.meta.baselineHead = head;
           current.meta.baselineLocations = locationsOf(remote);
           current.meta.revision++;
@@ -1354,6 +1370,8 @@ async function syncLocked() {
           merged.workspace,
         );
         current.meta.baseline = clone(merged.workspace);
+        delete current.meta.historyRemaining;
+        delete current.meta.historyProgress;
         current.meta.baselineHead = commit;
         current.meta.baselineLocations = locations;
         current.meta.linkedWorkspaceId = merged.workspace.manifest.workspaceId;
@@ -2259,6 +2277,7 @@ try {
     );
   else if (cmd === 'export') {
     const { workspace, meta } = await lock(load);
+    if (meta.historyRemaining) throw new AppError('storage.incomplete');
     const content =
       flags.format === 'csv'
         ? csv(workspace, undefined, zone)
@@ -2296,6 +2315,7 @@ try {
       out(
         await lock(async () => {
           const { workspace, meta } = await load();
+          if (meta.historyRemaining) throw new AppError('storage.incomplete');
           return createLocalBackup(workspace, meta, true);
         }),
       );
@@ -2323,6 +2343,8 @@ try {
         const current = await load();
         if (flags.replace || restoringSnapshot) {
           current.meta.baseline = null;
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
           current.meta.baselineHead = null;
           delete current.meta.baselineLocations;
           current.meta.remote = null;
@@ -2380,6 +2402,8 @@ try {
         const next = { url: arg, branch: String(flags.branch || 'main') };
         if (JSON.stringify(next) !== JSON.stringify(m.remote)) {
           requireConfirmedFlight(m);
+          if (m.historyProgress && m.historyProgress.key !== remoteKey(next))
+            throw new AppError('storage.incomplete');
           if (m.baseline) {
             m.linkedWorkspaceId ||= m.baseline.manifest.workspaceId;
             m.linkedRemote ||= JSON.stringify(m.remote);

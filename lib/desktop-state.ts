@@ -85,6 +85,8 @@ const SHARED_FIELDS = [
   'revision',
   'deviceId',
   'entryUndo',
+  'historyRemaining',
+  'historyProgress',
   'habitWidgetReceipts',
   'baseline',
   'baselineHead',

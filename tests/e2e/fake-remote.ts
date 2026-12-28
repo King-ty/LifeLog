@@ -86,6 +86,17 @@ export class FakeRemote {
     return out;
   }
 
+  seed(files: Record<string, string>) {
+    const start = this.commits.get(this.head)!;
+    const tree = this.applyTree(
+      start.tree,
+      Object.entries(files).map(([path, content]) => ({ path, content })),
+    );
+    this.advanceHead(
+      this.createCommit(tree, [start.sha], 'Seed synthetic records'),
+    );
+  }
+
   headSha() {
     return this.head;
   }

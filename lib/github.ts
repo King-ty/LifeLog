@@ -1,3 +1,5 @@
+import { downloadProgress } from './first-sync.ts';
+import type { ReportDownload } from './history-download.ts';
 import {
   locationsOf,
   locateWorkspace,
@@ -15,6 +17,7 @@ import {
   readRecordingView,
   transact,
   integrate,
+  finishHistory,
   type RemoteConfig,
   joinRemoteState,
   workspaceDirty,
@@ -175,6 +178,7 @@ export async function readRemote(
     head: string | null;
     workspace: Workspace | null;
     locations?: EntryLocations;
+    download?: ReportDownload;
   },
 ) {
   return readAtHead(config, token, await branchHead(config, token), cached);
@@ -187,6 +191,7 @@ async function readAtHead(
     head: string | null;
     workspace: Workspace | null;
     locations?: EntryLocations;
+    download?: ReportDownload;
   },
 ) {
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
@@ -223,6 +228,7 @@ export type SyncOptions = {
   signal?: AbortSignal;
   credentialValid?: () => boolean;
   onCaptured?: (w: Workspace) => void;
+  onDownload?: (progress: import('./local-state.ts').DownloadProgress) => void;
 };
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
@@ -322,6 +328,8 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
         observedHead,
       );
       await releaseSnapshotBodies();
+      if (!integrated.historyRemaining)
+        await getPlatform().syncCache.finishDownload(selectedKey);
       return integrated;
     } catch (error) {
       const failure =
@@ -335,8 +343,13 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       await transact((s) => {
         if (
           (claimed ? s.syncOwner !== owner : !!s.syncOwner) ||
-          s.workspace.manifest.workspaceId !==
-            before.workspace.manifest.workspaceId ||
+          (s.workspace.manifest.workspaceId !==
+            before.workspace.manifest.workspaceId &&
+            !(
+              claimed &&
+              s.historyProgress?.key === selectedKey &&
+              s.historyProgress.ready
+            )) ||
           options.signal?.aborted ||
           options.credentialValid?.() === false ||
           remoteKey(s.remote) !== selectedKey ||
@@ -519,7 +532,23 @@ async function syncUnlocked(
   }
   let captured = clone(original.workspace),
     base = clone(original.baseline);
+  const report: ReportDownload = async (status, preview, persist) => {
+    options.onDownload?.(status);
+    if (!persist) return;
+    const saved = await transact(
+      (s) => {
+        guard(s);
+        downloadProgress(s, status, preview);
+      },
+      { withBaseline: true, withJoinBackups: true },
+    );
+    workspaceId = saved.workspace.manifest.workspaceId;
+  };
   for (let attempt = 0; attempt < 3; attempt++) {
+    const initial =
+      !movingRepository &&
+      (!!original.historyRemaining ||
+        (!original.baseline && !original.linkedWorkspaceId));
     const { head, workspace: remote } = await readAtHead(
       config,
       auth,
@@ -528,8 +557,53 @@ async function syncUnlocked(
         head: original.baselineHead,
         workspace: original.baseline,
         locations: original.baselineLocations,
+        download: initial ? report : undefined,
       },
     );
+    if (initial) {
+      const partial = await readState();
+      guard(partial);
+      if (partial.historyRemaining) {
+        if (!remote) throw new SyncError('sync.invalidSnapshot', 'blocked');
+        // An interrupted first join may span hours or days. Recheck the
+        // branch before treating the complete, immutable tree as current.
+        if ((await branchHead(config, auth)) !== head) {
+          original = partial;
+          captured = clone(original.workspace);
+          base = clone(original.baseline);
+          continue;
+        }
+        if (partial.historyProgress?.ready && partial.baseline) {
+          if (
+            partial.baseline.manifest.workspaceId !==
+            remote.manifest.workspaceId
+          )
+            throw new SyncError('sync.connectionChanged', 'blocked');
+          await transact(
+            (s) => {
+              guard(s);
+              if (!s.baseline || !s.historyProgress?.ready)
+                throw new SyncError('sync.connectionChanged', 'blocked');
+              integrate(s, s.baseline, remote, head, false);
+            },
+            { withBaseline: true },
+          );
+          original = await readState();
+          captured = clone(original.workspace);
+          base = clone(original.baseline);
+          await getPlatform().syncCache.finishDownload(connectionKey);
+          if (original.conflicts.length)
+            throw new AppError('sync.conflicts', {
+              count: original.conflicts.length,
+            });
+        } else {
+          await transact((s) => {
+            guard(s);
+            finishHistory(s);
+          });
+        }
+      }
+    }
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
     if (
@@ -773,6 +847,7 @@ export async function adoptRemote(
       const loaded = await transact((s) => {
         guard(s);
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
+        finishHistory(s);
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
         s.baselineLocations = locationsOf(remote.workspace);

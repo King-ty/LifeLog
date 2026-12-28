@@ -1,4 +1,5 @@
 'use client';
+import type { DownloadProgress } from '@/lib/local-state';
 import { useI18n } from '@/components/i18n-provider';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
@@ -50,6 +51,7 @@ export function useGithubSync(
     );
   });
 
+  const [download, setDownload] = useState<DownloadProgress>();
   const [online, setOnline] = useState(true);
   const [phase, setPhase] = useState<SyncPhase>({ phase: 'idle' });
   const [credentialError, setCredentialError] = useState(getCredentialError);
@@ -102,7 +104,9 @@ export function useGithubSync(
         const signal = credentialController.current?.signal;
         const { syncGithub } = await import('@/lib/github');
         let captured = before.workspace;
+        setDownload(undefined);
         const after = await syncGithub(c.token, {
+          onDownload: setDownload,
           onCaptured: (workspace) => {
             captured = workspace;
           },
@@ -363,6 +367,13 @@ export function useGithubSync(
                           : tr('自动同步已开启'));
   return {
     phase,
+    download:
+      phase.phase === 'running' &&
+      state?.historyProgress &&
+      download?.key === key &&
+      download.head === state.historyProgress.head
+        ? download
+        : state?.historyProgress,
     status,
     credential,
     credentialError,

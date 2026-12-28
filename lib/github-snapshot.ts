@@ -1,3 +1,4 @@
+import { prepareDownload, type ReportDownload } from './history-download.ts';
 import { fromFiles, toFiles, type Workspace } from './core.ts';
 import type { EntryLocations } from './entry-path.ts';
 import {
@@ -117,6 +118,7 @@ export async function readSnapshot(
     head: string | null;
     workspace: Workspace | null;
     locations?: EntryLocations;
+    download?: ReportDownload;
   },
 ) {
   const commit = await request<GitCommit>(
@@ -158,17 +160,34 @@ export async function readSnapshot(
       );
     }
   }
+  const download =
+    baseline?.download && paths.length
+      ? await prepareDownload(
+          key,
+          head,
+          paths,
+          previous,
+          blobOid,
+          baseline.download,
+        )
+      : null;
+  const batch: [string, string][] = [];
+  const checkpoint = async (force = false) => {
+    if (!download) return;
+    await check();
+    await download.flush(batch.splice(0), force);
+  };
   const contents = new Map<string, string>();
-  const missing = [...new Map(paths.map((p) => [p.sha, p])).values()].filter(
-    (p) => {
-      const found = previous.get(p.sha);
-      if (found !== undefined) {
-        contents.set(p.sha, found);
-        return false;
-      }
-      return true;
-    },
-  );
+  const missing = [
+    ...new Map((download?.ordered ?? paths).map((p) => [p.sha, p])).values(),
+  ].filter((p) => {
+    const found = previous.get(p.sha);
+    if (found !== undefined) {
+      contents.set(p.sha, found);
+      return false;
+    }
+    return true;
+  });
   let bytes = [...contents.values()].reduce(
     (n, v) => n + new TextEncoder().encode(v).length,
     0,
@@ -179,6 +198,7 @@ export async function readSnapshot(
     bytes += new TextEncoder().encode(text).length;
     if (bytes > MAX_BYTES) throw new SyncError('sync.capacity', 'blocked');
     contents.set(p.sha, text);
+    if (download) batch.push([p.sha, text]);
   };
   const readBlob = async (p: Path) => {
     const blob = await request<{ encoding: string; content: string }>(
@@ -190,59 +210,82 @@ export async function readSnapshot(
   };
   // Batch ordinary text blobs to avoid exhausting the REST quota on first join.
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
-  if (config.provider === 'github' && missing.length > 100) {
-    for (let offset = 0; offset < missing.length;) {
-      const group: Path[] = [];
-      let estimated = 0;
-      while (offset < missing.length && group.length < 40) {
-        const p = missing[offset];
-        if (group.length && estimated + (p.size || 0) > 512 * 1024) break;
-        if ((p.size || 0) > 512 * 1024) {
-          await readBlob(p);
+  const graphql = config.provider === 'github' && missing.length > 100;
+  const fetchBatch = async (missing: Path[]) => {
+    if (graphql) {
+      for (let offset = 0; offset < missing.length;) {
+        const group: Path[] = [];
+        let estimated = 0;
+        while (offset < missing.length && group.length < 40) {
+          const p = missing[offset];
+          if (group.length && estimated + (p.size || 0) > 512 * 1024) break;
+          if ((p.size || 0) > 512 * 1024) {
+            await readBlob(p);
+            offset++;
+            break;
+          }
+          group.push(p);
+          estimated += p.size || 0;
           offset++;
-          break;
         }
-        group.push(p);
-        estimated += p.size || 0;
-        offset++;
+        if (!group.length) {
+          await checkpoint();
+          continue;
+        }
+        const fields = group
+          .map(
+            (p, i) =>
+              `b${i}: object(oid: ${JSON.stringify(p.sha)}) { ... on Blob { oid text isTruncated } }`,
+          )
+          .join('\n');
+        const data = await request<
+          GraphResult<{
+            repository?: Record<
+              string,
+              { oid: string; text: string; isTruncated: boolean }
+            >;
+          }>
+        >('/graphql', {
+          method: 'POST',
+          body: JSON.stringify({
+            query: `query TimeFlowBlobs($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { ${fields} } }`,
+            variables: { owner: config.owner, name: config.repo },
+          }),
+        });
+        if (data.errors?.length)
+          throw new SyncError('sync.readRejected', 'retry', 60000);
+        for (const [i, p] of group.entries()) {
+          const blob = data.data?.repository?.[`b${i}`];
+          if (
+            blob?.oid === p.sha &&
+            typeof blob.text === 'string' &&
+            blob.isTruncated === false
+          )
+            await receive(p, blob.text);
+          else await readBlob(p);
+        }
+        await checkpoint();
       }
-      if (!group.length) continue;
-      const fields = group
-        .map(
-          (p, i) =>
-            `b${i}: object(oid: ${JSON.stringify(p.sha)}) { ... on Blob { oid text isTruncated } }`,
-        )
-        .join('\n');
-      const data = await request<
-        GraphResult<{
-          repository?: Record<
-            string,
-            { oid: string; text: string; isTruncated: boolean }
-          >;
-        }>
-      >('/graphql', {
-        method: 'POST',
-        body: JSON.stringify({
-          query: `query TimeFlowBlobs($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { ${fields} } }`,
-          variables: { owner: config.owner, name: config.repo },
-        }),
-      });
-      if (data.errors?.length)
-        throw new SyncError('sync.readRejected', 'retry', 60000);
-      for (const [i, p] of group.entries()) {
-        const blob = data.data?.repository?.[`b${i}`];
-        if (
-          blob?.oid === p.sha &&
-          typeof blob.text === 'string' &&
-          blob.isTruncated === false
-        )
-          await receive(p, blob.text);
-        else await readBlob(p);
+    } else {
+      for (let i = 0; i < missing.length; i += 6) {
+        const results = await Promise.allSettled(
+          missing.slice(i, i + 6).map(readBlob),
+        );
+        const rejected = results.find((r) => r.status === 'rejected');
+        if (rejected) throw rejected.reason;
+        await checkpoint();
       }
     }
-  } else {
-    for (let i = 0; i < missing.length; i += 6)
-      await Promise.all(missing.slice(i, i + 6).map(readBlob));
+  };
+  await checkpoint();
+  try {
+    if (download) {
+      await fetchBatch(missing.filter(download.first));
+      await fetchBatch(missing.filter((p) => !download.first(p)));
+    } else await fetchBatch(missing);
+  } catch (error) {
+    if (download) await checkpoint(true);
+    throw error;
   }
   await check();
   const files = Object.fromEntries(
@@ -258,7 +301,7 @@ export async function readSnapshot(
   const workspace = fromFiles(files);
   const next = new Map<string, string>();
   let retained = 0;
-  if (workspace)
+  if (workspace && !download)
     for (const p of paths) {
       const text = files[p.path];
       if (

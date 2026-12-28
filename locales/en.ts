@@ -1,5 +1,19 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  正在下载历史数据: 'Downloading history',
+  历史数据尚未下载完: 'History download incomplete',
+  '已校验 {{count}} / {{total}} 个文件':
+    'Verified {{count}} of {{total}} files',
+  历史数据下载进度: 'History download progress',
+  '近期数据已就绪，可以继续记录。':
+    'Recent records are ready. You can keep recording. ',
+  '本机新增记录会保留，下载完成后再合并。':
+    'New local records are safe and will merge after download. ',
+  '尚待下载的记录月份：{{from}} 至 {{to}}。':
+    'Pending months range from {{from}} to {{to}}. ',
+  '统计和搜索仅含本机数据，补齐后可导出完整备份。':
+    'Reports and search cover local data only. Full backups will be available once history is complete.',
+  '尚待下载的记录月份：{{month}}。': 'Pending month: {{month}}. ',
   '备份格式或同步恢复信息无效，未替换本机数据':
     'The backup format or sync recovery data is invalid. Local data has not changed.',
   '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。':

@@ -323,7 +323,7 @@ export function TodayWorkspace({
           {tr('分类占比')}
         </button>
       </fieldset>
-      {!!state.historyRemaining && (
+      {!!state.historyRemaining && !state.historyProgress && (
         <p className="microcopy">
           {tr('还有 {{count}} 条历史数据待同步，仅显示本机结果。', {
             count: state.historyRemaining,

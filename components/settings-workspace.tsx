@@ -597,7 +597,7 @@ export function SettingsWorkspace({
           <div className="button-row">
             <Button
               variant="outline"
-              disabled={busy}
+              disabled={busy || !!state.historyRemaining}
               onClick={() =>
                 void action(async () => {
                   if (!demo) await beforeReplace();

@@ -293,7 +293,15 @@ void test('one edit in 1000 entries downloads one blob and integrates without an
   const coldBlobs = api.blobs,
     coldRequests = api.requests;
   assert.equal(coldBlobs, Object.keys(toFiles(w)).length);
-  assert.equal(coldRequests, 3 + Math.ceil(coldBlobs / 40));
+  // A first download checks the live ref a second time before admitting
+  // its full tree. Foundation and history are separate batches.
+  const coreCount = Object.keys(toFiles(w)).filter(
+    (path) => !path.startsWith('entries/'),
+  ).length;
+  assert.equal(
+    coldRequests,
+    4 + Math.ceil(coreCount / 40) + Math.ceil((coldBlobs - coreCount) / 40),
+  );
   api.blobs = api.requests = 0;
   const remote = clone(w);
   remote.entries[500].description = 'changed on another device';
@@ -1245,4 +1253,173 @@ void test('unchanged confirmed heads need one live ref and no archive load, leas
   assert.equal(api.blobs, 0);
   assert.equal(read.mock.callCount(), 0);
   assert.equal(change.mock.callCount(), 0);
+});
+
+function historicFixture() {
+  const w = createWorkspace();
+  const recent = addEntry(
+    w,
+    {
+      startedAt: new Date(Date.now() - 120000).toISOString(),
+      endedAt: new Date(Date.now() - 60000).toISOString(),
+      timeZone: 'UTC',
+      description: 'verified recent row',
+    },
+    uid(),
+  );
+  const running = addEntry(
+    w,
+    {
+      startedAt: '2011-02-01T06:00:00Z',
+      endedAt: null,
+      timeZone: 'UTC',
+      description: 'old active timer',
+    },
+    uid(),
+  );
+  for (let i = Object.keys(toFiles(w)).length; i < 100; i++)
+    addEntry(
+      w,
+      {
+        startedAt: '2015-07-01T08:00:00Z',
+        endedAt: '2015-07-01T09:00:00Z',
+        timeZone: 'UTC',
+        description: 'old row ' + i,
+      },
+      uid(),
+    );
+  assert.equal(Object.keys(toFiles(w)).length, 100);
+  return { w, recent, running };
+}
+
+void test('first download checkpoints 60 of 100 files, accepts a local start before history, and only the other 40 bodies load on restart', async (t) => {
+  const { w, recent, running } = historicFixture();
+  const api = server(w);
+  await reset();
+  const key = remoteKey(config);
+  const cache = getPlatform().syncCache;
+  await cache.finishDownload(key);
+  let seen, localId;
+  api.beforeBlob = async () => {
+    if (api.blobs === 40) {
+      const s = await readState();
+      seen = s.historyProgress;
+      assert.ok(s.workspace.entries.some((e) => e.id === recent.id));
+      assert.ok(!s.workspace.entries.some((e) => e.id === running.id));
+      assert.equal(s.baselineHead, null);
+      assert.throws(() => backup(s), { code: 'storage.incomplete' });
+      await mutateWorkspace((work, state) => {
+        localId = addEntry(
+          work,
+          {
+            startedAt: new Date(Date.now() - 10000).toISOString(),
+            endedAt: null,
+            timeZone: 'UTC',
+            description: 'record while loading',
+          },
+          state.deviceId,
+        ).id;
+      });
+    }
+    if (api.blobs > 60) throw new TypeError('simulated outage');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  assert.ok(seen?.ready);
+  assert.ok(localId);
+  const paused = await readState();
+  assert.equal(paused.historyRemaining, 40);
+  assert.equal(paused.historyProgress.downloaded, 60);
+  assert.equal(paused.historyProgress.total, 100);
+  assert.deepEqual(
+    [paused.historyProgress.oldest, paused.historyProgress.newest],
+    ['2011-02', '2015-07'],
+  );
+  assert.equal((await cache.download(key)).length, 60);
+  assert.deepEqual(await cache.download(key + '-other'), []);
+  assert.equal(api.commits, 0);
+  assert.ok(paused.workspace.entries.some((e) => e.id === localId));
+  api.beforeBlob = null;
+  api.blobs = 0;
+  const restart = await import('../../lib/github.ts?resume=' + uid());
+  await restart.syncGithub('test-token');
+  const state = await readState();
+  assert.equal(api.blobs, 40);
+  assert.equal(api.commits, 1);
+  assert.equal(state.historyRemaining, undefined);
+  assert.equal(state.historyProgress, undefined);
+  assert.equal(state.baselineHead, api.head());
+  assert.equal(state.workspace.entries.length, w.entries.length + 1);
+  assert.equal(state.joinBackups.length, 1);
+  for (const id of [running.id, localId])
+    assert.equal(
+      api.current().entries.filter((e) => e.id === id && !e.endedAt).length,
+      1,
+    );
+  assert.deepEqual(await cache.download(key), []);
+  assert.equal(
+    backup(state).workspace.entries.length,
+    state.workspace.entries.length,
+  );
+  t.diagnostic(
+    '100 immutable files, 60 verified checkpoints, 40 new reads, two active timer ids',
+  );
+});
+
+void test('a moving first-download head reuses validated objects, redownloads one revised body and never pushes the previous revision', async () => {
+  const { w, recent } = historicFixture(),
+    api = server(w);
+  await reset();
+  const newer = clone(w);
+  newer.entries.find((e) => e.id === recent.id).description =
+    'revised while downloading';
+  api.beforeRef = async () => {
+    if (api.reads === 2) api.advance(newer);
+  };
+  await syncGithub('test-token');
+  const state = await readState();
+  assert.equal(state.baselineHead, api.head());
+  assert.deepEqual(toFiles(state.workspace), toFiles(newer));
+  assert.equal(api.commits, 0);
+  assert.equal(api.blobs, 101);
+  assert.equal(state.historyRemaining, undefined);
+});
+
+void test('a corrupted resume row is a cache miss and an interrupted first sync cannot switch repositories', async () => {
+  const { w } = historicFixture(),
+    api = server(w);
+  await reset();
+  const key = remoteKey(config),
+    cache = getPlatform().syncCache;
+  api.beforeBlob = async () => {
+    if (api.blobs > 60) throw new TypeError('simulated outage');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  const rows = await cache.download(key);
+  const cached = rows.find(([, text]) => text.includes('old row'));
+  assert.ok(cached);
+  await cache.stage(key, [
+    [cached[0], cached[1].replace('old row', 'altered')],
+  ]);
+  const paused = await readState();
+  const { saveGithubConnection } =
+    await import('../../lib/github-connection.ts');
+  await assert.rejects(
+    saveGithubConnection(
+      { ...config, branch: 'other' },
+      'test-token',
+      false,
+      undefined,
+      {
+        workspaceId: paused.workspace.manifest.workspaceId,
+        connectionRevision: paused.connectionRevision || 0,
+      },
+    ),
+    { code: 'storage.incomplete' },
+  );
+  api.beforeBlob = null;
+  api.blobs = 0;
+  await syncGithub('test-token');
+  assert.equal(api.blobs, 41);
+  assert.deepEqual(toFiles((await readState()).workspace), toFiles(w));
+  assert.equal(api.commits, 0);
 });

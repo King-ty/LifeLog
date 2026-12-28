@@ -110,6 +110,8 @@ export async function saveGithubConnection(
     )
       throw new AppError('sync.connectionChanged');
     if (s.syncOwner) throw new AppError('sync.busy');
+    if (s.historyProgress && nextKey && s.historyProgress.key !== nextKey)
+      throw new AppError('storage.incomplete');
     if (beforeKey !== nextKey && s.flight)
       throw new Error('请先核对上次提交结果再切换仓库');
   };
@@ -125,7 +127,7 @@ export async function saveGithubConnection(
     (s) => {
       guard(s);
       if (!credentialIsCurrent(credential)) throw new AppError('sync.revoked');
-      if (beforeKey !== nextKey) {
+      if (beforeKey !== nextKey && !s.historyRemaining) {
         if (s.baseline) {
           s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;
           s.linkedRemoteKey ||= beforeKey;
@@ -134,8 +136,9 @@ export async function saveGithubConnection(
         delete s.baselineLocations;
         s.baselineHead = null;
         s.lastSyncedAt = null;
-        s.connectionRevision = (s.connectionRevision || 0) + 1;
       }
+      if (beforeKey !== nextKey)
+        s.connectionRevision = (s.connectionRevision || 0) + 1;
       s.remote = config;
       delete s.nativeRemoteUrl;
       s.autoBlocked = null;
