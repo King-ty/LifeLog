@@ -9,6 +9,7 @@ import {
   localInput,
   updateEntry,
   type Entry,
+  type Plan,
   type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
@@ -18,6 +19,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { confirmPlan } from '@/lib/plan-links';
 import { getPlan, materializePlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
 
@@ -79,6 +81,7 @@ export function useEntryEditor({
   const { tr, locale, message: localizeMessage } = useI18n();
   const [editing, setEditing] = useState<Entry | null | undefined>(undefined);
   const [correctionAt, setCorrectionAt] = useState<number | null>(null);
+  const [suggestion, setSuggestion] = useState<Plan | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyForm);
   const [entryDetails, setEntryDetails] = useState(false);
   const [editorZone, setEditorZone] = useState('UTC');
@@ -99,6 +102,7 @@ export function useEntryEditor({
     recordDate?: string,
     correction?: number,
   ) {
+    setSuggestion(null);
     setCorrectionAt(correction ?? null);
     setEntryDetails(false);
     const selectedPlan = w ? getPlan(w, planId) : undefined;
@@ -226,7 +230,9 @@ export function useEntryEditor({
             throw new Error(
               tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
             );
-          if (entryForm.planId !== 'none')
+          if (suggestion?.id === entryForm.planId)
+            confirmPlan(ws, suggestion, s.conflicts);
+          else if (entryForm.planId !== 'none')
             materializePlan(ws, entryForm.planId);
           let saved: Entry;
           if (editing) {
@@ -332,6 +338,8 @@ export function useEntryEditor({
   }
 
   let editorOverlap = { count: 0, totalMs: 0 };
+  let editorStart = NaN,
+    editorEnd = NaN;
   let editorDuration: number | null = null;
   const editorTimeChanged =
     !editing ||
@@ -356,7 +364,9 @@ export function useEntryEditor({
                   editing?.endedAt ?? correctionAt ?? editorInterval?.end,
                 ),
               );
-      editorDuration = to - Date.parse(from);
+      editorStart = Date.parse(from);
+      editorEnd = to;
+      editorDuration = to - editorStart;
       editorOverlap = overlapDetails(
         w.entries,
         Date.parse(from),
@@ -422,6 +432,12 @@ export function useEntryEditor({
     editorOverlap,
     editorTimeChanged,
     editorOffsetNote,
+    editorStart,
+    editorEnd,
+    suggestPlan: (plan: Plan | null) => {
+      setSuggestion(plan);
+      setEntryForm((prev) => ({ ...prev, planId: plan?.id || 'none' }));
+    },
     selectedEntryPlan,
     openEntry,
     saveEntry,

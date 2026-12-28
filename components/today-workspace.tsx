@@ -27,6 +27,8 @@ import {
   ModuleBlock,
   useModuleLayout,
 } from '@/components/module-layout';
+import { PlanSuggestions } from './plan-suggestions';
+import { linkEntry } from '@/lib/plan-links';
 import { planList } from '@/lib/plans';
 import { DayDial } from '@/components/day-dial';
 import { dayPortion } from '@/lib/time-coverage';
@@ -52,7 +54,6 @@ import {
   shiftDate,
   type Category,
   type Entry,
-  type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import { unrecordedIntervals, type TimeInterval } from '@/lib/entry-intervals';
@@ -112,12 +113,7 @@ export function TodayWorkspace({
   finishCurrent: (entry?: Entry) => Promise<void>;
   pendingReminders: number;
   categoryOptions: { value: string; label: string; icon?: ReactNode }[];
-  change: (
-    fn: (workspace: Workspace, state: LocalState) => void,
-    message?: string,
-    forceBackup?: boolean,
-    deferSync?: boolean,
-  ) => Promise<LocalState>;
+  change: import('@/lib/entry-transaction').WorkspaceChange;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   setPage: (page: string) => void;
   navigatePage: (page: string) => void;
@@ -734,6 +730,44 @@ export function TodayWorkspace({
           />
           {(active?.taskId || active?.planId) && (
             <p className="task-timer-link">{taskLink(active)}</p>
+          )}
+          {active && (
+            <PlanSuggestions
+              key={active.id}
+              showLinked={false}
+              workspace={w}
+              zone={zone}
+              busy={busy}
+              day={selectedDate}
+              plans={plans}
+              conflicts={state.conflicts}
+              query={{
+                start: Date.parse(active.startedAt),
+                end: Math.max(Date.parse(active.startedAt) + 1, now),
+                categoryId,
+                projectId,
+                taskId: active.taskId,
+                planId: active.planId,
+              }}
+              onSelect={(plan) =>
+                void action(async () => {
+                  await timer.flushRunningDraft();
+                  await change(
+                    (ws, s) => {
+                      if (ws.manifest.workspaceId !== w.manifest.workspaceId)
+                        throw new Error(
+                          tr('所选记录已变化，请重新打开整理窗口'),
+                        );
+                      linkEntry(ws, active, plan, s.conflicts);
+                    },
+                    plan ? tr('已关联日程') : tr('已解除日程关联'),
+                    false,
+                    false,
+                    { ids: [active.id] },
+                  );
+                })
+              }
+            />
           )}
           <CommonCategories
             now={now}

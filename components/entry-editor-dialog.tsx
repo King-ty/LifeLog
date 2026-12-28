@@ -1,4 +1,5 @@
 'use client';
+import { PlanSuggestions } from './plan-suggestions';
 import { CommonCategories } from '@/components/common-categories';
 import {
   CalendarDays,
@@ -23,15 +24,17 @@ import { CategoryIcon, Field, Picker } from '@/components/timeflow-controls';
 import { ProjectPicker } from '@/components/project-picker';
 import { getPlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
-import type { Workspace } from '@/lib/core';
+import type { Conflict, Workspace } from '@/lib/core';
 import type { EntryEditor } from '@/hooks/use-entry-editor';
 
 export function EntryEditorDialog({
   workspace: w,
+  conflicts,
   busy,
   editor,
 }: {
   workspace: Workspace;
+  conflicts: Conflict[];
   busy: boolean;
   editor: EntryEditor;
 }) {
@@ -172,6 +175,21 @@ export function EntryEditorDialog({
                   }
                 />
               </Field>
+              <PlanSuggestions
+                conflicts={conflicts}
+                workspace={w}
+                zone={editorZone}
+                busy={busy}
+                query={{
+                  start: editor.editorStart,
+                  end: editor.editorEnd,
+                  categoryId: entryForm.categoryId,
+                  taskId: entryForm.taskId,
+                  projectId: entryForm.projectId,
+                  planId: entryForm.planId,
+                }}
+                onSelect={editor.suggestPlan}
+              />
               <button
                 type="button"
                 className="entry-details-toggle"

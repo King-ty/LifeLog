@@ -2411,7 +2411,12 @@ export default function TimeFlowApp() {
           </DialogContent>
         </Dialog>
         {entryEditor.editing !== undefined && (
-          <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />
+          <EntryEditorDialog
+            workspace={w}
+            conflicts={state.conflicts}
+            busy={busy}
+            editor={entryEditor}
+          />
         )}
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer

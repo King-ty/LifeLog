@@ -1,6 +1,7 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'plan.linkChanged': '这项日程已变化，请重新确认关联。',
   'migration.interrupted':
     '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',
   'migration.invalid': '工作区、路径或迁移副本未通过校验，请核对目标与备份。',

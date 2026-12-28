@@ -956,3 +956,82 @@
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
+
+.plan-suggestions {
+  border-radius: 14px;
+  padding: 6px 12px;
+  margin: 10px 0;
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  color: var(--foreground);
+  text-align: left;
+}
+.plan-suggestions button,
+.plan-linked button,
+.plan-suggestions > div,
+.plan-linked,
+.plan-linked > span,
+.plan-suggestions > button > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.plan-linked {
+  justify-content: center;
+  gap: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.plan-linked button,
+.plan-suggestions button {
+  cursor: pointer;
+  min-height: 34px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.plan-linked button {
+  color: var(--muted-foreground);
+}
+.plan-suggestions > div {
+  justify-content: space-between;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.plan-suggestions > button {
+  padding-block: 6px;
+  width: 100%;
+  text-align: left;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+.plan-suggestions > button:hover,
+.plan-linked button:hover {
+  color: var(--primary);
+}
+.plan-suggestions > button > span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-weight: 550;
+}
+.plan-suggestions svg,
+.plan-linked svg {
+  flex-shrink: 0;
+}
+.plan-suggestions small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-inline-start: 8px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.plan-suggestions > button > span:last-child {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .plan-suggestions small {
+    display: block;
+    margin-inline-start: 0;
+  }
+}

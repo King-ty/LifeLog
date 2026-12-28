@@ -1,5 +1,15 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '这项日程已变化，请重新确认关联。':
+    'This event has changed. Review the link again.',
+  解除关联: 'Unlink',
+  推荐关联日程: 'Suggested events',
+  忽略这次建议: 'Dismiss these suggestions',
+  忽略: 'Dismiss',
+  关联: 'Link',
+  '显示全部 {{count}} 项': 'Show all {{count}}',
+  已关联日程: 'Event linked',
+  已解除日程关联: 'Event unlinked',
   '工作区、路径或迁移副本未通过校验，请核对目标与备份。':
     'Workspace, path or migration backup verification failed. Check your target and backup.',
   '工作区或远端版本已变化，请重新预览目录迁移。':
