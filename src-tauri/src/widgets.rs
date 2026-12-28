@@ -72,6 +72,14 @@ impl Widgets {
             stats.remove("asOf"); // Publication timestamp is not displayed by macOS cards.
         }
         let mut cache = self.read()?;
+        // A delayed publication from another window must not bring back a
+        // title removed by a more recent privacy setting.
+        if cache.view.as_ref().is_some_and(|old| {
+            old["workspaceId"] == view["workspaceId"]
+                && old["revision"].as_u64() > view["revision"].as_u64()
+        }) {
+            return Ok(());
+        }
         if published.as_ref() == Some(&visible) && cache.view.is_some() {
             return Ok(());
         }

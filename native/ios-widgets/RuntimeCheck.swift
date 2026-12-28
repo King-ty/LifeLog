@@ -42,13 +42,21 @@ func copy(_ cn: String, _ en: String) -> String { en }
         let first = try snapshot()
         try require(first["view"] != nil, "JavaScriptCore failed to render the native store")
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let start: [String: Any] = ["kind": "toggle", "token": first["token"]!, "at": formatter.string(from: Date().addingTimeInterval(-3)), "timeZone": "Asia/Shanghai"]
+        let started = Date().addingTimeInterval(-75)
+        let start: [String: Any] = ["kind": "toggle", "token": first["token"]!, "at": formatter.string(from: started), "timeZone": "Asia/Shanghai"]
         try await IOSWidgetRuntime.perform(request: start)
         let running = try snapshot()
         try require((running["view"] as? [String: Any])?["entryId"] is String, "timer did not start")
         var rejected = false
         do { try await IOSWidgetRuntime.perform(request: start) } catch { rejected = true }
         try require(rejected, "stale timer button was accepted")
+        // The widget cannot choose on behalf of a user for a short interval.
+        var shortRejected = false
+        do {
+            try await IOSWidgetRuntime.perform(request: ["kind": "toggle", "token": running["token"]!, "at": formatter.string(from: started.addingTimeInterval(3)), "timeZone": "Asia/Shanghai"])
+        } catch { shortRejected = true }
+        let afterShort = try snapshot()
+        try require(shortRejected && afterShort["token"] as? String == running["token"] as? String, "short interval was silently stopped")
         try await IOSWidgetRuntime.perform(request: ["kind": "toggle", "token": running["token"]!, "at": formatter.string(from: Date()), "timeZone": "Asia/Shanghai"])
         let stopped = try snapshot()
         try require(!((stopped["view"] as? [String: Any])?["entryId"] is String), "timer did not stop")
@@ -81,6 +89,20 @@ func copy(_ cn: String, _ en: String) -> String { en }
         _ = try host.perform("widgetPublish", ["view": cached["view"]!])
         let untouched = try FileManager.default.attributesOfItem(atPath: cacheURL.path)[.modificationDate] as? Date
         try require(untouched == preservedDate, "identical publication rewrote the snapshot")
+        // Foreground privacy changes are kept in local metadata. A later
+        // JavaScriptCore refresh and an older UI publication cannot undo one.
+        var changed = latest
+        var meta = latest["meta"] as! [String: Any]
+        meta["widgetSettings"] = ["privacy": "private"]
+        meta["revision"] = (meta["revision"] as! Int) + 1
+        changed["meta"] = meta
+        changed["operation"] = "commit"
+        changed["expected"] = latest["version"]!
+        _ = try store(path, changed)
+        IOSWidgetRuntime.refresh()
+        _ = try host.perform("widgetPublish", ["view": cached["view"]!])
+        let privateView = try snapshot()["view"] as! [String: Any]
+        try require(privateView["privacy"] as? String == "private" && privateView["habits"] == nil && privateView["statistics"] == nil && privateView["latestNote"] == nil && privateView["agenda"] == nil, "background refresh restored private details")
         let oversized = root.appendingPathComponent("oversized-cache.json")
         try Data(repeating: 32, count: 70000).write(to: oversized)
         var oversizedRejected = false
@@ -91,6 +113,6 @@ func copy(_ cn: String, _ en: String) -> String { en }
         let peek = try host.perform("widgetPeek", [:])["value"]!! as! [String: Any]
         try require(peek["kind"] as? String == "new-task", "cold navigation lost")
         _ = try host.perform("widgetAck", ["id": peek["id"]!])
-        print("PASS: migration, JavaScriptCore rendering, background start/stop, stale button, quantity/replay/undo, persisted refresh, migration re-entry, identical snapshot suppression, bounded cache, durable editor navigation")
+        print("PASS: migration, JavaScriptCore rendering, background start/stop, short guard, stale button, private refresh, quantity/replay/undo, persisted refresh, migration re-entry, identical snapshot suppression, bounded cache, durable editor navigation")
     }
 }

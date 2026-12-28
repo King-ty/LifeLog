@@ -1,19 +1,44 @@
+import { displayPrivacy, type DisplayPrivacy } from './display-privacy.ts';
 import { createI18n } from './i18n/index.ts';
 import type { Locale } from './i18n/locale.ts';
 import type { ReminderItem, ReminderLedger } from './reminders.ts';
 
 const formatters = new Map<Locale, ReturnType<typeof createI18n>>();
+function formatter(locale: Locale) {
+  let i18n = formatters.get(locale);
+  if (!i18n) {
+    i18n = createI18n(locale);
+    formatters.set(locale, i18n);
+  }
+  return i18n;
+}
+export function notificationText(
+  items: readonly ReminderItem[],
+  zone: string,
+  locale: Locale = 'zh-CN',
+  privacy?: DisplayPrivacy,
+) {
+  const level = displayPrivacy(privacy);
+  const { tr } = formatter(locale);
+  if (level === 'private')
+    return { title: 'LifeLog', body: tr('打开 LifeLog 查看提醒') };
+  if (items.length !== 1)
+    return {
+      title: tr('提醒数量', { count: items.length }),
+      body: tr('打开 LifeLog 的提醒中心查看，包括离线期间错过的提醒。'),
+    };
+  return {
+    title: level === 'full' ? items[0].title : 'LifeLog',
+    body: reminderDescription(items[0], zone, locale),
+  };
+}
 /** Absolute dates stay accurate after scheduling, snoozing, and midnight. */
 export function reminderDescription(
   item: ReminderItem,
   zone: string,
   locale: Locale = 'zh-CN',
 ) {
-  let i18n = formatters.get(locale);
-  if (!i18n) {
-    i18n = createI18n(locale);
-    formatters.set(locale, i18n);
-  }
+  const i18n = formatter(locale);
   const label =
     item.basis === 'overtime'
       ? i18n.tr('超时提醒')

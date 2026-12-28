@@ -24,6 +24,7 @@ import {
 import { deferredPanel } from '@/components/deferred-panel';
 import {
   reminderDescription,
+  notificationText,
   upcomingReminders,
 } from '@/lib/reminder-presentation';
 import {
@@ -32,6 +33,7 @@ import {
   type OvertimeSettings,
 } from '@/lib/overtime';
 import { channelEnabled } from '@/lib/reminder-policy';
+import { displayPrivacy, type DisplayPrivacy } from '@/lib/display-privacy';
 import { getPlatform } from '@/lib/platform';
 import {
   consumeReminderActions,
@@ -68,6 +70,7 @@ export function ReminderCenter({
   openHabit,
   openReview,
   onTimer,
+  setWidgetPrivacy,
   openRequest = 0,
   onPendingChange,
   completeReminder,
@@ -80,6 +83,7 @@ export function ReminderCenter({
   openTask: (id: string) => void;
   openHabit: (id: string) => void;
   openReview: (date: string) => void;
+  setWidgetPrivacy: (privacy: DisplayPrivacy) => Promise<void>;
   onTimer: (r: ReminderItem, action: 'edit' | 'end' | 'show') => void;
   openRequest?: number;
   onPendingChange?: (count: number) => void;
@@ -269,22 +273,18 @@ export function ReminderCenter({
     };
   }, [ready, transact, revision]);
   const send = useCallback(
-    async (items: ReminderItem[]) => {
-      const title =
-        items.length === 1
-          ? items[0].title
-          : tr('提醒数量', { count: items.length });
-      const body =
-        items.length === 1
-          ? reminderDescription(items[0], zone, locale)
-          : tr('打开 LifeLog 的提醒中心查看，包括离线期间错过的提醒。');
+    async (
+      items: ReminderItem[],
+      privacy: DisplayPrivacy = displayPrivacy(ledger.privacy),
+    ) => {
+      const { title, body } = notificationText(items, zone, locale, privacy);
       await getPlatform().notifications.send(title, body, () => {
         setSettings(false);
         setTab('pending');
         setOpen(true);
       });
     },
-    [zone, tr, locale, setOpen],
+    [zone, locale, setOpen, ledger.privacy],
   );
   const deliver = useCallback(
     () =>
@@ -782,6 +782,16 @@ export function ReminderCenter({
               busy={busy}
               enabled={ledger.enabled}
               channels={ledger.channels}
+              notificationPrivacy={displayPrivacy(ledger.privacy)}
+              widgetPrivacy={displayPrivacy(state.widgetSettings?.privacy)}
+              setWidgetPrivacy={setWidgetPrivacy}
+              setNotificationPrivacy={async (value) => {
+                await transact((l) => {
+                  l.privacy = value;
+                });
+                await getPlatform().notifications.clearDelivered?.();
+                await deliver();
+              }}
               workspace={state.workspace}
               overtime={ledger.overtime}
               setOvertime={(settings) =>

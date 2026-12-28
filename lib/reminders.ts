@@ -2,6 +2,7 @@ import {
   allowsNotification,
   type ReminderChannels,
 } from './reminder-policy.ts';
+import type { DisplayPrivacy } from './display-privacy.ts';
 import type { OvertimeSettings } from './overtime.ts';
 import { reviewReminders } from './review-reminders.ts';
 import { goalReminders } from './goal-reminders.ts';
@@ -52,6 +53,7 @@ export type ReminderReceipt = {
   // Accepted by the OS, not proof that a banner was seen. Retained after its
   // due time so reopening/waking does not also send the runtime notification.
   scheduledFor?: number;
+  scheduledPrivacy?: DisplayPrivacy;
   delivery?: { token: string; due: number; expiresAt: number };
   retryAt?: number;
 };
@@ -62,6 +64,7 @@ export type ClaimedReminder = ReminderItem & {
 export const DELIVERY_LEASE_MS = 120000;
 export const DELIVERY_RETRY_MS = 60000;
 export type ReminderLedger = {
+  privacy?: DisplayPrivacy;
   channels?: ReminderChannels;
   overtime?: OvertimeSettings;
   enabled: boolean;

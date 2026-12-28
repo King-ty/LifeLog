@@ -34,6 +34,7 @@ export type LocalState = {
   workspace: Workspace;
   deviceId: string;
   entryUndo?: import('./entry-organizer.ts').EntryUndo | null;
+  widgetSettings?: import('./display-privacy.ts').WidgetSettings;
   habitWidgetReceipts?: import('./widget-habits.ts').HabitWidgetReceipt[];
   remote: RemoteConfig | null;
   nativeRemoteUrl?: string;

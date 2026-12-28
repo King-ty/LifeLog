@@ -1,3 +1,4 @@
+import { displayPrivacy, type DisplayPrivacy } from './display-privacy.ts';
 import {
   claimNotifications,
   ownsNotification,
@@ -17,7 +18,7 @@ export async function deliverReminders(options: {
   transact: ReminderTransaction;
   currentItems: () => ReminderItem[];
   active: () => boolean;
-  send: (items: ReminderItem[]) => Promise<void>;
+  send: (items: ReminderItem[], privacy: DisplayPrivacy) => Promise<void>;
   now?: () => number;
 }) {
   const { transact, currentItems, active, send } = options;
@@ -27,7 +28,7 @@ export async function deliverReminders(options: {
     claimNotifications(currentItems(), l, now()),
   );
   if (!claimed.length) return;
-  const valid = await transact((l) => {
+  const { valid, privacy } = await transact((l) => {
     const items = new Map(currentItems().map((item) => [item.key, item]));
     const accepted = active()
       ? claimed.filter((r) => {
@@ -42,7 +43,7 @@ export async function deliverReminders(options: {
       now(),
       'cancelled',
     );
-    return accepted;
+    return { valid: accepted, privacy: displayPrivacy(l.privacy) };
   });
   if (!valid.length) return;
   try {
@@ -52,7 +53,7 @@ export async function deliverReminders(options: {
       await transact((l) => settleNotifications(valid, l, now(), 'cancelled'));
       return;
     }
-    await send(rows);
+    await send(rows, privacy);
   } catch (error) {
     await transact((l) => settleNotifications(valid, l, now(), 'failed'));
     throw error;

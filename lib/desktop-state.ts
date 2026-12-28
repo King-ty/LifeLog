@@ -91,6 +91,7 @@ const SHARED_FIELDS = [
   'entryUndo',
   'historyRemaining',
   'historyProgress',
+  'widgetSettings',
   'habitWidgetReceipts',
   'baseline',
   'baselineHead',

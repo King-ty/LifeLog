@@ -3,6 +3,7 @@ import type { WidgetAgenda, WidgetNote } from '../widget-overview.ts';
 import type { WidgetStatistics } from '../widget-statistics.ts';
 import type { WidgetRequest } from '../widget-actions.ts';
 export type WidgetView = {
+  privacy?: import('../display-privacy.ts').DisplayPrivacy;
   statistics?: WidgetStatistics;
   agenda?: WidgetAgenda;
   latestNote?: WidgetNote;

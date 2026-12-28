@@ -1,5 +1,15 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  完整: 'Full',
+  简洁: 'Compact',
+  隐私: 'Private',
+  锁屏与桌面隐私: 'Lock screen and widget privacy',
+  系统通知: 'System notifications',
+  小组件: 'Widgets',
+  '简洁隐藏活动和随记正文。隐私仅显示通用提示或计时状态与时长。系统刷新可能有延迟。':
+    'Compact hides activity and note text. Private shows only a generic message or timer status and duration. System refreshes may take a moment.',
+  '打开 LifeLog 查看': 'Open LifeLog to view',
+  '打开 LifeLog 查看提醒': 'Open LifeLog to view reminders',
   超时提醒: 'Overtime alerts',
   '到达设定时长只提醒，不会自动停表。未单独设置的分类使用默认时长。':
     'The timer keeps running after the alert. Categories without a custom rule use the default duration.',

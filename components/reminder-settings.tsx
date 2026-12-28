@@ -20,12 +20,17 @@ import {
   type ReminderChannel,
   type ReminderChannels,
 } from '@/lib/reminder-policy';
+import { privacyLevels, type DisplayPrivacy } from '@/lib/display-privacy';
 import type { ScheduleStatus } from '@/lib/reminder-scheduler';
 
 export type ReminderSettingsProps = {
   demo: boolean;
   busy: boolean;
   enabled: boolean;
+  notificationPrivacy: DisplayPrivacy;
+  widgetPrivacy: DisplayPrivacy;
+  setNotificationPrivacy: (level: DisplayPrivacy) => Promise<void>;
+  setWidgetPrivacy: (level: DisplayPrivacy) => Promise<void>;
   channels?: ReminderChannels;
   overtime?: Rule;
   workspace: Workspace;
@@ -46,6 +51,10 @@ export function ReminderSettings({
   busy,
   enabled,
   channels,
+  notificationPrivacy,
+  widgetPrivacy,
+  setNotificationPrivacy,
+  setWidgetPrivacy,
   workspace,
   overtime,
   setOvertime,
@@ -61,6 +70,7 @@ export function ReminderSettings({
   setMessage,
 }: ReminderSettingsProps) {
   const { tr } = useI18n();
+  const levels = { full: tr('完整'), compact: tr('简洁'), private: tr('隐私') };
   const labels = {
     schedule: tr('日程'),
     task: tr('待办'),
@@ -99,6 +109,38 @@ export function ReminderSettings({
             <ChevronRight size={15} />
           </Button>
         )}
+      </section>
+      <section className="reminder-setting-card privacy-options">
+        <strong>{tr('锁屏与桌面隐私')}</strong>
+        {(
+          [
+            [tr('系统通知'), notificationPrivacy, setNotificationPrivacy],
+            [tr('小组件'), widgetPrivacy, setWidgetPrivacy],
+          ] as const
+        ).map(([name, value, save]) => (
+          <fieldset key={name} disabled={demo || busy}>
+            <legend>{name}</legend>
+            <div>
+              {privacyLevels.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={value === level}
+                  onClick={() => {
+                    if (value !== level) void run(() => save(level));
+                  }}
+                >
+                  {levels[level]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <p className="muted">
+          {tr(
+            '简洁隐藏活动和随记正文。隐私仅显示通用提示或计时状态与时长。系统刷新可能有延迟。',
+          )}
+        </p>
       </section>
       <section className="reminder-setting-card">
         <strong>{tr('本机通知类型')}</strong>

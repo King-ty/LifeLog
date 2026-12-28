@@ -1214,3 +1214,33 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.privacy-options fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.privacy-options legend {
+  margin-bottom: 6px;
+}
+.privacy-options fieldset > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--background);
+  padding: 4px;
+  border-radius: 12px;
+}
+.privacy-options button {
+  min-height: 38px;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  border: 1px solid transparent;
+  overflow-wrap: anywhere;
+}
+.privacy-options button[aria-pressed='true'] {
+  color: var(--primary);
+  background: var(--card);
+  border-color: var(--border);
+  font-weight: 600;
+}

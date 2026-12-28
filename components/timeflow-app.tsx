@@ -1697,6 +1697,13 @@ export default function TimeFlowApp() {
             />
             <ReminderCenter
               openRequest={reminderRequest}
+              setWidgetPrivacy={async (privacy) => {
+                await change((ws, local) => {
+                  if (ws.manifest.workspaceId !== w.manifest.workspaceId)
+                    throw new Error(tr('工作区已变化，请重新打开快捷记录'));
+                  local.widgetSettings = { ...local.widgetSettings, privacy };
+                });
+              }}
               onPendingChange={setPendingReminders}
               completeReminder={async (request) => {
                 let completed = false;

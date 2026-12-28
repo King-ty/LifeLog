@@ -46,7 +46,9 @@ if (process.argv.includes('--native')) {
     { stdio: 'inherit', env: process.env },
   );
   if (result.error) throw result.error;
-  if (result.status) process.exit(result.status);
+  if (result.signal)
+    throw new Error('Widget check interrupted by ' + result.signal);
+  if (result.status !== 0) process.exit(result.status ?? 1);
   await copyFile(
     `${dest}/${target}/release/liblifelog_ios_widget_store.a`,
     output + '/liblifelog_ios_widget_store.a',
