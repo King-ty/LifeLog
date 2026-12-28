@@ -88,6 +88,8 @@ export function HabitEditor({
     kind: habit?.kind || 'check',
     unit: habit?.unit || '',
     target: String(g?.target || 1),
+    bound: (g?.bound || 'min') as 'min' | 'max' | 'range',
+    upper: String(g?.upper || ''),
     source: (g?.match?.by ?? 'direct') as 'direct' | 'category' | 'tag',
     sourceCategory:
       g?.match?.by === 'category' ? g.match.id : habit?.categoryId || 'none',
@@ -144,6 +146,12 @@ export function HabitEditor({
     setBusy(true);
     setError('');
     try {
+      if (
+        form.kind === 'duration' &&
+        form.bound === 'range' &&
+        Number(form.upper) <= Number(form.target)
+      )
+        throw new Error(tr('上限必须大于下限'));
       await change((ws, s) => {
         const source = form.kind === 'duration' ? form.source : 'direct';
         const ruleId =
@@ -155,6 +163,14 @@ export function HabitEditor({
         const goal = {
           ...(source !== 'direct' ? { match: { by: source, id: ruleId } } : {}),
           target: form.kind === 'check' ? 1 : Number(form.target),
+          ...(form.kind === 'duration' && form.bound !== 'min'
+            ? {
+                bound: form.bound,
+                ...(form.bound === 'range'
+                  ? { upper: Number(form.upper) }
+                  : {}),
+              }
+            : {}),
           period: form.frequency.startsWith('weekly')
             ? ('week' as const)
             : ('day' as const),
@@ -394,6 +410,27 @@ export function HabitEditor({
                 </p>
               </>
             )}
+            {form.kind === 'duration' && (
+              <Field label={tr('目标范围')}>
+                <Picker
+                  label={tr('目标范围')}
+                  value={form.bound}
+                  onChange={(bound) =>
+                    patch({
+                      bound: bound as typeof form.bound,
+                      ...(bound === 'max' && form.frequency === 'weekly-days'
+                        ? { frequency: 'weekly-total' }
+                        : {}),
+                    })
+                  }
+                  options={[
+                    { value: 'min', label: tr('至少') },
+                    { value: 'max', label: tr('最多') },
+                    { value: 'range', label: tr('区间') },
+                  ]}
+                />
+              </Field>
+            )}
             <Field label={tr('频率')}>
               <Picker
                 label={tr('频率')}
@@ -403,7 +440,9 @@ export function HabitEditor({
                 options={[
                   { value: 'daily', label: tr('每天') },
                   { value: 'weekdays', label: tr('指定星期') },
-                  { value: 'weekly-days', label: tr('每周任选几天') },
+                  ...(form.kind === 'duration' && form.bound === 'max'
+                    ? []
+                    : [{ value: 'weekly-days', label: tr('每周任选几天') }]),
                   ...(form.kind === 'check'
                     ? []
                     : [{ value: 'weekly-total', label: tr('每周累计') }]),
@@ -458,9 +497,13 @@ export function HabitEditor({
               {form.kind !== 'check' && (
                 <Field
                   label={
-                    form.frequency === 'weekly-total'
-                      ? tr('每周目标量')
-                      : tr('每日目标量')
+                    form.kind === 'duration' && form.bound === 'range'
+                      ? tr('下限（分钟）')
+                      : form.kind === 'duration' && form.bound === 'max'
+                        ? tr('上限（分钟）')
+                        : form.frequency === 'weekly-total'
+                          ? tr('每周目标量')
+                          : tr('每日目标量')
                   }
                 >
                   <Input
@@ -470,6 +513,18 @@ export function HabitEditor({
                     required
                     value={form.target}
                     onChange={(e) => patch({ target: e.target.value })}
+                  />
+                </Field>
+              )}
+              {form.kind === 'duration' && form.bound === 'range' && (
+                <Field label={tr('上限（分钟）')}>
+                  <Input
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    required
+                    value={form.upper}
+                    onChange={(e) => patch({ upper: e.target.value })}
                   />
                 </Field>
               )}

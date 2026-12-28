@@ -143,7 +143,16 @@ export function widgetHabits(
         period: goal?.period || 'day',
         value: period.value,
         target: period.target,
-        progress: `${number(period.value)} / ${number(period.target)} ${unit}`,
+        progress:
+          number(period.value) +
+          ' / ' +
+          (goal?.daysPerWeek ? '' : goal?.bound === 'max' ? '≤ ' : '') +
+          number(period.target) +
+          (goal?.bound === 'range' && !goal.daysPerWeek
+            ? '–' + number(goal.upper!)
+            : '') +
+          ' ' +
+          unit,
         unit,
         action,
         actionLabel: running

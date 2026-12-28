@@ -1,5 +1,17 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '最多 {{value}}': 'Up to {{value}}',
+  已超出上限: 'Over the limit',
+  尚未达到下限: 'Below the minimum',
+  未超出上限: 'Within the limit',
+  在目标区间内: 'Within range',
+  目标范围: 'Target type',
+  至少: 'At least',
+  最多: 'At most',
+  区间: 'Range',
+  '下限（分钟）': 'Minimum (minutes)',
+  '上限（分钟）': 'Maximum (minutes)',
+  上限必须大于下限: 'The maximum must exceed the minimum',
   目标样式: 'Goal layout',
   彩色卡片: 'Color cards',
   聚焦清单: 'Focus list',

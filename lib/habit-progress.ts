@@ -7,7 +7,7 @@ import {
   type Conflict,
   type Entry,
 } from './core.ts';
-import { timeGoalLookup } from './time-goals.ts';
+import { goalResult, timeGoalLookup } from './time-goals.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 export const habitWeek = (date: string) =>
   shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
@@ -136,9 +136,7 @@ export function habitDay(h: Habit, date: string, index: HabitIndex) {
     due = habitDue(h, date),
     amount = raw.manual + raw.recorded;
   const complete =
-    !!goal &&
-    !raw.skipped &&
-    (h.kind === 'check' ? amount >= 1 : amount + 1e-8 >= goal.target);
+    !!goal && !raw.skipped && goalResult(goal, amount) === 'within';
   return {
     ...raw,
     date,
@@ -201,7 +199,11 @@ export function habitPeriod(h: Habit, date: string, index: HabitIndex) {
     to,
     value,
     target,
-    complete: eligible > 0 && value + 1e-8 >= target,
+    complete:
+      eligible > 0 &&
+      (goal.daysPerWeek !== null
+        ? value >= target
+        : goalResult(goal, value) === 'within'),
     days,
     eligible,
   };
@@ -278,6 +280,10 @@ export function habitsCsv(
       'days_per_week',
       'status',
       'notes',
+      'bound',
+      'upper',
+      'source',
+      'source_id',
     ],
   ];
   for (const h of w.habits || []) {
@@ -301,6 +307,10 @@ export function habitsCsv(
           .map((l) => l.note)
           .filter(Boolean)
           .join('\n'),
+        d.goal.bound || 'min',
+        d.goal.upper ?? '',
+        d.goal.match?.by || 'direct',
+        d.goal.match?.id || '',
       ]);
     }
   }

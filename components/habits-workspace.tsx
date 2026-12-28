@@ -35,6 +35,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
 import { useDevicePreference } from '@/hooks/use-device-preference';
+import { goalResult } from '@/lib/time-goals';
 import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
 import { readDeviceName } from '@/lib/device-settings';
@@ -360,6 +361,12 @@ export function HabitsWorkspace({
     h.kind === 'duration'
       ? duration(value * 60000)
       : `${number(value, { maximumFractionDigits: 2 })} ${unit(h)}`;
+  const goalLabel = (h: Habit, g: Habit['goals'][number]) => {
+    const value = displayAmount(h, g.target);
+    if (g.bound === 'max') return tr('最多 {{value}}', { value });
+    if (g.bound === 'range') return value + ' – ' + displayAmount(h, g.upper!);
+    return value;
+  };
   async function run(action: () => Promise<unknown>) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -661,10 +668,15 @@ export function HabitsWorkspace({
             period = habitPeriod(h, selectedDate, index),
             locked = index.blocked.has(h.id);
           const running = active?.habitId === h.id;
+          const range =
+            d.goal?.bound && !d.goal.daysPerWeek ? d.goal : undefined;
+          const scale = range?.upper ?? period.target;
+          const inRange = range && goalResult(range, period.value);
           return (
             <article
               key={h.id}
               data-kind={h.kind}
+              data-bound={inRange}
               className={'habit-card' + (period.complete ? ' is-complete' : '')}
               style={{ '--habit-color': h.color } as CSSProperties}
             >
@@ -751,14 +763,29 @@ export function HabitsWorkspace({
                         done: period.value,
                         target: period.target,
                       })
-                    : `${displayAmount(h, period.value)} / ${displayAmount(h, period.target)}`}
+                    : displayAmount(h, period.value) +
+                      ' / ' +
+                      (range
+                        ? goalLabel(h, range)
+                        : displayAmount(h, period.target))}
                 </strong>
               </div>
               <progress
                 aria-label={tr('习惯进度')}
-                max={period.target}
-                value={Math.min(period.value, period.target)}
+                max={scale}
+                value={Math.min(period.value, scale)}
               />
+              {range && d.due && !d.skipped && (
+                <p className="goal-bound">
+                  {inRange === 'over'
+                    ? tr('已超出上限')
+                    : inRange === 'below'
+                      ? tr('尚未达到下限')
+                      : range.bound === 'max'
+                        ? tr('未超出上限')
+                        : tr('在目标区间内')}
+                </p>
+              )}
               {running && (
                 <p className="habit-running">
                   <Clock3 size={14} />
@@ -1146,7 +1173,7 @@ export function HabitsWorkspace({
                     <p key={goal.effectiveFrom}>
                       {goal.effectiveFrom} ·{' '}
                       {goal.period === 'week' ? tr('每周') : tr('每天')} ·{' '}
-                      {displayAmount(selectedHabit, goal.target)}
+                      {goalLabel(selectedHabit, goal)}
                       {goal.daysPerWeek && (
                         <>
                           {' '}

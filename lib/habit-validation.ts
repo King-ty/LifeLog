@@ -9,6 +9,14 @@ export function validateHabitGoal(goal: HabitGoal, kind: Habit['kind']) {
     !Number.isFinite(goal.target) ||
     goal.target <= 0 ||
     goal.target > 1e9 ||
+    (goal.bound !== undefined &&
+      (kind !== 'duration' || !['max', 'range'].includes(goal.bound))) ||
+    (goal.bound === 'max' && goal.daysPerWeek !== null) ||
+    (goal.bound === 'range'
+      ? !Number.isFinite(goal.upper) ||
+        goal.upper! <= goal.target ||
+        goal.upper! > 1e9
+      : goal.upper !== undefined) ||
     (goal.match !== undefined &&
       (kind !== 'duration' ||
         !goal.match ||

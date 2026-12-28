@@ -983,7 +983,8 @@ export function validateWorkspace(input: unknown): Workspace {
   if (
     w.habits.some(
       (h) =>
-        Array.isArray(h?.goals) && h.goals.some((g) => g?.match !== undefined),
+        Array.isArray(h?.goals) &&
+        h.goals.some((g) => g?.match !== undefined || g?.bound !== undefined),
     ) &&
     !w.manifest.requiredFeatures.includes('time-goals-v1')
   )

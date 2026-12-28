@@ -505,3 +505,18 @@
 .habit-list[data-style='focus'] .habit-card .habit-week {
   display: none;
 }
+
+.goal-bound {
+  font-size: 12px;
+  font-weight: 550;
+  margin-top: 6px;
+}
+.habit-card[data-bound='over'] .goal-bound {
+  color: var(--destructive);
+}
+.habit-card[data-bound='over'] progress::-webkit-progress-value {
+  background: var(--destructive);
+}
+.habit-card[data-bound='over'] progress::-moz-progress-bar {
+  background: var(--destructive);
+}

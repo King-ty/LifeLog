@@ -2,6 +2,7 @@ export const HELP_EN = `LifeLog · Time tracking & life journal
 Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en]
 
 habit add NAME [--kind check|quantity|duration --target AMOUNT --unit UNIT]
+  Goal bounds: --bound min|max|range [--upper MINUTES]
   Duration source: --match direct|category|tag [--match-id CATEGORY_OR_TAG_ID]
   [--frequency daily|weekdays|weekly-days|weekly-total --days 3 --weekdays 1,3,5]
   [--date START_DATE --remind HH:mm --group any|morning|daytime|evening]

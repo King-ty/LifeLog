@@ -57,8 +57,20 @@ export function timeGoalLookup(w: Workspace) {
 
 export function declareTimeGoals(w: Workspace, habit: Habit) {
   if (
-    habit.goals.some((g) => g.match) &&
+    habit.goals.some((g) => g.match || g.bound) &&
     !w.manifest.requiredFeatures.includes('time-goals-v1')
   )
     w.manifest.requiredFeatures.push('time-goals-v1');
+}
+
+// Compare raw minutes including fractional seconds, never the rounded UI.
+export function goalResult(
+  goal: HabitGoal,
+  value: number,
+): 'below' | 'within' | 'over' {
+  const epsilon = 1e-8;
+  const ceiling = goal.bound === 'max' ? goal.target : goal.upper;
+  if (ceiling !== undefined && value > ceiling + epsilon) return 'over';
+  if (goal.bound !== 'max' && value + epsilon < goal.target) return 'below';
+  return 'within';
 }

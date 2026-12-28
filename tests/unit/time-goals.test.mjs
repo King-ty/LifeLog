@@ -184,3 +184,98 @@ void test('legacy goals stay compatible, new sources survive joining, conflict m
     cat,
   );
 });
+
+import { goalResult } from '../../lib/time-goals.ts';
+import { habitPeriod, habitStatistics, habitsCsv } from '../../lib/habits.ts';
+void test('thresholds compare unrounded seconds and include both boundaries; legacy rules still mean at least', () => {
+  for (const [rule, expected] of [
+    [{}, ['below', 'within', 'within', 'within', 'within']],
+    [{ bound: 'max' }, ['within', 'within', 'over', 'over', 'over']],
+    [
+      { bound: 'range', upper: 40 },
+      ['below', 'within', 'within', 'within', 'over'],
+    ],
+  ]) {
+    const w = createWorkspace(),
+      h = goal(w, rule);
+    const samples = [30 - 1 / 60, 30, 30 + 1 / 60, 40, 40 + 1 / 60];
+    assert.deepEqual(
+      samples.map((value) => goalResult(h.goals[0], value)),
+      expected,
+    );
+    const entry = record(w, { habitId: h.id });
+    for (const [i, minutes] of samples.entries()) {
+      entry.endedAt = new Date(
+        Date.parse(entry.startedAt) + Math.round(minutes * 60000),
+      ).toISOString();
+      const index = habitIndex(w, day, day);
+      assert.equal(habitDay(h, day, index).complete, expected[i] === 'within');
+      assert.equal(
+        habitPeriod(h, day, index).complete,
+        expected[i] === 'within',
+      );
+    }
+    assert.deepEqual(fromFiles(toFiles(w)).habits[0].goals, h.goals);
+    assert.ok(habitsCsv(w, day, day).includes(rule.bound || 'min'));
+  }
+});
+void test('weekly bounds reset and edits retain earlier limits, including closed-period statistics', () => {
+  const w = createWorkspace(),
+    h = goal(w, { period: 'week', bound: 'max', target: 30 });
+  record(w, { habitId: h.id });
+  record(w, {
+    habitId: h.id,
+    startedAt: tomorrow + 'T12:00Z',
+    endedAt: tomorrow + 'T12:05Z',
+  });
+  const next = updateHabit(
+    w,
+    h.id,
+    {},
+    { ...defaults, period: 'week', bound: 'range', target: 10, upper: 40 },
+    day,
+  );
+  record(w, {
+    habitId: h.id,
+    startedAt: '2026-02-23T12:00Z',
+    endedAt: '2026-02-23T12:10Z',
+  });
+  const index = habitIndex(w, day, '2026-03-01');
+  const first = habitPeriod(next, day, index),
+    second = habitPeriod(next, '2026-02-23', index);
+  assert.deepEqual(
+    [first.value, first.complete, second.value, second.complete],
+    [35, false, 10, true],
+  );
+  assert.equal(
+    habitStatistics(next, day, '2026-03-01', index, '2026-03-02').rate,
+    0.5,
+  );
+});
+void test('reject ambiguous ranges and incompatible goal kinds before mutation', () => {
+  const w = createWorkspace();
+  for (const rule of [
+    { bound: 'range' },
+    { bound: 'range', upper: 30 },
+    { bound: 'range', upper: 29 },
+    { upper: 42 },
+    { bound: 'wrong' },
+    { bound: 'max', period: 'week', daysPerWeek: 2 },
+  ]) {
+    assert.throws(() => goal(w, rule));
+  }
+  assert.throws(() =>
+    addHabit(
+      w,
+      {
+        name: 'water',
+        kind: 'quantity',
+        startDate: day,
+        goal: { ...defaults, bound: 'max' },
+      },
+      'alpha',
+    ),
+  );
+  assert.equal(w.habits.length, 0);
+  assert.ok(!w.manifest.requiredFeatures.includes('time-goals-v1'));
+});
