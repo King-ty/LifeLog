@@ -1,6 +1,7 @@
 import { clone, canonical, dateKey, shiftDate, validZone } from './core.ts';
 import {
   addHabitLog,
+  habitTimerInput,
   assertHabitEditable,
   undoHabitLogs,
   type HabitUndo,
@@ -252,18 +253,7 @@ export function applyHabitWidgetRequest(
           id: r.id,
           workspaceId: r.workspaceId!,
           kind: 'start',
-          input: {
-            startedAt: r.at,
-            endedAt: null,
-            timeZone: r.timeZone,
-            habitId: h.id,
-            description: h.name,
-            categoryId: h.categoryId,
-            projectId: h.projectId,
-            tags: h.tagIds
-              .map((id) => w.tags.find((t) => t.id === id)?.name || '')
-              .filter(Boolean),
-          },
+          input: habitTimerInput(w, h, r.timeZone, r.at),
         });
     } else if (
       (r.kind === 'habit-check' && h.kind === 'check') ||

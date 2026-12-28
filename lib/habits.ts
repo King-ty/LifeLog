@@ -14,6 +14,7 @@ import {
   validateHabitGoal,
   validateHabitLog,
 } from './habit-validation.ts';
+import { declareTimeGoals } from './time-goals.ts';
 import type { Habit, HabitGoal, HabitLog } from './habit-types.ts';
 
 export const ALL_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -90,6 +91,7 @@ export function addHabit(w: Workspace, input: HabitInput, deviceId: string) {
   w.habitLogs ??= [];
   if (!w.manifest.requiredFeatures.includes('habits-v1'))
     w.manifest.requiredFeatures.push('habits-v1');
+  declareTimeGoals(w, habit);
   return habit;
 }
 export function updateHabit(
@@ -148,6 +150,7 @@ export function updateHabit(
       ];
   }
   validateHabit(h, w);
+  declareTimeGoals(w, h);
   w.habits[index] = h;
   return h;
 }
@@ -287,9 +290,9 @@ export function habitDayVersion(w: Workspace, id: string, date: string) {
     w.habitLogs
       .filter((l) => l.habitId === id && l.date === date)
       .sort((a, b) => a.id.localeCompare(b.id)),
-    w.entries
-      .filter((e) => e.habitId === id)
-      .sort((a, b) => a.id.localeCompare(b.id)),
+    [
+      ...(habitIndex(w, date, date).days.get(id)?.get(date)?.entries || []),
+    ].sort((a, b) => a.id.localeCompare(b.id)),
   ]);
 }
 export function setHabitTotal(
@@ -356,24 +359,33 @@ export function startHabit(
   id: string,
   deviceId: string,
   zone: string,
+  at = new Date().toISOString(),
 ) {
   const h = assertHabitEditable(w, id);
   if (h.kind !== 'duration') throw new Error('只有时长型习惯可以计时');
-  return addEntry(
-    w,
-    {
-      habitId: id,
-      description: h.name,
-      startedAt: new Date().toISOString(),
-      endedAt: null,
-      timeZone: zone,
-      source: 'timer',
-      categoryId: h.categoryId,
-      projectId: h.projectId,
-      tags: h.tagIds
-        .map((id) => w.tags.find((t) => t.id === id)?.name || '')
-        .filter(Boolean),
-    },
-    deviceId,
-  );
+  return addEntry(w, habitTimerInput(w, h, zone, at), deviceId);
+}
+
+export function habitTimerInput(
+  w: Workspace,
+  h: Habit,
+  zone: string,
+  at: string,
+) {
+  const match = habitGoal(h, dateKey(Date.parse(at), zone))?.match;
+  const tagIds =
+    match?.by === 'tag' ? [...new Set([...h.tagIds, match.id])] : h.tagIds;
+  return {
+    habitId: h.id,
+    description: h.name,
+    startedAt: at,
+    endedAt: null,
+    timeZone: zone,
+    source: 'timer' as const,
+    categoryId: match?.by === 'category' ? match.id : h.categoryId,
+    projectId: h.projectId,
+    tags: tagIds
+      .map((id) => w.tags.find((t) => t.id === id)?.name || '')
+      .filter(Boolean),
+  };
 }

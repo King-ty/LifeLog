@@ -1,5 +1,24 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  目标样式: 'Goal layout',
+  彩色卡片: 'Color cards',
+  聚焦清单: 'Focus list',
+  '分类 · {{name}}': 'Category · {{name}}',
+  '时间目标缺少 time-goals-v1 能力声明':
+    'Time goals require the time-goals-v1 capability',
+  请指定要累计的分类或标签: 'Select a category or tag to track',
+  统计来源: 'Track time by',
+  直接关联: 'Linked entries',
+  按分类累计: 'Category',
+  按标签累计: 'Tag',
+  目标分类: 'Goal category',
+  目标标签: 'Goal tag',
+  选择分类: 'Choose a category',
+  '累计直接关联这个目标的记录。': 'Count entries linked directly to this goal.',
+  '累计该分类和子分类的记录，开始计时时自动使用这个分类。':
+    'Include subcategories. Starting this goal applies the selected category.',
+  '累计带有这个标签的记录，开始计时时自动添加标签。':
+    'Count all entries with this tag. Starting this goal adds the tag.',
   综合概览: 'Overview',
   每日投入趋势: 'Daily trend',
   调整统计布局: 'Edit overview',

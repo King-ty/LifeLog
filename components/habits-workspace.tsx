@@ -34,6 +34,8 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
+import { useDevicePreference } from '@/hooks/use-device-preference';
+import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
 import { readDeviceName } from '@/lib/device-settings';
 import {
@@ -304,6 +306,11 @@ export function HabitsWorkspace({
     { groups, states, unit } = useHabitLabels();
   const today = dateKey(now, zone),
     w = state.workspace;
+  const [appearance, setAppearance] = useDevicePreference(
+    'goal-appearance',
+    'color',
+    oneOf('color', 'focus'),
+  );
   const [date, setDate] = useState(today),
     [group, setGroup] = useState('all'),
     [status, setStatus] = useState('active');
@@ -509,6 +516,24 @@ export function HabitsWorkspace({
       className={'habits-workspace' + (compact ? ' habits-compact panel' : '')}
     >
       <div className="habit-toolbar">
+        {!compact && (
+          <fieldset className="goal-appearance" aria-label={tr('目标样式')}>
+            <button
+              type="button"
+              aria-pressed={appearance === 'color'}
+              onClick={() => setAppearance('color')}
+            >
+              {tr('彩色卡片')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={appearance === 'focus'}
+              onClick={() => setAppearance('focus')}
+            >
+              {tr('聚焦清单')}
+            </button>
+          </fieldset>
+        )}
         {compact && (
           <div>
             <h2>{tr('今日习惯')}</h2>
@@ -630,7 +655,7 @@ export function HabitsWorkspace({
           )}
         </div>
       )}
-      <div className="habit-list">
+      <div className="habit-list" data-style={appearance}>
         {limited.map((h) => {
           const d = habitDay(h, selectedDate, index),
             period = habitPeriod(h, selectedDate, index),
@@ -639,6 +664,7 @@ export function HabitsWorkspace({
           return (
             <article
               key={h.id}
+              data-kind={h.kind}
               className={'habit-card' + (period.complete ? ' is-complete' : '')}
               style={{ '--habit-color': h.color } as CSSProperties}
             >
@@ -654,7 +680,20 @@ export function HabitsWorkspace({
                   <span>
                     <strong>{h.name}</strong>
                     <small>
-                      {groups[h.timeOfDay]}
+                      {h.kind === 'duration'
+                        ? d.goal?.match?.by === 'category'
+                          ? tr('分类 · {{name}}', {
+                              name:
+                                w.categories.find(
+                                  (c) => c.id === d.goal?.match?.id,
+                                )?.name || '–',
+                            })
+                          : d.goal?.match?.by === 'tag'
+                            ? '#' +
+                              (w.tags.find((t) => t.id === d.goal?.match?.id)
+                                ?.name || '–')
+                            : tr('直接关联')
+                        : groups[h.timeOfDay]}
                       {habitPaused(h, selectedDate) && <> · {tr('已暂停')}</>}
                     </small>
                   </span>

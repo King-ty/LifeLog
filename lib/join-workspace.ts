@@ -83,6 +83,19 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
   }));
   incoming.habits = incoming.habits.map((h) => ({
     ...h,
+    goals: h.goals.map((g) =>
+      g.match
+        ? {
+            ...g,
+            match: {
+              ...g.match,
+              id: (g.match.by === 'category' ? categoryIds : tagIds).get(
+                g.match.id,
+              )!,
+            },
+          }
+        : g,
+    ),
     categoryId: h.categoryId ? categoryIds.get(h.categoryId)! : null,
     tagIds: [...new Set(h.tagIds.map((id) => tagIds.get(id)!))],
   }));

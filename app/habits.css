@@ -443,3 +443,65 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.habit-toolbar {
+  flex-wrap: wrap;
+}
+.goal-appearance {
+  display: flex;
+  gap: 3px;
+  background: var(--muted);
+  border-radius: 13px;
+  padding: 4px;
+  max-width: 100%;
+}
+.goal-appearance button {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 550;
+}
+.goal-appearance button[aria-pressed='true'] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 4px #0001;
+}
+.habit-list[data-style='color'] .habit-card[data-kind='duration'] {
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--habit-color) 17%, var(--card)),
+    color-mix(in srgb, var(--habit-color) 7%, var(--card))
+  );
+  border-color: color-mix(in srgb, var(--habit-color) 28%, var(--border));
+}
+.habit-list[data-style='color']
+  .habit-card[data-kind='duration']
+  .habit-heading
+  small {
+  color: color-mix(in srgb, var(--habit-color) 23%, var(--foreground));
+}
+.habit-list[data-style='focus'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.habit-list[data-style='focus'] .habit-card {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 16px 4px;
+  background: transparent;
+}
+.habit-list[data-style='focus'] .habit-progress-label {
+  margin-top: 6px;
+}
+.habit-list[data-style='focus'] .habit-card progress {
+  height: 5px;
+}
+.habit-list[data-style='focus'] .habit-card-actions {
+  margin-top: 6px;
+}
+.habit-list[data-style='focus'] .habit-card .habit-week {
+  display: none;
+}

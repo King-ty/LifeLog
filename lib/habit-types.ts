@@ -2,6 +2,8 @@ export type HabitGoal = {
   effectiveFrom: string;
   period: 'day' | 'week';
   target: number;
+  /** Missing on legacy and directly linked goals. Stable IDs survive renames. */
+  match?: { by: 'category' | 'tag'; id: string };
   weekdays: number[]; // ISO Monday = 1, Sunday = 7.
   daysPerWeek: number | null; // Weekly distinct days reaching the daily target.
 };

@@ -88,6 +88,13 @@ export function HabitEditor({
     kind: habit?.kind || 'check',
     unit: habit?.unit || '',
     target: String(g?.target || 1),
+    source: (g?.match?.by ?? 'direct') as 'direct' | 'category' | 'tag',
+    sourceCategory:
+      g?.match?.by === 'category' ? g.match.id : habit?.categoryId || 'none',
+    sourceTag:
+      g?.match?.by === 'tag'
+        ? w.tags.find((t) => t.id === g.match!.id)?.name || ''
+        : '',
     frequency: !g
       ? 'daily'
       : g.period === 'week'
@@ -138,7 +145,15 @@ export function HabitEditor({
     setError('');
     try {
       await change((ws, s) => {
+        const source = form.kind === 'duration' ? form.source : 'direct';
+        const ruleId =
+          source === 'tag'
+            ? ensureTags(ws, [form.sourceTag])[0]
+            : form.sourceCategory;
+        if (source !== 'direct' && (!ruleId || ruleId === 'none'))
+          throw new Error(tr('请指定要累计的分类或标签'));
         const goal = {
+          ...(source !== 'direct' ? { match: { by: source, id: ruleId } } : {}),
           target: form.kind === 'check' ? 1 : Number(form.target),
           period: form.frequency.startsWith('weekly')
             ? ('week' as const)
@@ -305,6 +320,79 @@ export function HabitEditor({
                   ]}
                 />
               </Field>
+            )}
+            {form.kind === 'duration' && (
+              <>
+                <Field label={tr('统计来源')}>
+                  <Picker
+                    label={tr('统计来源')}
+                    value={form.source}
+                    onChange={(source) =>
+                      patch({ source: source as typeof form.source })
+                    }
+                    options={[
+                      { value: 'direct', label: tr('直接关联') },
+                      { value: 'category', label: tr('按分类累计') },
+                      { value: 'tag', label: tr('按标签累计') },
+                    ]}
+                  />
+                </Field>
+                {form.source === 'category' && (
+                  <Field label={tr('目标分类')}>
+                    <Picker
+                      label={tr('目标分类')}
+                      value={form.sourceCategory}
+                      onChange={(sourceCategory) => patch({ sourceCategory })}
+                      onCreate={(name) =>
+                        requestQuickCategory(
+                          (id) => patch({ sourceCategory: id }),
+                          name,
+                        )
+                      }
+                      createLabel={tr('新建分类')}
+                      options={[
+                        { value: 'none', label: tr('选择分类') },
+                        ...w.categories
+                          .filter(
+                            (c) =>
+                              !c.archivedAt || c.id === form.sourceCategory,
+                          )
+                          .map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            icon: <CategoryIcon category={c} size={16} />,
+                          })),
+                      ]}
+                    />
+                  </Field>
+                )}
+                {form.source === 'tag' && (
+                  <Field label={tr('目标标签')}>
+                    <Input
+                      required
+                      list="habit-source-tags"
+                      value={form.sourceTag}
+                      onChange={(e) => patch({ sourceTag: e.target.value })}
+                    />
+                    <datalist id="habit-source-tags">
+                      {w.tags.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  </Field>
+                )}
+                <p className="muted">
+                  {form.source === 'direct'
+                    ? tr('累计直接关联这个目标的记录。')
+                    : form.source === 'category'
+                      ? tr(
+                          '累计该分类和子分类的记录，开始计时时自动使用这个分类。',
+                        )
+                      : tr('累计带有这个标签的记录，开始计时时自动添加标签。')}
+                </p>
+              </>
             )}
             <Field label={tr('频率')}>
               <Picker
@@ -486,32 +574,34 @@ export function HabitEditor({
                     />
                   </Field>
                 )}
-                <Field label={tr('分类')}>
-                  <Picker
-                    label={tr('分类')}
-                    value={form.categoryId}
-                    onChange={(categoryId) => patch({ categoryId })}
-                    onCreate={(initialName) =>
-                      requestQuickCategory(
-                        (id) => patch({ categoryId: id }),
-                        initialName,
-                      )
-                    }
-                    createLabel={tr('新建分类')}
-                    options={[
-                      { value: 'none', label: tr('未分类') },
-                      ...w.categories
-                        .filter(
-                          (c) => !c.archivedAt || c.id === form.categoryId,
+                {!(form.kind === 'duration' && form.source === 'category') && (
+                  <Field label={tr('分类')}>
+                    <Picker
+                      label={tr('分类')}
+                      value={form.categoryId}
+                      onChange={(categoryId) => patch({ categoryId })}
+                      onCreate={(initialName) =>
+                        requestQuickCategory(
+                          (id) => patch({ categoryId: id }),
+                          initialName,
                         )
-                        .map((c) => ({
-                          value: c.id,
-                          label: c.name,
-                          icon: <CategoryIcon category={c} size={16} />,
-                        })),
-                    ]}
-                  />
-                </Field>
+                      }
+                      createLabel={tr('新建分类')}
+                      options={[
+                        { value: 'none', label: tr('未分类') },
+                        ...w.categories
+                          .filter(
+                            (c) => !c.archivedAt || c.id === form.categoryId,
+                          )
+                          .map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            icon: <CategoryIcon category={c} size={16} />,
+                          })),
+                      ]}
+                    />
+                  </Field>
+                )}
                 <Field label={tr('长期任务')}>
                   <ProjectPicker
                     workspace={w}

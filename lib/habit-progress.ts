@@ -7,6 +7,7 @@ import {
   type Conflict,
   type Entry,
 } from './core.ts';
+import { timeGoalLookup } from './time-goals.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 export const habitWeek = (date: string) =>
   shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
@@ -49,6 +50,7 @@ export function habitIndex(
     throw new Error('习惯统计范围须在一年以内');
   const days: HabitIndex['days'] = new Map(),
     blocked = new Set<string>();
+  const lookup = timeGoalLookup(w);
   const locked = new Set(conflicts.map((c) => `${c.collection}:${c.entityId}`));
   for (const c of conflicts) {
     if (c.collection === 'habits') blocked.add(c.entityId);
@@ -56,6 +58,9 @@ export function habitIndex(
       for (const v of [c.local, c.remote, c.base]) {
         const id = (v as { habitId?: string } | null)?.habitId;
         if (id) blocked.add(id);
+        if (c.collection === 'entries' && v)
+          for (const candidate of lookup.candidates(v as Entry))
+            blocked.add(candidate);
       }
   }
   const get = (id: string, date: string) => {
@@ -86,13 +91,9 @@ export function habitIndex(
   }
   const bounds = new Map<string, { start: number; end: number }>();
   for (const e of w.entries) {
-    if (
-      !e.habitId ||
-      e.deletedAt ||
-      !e.endedAt ||
-      locked.has('entries:' + e.id)
-    )
-      continue;
+    if (e.deletedAt || !e.endedAt || locked.has('entries:' + e.id)) continue;
+    const candidates = lookup.candidates(e);
+    if (!candidates.length) continue;
     const start = Date.parse(e.startedAt),
       end = Date.parse(e.endedAt);
     const first = dateKey(start, e.startTimeZone),
@@ -111,8 +112,11 @@ export function habitIndex(
       }
       const amount =
         Math.max(0, Math.min(end, b.end) - Math.max(start, b.start)) / 60000;
-      if (amount > 0) {
-        const day = get(e.habitId, date);
+      if (amount <= 0) continue;
+      for (const id of candidates) {
+        const h = lookup.habits.get(id);
+        if (!h || !lookup.matches(e, h, habitGoal(h, date))) continue;
+        const day = get(id, date);
         day.recorded += amount;
         day.entries.push(e);
       }

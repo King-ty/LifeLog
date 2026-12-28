@@ -954,6 +954,7 @@ export function validateWorkspace(input: unknown): Workspace {
           'task-times-v1',
           'projects-v1',
           'habits-v1',
+          'time-goals-v1',
           'entry-organization-v1',
         ].includes(f),
     )
@@ -979,6 +980,14 @@ export function validateWorkspace(input: unknown): Workspace {
     !w.manifest.requiredFeatures.includes('habits-v1')
   )
     throw new Error('习惯数据缺少 habits-v1 能力声明');
+  if (
+    w.habits.some(
+      (h) =>
+        Array.isArray(h?.goals) && h.goals.some((g) => g?.match !== undefined),
+    ) &&
+    !w.manifest.requiredFeatures.includes('time-goals-v1')
+  )
+    throw new Error('时间目标缺少 time-goals-v1 能力声明');
   if (!Array.isArray(w.projects) || !Array.isArray(w.projectBudgets))
     throw new Error('项目或预算集合格式无效');
   if (!Array.isArray(w.plans)) throw new Error('日程集合格式无效');

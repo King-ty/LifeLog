@@ -151,6 +151,7 @@ Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en
 
 init                                  创建本地数据工作区
 habit add 名称 [--kind check|quantity|duration --target 数量 --unit 单位]
+  时长来源可选 --match direct|category|tag [--match-id 分类或标签ID]
   [--frequency daily|weekdays|weekly-days|weekly-total --days 3 --weekdays 1,3,5]
   [--date 开始日期 --remind HH:mm --group any|morning|daytime|evening]
 habit list|show ID|edit ID|pause ID|resume ID|archive ID|unarchive ID
@@ -725,7 +726,21 @@ function habitGoalInput(h) {
         : 'daily');
   if (!['daily', 'weekdays', 'weekly-days', 'weekly-total'].includes(frequency))
     throw new Error(tr('习惯目标或频率无效'));
+  const rule = flags.match ?? g?.match?.by ?? 'direct';
+  if (
+    !['direct', 'category', 'tag'].includes(rule) ||
+    (rule === 'direct' && flags['match-id'] !== undefined)
+  )
+    throw new Error(tr('习惯目标或频率无效'));
   return {
+    ...(rule !== 'direct'
+      ? {
+          match: {
+            by: rule,
+            id: flags['match-id'] ?? (g?.match?.by === rule ? g.match.id : ''),
+          },
+        }
+      : {}),
     target: Number(flags.target ?? g?.target ?? 1),
     period: frequency.startsWith('weekly') ? 'week' : 'day',
     daysPerWeek:
@@ -1372,9 +1387,14 @@ try {
               w,
               h.id,
               habitInput(w),
-              ['target', 'frequency', 'days', 'weekdays'].some(
-                (k) => flags[k] !== undefined,
-              )
+              [
+                'target',
+                'frequency',
+                'days',
+                'weekdays',
+                'match',
+                'match-id',
+              ].some((k) => flags[k] !== undefined)
                 ? habitGoalInput(h)
                 : undefined,
               date,
