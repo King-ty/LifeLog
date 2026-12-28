@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  调整首页布局: 'Edit home layout',
+  '这一天没有空白时段。': 'No gaps on this day.',
+  即将开始的日程: 'Upcoming plans',
+  暂无即将开始的日程: 'No upcoming plans today',
+  投入概况: 'Time summary',
   '时长 {{duration}}': 'Duration {{duration}}',
   已撤销保存: 'Save undone',
   撤销保存: 'Undo save',

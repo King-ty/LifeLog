@@ -61,7 +61,15 @@ export function TodayAgenda({
         !p.outcome &&
         (p.schedule.kind === 'all-day' || Date.parse(p.schedule.end) > now),
     );
-    if (!next) return null;
+    if (!next)
+      return (
+        <div className="agenda-empty">
+          <p>{tr('暂无即将开始的日程')}</p>
+          <Button variant="outline" onClick={() => openPlan()}>
+            {tr('去日历安排')}
+          </Button>
+        </div>
+      );
     return (
       <button className="mobile-next-plan" onClick={() => openPlan(next.id)}>
         <CalendarDays size={19} />

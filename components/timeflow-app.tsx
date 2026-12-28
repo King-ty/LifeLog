@@ -1289,6 +1289,27 @@ export default function TimeFlowApp() {
   const rowActions = (e: Entry) => (
     <EntryActions disabled={busy} actions={entryActions(e)} />
   );
+  const mobileStatus = (
+    <button
+      className="mobile-sync-status"
+      onClick={() =>
+        state.conflicts.length ? openConflicts() : setPage('settings')
+      }
+    >
+      <RefreshCw size={12} className={syncing ? 'spin' : ''} />
+      {busy || draftId
+        ? tr('正在保存…')
+        : syncing
+          ? tr('同步中')
+          : state.conflicts.length
+            ? tr('有同步冲突')
+            : state.remote
+              ? dirty
+                ? tr('待同步')
+                : tr('已同步')
+              : tr('本机保存')}
+    </button>
+  );
   return (
     <SidebarProvider
       className={compact ? 'quick-window' : undefined}
@@ -1417,6 +1438,7 @@ export default function TimeFlowApp() {
         className={
           'workspace' + (active || page === 'today' ? ' has-mobile-timer' : '')
         }
+        data-page={page}
         data-platform={getPlatform().kind}
       >
         <header className="topbar">
@@ -1471,6 +1493,7 @@ export default function TimeFlowApp() {
                               ? tr('今天，专注当下')
                               : nav.find((n) => n.id === page)?.label}
               </h1>
+              {isMobile && page === 'today' && mobileStatus}
             </div>
             <p className="muted">
               {page === 'today'
@@ -1677,25 +1700,7 @@ export default function TimeFlowApp() {
               </button>
             </fieldset>
           )}
-          <button
-            className="mobile-sync-status"
-            onClick={() =>
-              state.conflicts.length ? openConflicts() : setPage('settings')
-            }
-          >
-            <RefreshCw size={12} className={syncing ? 'spin' : ''} />
-            {busy || draftId
-              ? tr('正在保存…')
-              : syncing
-                ? tr('同步中')
-                : state.conflicts.length
-                  ? tr('有同步冲突')
-                  : state.remote
-                    ? dirty
-                      ? tr('待同步')
-                      : tr('已同步')
-                    : tr('本机保存')}
-          </button>
+          {page !== 'today' && mobileStatus}
         </div>
         {demo && (
           <div className="notice demo">

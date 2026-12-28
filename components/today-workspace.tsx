@@ -1,6 +1,11 @@
 'use client';
-import { CommonCategories } from '@/components/common-categories';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ArrowUpRight,
   CalendarDays,
@@ -8,16 +13,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Folder,
-  Globe2,
   NotebookPen,
   Play,
   Plus,
   Square,
   Tag as TagIcon,
 } from 'lucide-react';
-import { dayPortion } from '@/lib/time-coverage';
+import { CommonCategories } from '@/components/common-categories';
 import { useDevicePreference } from '@/hooks/use-device-preference';
 import { isList } from '@/lib/device-layout';
+import {
+  LayoutButton,
+  ModuleBlock,
+  useModuleLayout,
+} from '@/components/module-layout';
+import { dayPortion } from '@/lib/time-coverage';
 import { concurrentSwitches } from '@/lib/timer-origin';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
@@ -43,14 +53,18 @@ import {
   type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
-import {
-  unrecordedIntervals,
-  wholeMinuteInterval,
-  type TimeInterval,
-} from '@/lib/entry-intervals';
+import { unrecordedIntervals, type TimeInterval } from '@/lib/entry-intervals';
 import type { RunningTimer } from '@/hooks/use-running-timer';
 import type { EntryEditor } from '@/hooks/use-entry-editor';
 
+const wideQuery = '(min-width:1100px)';
+function subscribeWide(listener: () => void) {
+  const match = window.matchMedia(wideQuery);
+  match.addEventListener('change', listener);
+  return () => match.removeEventListener('change', listener);
+}
+const wideSnapshot = () => window.matchMedia(wideQuery).matches;
+const narrowSnapshot = () => false;
 export function TodayWorkspace({
   state,
   demo,
@@ -123,7 +137,12 @@ export function TodayWorkspace({
   taskLink: (entry: Entry) => ReactNode;
   rowActions: (entry: Entry) => ReactNode;
 }) {
-  const { tr, duration, categoryPath } = useI18n();
+  const { tr, duration, categoryPath, dateTime } = useI18n();
+  const wide = useSyncExternalStore(
+    subscribeWide,
+    wideSnapshot,
+    narrowSnapshot,
+  );
   const w = state.workspace;
   const {
     active,
@@ -172,10 +191,7 @@ export function TodayWorkspace({
     [selectedDate, today, zone],
   );
   const gaps = useMemo(
-    () =>
-      unrecordedIntervals(w.entries, dayBounds.start, dayBounds.end, now)
-        .map(wholeMinuteInterval)
-        .filter((i): i is TimeInterval => !!i),
+    () => unrecordedIntervals(w.entries, dayBounds.start, dayBounds.end, now),
     [w, dayBounds, now],
   );
   const hourSlots = Array.from(
@@ -207,71 +223,389 @@ export function TodayWorkspace({
       onAll={() => openRecords('all', 'all', { from: r.from, to: r.to })}
     />
   );
-  return (
-    <div className="dashboard home-dashboard">
-      <aside className="side-stack today-analysis">
-        <section className="panel">
-          <div className="panel-title">
-            <h2>{tr('每日时间分布')}</h2>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={tr('管理分类')}
-              onClick={() => setPage('categories')}
-            >
-              <ArrowUpRight size={18} />
-            </Button>
-          </div>
-          <div className="date-nav">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={tr('前一天')}
-              onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}
-            >
-              <ChevronLeft size={16} />
-            </Button>
-            <Input
-              type="date"
-              aria-label={tr('统计日期')}
-              max={today}
-              value={selectedDate}
-              onChange={(e) => {
-                if (e.target.value) setSelectedDate(e.target.value);
+  const daily = (
+    <>
+      <div className="date-nav">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={tr('前一天')}
+          onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}
+        >
+          <ChevronLeft size={16} />
+        </Button>
+        <div className="home-date">
+          <span aria-hidden>
+            {dateTime(dayBounds.start, zone, {
+              month: 'short',
+              day: 'numeric',
+              weekday: 'short',
+              ...(selectedDate.slice(0, 4) !== today.slice(0, 4)
+                ? { year: 'numeric' }
+                : {}),
+            })}
+          </span>
+          <Input
+            type="date"
+            aria-label={tr('统计日期')}
+            max={today}
+            value={selectedDate}
+            onChange={(e) => {
+              if (e.target.value) setSelectedDate(e.target.value);
+            }}
+          />
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={tr('后一天')}
+          disabled={selectedDate >= today}
+          onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}
+        >
+          <ChevronRight size={16} />
+        </Button>
+        {selectedDate !== today && (
+          <Button
+            className="home-return-today"
+            variant="ghost"
+            onClick={() => setSelectedDate(today)}
+          >
+            {tr('今天')}
+          </Button>
+        )}
+      </div>
+
+      {distribution(todayReport)}
+    </>
+  );
+  const agenda = (
+    <TodayAgenda
+      compact={isMobile}
+      state={state}
+      zone={zone}
+      now={now}
+      change={change}
+      openPlan={(id) => openCalendar(undefined, id)}
+      startPlan={startCalendarPlan}
+      pending={pendingReminders}
+      reminders={() => setReminderRequest((n) => n + 1)}
+    />
+  );
+  const habits = w.habits.some((h) => !h.archivedAt && !h.deletedAt) ? (
+    <HabitsWorkspace
+      compact
+      state={state}
+      zone={zone}
+      now={now}
+      change={change}
+      stop={stop}
+      openEntry={openEntry}
+      showConflicts={openConflicts}
+      openHabits={() => navigatePage('habits')}
+      schedule={setSchedulingHabit}
+      guardStart={timer.begin}
+    />
+  ) : null;
+  const tasks = isMobile ? null : (
+    <TasksWorkspace
+      scheduleTask={setSchedulingTask}
+      compact
+      state={state}
+      zone={zone}
+      now={now}
+      change={change}
+      startTask={startTask}
+      stopTask={stop}
+      openEntry={openEntry}
+      addRecord={(id) =>
+        openEntry(undefined, undefined, undefined, undefined, id)
+      }
+      openTasks={() => openTask()}
+    />
+  );
+  const stats = isMobile ? null : (
+    <StatCards
+      report={todayReport}
+      labels={[
+        selectedDate === today ? tr('今日已记录') : tr('当日已记录'),
+        tr('记录片段'),
+        tr('时间覆盖'),
+      ]}
+    />
+  );
+  const review = (
+    <Button
+      variant="outline"
+      className="daily-review-entry-link"
+      onClick={() => setPage('day-review')}
+    >
+      <NotebookPen size={17} />
+      {tr('回顾这一天')}
+    </Button>
+  );
+  const timeline = (
+    <section className="panel timeline-panel">
+      <div className="panel-title">
+        <div className="flex items-center gap-3">
+          <span className="subtle-count">
+            {isMobile && todayReport
+              ? duration(todayReport.totalMs)
+              : tr('记录数量', { count: dayEntries.length })}
+          </span>
+        </div>
+        <Button variant="outline" onClick={() => openEntry()}>
+          <Plus size={16} />
+          {tr('补记一段')}
+        </Button>
+        <Button
+          className="mobile-history-link"
+          variant="ghost"
+          onClick={() => openRecords()}
+        >
+          {tr('所有记录')}
+          <ChevronRight size={16} />
+        </Button>
+      </div>
+
+      <div
+        className="day-strip"
+        aria-label={tr('选择时间区间进行补记')}
+        onPointerCancel={() => {
+          dragStart.current = null;
+        }}
+      >
+        {hourSlots.map((slot, index) => {
+          const covered = dayEntries.find(
+            (e) =>
+              Date.parse(e.startedAt) < slot.end &&
+              (e.endedAt ? Date.parse(e.endedAt) : now) > slot.start,
+          );
+          const future = slot.start >= now;
+          const label = timeLabel(slot.start, zone);
+          return (
+            <button
+              key={slot.start}
+              disabled={future}
+              title={
+                label +
+                (future
+                  ? tr('，尚未发生')
+                  : covered
+                    ? tr('，已有记录，重叠需确认')
+                    : tr('，可补记'))
+              }
+              onPointerDown={() => {
+                dragStart.current = index;
               }}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={tr('后一天')}
-              disabled={selectedDate >= today}
-              onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}
+              onPointerUp={() => {
+                if (dragStart.current === null) return;
+                const first = hourSlots[Math.min(dragStart.current, index)],
+                  last = hourSlots[Math.max(dragStart.current, index)];
+                dragStart.current = null;
+                openInterval({ start: first.start, end: last.end });
+              }}
+              onClick={(event) => {
+                if (event.detail === 0) openInterval(slot);
+              }}
             >
-              <ChevronRight size={16} />
-            </Button>
-            {selectedDate !== today && (
+              <span>{index % 3 === 0 ? label.slice(0, 2) : ''}</span>
+              <i
+                style={{
+                  background: covered
+                    ? cat(covered.categoryId)?.color || '#9aa4b7'
+                    : undefined,
+                }}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <p className="microcopy">
+        {tr(
+          '彩色为已有记录，浅色为空白。可点击或拖选时段；重叠记录保存前需确认。',
+        )}
+      </p>
+      <div className="gap-section">
+        <div className="panel-title">
+          <strong>{tr('未记录时段')}</strong>
+          <span className="muted">{tr('仅显示已过去的时间')}</span>
+        </div>
+        {gaps.length ? (
+          <div className="gap-list">
+            {(showAllGaps ? gaps : gaps.slice(isMobile ? -1 : -4)).map(
+              (gap) => (
+                <button key={gap.start} onClick={() => openInterval(gap)}>
+                  <Plus size={14} />
+                  <span>
+                    {timeLabel(gap.start, zone)} —{' '}
+                    {gap.end === dayBounds.end
+                      ? '24:00'
+                      : timeLabel(gap.end, zone)}
+                  </span>
+                  <small>{duration(gap.end - gap.start)}</small>
+                </button>
+              ),
+            )}
+            {gaps.length > (isMobile ? 1 : 4) && (
               <Button
-                className="home-return-today"
-                variant="ghost"
-                onClick={() => setSelectedDate(today)}
+                variant="link"
+                onClick={() => setShowAllGaps(!showAllGaps)}
               >
-                {tr('今天')}
+                {showAllGaps
+                  ? tr('收起')
+                  : tr('查看全部 ') + gaps.length + tr(' 个时段')}
               </Button>
             )}
           </div>
-          <p className="home-chart-caption">{tr('仅统计已结束的记录')}</p>
-          {todayReport && distribution(todayReport)}
-        </section>
-        <div className="small-note">
-          <Globe2 size={17} />
-          <p>
-            {tr('时间随你转换')}
-            <br />
-            <span>{tr('当前按 {{zone}} 显示', { zone })}</span>
-          </p>
+        ) : (
+          <p className="muted">{tr('这一天没有空白时段。')}</p>
+        )}
+      </div>
+      {dayEntries.length ? (
+        <div className="timeline">
+          {dayEntries.map((e) => {
+            const part = dayPortion(e, dayBounds, now);
+            return (
+              <article className="timeline-row" key={e.id}>
+                <div className="timeline-time">
+                  {timeLabel(part.start, zone)}
+                  <span>
+                    {part.end === dayBounds.end
+                      ? '24:00'
+                      : e.endedAt
+                        ? timeLabel(part.end, zone)
+                        : tr('进行中')}
+                  </span>
+                </div>
+                <div
+                  className="timeline-point"
+                  style={{
+                    background: cat(e.categoryId)?.color || '#9aa4b7',
+                  }}
+                />
+                <div className="timeline-detail">
+                  <button
+                    className="entry-title timeline-open-entry"
+                    onClick={() => openEntry(e)}
+                    aria-label={
+                      tr('编辑记录') +
+                      ': ' +
+                      (e.description || tr('待补充内容'))
+                    }
+                  >
+                    {e.description || (
+                      <span className="incomplete">{tr('待补充内容')}</span>
+                    )}
+                  </button>
+                  <div className="entry-meta">
+                    <button
+                      className="category-badge"
+                      onClick={() => openRecords(e.categoryId || 'none')}
+                      style={{ color: cat(e.categoryId)?.color }}
+                    >
+                      {categoryPath(w, e.categoryId)}
+                    </button>
+                    {taskLink(e)}
+                    {e.tagIds.map((id) => (
+                      <button
+                        className="tag-chip"
+                        key={id}
+                        onClick={() => openRecords('all', id)}
+                      >
+                        #{w.tags.find((t) => t.id === id)?.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="entry-duration">
+                  {part.crosses
+                    ? tr('当天 {{day}} · 共 {{total}}', {
+                        day: duration(part.dayMs),
+                        total: duration(part.totalMs),
+                      })
+                    : duration(part.dayMs)}
+                  {!e.endedAt && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void action(() => stop(e))}
+                    >
+                      {tr('结束')}
+                    </Button>
+                  )}
+                </div>
+                {rowActions(e)}
+              </article>
+            );
+          })}
         </div>
-      </aside>
-      <div>
+      ) : (
+        <Empty
+          title={tr('从第一段记录开始')}
+          text={tr('点击开始，或补记已经完成的事情。')}
+          action={
+            !demo && (
+              <Button variant="link" onClick={() => void toggleDemo()}>
+                {tr('先看看示例 ')}
+                <ArrowUpRight size={14} />
+              </Button>
+            )
+          }
+        />
+      )}
+    </section>
+  );
+  const layout = useModuleLayout('home', [
+    {
+      id: 'daily',
+      title: tr('每日时间分布'),
+      content: daily,
+      actions: (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={tr('管理分类')}
+          onClick={() => setPage('categories')}
+        >
+          <ArrowUpRight size={18} />
+        </Button>
+      ),
+    },
+    {
+      id: 'agenda',
+      title: isMobile ? tr('即将开始的日程') : tr('今日安排'),
+      content: agenda,
+    },
+    { id: 'timeline', title: tr('时间轴'), content: timeline },
+    { id: 'habits', title: tr('今日习惯'), content: habits },
+    { id: 'review', title: tr('每日回顾'), content: review },
+    ...(!isMobile
+      ? [
+          { id: 'tasks', title: tr('今日待办'), content: tasks },
+          { id: 'summary', title: tr('投入概况'), content: stats },
+        ]
+      : []),
+  ]);
+  const block = (item: (typeof layout.visible)[number]) => (
+    <ModuleBlock
+      key={item.id}
+      model={layout}
+      item={item}
+      className={item.id === 'daily' ? 'panel today-analysis' : 'panel'}
+    />
+  );
+  const aside = wide
+    ? layout.visible.filter((_, i) => i === 0 || (i >= 3 && i % 2 === 1))
+    : layout.visible.slice(0, 1);
+  const main = layout.visible.filter((m) => !aside.includes(m));
+  return (
+    <div
+      className={
+        'dashboard home-dashboard home-stack' +
+        (!layout.visible.length ? ' no-modules' : '')
+      }
+    >
+      <div className="home-top">
         <section
           className={'timer-card ' + (active ? 'is-running' : '')}
           data-density={timer.running.length > 1 ? 'compact' : 'regular'}
@@ -291,6 +625,7 @@ export function TodayWorkspace({
             <span className="timer-shortcut">
               {active ? tr('已自动保存') : tr('随时记录')}
             </span>
+            <LayoutButton iconOnly model={layout} label={tr('调整首页布局')} />
           </div>
           <div className="timer-digits timer-clock">
             {active ? (
@@ -555,281 +890,15 @@ export function TodayWorkspace({
             </div>
           </div>
         </section>
-        <TodayAgenda
-          compact={isMobile}
-          state={state}
-          zone={zone}
-          now={now}
-          change={change}
-          openPlan={(id) => openCalendar(undefined, id)}
-          startPlan={startCalendarPlan}
-          pending={pendingReminders}
-          reminders={() => setReminderRequest((n) => n + 1)}
-        />
-        {!!w.habits?.some((h) => !h.archivedAt && !h.deletedAt) && (
-          <HabitsWorkspace
-            compact
-            state={state}
-            zone={zone}
-            now={now}
-            change={change}
-            stop={stop}
-            openEntry={openEntry}
-            showConflicts={openConflicts}
-            openHabits={() => navigatePage('habits')}
-            schedule={setSchedulingHabit}
-            guardStart={timer.begin}
-          />
-        )}
-        {!isMobile && (
-          <TasksWorkspace
-            scheduleTask={setSchedulingTask}
-            compact
-            state={state}
-            zone={zone}
-            now={now}
-            change={change}
-            startTask={startTask}
-            stopTask={stop}
-            openEntry={openEntry}
-            addRecord={(id) =>
-              openEntry(undefined, undefined, undefined, undefined, id)
-            }
-            openTasks={() => openTask()}
-          />
-        )}
-        {!isMobile && todayReport && (
-          <StatCards
-            report={todayReport}
-            labels={[
-              selectedDate === today ? tr('今日已记录') : tr('当日已记录'),
-              tr('记录片段'),
-              tr('时间覆盖'),
-            ]}
-          />
-        )}
-        <Button
-          variant="outline"
-          className="daily-review-entry-link"
-          onClick={() => setPage('day-review')}
-        >
-          <NotebookPen size={17} />
-          {tr('回顾这一天')}
-        </Button>
-        <section className="panel timeline-panel">
-          <div className="panel-title">
-            <div className="flex items-center gap-3">
-              <h2>{tr('时间轴')}</h2>
-              <span className="subtle-count">
-                {isMobile && todayReport
-                  ? duration(todayReport.totalMs)
-                  : tr('记录数量', { count: dayEntries.length })}
-              </span>
-            </div>
-            <Button variant="outline" onClick={() => openEntry()}>
-              <Plus size={16} />
-              {tr('补记一段')}
-            </Button>
-            <Button
-              className="mobile-history-link"
-              variant="ghost"
-              onClick={() => openRecords()}
-            >
-              {tr('所有记录')}
-              <ChevronRight size={16} />
-            </Button>
-          </div>
-
-          <div
-            className="day-strip"
-            aria-label={tr('选择时间区间进行补记')}
-            onPointerCancel={() => {
-              dragStart.current = null;
-            }}
-          >
-            {hourSlots.map((slot, index) => {
-              const covered = dayEntries.find(
-                (e) =>
-                  Date.parse(e.startedAt) < slot.end &&
-                  (e.endedAt ? Date.parse(e.endedAt) : now) > slot.start,
-              );
-              const future = slot.start >= now;
-              const label = timeLabel(slot.start, zone);
-              return (
-                <button
-                  key={slot.start}
-                  disabled={future}
-                  title={
-                    label +
-                    (future
-                      ? tr('，尚未发生')
-                      : covered
-                        ? tr('，已有记录，重叠需确认')
-                        : tr('，可补记'))
-                  }
-                  onPointerDown={() => {
-                    dragStart.current = index;
-                  }}
-                  onPointerUp={() => {
-                    if (dragStart.current === null) return;
-                    const first = hourSlots[Math.min(dragStart.current, index)],
-                      last = hourSlots[Math.max(dragStart.current, index)];
-                    dragStart.current = null;
-                    openInterval({ start: first.start, end: last.end });
-                  }}
-                  onClick={(event) => {
-                    if (event.detail === 0) openInterval(slot);
-                  }}
-                >
-                  <span>{index % 3 === 0 ? label.slice(0, 2) : ''}</span>
-                  <i
-                    style={{
-                      background: covered
-                        ? cat(covered.categoryId)?.color || '#9aa4b7'
-                        : undefined,
-                    }}
-                  />
-                </button>
-              );
-            })}
-          </div>
-          <p className="microcopy">
-            {tr(
-              '彩色为已有记录，浅色为空白。可点击或拖选时段；重叠记录保存前需确认。',
-            )}
-          </p>
-          <div className="gap-section">
-            <div className="panel-title">
-              <strong>{tr('未记录时段')}</strong>
-              <span className="muted">{tr('仅显示已过去的时间')}</span>
-            </div>
-            {gaps.length ? (
-              <div className="gap-list">
-                {(showAllGaps ? gaps : gaps.slice(isMobile ? -1 : -4)).map(
-                  (gap) => (
-                    <button key={gap.start} onClick={() => openInterval(gap)}>
-                      <Plus size={14} />
-                      <span>
-                        {timeLabel(gap.start, zone)} —{' '}
-                        {gap.end === dayBounds.end
-                          ? '24:00'
-                          : timeLabel(gap.end, zone)}
-                      </span>
-                      <small>{duration(gap.end - gap.start)}</small>
-                    </button>
-                  ),
-                )}
-                {gaps.length > (isMobile ? 1 : 4) && (
-                  <Button
-                    variant="link"
-                    onClick={() => setShowAllGaps(!showAllGaps)}
-                  >
-                    {showAllGaps
-                      ? tr('收起')
-                      : tr('查看全部 ') + gaps.length + tr(' 个时段')}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <p className="muted">
-                {tr('这一天没有可补记的整分钟空白时段。')}
-              </p>
-            )}
-          </div>
-          {dayEntries.length ? (
-            <div className="timeline">
-              {dayEntries.map((e) => {
-                const part = dayPortion(e, dayBounds, now);
-                return (
-                  <article className="timeline-row" key={e.id}>
-                    <div className="timeline-time">
-                      {timeLabel(part.start, zone)}
-                      <span>
-                        {part.end === dayBounds.end
-                          ? '24:00'
-                          : e.endedAt
-                            ? timeLabel(part.end, zone)
-                            : tr('进行中')}
-                      </span>
-                    </div>
-                    <div
-                      className="timeline-point"
-                      style={{
-                        background: cat(e.categoryId)?.color || '#9aa4b7',
-                      }}
-                    />
-                    <div className="timeline-detail">
-                      <button
-                        className="entry-title timeline-open-entry"
-                        onClick={() => openEntry(e)}
-                        aria-label={
-                          tr('编辑记录') +
-                          ': ' +
-                          (e.description || tr('待补充内容'))
-                        }
-                      >
-                        {e.description || (
-                          <span className="incomplete">{tr('待补充内容')}</span>
-                        )}
-                      </button>
-                      <div className="entry-meta">
-                        <button
-                          className="category-badge"
-                          onClick={() => openRecords(e.categoryId || 'none')}
-                          style={{ color: cat(e.categoryId)?.color }}
-                        >
-                          {categoryPath(w, e.categoryId)}
-                        </button>
-                        {taskLink(e)}
-                        {e.tagIds.map((id) => (
-                          <button
-                            className="tag-chip"
-                            key={id}
-                            onClick={() => openRecords('all', id)}
-                          >
-                            #{w.tags.find((t) => t.id === id)?.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="entry-duration">
-                      {part.crosses
-                        ? tr('当天 {{day}} · 共 {{total}}', {
-                            day: duration(part.dayMs),
-                            total: duration(part.totalMs),
-                          })
-                        : duration(part.dayMs)}
-                      {!e.endedAt && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void action(() => stop(e))}
-                        >
-                          {tr('结束')}
-                        </Button>
-                      )}
-                    </div>
-                    {rowActions(e)}
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <Empty
-              title={tr('从第一段记录开始')}
-              text={tr('点击开始，或补记已经完成的事情。')}
-              action={
-                !demo && (
-                  <Button variant="link" onClick={() => void toggleDemo()}>
-                    {tr('先看看示例 ')}
-                    <ArrowUpRight size={14} />
-                  </Button>
-                )
-              }
-            />
-          )}
-        </section>
       </div>
+      {layout.visible.length ? (
+        <>
+          <div className="home-focus">{aside.map(block)}</div>
+          <div className="home-rest">{main.map(block)}</div>
+        </>
+      ) : (
+        <p className="microcopy">{tr('所有模块已隐藏，可随时调整布局。')}</p>
+      )}
     </div>
   );
 }

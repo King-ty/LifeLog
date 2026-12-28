@@ -1,5 +1,10 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  调整首页布局: '调整首页布局',
+  '这一天没有空白时段。': '这一天没有空白时段。',
+  即将开始的日程: '即将开始的日程',
+  暂无即将开始的日程: '暂无即将开始的日程',
+  投入概况: '投入概况',
   '时长 {{duration}}': '时长 {{duration}}',
   已撤销保存: '已撤销保存',
   撤销保存: '撤销保存',
