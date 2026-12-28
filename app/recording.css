@@ -1,0 +1,50 @@
+.module-block,
+.module-content {
+  min-width: 0;
+}
+.module-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.module-heading h2 button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 17px;
+  font-weight: 650;
+  min-height: 36px;
+  text-align: start;
+}
+.module-heading h2 svg {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.module-heading h2 button[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.module-content {
+  padding-top: 12px;
+}
+.layout-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 36px);
+  align-items: center;
+  gap: 4px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--border);
+}
+.layout-row > span {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 550;
+}
+.layout-row[data-hidden='true'] > span {
+  color: var(--muted-foreground);
+}
+.layout-row > button {
+  width: 36px;
+  height: 36px;
+}

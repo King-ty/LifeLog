@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '按箭头调整顺序，点眼睛显示或隐藏。设置只保存在本机。':
+    'Use the arrows to reorder and the eye to show or hide a section. Saved on this device only.',
+  '上移{{title}}': 'Move {{title}} up',
+  '下移{{title}}': 'Move {{title}} down',
+  '显示{{title}}': 'Show {{title}}',
+  '隐藏{{title}}': 'Hide {{title}}',
+  恢复默认布局: 'Reset layout',
   '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。':
     'Review in {{zone}}. Unrecorded time excludes running timers and future time. Conflicted entries are excluded from the report.',
   '当天 {{day}} · 共 {{total}}': '{{day}} this day · {{total}} total',

@@ -1,5 +1,12 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '按箭头调整顺序，点眼睛显示或隐藏。设置只保存在本机。':
+    '按箭头调整顺序，点眼睛显示或隐藏。设置只保存在本机。',
+  '上移{{title}}': '上移{{title}}',
+  '下移{{title}}': '下移{{title}}',
+  '显示{{title}}': '显示{{title}}',
+  '隐藏{{title}}': '隐藏{{title}}',
+  恢复默认布局: '恢复默认布局',
   '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。':
     '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。',
   '当天 {{day}} · 共 {{total}}': '当天 {{day}} · 共 {{total}}',
