@@ -356,7 +356,7 @@ export default function TimeFlowApp() {
     { id: 'calendar', icon: CalendarDays, label: tr('日历') },
     { id: 'tasks', icon: CircleCheck, label: tr('待办任务') },
     { id: 'projects', icon: Folder, label: tr('长期任务') },
-    { id: 'habits', icon: Target, label: tr('习惯') },
+    { id: 'habits', icon: Target, label: tr('目标与习惯') },
     { id: 'analytics', icon: ChartNoAxesCombined, label: tr('时间分析') },
     { id: 'review', icon: Target, label: tr('计划复盘') },
     { id: 'day-review', icon: NotebookPen, label: tr('每日回顾') },
@@ -1021,9 +1021,7 @@ export default function TimeFlowApp() {
     running: !!active && !demo,
     label:
       active && !demo
-        ? duration(
-            now - Date.parse(timer.displayStart || active.startedAt),
-          ) +
+        ? duration(now - Date.parse(timer.displayStart || active.startedAt)) +
           (active.description ? ' · ' + active.description : tr(' · 正在计时'))
         : tr('准备记录'),
     status: githubSync.status,
@@ -1589,7 +1587,7 @@ export default function TimeFlowApp() {
                 { id: 'calendar', label: tr('日历') },
                 { id: 'tasks', label: tr('待办导航') },
                 { id: 'projects', label: tr('长期任务') },
-                { id: 'habits', label: tr('习惯') },
+                { id: 'habits', label: tr('目标与习惯') },
               ].map((item) => (
                 <button
                   key={item.id}

@@ -387,7 +387,8 @@ test.describe('长期任务与习惯', () => {
     page,
   }) => {
     await openApp(page);
-    await nav(page, '习惯');
+    await nav(page, '目标与习惯');
+    await button(page, '习惯打卡').click();
 
     const createHabit = async (
       name: string,
@@ -405,7 +406,11 @@ test.describe('长期任务与习惯', () => {
         await dialog.getByLabel(/每日目标量|每周目标量/).fill(target.amount);
         if (target.unit) await dialog.getByLabel('单位').fill(target.unit);
       }
-      await dialog.getByRole('button', { name: '保存习惯' }).click();
+      await dialog
+        .getByRole('button', {
+          name: kind === '累计时长' ? '保存目标' : '保存习惯',
+        })
+        .click();
       await expect(dialog).toBeHidden();
       return page.locator('.habit-card', { hasText: name });
     };
@@ -434,9 +439,11 @@ test.describe('长期任务与习惯', () => {
     await expect(habitShortStop.getByText('记录时间太短')).toBeVisible();
     await habitShortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
     await expect(habitShortStop).toBeHidden();
-    await nav(page, '习惯');
+    await nav(page, '目标与习惯');
+    await button(page, '时间目标').click();
     await expect(reading).toContainText('1 分钟 / 30 分钟');
 
+    await button(page, '习惯打卡').click();
     await meditate.getByRole('button', { name: /详情/ }).click();
     const habitDetail = page.getByRole('dialog');
     await habitDetail

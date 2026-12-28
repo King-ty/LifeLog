@@ -1,5 +1,17 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '为阅读设一个下限，或给娱乐设一个上限。':
+    'Try a reading minimum or a limit on entertainment.',
+  '想把时间花在哪里？': 'Where would you like to spend your time?',
+  保存目标: 'Save goal',
+  新建时间目标: 'New time goal',
+  编辑时间目标: 'Edit time goal',
+  时间目标已保存: 'Time goal saved',
+  分开显示: 'Separate lists',
+  合并显示: 'Combine lists',
+  统一列表: 'All goals and habits',
+  时间目标: 'Time goals',
+  目标与习惯: 'Goals & habits',
   '含进行中的计时，结束后计入统计':
     'Includes running timers. Reports count finished entries only.',
   达标时提醒我: 'Notify me when I reach my goal',

@@ -313,6 +313,22 @@ export function HabitsWorkspace({
     'color',
     oneOf('color', 'focus'),
   );
+  const [grouping, setGrouping] = useDevicePreference(
+    'goal-grouping',
+    'split',
+    oneOf('split', 'all'),
+  );
+  const [goalTab, setGoalTab] = useDevicePreference<'time' | 'checks'>(
+    'goal-tab',
+    w.habits.some((h) => !h.deletedAt && h.kind !== 'duration') &&
+      !w.habits.some((h) => !h.deletedAt && h.kind === 'duration')
+      ? 'checks'
+      : 'time',
+    oneOf('time', 'checks'),
+  );
+  const split = !compact && grouping === 'split';
+  const timeGoal = split && goalTab === 'time';
+  const createLabel = timeGoal ? tr('新建时间目标') : tr('新建习惯');
   const [date, setDate] = useState(today),
     [group, setGroup] = useState('all'),
     [status, setStatus] = useState('active');
@@ -526,11 +542,44 @@ export function HabitsWorkspace({
   }
   const limited = compact
     ? visible.filter((h) => habitDay(h, today, index).due).slice(0, 3)
-    : visible;
+    : split
+      ? visible.filter((h) => (h.kind === 'duration') === timeGoal)
+      : visible;
   return (
     <section
       className={'habits-workspace' + (compact ? ' habits-compact panel' : '')}
     >
+      {!compact && (
+        <div className="goal-tabs">
+          {split ? (
+            <fieldset className="goal-appearance" aria-label={tr('目标与习惯')}>
+              <button
+                type="button"
+                aria-pressed={timeGoal}
+                onClick={() => setGoalTab('time')}
+              >
+                {tr('时间目标')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={!timeGoal}
+                onClick={() => setGoalTab('checks')}
+              >
+                {tr('习惯打卡')}
+              </button>
+            </fieldset>
+          ) : (
+            <strong>{tr('统一列表')}</strong>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setGrouping(split ? 'all' : 'split')}
+          >
+            {split ? tr('合并显示') : tr('分开显示')}
+          </Button>
+        </div>
+      )}
       <div className="habit-toolbar">
         {!compact && (
           <fieldset className="goal-appearance" aria-label={tr('目标样式')}>
@@ -563,7 +612,7 @@ export function HabitsWorkspace({
         ) : (
           <Button onClick={() => setEditing(null)}>
             <Plus size={17} />
-            {tr('新建习惯')}
+            {createLabel}
           </Button>
         )}
       </div>
@@ -660,13 +709,19 @@ export function HabitsWorkspace({
           <strong>
             {status === 'archived'
               ? tr('暂无归档习惯')
-              : tr('给生活留下一点规律')}
+              : timeGoal
+                ? tr('想把时间花在哪里？')
+                : tr('给生活留下一点规律')}
           </strong>
-          <p className="muted">{tr('阅读、运动或写日记，从一项习惯开始。')}</p>
+          <p className="muted">
+            {timeGoal
+              ? tr('为阅读设一个下限，或给娱乐设一个上限。')
+              : tr('阅读、运动或写日记，从一项习惯开始。')}
+          </p>
           {status !== 'archived' && (
             <Button variant="outline" onClick={() => setEditing(null)}>
               <Plus size={16} />
-              {tr('新建习惯')}
+              {createLabel}
             </Button>
           )}
         </div>
@@ -848,6 +903,14 @@ export function HabitsWorkspace({
       {editing !== undefined && (
         <HabitEditor
           habit={editing}
+          timeGoal={timeGoal}
+          onSaved={(kind) => {
+            if (!editing) {
+              if (split) setGoalTab(kind === 'duration' ? 'time' : 'checks');
+              setStatus('active');
+              setGroup('all');
+            }
+          }}
           state={state}
           today={today}
           zone={zone}

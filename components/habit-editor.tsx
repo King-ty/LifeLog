@@ -70,6 +70,8 @@ export function HabitEditor({
   today,
   zone,
   change,
+  timeGoal = false,
+  onSaved,
   close,
 }: {
   habit: Habit | null;
@@ -77,6 +79,8 @@ export function HabitEditor({
   today: string;
   zone: string;
   change: HabitChange;
+  timeGoal?: boolean;
+  onSaved?: (kind: Habit['kind']) => void;
   close: () => void;
 }) {
   const { tr, message } = useI18n(),
@@ -85,9 +89,9 @@ export function HabitEditor({
     g = habit?.goals.at(-1);
   const [form, setForm] = useState({
     name: habit?.name || '',
-    kind: habit?.kind || 'check',
+    kind: habit?.kind || (timeGoal ? 'duration' : 'check'),
     unit: habit?.unit || '',
-    target: String(g?.target || 1),
+    target: String(g?.target || (timeGoal ? 30 : 1)),
     bound: (g?.bound || 'min') as 'min' | 'max' | 'range',
     upper: String(g?.upper || ''),
     source: (g?.match?.by ?? 'direct') as 'direct' | 'category' | 'tag',
@@ -153,69 +157,75 @@ export function HabitEditor({
         Number(form.upper) <= Number(form.target)
       )
         throw new Error(tr('上限必须大于下限'));
-      await change((ws, s) => {
-        const source = form.kind === 'duration' ? form.source : 'direct';
-        const ruleId =
-          source === 'tag'
-            ? ensureTags(ws, [form.sourceTag])[0]
-            : form.sourceCategory;
-        if (source !== 'direct' && (!ruleId || ruleId === 'none'))
-          throw new Error(tr('请指定要累计的分类或标签'));
-        const goal = {
-          ...(source !== 'direct' ? { match: { by: source, id: ruleId } } : {}),
-          target: form.kind === 'check' ? 1 : Number(form.target),
-          ...(form.kind === 'duration' && form.bound !== 'min'
-            ? {
-                bound: form.bound,
-                ...(form.bound === 'range'
-                  ? { upper: Number(form.upper) }
-                  : {}),
-              }
-            : {}),
-          period: form.frequency.startsWith('weekly')
-            ? ('week' as const)
-            : ('day' as const),
-          weekdays:
-            form.frequency === 'weekdays' ? form.weekdays : ALL_WEEKDAYS,
-          daysPerWeek:
-            form.frequency === 'weekly-days' ? Number(form.days) : null,
-        };
-        const input = {
-          name: form.name,
-          kind: form.kind,
-          unit: form.unit.trim() || 'times',
-          step: Number(form.step),
-          color: form.color,
-          icon: form.icon,
-          notes: form.notes,
-          timeOfDay: form.group,
-          categoryId: form.categoryId === 'none' ? null : form.categoryId,
-          projectId: form.projectId === 'none' ? null : form.projectId,
-          tagIds: ensureTags(ws, form.tags.split(/[,，]/)),
-          ...(form.kind === 'duration' &&
-          (form.progressReminder || habit?.progressReminder !== undefined)
-            ? { progressReminder: form.progressReminder }
-            : {}),
-          reminder: form.reminder
-            ? {
-                time: form.reminder,
-                mode: form.reminderMode,
-                timeZone: habit?.reminder?.timeZone || zone,
-              }
-            : null,
-        };
-        if (habit) {
-          const current = assertHabitEditable(ws, habit.id, s.conflicts);
-          if (canonical(current) !== canonical(habit))
-            throw new Error(tr('习惯已在其他位置修改，请重新打开'));
-          updateHabit(ws, habit.id, input, goal, today);
-        } else
-          addHabit(
-            ws,
-            { ...input, startDate: form.startDate, goal },
-            s.deviceId,
-          );
-      }, tr('习惯已保存'));
+      await change(
+        (ws, s) => {
+          const source = form.kind === 'duration' ? form.source : 'direct';
+          const ruleId =
+            source === 'tag'
+              ? ensureTags(ws, [form.sourceTag])[0]
+              : form.sourceCategory;
+          if (source !== 'direct' && (!ruleId || ruleId === 'none'))
+            throw new Error(tr('请指定要累计的分类或标签'));
+          const goal = {
+            ...(source !== 'direct'
+              ? { match: { by: source, id: ruleId } }
+              : {}),
+            target: form.kind === 'check' ? 1 : Number(form.target),
+            ...(form.kind === 'duration' && form.bound !== 'min'
+              ? {
+                  bound: form.bound,
+                  ...(form.bound === 'range'
+                    ? { upper: Number(form.upper) }
+                    : {}),
+                }
+              : {}),
+            period: form.frequency.startsWith('weekly')
+              ? ('week' as const)
+              : ('day' as const),
+            weekdays:
+              form.frequency === 'weekdays' ? form.weekdays : ALL_WEEKDAYS,
+            daysPerWeek:
+              form.frequency === 'weekly-days' ? Number(form.days) : null,
+          };
+          const input = {
+            name: form.name,
+            kind: form.kind,
+            unit: form.unit.trim() || 'times',
+            step: Number(form.step),
+            color: form.color,
+            icon: form.icon,
+            notes: form.notes,
+            timeOfDay: form.group,
+            categoryId: form.categoryId === 'none' ? null : form.categoryId,
+            projectId: form.projectId === 'none' ? null : form.projectId,
+            tagIds: ensureTags(ws, form.tags.split(/[,，]/)),
+            ...(form.kind === 'duration' &&
+            (form.progressReminder || habit?.progressReminder !== undefined)
+              ? { progressReminder: form.progressReminder }
+              : {}),
+            reminder: form.reminder
+              ? {
+                  time: form.reminder,
+                  mode: form.reminderMode,
+                  timeZone: habit?.reminder?.timeZone || zone,
+                }
+              : null,
+          };
+          if (habit) {
+            const current = assertHabitEditable(ws, habit.id, s.conflicts);
+            if (canonical(current) !== canonical(habit))
+              throw new Error(tr('习惯已在其他位置修改，请重新打开'));
+            updateHabit(ws, habit.id, input, goal, today);
+          } else
+            addHabit(
+              ws,
+              { ...input, startDate: form.startDate, goal },
+              s.deviceId,
+            );
+        },
+        form.kind === 'duration' ? tr('时间目标已保存') : tr('习惯已保存'),
+      );
+      onSaved?.(form.kind);
       close();
     } catch (e) {
       setError(message(e));
@@ -229,7 +239,15 @@ export function HabitEditor({
         closeLabel={tr('关闭')}
         className="editor-dialog habit-editor"
       >
-        <DialogTitle>{habit ? tr('编辑习惯') : tr('新建习惯')}</DialogTitle>
+        <DialogTitle>
+          {habit
+            ? habit.kind === 'duration'
+              ? tr('编辑时间目标')
+              : tr('编辑习惯')
+            : timeGoal
+              ? tr('新建时间目标')
+              : tr('新建习惯')}
+        </DialogTitle>
         <DialogDescription>
           {habit
             ? tr('目标调整从下个周期生效，过去的达标结果保留。')
@@ -242,7 +260,7 @@ export function HabitEditor({
           }}
         >
           <div className="form-stack">
-            {!habit && (
+            {!habit && !timeGoal && (
               <div className="habit-templates" aria-label={tr('习惯模板')}>
                 <Button
                   type="button"
@@ -306,7 +324,7 @@ export function HabitEditor({
                 onChange={(e) => patch({ name: e.target.value })}
               />
             </Field>
-            {!habit && (
+            {!habit && !timeGoal && (
               <Field label={tr('打卡方式')}>
                 <Picker
                   label={tr('打卡方式')}
@@ -760,7 +778,7 @@ export function HabitEditor({
             <div className="form-actions">
               <EditorCancel disabled={busy} />
               <Button type="submit" disabled={busy}>
-                {tr('保存习惯')}
+                {form.kind === 'duration' ? tr('保存目标') : tr('保存习惯')}
               </Button>
             </div>
           </div>
