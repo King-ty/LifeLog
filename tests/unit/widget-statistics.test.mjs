@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState } from '../../lib/local-state.ts';
 import { addEntry, uid, rangeBounds } from '../../lib/core.ts';
-import { widgetDuration, widgetStatistics } from '../../lib/widget-statistics.ts';
+import {
+  widgetDuration,
+  widgetStatistics,
+} from '../../lib/widget-statistics.ts';
 import { applyWidgetRequest } from '../../lib/widget-actions.ts';
 const labels = {
   title: 'Daily statistics',
@@ -109,7 +112,7 @@ void test('statistics deep link is navigation only and never changes records', (
 void test('short widget totals and categories stay at minute granularity', () => {
   assert.equal(widgetDuration(0), '0:00');
   assert.equal(widgetDuration(250), '<1 min');
-  assert.equal(widgetDuration(59999), '<1 min');
+  assert.equal(widgetDuration(59999), '0:01');
   assert.equal(widgetDuration(60000), '0:01');
   assert.equal(
     widgetDuration(4250, () => '不足 1 分钟'),

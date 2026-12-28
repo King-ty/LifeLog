@@ -1,4 +1,7 @@
 'use client';
+import { planTimerStop } from '@/lib/entry-time';
+import { ShortTimerDialog } from '@/components/short-timer-dialog';
+import type { ShortStopRequest } from '@/hooks/use-running-timer';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -65,6 +68,7 @@ export function QuickRecord({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<QuickAction | null>(null);
   const [error, setError] = useState('');
+  const [short, setShort] = useState<ShortStopRequest | null>(null);
   const [widgetRequested, setWidgetRequested] = useState(false);
   const focusedNoteRequest = useRef(0);
   useEffect(() => {
@@ -119,6 +123,36 @@ export function QuickRecord({
   const locked = busy || !!pending;
   async function run(action: QuickAction) {
     if (lock.current) return;
+    if (
+      (action.kind === 'switch' || action.kind === 'stop') &&
+      !action.shortChoice
+    ) {
+      const id = action.kind === 'stop' ? action.entryId : action.stopId;
+      const item = running.find((e) => e.id === id);
+      const atMs = Date.parse(
+        action.kind === 'stop' ? action.at : action.input.startedAt,
+      );
+      if (item) {
+        const plan = planTimerStop(item, atMs);
+        if (plan.kind === 'short') {
+          setShort({
+            entry: item,
+            atMs,
+            canSave: !!plan.endedAt,
+            commit: async (choice) => {
+              setShort(null);
+              await run({
+                ...action,
+                shortChoice: choice,
+                expectedStart: item.startedAt,
+              });
+              return undefined;
+            },
+          });
+          return;
+        }
+      }
+    }
     lock.current = true;
     setBusy(true);
     setError('');
@@ -228,6 +262,14 @@ export function QuickRecord({
         </section>
       )}
       <div hidden={view !== 'record'}>
+        <ShortTimerDialog
+          request={short}
+          busy={busy}
+          onKeep={() => setShort(null)}
+          onSave={(r) => void r.commit('keep')}
+          onDiscard={(r) => void r.commit('discard')}
+        />
+
         <div className="quick-record-timer">
           <span>{active ? tr('正在计时') : tr('准备记录')}</span>
           <strong className="quick-record-clock">

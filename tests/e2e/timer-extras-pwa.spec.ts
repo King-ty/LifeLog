@@ -17,7 +17,7 @@ async function nav(page: Page, label: string | RegExp) {
 
 async function confirmShortStop(
   page: Page,
-  choice: '补足到 1 分钟' | '放弃记录',
+  choice: '保留实际时长' | '放弃记录',
 ) {
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('记录时间太短')).toBeVisible();
@@ -41,13 +41,13 @@ test.describe('计时补充', () => {
       .click();
     await expect(button(page, '结束计时')).toBeVisible();
     await button(page, '结束计时').click();
-    await confirmShortStop(page, '补足到 1 分钟');
+    await confirmShortStop(page, '保留实际时长');
 
     await nav(page, '所有记录');
     const rows = page.getByRole('row', { name: /重复实验/ });
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: '30 分钟' })).toHaveCount(1);
-    await expect(rows.filter({ hasText: '1 分钟' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: '不足 1 分钟' })).toHaveCount(1);
   });
 
   test('拆分记录为两段，并可撤销上次整理恢复原记录', async ({ page }) => {
@@ -153,7 +153,7 @@ test.describe('计时补充', () => {
       await expect(button(b.page, '开始计时')).toBeVisible();
 
       await banner.getByRole('button', { name: '结束', exact: true }).click();
-      await confirmShortStop(b.page, '补足到 1 分钟');
+      await confirmShortStop(b.page, '保留实际时长');
       await expect(b.page.locator('.remote-running-row')).toHaveCount(0);
       await sync(b.page);
 

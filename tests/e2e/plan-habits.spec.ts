@@ -26,7 +26,7 @@ async function stopShortTimer(page: Page) {
   await button(page, '结束计时').first().click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('记录时间太短')).toBeVisible();
-  await dialog.getByRole('button', { name: '补足到 1 分钟' }).click();
+  await dialog.getByRole('button', { name: '保留实际时长' }).click();
   await expect(dialog).toBeHidden();
 }
 
@@ -139,7 +139,7 @@ test.describe('待办', () => {
     await button(page, '结束').first().click();
     const shortStop = page.getByRole('alertdialog');
     await expect(shortStop.getByText('记录时间太短')).toBeVisible();
-    await shortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await shortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(shortStop).toBeHidden();
 
     await nav(page, /^待办/);
@@ -437,7 +437,7 @@ test.describe('长期任务与习惯', () => {
     await reading.getByRole('button', { name: '结束', exact: true }).click();
     const habitShortStop = page.getByRole('alertdialog');
     await expect(habitShortStop.getByText('记录时间太短')).toBeVisible();
-    await habitShortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await habitShortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(habitShortStop).toBeHidden();
     await nav(page, '目标与习惯');
     await button(page, '时间目标').click();

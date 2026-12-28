@@ -25,6 +25,8 @@ export type WidgetRequest = {
   undoId?: string;
   workspaceId?: string;
   entryId?: string;
+  shortChoice?: import('./entry-time.ts').ShortChoice;
+  expectedStart?: string;
   at: string;
   timeZone: string;
 };
@@ -66,6 +68,8 @@ export function applyWidgetRequest(state: LocalState, request: WidgetRequest) {
     workspaceId: request.workspaceId,
     kind: 'stop',
     entryId: entry.id,
+    expectedStart: request.expectedStart,
+    shortChoice: request.shortChoice,
     at: request.at,
     timeZone: request.timeZone,
   });

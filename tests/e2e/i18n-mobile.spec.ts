@@ -86,7 +86,7 @@ test.describe('手机布局', () => {
     await button(page, '结束计时').click();
     await page
       .getByRole('alertdialog')
-      .getByRole('button', { name: '补足到 1 分钟' })
+      .getByRole('button', { name: '保留实际时长' })
       .click();
     await expect(button(page, '开始计时')).toBeVisible();
 

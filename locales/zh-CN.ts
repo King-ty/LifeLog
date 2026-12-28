@@ -1,5 +1,12 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。':
+    '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',
+  '正在进行多项计时，请先选择一项。': '正在进行多项计时，请先选择一项。',
+  保留实际时长: '保留实际时长',
+  只能选择保留或放弃其中一项: '只能选择保留或放弃其中一项',
+  '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。':
+    '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。',
   '置顶{{title}}': '置顶{{title}}',
   '取消置顶{{title}}': '取消置顶{{title}}',
   '当前分类 {{name}}': '当前分类 {{name}}',

@@ -1,6 +1,10 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'timer.short': '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',
+  'timer.select': '正在进行多项计时，请先选择一项。',
+  'timer.stale': '当前计时已变化，请重新选择',
+  'timer.reversed': '结束时间必须晚于开始时间',
   'storage.incomplete': '历史记录尚未完整载入，请稍后重试',
   'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',
   'notification.unconfirmed':

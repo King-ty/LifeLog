@@ -286,7 +286,7 @@ async function run() {
       );
 
     await step(
-      'stopping a timer under 1 minute freezes the clock and asks to keep, discard or round up',
+      'stopping a timer under 1 minute freezes the clock and asks to keep, discard or save elapsed time',
       async () => {
         await waitForMidMinute();
         await click('开始计时');
@@ -302,7 +302,7 @@ async function run() {
         await delay(1200);
         await click('结束计时');
         await waitFor(
-          `text().includes('记录时间太短') && !!button('继续计时') && !!button('放弃记录') && !!button('补足到 1 分钟')`,
+          `text().includes('记录时间太短') && !!button('继续计时') && !!button('放弃记录') && !!button('保留实际时长')`,
           'short-timer dialog',
         );
         const frozen = await timerClock();
@@ -322,27 +322,27 @@ async function run() {
           'clock resumes after choosing keep',
         );
         await click('结束计时');
-        await waitFor(`!!button('补足到 1 分钟')`, 'short-timer dialog again');
-        await click('补足到 1 分钟');
-        await waitFor(`!!button('开始计时')`, 'timer stopped after round-up');
+        await waitFor(`!!button('保留实际时长')`, 'short-timer dialog again');
+        await click('保留实际时长');
+        await waitFor(
+          `!!button('开始计时')`,
+          'timer stopped with elapsed time',
+        );
       },
     );
 
-    await step(
-      'rounded-up timer is stored as one whole minute without seconds',
-      async () => {
-        await click('所有记录');
-        await waitFor(
-          `text().includes('记录明细') && text().includes('1 分钟')`,
-          'record list with 1 minute',
-        );
-        const table = await browser.evaluate(
-          `document.querySelector('table')?.innerText || ''`,
-        );
-        assert.match(table, /1 分钟/);
-        assert.doesNotMatch(table, /\d+ 秒/);
-      },
-    );
+    await step('short timers remain below one minute in the list', async () => {
+      await click('所有记录');
+      await waitFor(
+        `text().includes('记录明细') && text().includes('1 分钟')`,
+        'record list with 1 minute',
+      );
+      const table = await browser.evaluate(
+        `document.querySelector('table')?.innerText || ''`,
+      );
+      assert.match(table, /不足 1 分钟/);
+      assert.doesNotMatch(table, /\d+ 秒/);
+    });
 
     await step(
       'discarding a short timer removes it and restarts the next timer at zero',

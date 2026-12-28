@@ -1,5 +1,13 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。':
+    'This timer is under one minute. Keep timing, save the elapsed time or discard it.',
+  '正在进行多项计时，请先选择一项。':
+    'Several timers are running. Choose one first.',
+  保留实际时长: 'Save elapsed time',
+  只能选择保留或放弃其中一项: 'Choose either keep or discard.',
+  '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。':
+    'Under one minute. The timer is still running. Use --keep to save the elapsed time or --discard to discard.',
   '置顶{{title}}': 'Pin {{title}}',
   '取消置顶{{title}}': 'Unpin {{title}}',
   '当前分类 {{name}}': 'Selected category · {{name}}',

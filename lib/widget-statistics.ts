@@ -40,8 +40,8 @@ export function widgetDuration(
   shortDuration?: (ms: number) => string,
 ) {
   if (ms <= 0) return '0:00';
-  if (ms < 60000) return shortDuration?.(ms) ?? '<1 min';
-  const m = Math.floor(ms / 60000);
+  if (ms < 30000) return shortDuration?.(ms) ?? '<1 min';
+  const m = Math.round(ms / 60000);
   return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
 }
 /** A bounded, read-only projection. Never contains note text or sync credentials.

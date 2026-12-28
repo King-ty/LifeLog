@@ -25,38 +25,22 @@ export function runningTimers<
   };
 }
 
+export type ShortChoice = 'keep' | 'discard';
 export type TimerStopPlan =
   | { kind: 'stop'; endedAt: string }
-  | { kind: 'short'; roundUpAt: string | null; elapsedMs: number }
+  | { kind: 'short'; endedAt: string | null; elapsedMs: number }
   | { kind: 'invalid' };
 
+/** Decide at the click, never at confirmation time. Zero duration can only
+ * continue or be discarded. A reversed interval must be edited explicitly. */
 export function planTimerStop(
   entry: Pick<Entry, 'startedAt'>,
   atMs: number,
 ): TimerStopPlan {
-  const startMs = Date.parse(entry.startedAt);
-  if (!Number.isFinite(startMs) || !Number.isFinite(atMs))
-    return { kind: 'invalid' };
-  if (atMs < startMs) return { kind: 'invalid' };
-  if (atMs - startMs >= MIN_ENTRY_MS)
-    return { kind: 'stop', endedAt: new Date(atMs).toISOString() };
-  return {
-    kind: 'short',
-    // startedAt <= atMs keeps roundUpAt within validateEntry's 60s future tolerance.
-    roundUpAt: new Date(startMs + MIN_ENTRY_MS).toISOString(),
-    elapsedMs: atMs - startMs,
-  };
-}
-
-/** Non-interactive surfaces (widgets, quick switch) cannot ask, so short timers
- * round up to one minute when possible. Invalid times pass through unchanged. */
-export function autoTimerStop(
-  entry: Pick<Entry, 'startedAt'>,
-  atMs: number,
-  rawAt: string,
-) {
-  const plan = planTimerStop(entry, atMs);
-  if (plan.kind === 'stop') return plan.endedAt;
-  if (plan.kind === 'short' && plan.roundUpAt) return plan.roundUpAt;
-  return rawAt;
+  const elapsedMs = atMs - Date.parse(entry.startedAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return { kind: 'invalid' };
+  const endedAt = new Date(atMs).toISOString();
+  return elapsedMs < MIN_ENTRY_MS
+    ? { kind: 'short', elapsedMs, endedAt: elapsedMs ? endedAt : null }
+    : { kind: 'stop', endedAt };
 }

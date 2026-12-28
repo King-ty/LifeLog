@@ -75,31 +75,24 @@ void test('atomic switch joins exact instants and leaves other device timers alo
   assert.equal(w.entries.length, 3);
   assert.equal(report(w, '2026-09-01', '2026-09-01', 'UTC').totalMs, 3600250);
 });
-void test('quick switch and stop within one minute round up without overlapping the next timer', () => {
+void test('a short switch needs confirmation and freezes both boundaries at the click', () => {
   const w = createWorkspace(),
     s = state(),
-    cmd = start(w, { startedAt: '2026-09-01T09:00:40.000Z' });
+    cmd = start(w, { startedAt: '2026-09-01T09:00:58.000Z' });
   applyQuickAction(w, s, cmd);
-  assert.equal(w.entries[0].startedAt, '2026-09-01T09:00:40.000Z');
-  const switcher = {
-      ...start(w, { startedAt: '2026-09-01T09:00:50.000Z' }),
-      kind: 'switch',
-      stopId: cmd.id,
-    },
-    prev = () => w.entries.find((e) => e.id === cmd.id),
-    next = () => w.entries.find((e) => e.id === switcher.id);
-  applyQuickAction(w, s, switcher);
-  assert.equal(prev().endedAt, '2026-09-01T09:01:40.000Z');
-  assert.equal(next().startedAt, '2026-09-01T09:01:40.000Z');
-  applyQuickAction(w, s, {
-    id: uid(),
-    workspaceId: w.manifest.workspaceId,
-    kind: 'stop',
-    entryId: switcher.id,
-    at: '2026-09-01T09:01:50.000Z',
-    timeZone: 'UTC',
-  });
-  assert.equal(next().endedAt, '2026-09-01T09:02:40.000Z');
+  const op = {
+    ...start(w, { startedAt: '2026-09-01T09:01:03.000Z' }),
+    kind: 'switch',
+    stopId: cmd.id,
+  };
+  assert.throws(() => applyQuickAction(w, s, op), { code: 'timer.short' });
+  assert.equal(w.entries[0].endedAt, null);
+  applyQuickAction(w, s, { ...op, shortChoice: 'keep' });
+  assert.equal(w.entries[0].endedAt, w.entries[1].startedAt);
+  assert.equal(
+    Date.parse(w.entries[0].endedAt) - Date.parse(w.entries[0].startedAt),
+    5000,
+  );
 });
 void test('invalid switch does not stop current timer or leak newly created tags', () => {
   const w = createWorkspace(),

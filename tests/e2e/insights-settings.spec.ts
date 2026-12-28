@@ -337,7 +337,7 @@ test.describe('分类标签、提醒与设置', () => {
     await button(page, '开始计时').click();
     await button(page, '结束计时').click();
     const shortStop = page.getByRole('alertdialog');
-    await shortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await shortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(shortStop).toBeHidden();
     await addManualEntry(page, {
       text: '备份前的记录',

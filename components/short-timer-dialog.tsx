@@ -17,13 +17,13 @@ export function ShortTimerDialog({
   busy,
   onKeep,
   onDiscard,
-  onRoundUp,
+  onSave,
 }: {
   request: ShortStopRequest | null;
   busy: boolean;
   onKeep: () => void;
   onDiscard: (request: ShortStopRequest) => void;
-  onRoundUp: (request: ShortStopRequest) => void;
+  onSave: (request: ShortStopRequest) => void;
 }) {
   const { tr } = useI18n();
   return (
@@ -36,13 +36,11 @@ export function ShortTimerDialog({
       <AlertDialogContent>
         <AlertDialogTitle>{tr('记录时间太短')}</AlertDialogTitle>
         <AlertDialogDescription>
-          {request?.canRoundUp === false
+          {request?.canSave === false
             ? tr(
                 '这段计时刚开始，还不足 1 分钟。你可以继续计时，或放弃这条记录。',
               )
-            : tr(
-                '这段计时不足 1 分钟。LifeLog 按分钟记录时间，可以减少多设备时间差带来的重叠。你可以继续计时、补足到 1 分钟，或放弃这条记录。',
-              )}
+            : tr('这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。')}
         </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>
@@ -55,12 +53,12 @@ export function ShortTimerDialog({
           >
             {tr('放弃记录')}
           </Button>
-          {request?.canRoundUp !== false && (
+          {request?.canSave !== false && (
             <AlertDialogAction
               disabled={busy}
-              onClick={() => request && onRoundUp(request)}
+              onClick={() => request && onSave(request)}
             >
-              {tr('补足到 1 分钟')}
+              {tr('保留实际时长')}
             </AlertDialogAction>
           )}
         </AlertDialogFooter>

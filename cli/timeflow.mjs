@@ -167,7 +167,7 @@ project budget ID --week YYYY-MM-DD --minutes 分钟|none（none 恢复默认）
 project report [ID] [--week|--month|--from 日期 --to 日期] [--format csv]
   task/plan add/edit、start/add/edit 可加 --project ID|none
 start [--text 内容] [--category 分类]    开始计时，可先填写内容
-stop [--id ID] [--text 内容] [--round-up|--discard]  结束本机计时（不足 1 分钟需补足或放弃）
+stop [--id ID] [--text 内容] [--keep|--discard]  不足 1 分钟需保留实际时长或放弃
 add --from ISO --to ISO [--text 内容]    补记时间，可用 --timezone 指定时区
 edit ID [--text 内容] [--from ISO]       编辑现有或进行中记录
 repeat ID                            再做一次，开启新计时
@@ -983,6 +983,20 @@ function record(w, input, deviceId, taskId = flags.task, planId = flags.plan) {
   return taskId
     ? recordTask(w, taskBy(w, taskId).id, fields, deviceId)
     : addEntry(w, fields, deviceId);
+}
+function shortChoice(entry, at) {
+  if (flags.keep && flags.discard)
+    throw new Error(tr('只能选择保留或放弃其中一项'));
+  const plan = planTimerStop(entry, Date.parse(at));
+  if (plan.kind === 'invalid') throw new AppError('timer.reversed');
+  if (plan.kind === 'short' && !flags.keep && !flags.discard)
+    throw new Error(
+      tr(
+        '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。',
+      ),
+    );
+  if (plan.kind !== 'short') return;
+  return flags.discard ? 'discard' : flags.keep ? 'keep' : undefined;
 }
 function categoryId(w) {
   if (!flags.category || flags.category === 'none') return null;
@@ -2007,22 +2021,12 @@ try {
             );
         if (!e) throw new Error('本机没有正在计时的记录，请用 --id 指定');
         if (e.endedAt || e.deletedAt) throw new Error('记录已结束或已删除');
-        if (flags.discard) return updateEntry(w, e.id, { deletedAt: now() });
         const at = now(),
-          plan = planTimerStop(e, Date.parse(at));
-        if (plan.kind === 'short' && (!flags['round-up'] || !plan.roundUpAt))
-          throw new Error(
-            tr(
-              '这段计时不足 1 分钟，未结束；可加 --round-up 补足到 1 分钟，或用 --discard 放弃这条记录',
-            ),
-          );
+          choice = shortChoice(e, at);
+        if (choice === 'discard')
+          return updateEntry(w, e.id, { deletedAt: at });
         return updateEntry(w, e.id, {
-          endedAt:
-            plan.kind === 'stop'
-              ? plan.endedAt
-              : plan.kind === 'short' && plan.roundUpAt
-                ? plan.roundUpAt
-                : at,
+          endedAt: at,
           endTimeZone: zone,
           ...(flags.text !== undefined
             ? { description: String(flags.text) }

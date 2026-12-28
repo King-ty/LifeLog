@@ -30,7 +30,8 @@ import { tagNames } from '@/lib/tag-names';
 
 export type ShortStopRequest = {
   entry: Entry;
-  canRoundUp: boolean;
+  canSave: boolean;
+  commit: (choice: 'keep' | 'discard') => Promise<Entry | undefined>;
   atMs: number;
 };
 
@@ -242,15 +243,18 @@ export function useRunningTimer({
 
   async function stop(
     entry = active,
-    shortChoice?: 'round-up' | 'discard',
+    shortChoice?: 'keep' | 'discard',
     atMs = Date.now(),
-  ) {
+  ): Promise<Entry | undefined> {
     if (!entry) return;
     const plan = planTimerStop(entry, atMs);
     if (plan.kind === 'short' && !shortChoice) {
-      // Freeze the clock and the decision at the moment Stop was pressed, so
-      // waiting in the dialog cannot turn "round up to 1 min" into 2 minutes.
-      setShortStop({ entry, canRoundUp: plan.roundUpAt !== null, atMs });
+      setShortStop({
+        entry,
+        canSave: !!plan.endedAt,
+        atMs,
+        commit: (choice) => stop(entry, choice, atMs),
+      });
       void getPlatform()
         .host?.show()
         .catch(() => {});
@@ -271,8 +275,8 @@ export function useRunningTimer({
     const endedAt =
       plan.kind === 'stop'
         ? plan.endedAt
-        : plan.kind === 'short' && plan.roundUpAt
-          ? plan.roundUpAt
+        : plan.kind === 'short' && plan.endedAt
+          ? plan.endedAt
           : new Date(atMs).toISOString();
     await flushRunningDraft();
     const draft = draftRef.current;

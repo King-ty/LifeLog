@@ -6,10 +6,17 @@ import {
   type EntryInput,
 } from './core.ts';
 import { addNote } from './notes.ts';
-import { autoTimerStop } from './entry-time.ts';
+import { AppError } from './errors.ts';
+import { planTimerStop, type ShortChoice } from './entry-time.ts';
 import type { LocalState } from './local-state.ts';
 
-type Identity = { id: string; workspaceId: string };
+type Identity = {
+  id: string;
+  workspaceId: string;
+  shortChoice?: ShortChoice;
+  expectedStart?: string;
+};
+
 export type QuickAction = Identity &
   (
     | { kind: 'start' | 'switch'; input: EntryInput; stopId?: string }
@@ -74,27 +81,31 @@ export function applyQuickAction(
       requiredFeatures: [...w.manifest.requiredFeatures],
     },
   };
-  if (action.kind === 'stop') {
-    updateEntry(next, action.entryId, {
-      endedAt: autoTimerStop(target!, Date.parse(action.at), action.at),
-      endTimeZone: action.timeZone,
-    });
-  } else if (action.kind === 'note') {
+  if (target && (action.kind === 'stop' || action.kind === 'switch')) {
+    if (action.expectedStart && action.expectedStart !== target.startedAt)
+      throw new AppError('timer.stale');
+    const instant = action.kind === 'stop' ? action.at : action.input.startedAt;
+    const plan = planTimerStop(target, Date.parse(instant));
+    if (plan.kind === 'invalid') throw new AppError('timer.reversed');
+    if (plan.kind === 'short' && !action.shortChoice)
+      throw new AppError('timer.short');
+    if (plan.kind === 'short' && action.shortChoice === 'discard')
+      updateEntry(next, target.id, { deletedAt: instant });
+    else {
+      if (!plan.endedAt) throw new AppError('timer.reversed');
+      updateEntry(next, target.id, {
+        endedAt: plan.endedAt,
+        endTimeZone:
+          action.kind === 'stop' ? action.timeZone : action.input.timeZone,
+      });
+    }
+  }
+  if (action.kind === 'note') {
     const note = addNote(next, action.date, action.text, state.deviceId);
     note.id = action.id;
-  } else {
+  } else if (action.kind !== 'stop') {
     if (action.input.endedAt) throw new Error('快捷计时必须从进行中开始');
-    let startedAt = action.input.startedAt;
-    if (action.kind === 'switch') {
-      const atMs = Date.parse(action.input.startedAt);
-      const endedAt = autoTimerStop(target!, atMs, action.input.startedAt);
-      updateEntry(next, stopId!, {
-        endedAt,
-        endTimeZone: action.input.timeZone,
-      });
-      if (Number.isFinite(atMs) && Date.parse(endedAt) > atMs)
-        startedAt = endedAt;
-    }
+    const startedAt = action.input.startedAt;
     const entry = addEntry(
       next,
       { ...action.input, startedAt, endedAt: null, source: 'timer' },

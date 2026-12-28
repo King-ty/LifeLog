@@ -131,7 +131,17 @@ void test('Harmony card queue survives reopen; repeated taps and crash-before-ac
     );
     const stop = store.data().token;
     store.accept(stop);
-    applyWidgetRequest(state, store.peek());
+    assert.throws(() => applyWidgetRequest(state, store.peek()), {
+      code: 'timer.short',
+    });
+    assert.equal(state.workspace.entries[0].endedAt, null);
+    const confirmed = {
+      ...store.peek(),
+      at: new Date(Date.parse(e.startedAt) + 5000).toISOString(),
+      shortChoice: 'keep',
+    };
+    applyWidgetRequest(state, confirmed);
+    assert.equal(state.workspace.entries[0].endedAt, confirmed.at);
     assert.ok(state.workspace.entries.find((item) => item.id === e.id).endedAt);
     store.acknowledge(stop);
     await store.publish(v);

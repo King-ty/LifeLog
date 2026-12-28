@@ -10,7 +10,7 @@ import {
 } from './helpers';
 
 test.describe('计时与记录', () => {
-  test('计时从 0 起跳、短计时弹窗定格，继续后可补足到 1 分钟', async ({
+  test('计时从 0 起跳、短计时弹窗定格，继续后可保留实际时长', async ({
     page,
   }) => {
     await openApp(page);
@@ -37,12 +37,12 @@ test.describe('计时与记录', () => {
       .toBeGreaterThan(clockSeconds(frozen));
 
     await button(page, '结束计时').click();
-    await dialog.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await dialog.getByRole('button', { name: '保留实际时长' }).click();
     await expect(button(page, '开始计时')).toBeVisible();
 
     await button(page, '所有记录').click();
     const row = page.getByRole('row', { name: /晨间专注/ });
-    await expect(row).toContainText('1 分钟');
+    await expect(row).toContainText('不足 1 分钟');
     await expect(row).not.toContainText('秒');
   });
 

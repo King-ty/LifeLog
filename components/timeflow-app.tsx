@@ -882,6 +882,15 @@ export default function TimeFlowApp() {
           notify(tr('工作区已变化，请重新打开快捷记录'), true);
           return true;
         }
+        if (request.kind === 'stop') {
+          const entry = latest.workspace.entries.find(
+            (e) => e.id === request.entryId && !e.endedAt && !e.deletedAt,
+          );
+          if (entry) {
+            await stop(entry, undefined, Date.parse(request.at));
+            return true;
+          }
+        }
         await change(
           (_, local) => applyWidgetRequest(local, request),
           tr('快捷记录已保存'),
@@ -2231,10 +2240,10 @@ export default function TimeFlowApp() {
               await stop(request.entry, 'discard', request.atMs);
             })
           }
-          onRoundUp={(request) =>
+          onSave={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              const ended = await stop(request.entry, 'round-up', request.atMs);
+              const ended = await stop(request.entry, 'keep', request.atMs);
               if (isMobile && ended && !ended.description.trim())
                 openEntry(ended);
             })
