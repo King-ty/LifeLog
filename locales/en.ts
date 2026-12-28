@@ -1,5 +1,6 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '另有 {{count}} 项计时': 'Show {{count}} more timers',
   '两台设备从同一活动切换，已保留两项计时。':
     'Two devices switched from the same activity. Both timers were kept.',
   查看并处理: 'Review timers',

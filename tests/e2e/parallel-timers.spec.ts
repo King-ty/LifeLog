@@ -9,6 +9,7 @@ test('多项计时只切换指定活动，撤销和折叠保持其他活动', as
   await description.fill('通勤');
   await button(page, '开始计时').click();
   await expect(button(page, '结束计时')).toBeVisible();
+  await expect(card).toHaveAttribute('data-density', 'regular');
   for (const text of ['听英语', '阅读', '很长的名字'.repeat(10)]) {
     await page.clock.fastForward(3000);
     await card.getByRole('button', { name: '新增并行计时' }).click();
@@ -17,7 +18,16 @@ test('多项计时只切换指定活动，撤销和折叠保持其他活动', as
     await dialog.getByRole('button', { name: '同时计时' }).click();
     await expect(dialog).toBeHidden();
     await expect(description).toHaveValue(text);
+    await expect(card).toHaveAttribute('data-density', 'compact');
   }
+  await expect(card.locator('.timer-parallel-row')).toHaveCount(2);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expectNoHorizontalOverflow(page);
+  await page.clock.fastForward(61000);
+  await button(page, '另有 1 项计时').click();
+  await expect(
+    card.locator('.timer-parallel-row').filter({ hasText: '通勤' }),
+  ).toContainText('00:01:');
   await expect(card.locator('.timer-parallel-row')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
   await page.clock.fastForward(90000);

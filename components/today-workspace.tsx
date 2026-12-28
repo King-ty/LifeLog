@@ -154,6 +154,7 @@ export function TodayWorkspace({
   const sibling = concurrentSwitches(timer.running).find(
     (item) => !seenSwitches.includes(item.key),
   );
+  const [expandedTimers, setExpandedTimers] = useState(false);
   const [showAllGaps, setShowAllGaps] = useState(false);
   const dragStart = useRef<number | null>(null);
   const todayReport = useMemo(
@@ -271,7 +272,10 @@ export function TodayWorkspace({
         </div>
       </aside>
       <div>
-        <section className={'timer-card ' + (active ? 'is-running' : '')}>
+        <section
+          className={'timer-card ' + (active ? 'is-running' : '')}
+          data-density={timer.running.length > 1 ? 'compact' : 'regular'}
+        >
           <div className="timer-label">
             <span
               className={
@@ -381,6 +385,7 @@ export function TodayWorkspace({
               <Button
                 variant="ghost"
                 onClick={() => {
+                  setExpandedTimers(true);
                   void action(() => timer.focusTimer(sibling.items[0].id));
                   markSeen([...seenSwitches.slice(-99), sibling.key]);
                 }}
@@ -446,6 +451,7 @@ export function TodayWorkspace({
               </div>
               {timer.running
                 .filter((entry) => entry.id !== active?.id)
+                .slice(0, expandedTimers ? undefined : active ? 2 : 3)
                 .map((entry) => (
                   <div
                     className={
@@ -500,6 +506,20 @@ export function TodayWorkspace({
                     </Button>
                   </div>
                 ))}
+              {timer.running.length > 3 && (
+                <Button
+                  variant="ghost"
+                  className="w-full"
+                  aria-expanded={expandedTimers}
+                  onClick={() => setExpandedTimers((v) => !v)}
+                >
+                  {expandedTimers
+                    ? tr('收起')
+                    : tr('另有 {{count}} 项计时', {
+                        count: timer.running.length - 3,
+                      })}
+                </Button>
+              )}
             </div>
           )}
           <div className="timer-bottom">
