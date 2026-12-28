@@ -29,6 +29,8 @@ export class AutoSyncQueue {
   private urgentThrough = 0;
   private notBefore = 0;
   private timer: unknown = null;
+  private poll: unknown = null;
+  private runningTimer = false;
   private active: Promise<void> | null = null;
   private blocked = false;
   private disposed = false;
@@ -73,10 +75,35 @@ export class AutoSyncQueue {
   }
   pause() {
     this.cancelTimer();
+    this.clearPoll();
+  }
+  private clearPoll() {
+    if (this.poll !== null) this.clock.clear(this.poll);
+    this.poll = null;
+  }
+  // Only a foreground device with an enabled, authenticated connection polls.
+  // Re-rendering after an ordinary save must not restart the interval.
+  watch(running = this.runningTimer, wake = false) {
+    const changed = running !== this.runningTimer;
+    this.runningTimer = running;
+    if (this.disposed || !this.allowed() || this.blocked) {
+      this.pause();
+      return;
+    }
+    if (wake && !this.active) this.request(true);
+    if (!changed && !wake && this.poll !== null) return;
+    this.clearPoll();
+    this.poll = this.clock.set(
+      () => {
+        this.poll = null;
+        this.watch(this.runningTimer, true);
+      },
+      running ? 60_000 : 300_000,
+    );
   }
   dispose() {
     this.disposed = true;
-    this.cancelTimer();
+    this.pause();
   }
   private cancelTimer() {
     if (this.timer !== null) this.clock.clear(this.timer);
@@ -159,6 +186,7 @@ export class AutoSyncQueue {
           throw failure;
         }
         this.blocked = failure.kind === 'blocked';
+        if (this.blocked) this.clearPoll();
         this.notBefore =
           this.clock.now() +
           Math.max(failure.retryAfterMs, failure.kind === 'busy' ? 2000 : 5000);

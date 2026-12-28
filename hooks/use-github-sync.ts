@@ -140,9 +140,7 @@ export function useGithubSync(
     });
     const wake = () => {
       setOnline(getPlatform().lifecycle.online());
-      if (getPlatform().lifecycle.online() && getPlatform().lifecycle.active())
-        q.request();
-      else q.pause();
+      q.watch(undefined, true);
     };
     const storageChanged = () => {
       resetLease();
@@ -150,22 +148,18 @@ export function useGithubSync(
       credentialRef.current = c;
       setCredentialState(c);
       q.reset();
-      q.request();
+      q.watch(undefined, true);
     };
     const stopCredential = getPlatform().credentials.observe(storageChanged);
     const stopLifecycle = getPlatform().lifecycle.subscribe(wake, (error) =>
       setCredentialError(String(error)),
     );
-    // The desktop host also wakes its hidden WebView. On the Web only visible
-    // tabs schedule these inexpensive head checks.
-    const interval = setInterval(wake, 60000);
     return () => {
       disposed = true;
       credentialController.current?.abort();
       stopCredential();
       q.dispose();
       queue.current = null;
-      clearInterval(interval);
       stopLifecycle();
     };
   }, []);
@@ -196,7 +190,7 @@ export function useGithubSync(
     // with the current configuration even when the credential is unchanged.
     resetLease();
     queue.current?.reset();
-    queue.current?.request();
+    queue.current?.request(true);
   }, [
     key,
     credential.token,
@@ -214,7 +208,8 @@ export function useGithubSync(
     if (next && queue.current)
       queueEdits(queue.current, previousActivity.current, next);
     previousActivity.current = next;
-  }, [state, demo]);
+    queue.current?.watch(next?.active ?? false);
+  }, [state, demo, credential.token]);
   async function setCredential(token: string, remembered: boolean) {
     const s = await readState();
     const key = remoteKey(s.remote);

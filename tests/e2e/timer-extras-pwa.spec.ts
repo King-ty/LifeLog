@@ -95,6 +95,9 @@ test.describe('计时补充', () => {
     };
     const connect = async (page: Page) => {
       await nav(page, '数据与设置');
+      const autoSync = page.getByRole('switch', { name: '自动同步' });
+      if (await autoSync.isChecked()) await autoSync.click();
+      await expect(autoSync).not.toBeChecked();
       await page.getByLabel('仓库所有者').fill(remote.owner);
       await page.getByLabel('仓库名称').fill(remote.repo);
       await page.getByLabel('分支').fill(remote.branch);
@@ -103,8 +106,6 @@ test.describe('计时补充', () => {
       await expect(page.locator('.notice-floating')).toContainText(
         '连接已保存',
       );
-      const autoSync = page.getByRole('switch', { name: '自动同步' });
-      if (await autoSync.isChecked()) await autoSync.click();
     };
     const sync = async (page: Page) => {
       await nav(page, '数据与设置');

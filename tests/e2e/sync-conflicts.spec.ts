@@ -27,6 +27,10 @@ async function connectRepo(
 ) {
   await openApp(page);
   await openSettings(page);
+  // Drive every sync explicitly so multi-device races are deterministic.
+  const autoSync = page.getByRole('switch', { name: '自动同步' });
+  if (await autoSync.isChecked()) await autoSync.click();
+  await expect(autoSync).not.toBeChecked();
   if (options.provider === 'gitee')
     await page.getByLabel('仓库服务').selectOption('gitee');
   await page.getByLabel('仓库所有者').fill(remote.owner);
@@ -35,10 +39,6 @@ async function connectRepo(
   await page.getByLabel(/访问令牌/).fill(options.token ?? remote.token);
   await button(page, '保存连接').click();
   await expect(page.locator('.notice-floating')).toContainText('连接已保存');
-  // Drive every sync explicitly so multi-device races are deterministic.
-  const autoSync = page.getByRole('switch', { name: '自动同步' });
-  if (await autoSync.isChecked()) await autoSync.click();
-  await expect(autoSync).not.toBeChecked();
 }
 
 /** Click 立即同步 and return the resulting floating notice text. */

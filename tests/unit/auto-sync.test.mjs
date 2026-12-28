@@ -314,3 +314,68 @@ void test('an urgent edit never bypasses rate limits or credential failures', as
   assert.equal(count, 2);
   t.queue.dispose();
 });
+
+void test('opening, reconnection and foreground checks coalesce, poll every minute for running timers and five while idle', async () => {
+  let checks = 0,
+    allowed = true;
+  const t = setup(
+    async () => {
+      checks++;
+      return false;
+    },
+    () => allowed,
+  );
+  t.queue.watch(false, true);
+  t.queue.watch(false, true);
+  await t.advance(0);
+  assert.equal(checks, 1);
+  await t.advance(299999);
+  t.queue.watch(false);
+  assert.equal(checks, 1);
+  await t.advance(1);
+  assert.equal(checks, 2);
+  t.queue.watch(true);
+  await t.advance(59999);
+  assert.equal(checks, 2);
+  await t.advance(1);
+  assert.equal(checks, 3);
+  allowed = false;
+  t.queue.watch(true, true);
+  t.queue.request(true);
+  await t.advance(600000);
+  assert.equal(checks, 3);
+  allowed = true;
+  t.queue.watch(true, true);
+  await t.advance(0);
+  assert.equal(checks, 4);
+  t.queue.watch(false);
+  await t.advance(299999);
+  assert.equal(checks, 4);
+  await t.advance(1);
+  assert.equal(checks, 5);
+  t.queue.dispose();
+  await t.advance(600000);
+  assert.equal(checks, 5);
+});
+void test('wake storms and poll ticks during an upload never start concurrent or redundant sync', async () => {
+  let count = 0,
+    release;
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  const t = setup(async () => {
+    count++;
+    await gate;
+    return false;
+  });
+  t.queue.watch(true, true);
+  await t.advance(120000);
+  t.queue.watch(true, true);
+  release();
+  await t.flush();
+  await t.advance(59999);
+  assert.equal(count, 1);
+  await t.advance(1);
+  assert.equal(count, 2);
+  t.queue.dispose();
+});

@@ -225,7 +225,8 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       if (
         !workspaceDirty(before) &&
         last &&
-        (last >= (options.requestedAt || 0) || Date.now() - last < 30000)
+        last <= Date.now() &&
+        last >= (options.requestedAt ?? Date.now())
       )
         return before;
     }

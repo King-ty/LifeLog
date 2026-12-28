@@ -597,8 +597,14 @@ void test('unchanged heads reuse the baseline and automatic tab wakeups do not r
   await syncGithub('test-token');
   assert.equal(api.blobs, 0);
   const reads = api.reads;
-  await syncGithub('test-token', { automatic: true, requestedAt: Date.now() });
+  const requestedAt = Date.parse((await readState()).lastSyncedAt);
+  await syncGithub('test-token', { automatic: true, requestedAt });
   assert.equal(api.reads, reads);
+  await syncGithub('test-token', {
+    automatic: true,
+    requestedAt: requestedAt + 1,
+  });
+  assert.ok(api.reads > reads);
 });
 void test('authentication pauses automatic retries; rate limits keep a shared retry deadline', async () => {
   const api = server(null);
@@ -745,7 +751,8 @@ void test('explicit remote replacement also stops after credentials are cleared'
 });
 
 void test('GitHub transport synchronizes tasks and their entries, then reads remote task edits', async () => {
-  const { addTask, updateTask, recordTask } = await import('../../lib/tasks.ts');
+  const { addTask, updateTask, recordTask } =
+    await import('../../lib/tasks.ts');
   const local = createWorkspace();
   const task = addTask(
     local,
@@ -804,7 +811,8 @@ void test('GitHub transport keeps notes from fresh devices and reads updates and
 });
 
 void test('GitHub transport joins plan files, linked actual entries and remote rescheduling', async () => {
-  const { addPlan, updatePlan, recordPlan } = await import('../../lib/plans.ts');
+  const { addPlan, updatePlan, recordPlan } =
+    await import('../../lib/plans.ts');
   const local = createWorkspace(),
     remote = createWorkspace();
   const p = addPlan(
@@ -860,7 +868,8 @@ void test('GitHub transport joins plan files, linked actual entries and remote r
 });
 
 void test('GitHub transport includes projects and weekly budgets, preserves concurrent budget candidates', async () => {
-  const { addProject, setProjectBudget } = await import('../../lib/projects.ts');
+  const { addProject, setProjectBudget } =
+    await import('../../lib/projects.ts');
   const { applyConflict } = await import('../../lib/browser-store.ts');
   const w = createWorkspace(),
     device = uid();
@@ -1062,7 +1071,9 @@ void test('persistent cache survives a fresh module and corrupt cached JSON is d
   const changed = clone(w);
   entry(changed, 'changed after restart');
   api.advance(changed);
-  const reopened = await import('../../lib/github-snapshot.ts?restart=' + uid());
+  const reopened = await import(
+    '../../lib/github-snapshot.ts?restart=' + uid()
+  );
   const request = async (path, init) =>
     (await fetch('https://api.github.com' + path, init)).json();
   api.blobs = 0;
@@ -1076,7 +1087,9 @@ void test('persistent cache survives a fresh module and corrupt cached JSON is d
   assert.ok(item);
   item[1] = item[1].replace('cached text', 'tampered text');
   await getPlatform().syncCache.write(cached);
-  const restarted = await import('../../lib/github-snapshot.ts?restart=' + uid());
+  const restarted = await import(
+    '../../lib/github-snapshot.ts?restart=' + uid()
+  );
   api.blobs = 0;
   const result = await restarted.readSnapshot(
     config,
@@ -1095,7 +1108,9 @@ void test('unavailable persistent cache does not prevent a complete sync', async
   const saved = globalThis.indexedDB;
   const w = createWorkspace(),
     api = server(w);
-  const reopened = await import('../../lib/github-snapshot.ts?noCache=' + uid());
+  const reopened = await import(
+    '../../lib/github-snapshot.ts?noCache=' + uid()
+  );
   const request = async (path, init) =>
     (await fetch('https://api.github.com' + path, init)).json();
   try {
