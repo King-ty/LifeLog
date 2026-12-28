@@ -25,19 +25,6 @@ export function runningTimers<
   };
 }
 
-export function timerDisplayStart(
-  entry: Pick<Entry, 'id' | 'startedAt'>,
-  localStart?: { id: string; atMs: number } | null,
-): string {
-  if (!localStart || localStart.id !== entry.id) return entry.startedAt;
-  const stored = Date.parse(entry.startedAt);
-  return Number.isFinite(stored) &&
-    Number.isFinite(localStart.atMs) &&
-    localStart.atMs > stored
-    ? new Date(localStart.atMs).toISOString()
-    : entry.startedAt;
-}
-
 export type TimerStopPlan =
   | { kind: 'stop'; endedAt: string }
   | { kind: 'short'; roundUpAt: string | null; elapsedMs: number }
