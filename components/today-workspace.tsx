@@ -90,7 +90,7 @@ export function TodayWorkspace({
   selectedDate: string;
   setSelectedDate: (date: string) => void;
   timer: RunningTimer;
-  finishCurrent: () => Promise<void>;
+  finishCurrent: (entry?: Entry) => Promise<void>;
   pendingReminders: number;
   categoryOptions: { value: string; label: string; icon?: ReactNode }[];
   change: (
@@ -126,7 +126,6 @@ export function TodayWorkspace({
     active,
     displayStart,
     clockFrozenAt,
-    remoteRunning,
     remoteEntryName,
     description,
     setDescription,
@@ -140,7 +139,6 @@ export function TodayWorkspace({
     setTimerDetails,
     saveRunning,
     requestStart,
-    confirmRemoteStart,
     stop,
     startTask,
     startCalendarPlan,
@@ -366,37 +364,118 @@ export function TodayWorkspace({
               />
             </div>
           </div>
-          {remoteRunning.length > 0 && (
-            <output className="remote-running">
-              {remoteRunning.map((entry) => (
-                <div className="remote-running-row" key={entry.id}>
-                  <span className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse" />
-                  <div className="remote-running-text">
-                    <strong>
-                      {(entryDeviceName(entry)
-                        ? tr('{{device}} 正在计时', {
-                            device: entryDeviceName(entry),
-                          })
-                        : tr('另一台设备正在计时')) +
-                        ' · ' +
-                        remoteEntryName(entry)}
-                    </strong>
+          {state.entryUndo?.kind === 'switch' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void action(async () => {
+                  await timer.flushRunningDraft();
+                  const { undoEntryEdit } =
+                    await import('@/lib/entry-organizer');
+                  await change((ws, s) => {
+                    if (
+                      s.entryUndo?.kind !== 'switch' ||
+                      s.entryUndo.at !== state.entryUndo?.at
+                    )
+                      throw new Error(tr('当前计时已变化，请重新选择'));
+                    undoEntryEdit(ws, s);
+                  }, tr('已撤销切换'));
+                })
+              }
+            >
+              {tr('撤销切换')}
+            </Button>
+          )}
+          {!!timer.running.length && (
+            <div className="timer-parallel">
+              <div className="timer-current-actions">
+                {active && (
+                  <>
                     <small>
-                      {timeLabel(entry.startedAt, zone) + tr(' 开始') + ' · '}
-                      <LiveDuration starts={[entry.startedAt]} />
+                      {active.createdOnDeviceId === state.deviceId
+                        ? tr('本机')
+                        : entryDeviceName(active) || tr('其他设备')}
                     </small>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void action(() => stop(entry))}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => timer.setComposer({ target: active })}
+                    >
+                      {tr('切换活动')}
+                    </Button>
+                  </>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={tr('新增并行计时')}
+                  disabled={busy}
+                  onClick={() => timer.setComposer({})}
+                >
+                  <Plus size={16} />
+                  {tr('同时计时')}
+                </Button>
+              </div>
+              {timer.running
+                .filter((entry) => entry.id !== active?.id)
+                .map((entry) => (
+                  <div
+                    className={
+                      entry.createdOnDeviceId === state.deviceId
+                        ? 'timer-parallel-row'
+                        : 'timer-parallel-row remote-running-row'
+                    }
+                    key={entry.id}
                   >
-                    {tr('结束')}
-                  </Button>
-                </div>
-              ))}
-            </output>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void action(() => timer.focusTimer(entry.id))
+                      }
+                    >
+                      <strong>{remoteEntryName(entry)}</strong>
+                      <small>
+                        {entry.createdOnDeviceId === state.deviceId
+                          ? tr('本机')
+                          : entryDeviceName(entry)
+                            ? tr('{{device}} 正在计时', {
+                                device: entryDeviceName(entry),
+                              })
+                            : tr('另一台设备正在计时')}{' '}
+                        ·{' '}
+                        <LiveDuration
+                          seconds
+                          starts={[entry.startedAt]}
+                          frozenAt={
+                            timer.shortStop?.entry.id === entry.id
+                              ? timer.shortStop.atMs
+                              : null
+                          }
+                        />
+                      </small>
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => timer.setComposer({ target: entry })}
+                    >
+                      {tr('切换活动')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void action(() => stop(entry))}
+                    >
+                      {tr('结束')}
+                    </Button>
+                  </div>
+                ))}
+            </div>
           )}
           <div className="timer-bottom">
             <div className="timer-actions">
@@ -416,7 +495,9 @@ export function TodayWorkspace({
                 className="primary"
                 disabled={busy}
                 onClick={() =>
-                  void action(active ? finishCurrent : requestStart)
+                  void action(
+                    active ? () => finishCurrent(active) : requestStart,
+                  )
                 }
               >
                 {active ? (
@@ -452,7 +533,7 @@ export function TodayWorkspace({
             showConflicts={openConflicts}
             openHabits={() => navigatePage('habits')}
             schedule={setSchedulingHabit}
-            guardStart={confirmRemoteStart}
+            guardStart={timer.begin}
           />
         )}
         {!isMobile && (

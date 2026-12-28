@@ -8,22 +8,23 @@ import {
   useState,
 } from 'react';
 import { useI18n } from '@/components/i18n-provider';
-import type { ConfirmRequest } from '@/components/confirm-request';
-import { timeLabel, uid, type Entry, type Workspace } from '@/lib/core';
+import { uid, type Entry, type Workspace } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import { getPlatform } from '@/lib/platform';
-import { applyQuickAction } from '@/lib/quick-actions';
+import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { recordTask } from '@/lib/tasks';
 import { recordPlan } from '@/lib/plans';
 import { addEntry } from '@/lib/core';
-import { planTimerStop, runningTimers } from '@/lib/entry-time';
-import { entryDeviceName, readDeviceName } from '@/lib/device-settings';
+import {
+  planTimerStop,
+  runningTimers,
+  type ShortChoice,
+} from '@/lib/entry-time';
+import { readDeviceName } from '@/lib/device-settings';
 import {
   applyRunningDraft,
   createRunningDraft,
-  discardRunningEntry,
   reconcileRunningDraft,
-  stopRunningEntry,
   type RunningDraft,
 } from '@/lib/running-draft';
 import { tagNames } from '@/lib/tag-names';
@@ -31,30 +32,39 @@ import { tagNames } from '@/lib/tag-names';
 export type ShortStopRequest = {
   entry: Entry;
   canSave: boolean;
-  commit: (choice: 'keep' | 'discard') => Promise<Entry | undefined>;
+  commit: (choice: ShortChoice) => Promise<Entry | undefined>;
   atMs: number;
+};
+
+export type TimerFactory = (
+  ws: Workspace,
+  local: LocalState,
+  at: string,
+  original: Workspace,
+) => Entry;
+type TimerSelection = {
+  entries: Entry[];
+  mode: 'start' | 'stop';
+  choose: (entry?: Entry) => Promise<unknown>;
 };
 
 export function useRunningTimer({
   workspace: w,
   deviceId,
-  stateRef,
   zone,
-  setConfirm,
   change,
   goToday,
   correctTime,
 }: {
   workspace: Workspace | undefined;
   deviceId: string | undefined;
-  stateRef: { current: LocalState | null };
   zone: string;
-  setConfirm: (request: ConfirmRequest | null) => void;
   change: (
     fn: (workspace: Workspace, state: LocalState) => void,
     message?: string,
     forceBackup?: boolean,
     deferSync?: boolean,
+    recording?: boolean,
   ) => Promise<LocalState>;
   goToday: () => void;
   correctTime: (entry: Entry, atMs: number) => void;
@@ -66,6 +76,10 @@ export function useRunningTimer({
   const [tagsInput, setTagsInput] = useState('');
   const [timerDetails, setTimerDetails] = useState(false);
   const [shortStop, setShortStop] = useState<ShortStopRequest | null>(null);
+  const [selection, setSelection] = useState<TimerSelection | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [composer, setComposer] = useState<{ target?: Entry } | null>(null);
+  const [stoppedPlan, setStoppedPlan] = useState<Entry | null>(null);
   const draftRef = useRef<RunningDraft | null>(null);
   const draftVersion = useRef(0);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -73,12 +87,18 @@ export function useRunningTimer({
   const draftWrite = useRef<Promise<void> | null>(null);
 
   const {
-    local: [active],
+    all: running,
+    local,
     remote: remoteRunning,
   } = useMemo(
     () => runningTimers(w?.entries || [], deviceId),
     [w?.entries, deviceId],
   );
+  const active = running.find((e) => e.id === (draftId ?? focused)) ?? local[0];
+  async function focusTimer(id: string) {
+    await flushRunningDraft();
+    setFocused(id);
+  }
   function remoteEntryName(entry: Entry) {
     return (
       entry.description.trim() ||
@@ -119,8 +139,10 @@ export function useRunningTimer({
     if (draftRef.current?.id !== active?.id) draftRef.current = null;
   }, [active?.id]);
 
-  const clearRunningDraft = () => {
+  const clearRunningDraft = (entryId: string) => {
+    if (draftRef.current?.id !== entryId) return;
     draftRef.current = null;
+    setDraftId(null);
   };
   const flushRunningDraft = async (): Promise<void> => {
     if (activeSave.current) {
@@ -137,6 +159,7 @@ export function useRunningTimer({
         },
         undefined,
         false,
+        true,
         true,
       ).then((saved) => {
         const latestDraft = draftRef.current;
@@ -190,17 +213,109 @@ export function useRunningTimer({
     setCategoryId('none');
     setProjectId('none');
     setTagsInput('');
+    setFocused(null);
   }
-  async function start() {
-    const id = uid();
-    const workspaceId = stateRef.current!.workspace.manifest.workspaceId;
-    const atMs = Date.now();
-    const startedAt = new Date(atMs).toISOString();
-    await change((ws, s) => {
-      applyQuickAction(ws, s, {
-        id,
-        workspaceId,
-        kind: 'start',
+  function showHost() {
+    void getPlatform()
+      .host?.show()
+      .catch(() => {});
+  }
+
+  // Capture identity and instant before any draft flush or dialog. A delayed
+  // answer must never stop a different timer or extend a five-second entry.
+  async function execute(
+    command: QuickAction,
+    target?: Entry,
+    create?: TimerFactory,
+    recording = true,
+  ): Promise<Entry | undefined> {
+    const atMs = Date.parse(
+      command.kind === 'stop'
+        ? command.at
+        : command.kind === 'note'
+          ? ''
+          : command.input.startedAt,
+    );
+    if (target) {
+      const plan = planTimerStop(target, atMs);
+      if (plan.kind === 'invalid') {
+        correctTime(target, atMs);
+        showHost();
+        return;
+      }
+      if (plan.kind === 'short' && !command.shortChoice) {
+        setShortStop({
+          entry: target,
+          canSave: !!plan.endedAt,
+          atMs,
+          commit: (choice) =>
+            execute(
+              { ...command, shortChoice: choice },
+              target,
+              create,
+              recording,
+            ),
+        });
+        showHost();
+        return;
+      }
+    }
+    await flushRunningDraft();
+    const message =
+      command.kind === 'stop'
+        ? command.shortChoice === 'discard'
+          ? tr('已放弃这段不足 1 分钟的计时')
+          : tr('计时已结束，可随时继续编辑内容')
+        : command.kind === 'switch'
+          ? tr('已切换活动')
+          : tr('已开始计时，记录已保存到本机');
+    const saved = await change(
+      (ws, s) => {
+        applyQuickAction(
+          ws,
+          s,
+          command,
+          create
+            ? (next, at) => {
+                const result = create(next, s, at, ws);
+                const name = readDeviceName();
+                if (name)
+                  result.extensions = {
+                    ...result.extensions,
+                    deviceName: name,
+                  };
+                return result;
+              }
+            : undefined,
+        );
+      },
+      message,
+      false,
+      false,
+      recording,
+    );
+    const ended =
+      target && saved.workspace.entries.find((e) => e.id === target.id);
+    if (ended?.endedAt && !ended.deletedAt && ended.planId)
+      setStoppedPlan(ended);
+    if (command.kind === 'stop') {
+      if (target?.id === active?.id) clearRunningInputs();
+      return ended?.deletedAt ? undefined : ended;
+    }
+    setFocused(command.id);
+    setComposer(null);
+    goToday();
+  }
+
+  function launch(create?: TimerFactory, target?: Entry, recording = true) {
+    const startedAt = new Date().toISOString();
+    return execute(
+      {
+        id: uid(),
+        workspaceId: w!.manifest.workspaceId,
+        kind: target ? 'switch' : 'start',
+        stopId: target?.id,
+        expectedStart: target?.startedAt,
         input: {
           startedAt,
           endedAt: null,
@@ -212,158 +327,101 @@ export function useRunningTimer({
           source: 'timer',
           ...timerExtensions(),
         },
-      });
-    }, tr('已开始计时，记录已保存到本机'));
-  }
-  function confirmRemoteStart(run: () => Promise<unknown>): Promise<unknown> {
-    const other = remoteRunning[0];
-    if (active || !other) return run();
-    const device = entryDeviceName(other),
-      name = remoteEntryName(other),
-      time = timeLabel(other.startedAt, zone);
-    setConfirm({
-      title: device
-        ? tr('{{device}} 正在计时', { device })
-        : tr('另一台设备正在计时'),
-      text: device
-        ? tr(
-            '{{device}} 正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
-            { device, name, time },
-          )
-        : tr(
-            '另一台设备正在记录「{{name}}」（从 {{time}} 开始）。同时开始新的计时会与它重叠，确定仍要开始吗？',
-            { name, time },
-          ),
-      actionLabel: tr('仍然开始'),
-      run: async () => {
-        await run();
       },
-    });
-    void getPlatform()
-      .host?.show()
-      .catch(() => {});
-    return Promise.resolve();
-  }
-  const requestStart = () => confirmRemoteStart(start);
-
-  async function stop(
-    entry = active,
-    shortChoice?: 'keep' | 'discard',
-    atMs = Date.now(),
-  ): Promise<Entry | undefined> {
-    if (!entry) return;
-    const plan = planTimerStop(entry, atMs);
-    if (plan.kind === 'invalid') {
-      correctTime(entry, atMs);
-      return;
-    }
-    if (plan.kind === 'short' && !shortChoice) {
-      setShortStop({
-        entry,
-        canSave: !!plan.endedAt,
-        atMs,
-        commit: (choice) => stop(entry, choice, atMs),
-      });
-      void getPlatform()
-        .host?.show()
-        .catch(() => {});
-      return;
-    }
-    if (shortChoice === 'discard') {
-      if (entry.id === active?.id && activeSave.current) {
-        clearTimeout(activeSave.current);
-        activeSave.current = null;
-      }
-      if (draftRef.current?.id === entry.id) draftRef.current = null;
-      await change((ws) => {
-        discardRunningEntry(ws, entry.id, new Date().toISOString());
-      }, tr('已放弃这段不足 1 分钟的计时'));
-      if (entry.id === active?.id) clearRunningInputs();
-      return;
-    }
-    const endedAt =
-      plan.kind === 'stop'
-        ? plan.endedAt
-        : plan.kind === 'short' && plan.endedAt
-          ? plan.endedAt
-          : new Date(atMs).toISOString();
-    await flushRunningDraft();
-    const draft = draftRef.current;
-    const stopped = await change((ws) => {
-      stopRunningEntry(ws, entry.id, { endedAt, endTimeZone: zone, draft });
-    }, tr('计时已结束，可随时继续编辑内容'));
-    if (entry.id === active?.id) clearRunningInputs();
-    return stopped.workspace.entries.find((e) => e.id === entry.id);
+      target,
+      create,
+      recording,
+    );
   }
 
-  async function startTask(id: string) {
-    await confirmRemoteStart(async () => {
-      const atMs = Date.now();
-      await change((ws, local) => {
-        recordTask(
-          ws,
-          id,
-          {
-            startedAt: new Date(atMs).toISOString(),
-            endedAt: null,
-            timeZone: zone,
-            source: 'timer',
-            ...timerExtensions(),
-          },
-          local.deviceId,
-        );
-      }, tr('已开始任务计时'));
+  async function begin(
+    create?: TimerFactory,
+    entries = running,
+    recording = true,
+  ) {
+    if (!entries.length) return launch(create, undefined, recording);
+    setSelection({
+      entries,
+      mode: 'start',
+      choose: (entry) => launch(create, entry, recording),
     });
+    showHost();
   }
-  async function startCalendarPlan(
-    id: string,
-    confirmed = false,
-  ): Promise<unknown> {
-    if (!confirmed)
-      return confirmRemoteStart(() => startCalendarPlan(id, true));
-    const atMs = Date.now();
-    await change((ws, local) => {
+  const requestStart = () => begin();
+  const startTask = (id: string) =>
+    begin((ws, s, at) =>
+      recordTask(
+        ws,
+        id,
+        { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+        s.deviceId,
+      ),
+    );
+  const startCalendarPlan = (id: string) =>
+    begin((ws, s, at) =>
       recordPlan(
         ws,
         id,
-        {
-          startedAt: new Date(atMs).toISOString(),
-          endedAt: null,
-          timeZone: zone,
-          source: 'timer',
-          ...timerExtensions(),
-        },
-        local.deviceId,
-      );
-    }, tr('已开始日程计时'));
-    goToday();
-  }
-  async function startProject(id: string, confirmed = false): Promise<unknown> {
-    if (!confirmed) return confirmRemoteStart(() => startProject(id, true));
-    const atMs = Date.now();
-    await change((ws, s) => {
-      const p = ws.projects.find((p) => p.id === id);
-      if (!p || p.deletedAt) throw new Error(tr('项目已删除或不存在'));
-      addEntry(
+        { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+        s.deviceId,
+      ),
+    );
+  const startProject = (id: string) =>
+    begin((ws, s, at) => {
+      const project = ws.projects.find((p) => p.id === id);
+      if (!project || project.deletedAt)
+        throw new Error(tr('项目已删除或不存在'));
+      return addEntry(
         ws,
         {
           projectId: id,
-          description: p.name,
-          startedAt: new Date(atMs).toISOString(),
+          description: project.name,
+          startedAt: at,
           endedAt: null,
           timeZone: zone,
           source: 'timer',
-          ...timerExtensions(),
         },
         s.deviceId,
       );
-    }, tr('已开始计时，记录已保存到本机'));
-    goToday();
+    });
+  async function stop(
+    entry?: Entry,
+    atMs = Date.now(),
+    entries = running,
+  ): Promise<Entry | undefined> {
+    if (!entry && entries.length > 1) {
+      setSelection({ mode: 'stop', entries, choose: (target) => stop(target) });
+      showHost();
+      return;
+    }
+    const target = entry ?? entries[0];
+    if (!target) return;
+    return execute(
+      {
+        id: uid(),
+        workspaceId: w!.manifest.workspaceId,
+        kind: 'stop',
+        entryId: target.id,
+        expectedStart: target.startedAt,
+        at: new Date(atMs).toISOString(),
+        timeZone: zone,
+      },
+      target,
+    );
   }
-
   return {
     active,
     displayStart: active?.startedAt,
+    running,
+    focusTimer,
+    selection,
+    setSelection,
+    composer,
+    setComposer,
+    stoppedPlan,
+    setStoppedPlan,
+    launch,
+    begin,
     clockFrozenAt:
       shortStop && shortStop.entry.id === active?.id ? shortStop.atMs : null,
     remoteRunning,
@@ -385,7 +443,6 @@ export function useRunningTimer({
     flushRunningDraft,
     clearRunningDraft,
     requestStart,
-    confirmRemoteStart,
     stop,
     startTask,
     startCalendarPlan,

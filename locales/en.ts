@@ -1,5 +1,19 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  已切换活动: 'Switched activity',
+  选择要结束的计时: 'Choose a timer to stop',
+  '切换哪一项？': 'Which timer should be replaced?',
+  结束该项并切换: 'Stop and switch',
+  新增并行计时: 'Add a parallel timer',
+  其他设备: 'Other device',
+  下一项活动: 'Next activity',
+  '只结束选中的活动，其他计时继续。':
+    'Only the chosen timer will stop. Others keep running.',
+  '结束「{{name}}」，在同一时刻开始下一项。':
+    'End “{{name}}” and start the next activity at that instant.',
+  '其他计时继续运行。': 'Other timers will keep running.',
+  撤销切换: 'Undo switch',
+  已撤销切换: 'Switch undone',
   同时计时: 'Start in parallel',
   选择计时器: 'Choose timer',
   '只能选择 --parallel 或 --switch ID': 'Choose --parallel or --switch ID.',

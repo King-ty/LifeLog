@@ -149,8 +149,14 @@ test.describe('计时补充', () => {
       await expect(banner).toContainText('远程写代码');
 
       await button(b.page, '开始计时').click();
-      const confirm = b.page.getByRole('alertdialog');
-      await expect(confirm.getByText(/小明的Mac 正在计时/)).toBeVisible();
+      const confirm = b.page.getByRole('dialog');
+      await expect(confirm.getByText(/小明的Mac/)).toBeVisible();
+      await expect(
+        confirm.getByRole('button', { name: /结束该项并切换/ }),
+      ).toBeVisible();
+      await expect(
+        confirm.getByRole('button', { name: '同时计时' }),
+      ).toBeVisible();
       await confirm.getByRole('button', { name: '取消' }).click();
       await expect(confirm).toBeHidden();
       await expect(button(b.page, '开始计时')).toBeVisible();

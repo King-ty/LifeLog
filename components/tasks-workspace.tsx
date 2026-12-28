@@ -107,7 +107,6 @@ export function TasksWorkspace({
   state,
   zone,
   now,
-  displayStart,
   compact = false,
   change,
   startTask,
@@ -565,8 +564,8 @@ export function TasksWorkspace({
             !task.completedAt && (
               <Button
                 variant="outline"
-                disabled={busy || !!active || locked(task.id)}
-                title={active ? tr('请先结束当前计时') : tr('开始一次任务计时')}
+                disabled={busy || locked(task.id)}
+                title={tr('开始一次任务计时')}
                 onClick={() => void run(() => startTask(task.id))}
               >
                 <Play size={15} />
@@ -711,8 +710,7 @@ export function TasksWorkspace({
           <div>
             <strong>{active.description || tr('未填写内容')}</strong>
             <span>
-              <LiveDuration starts={[displayStart || active.startedAt]} />{' '}
-              {tr(' · 正在计时')}
+              <LiveDuration starts={[active.startedAt]} /> {tr(' · 正在计时')}
             </span>
           </div>
           <Button

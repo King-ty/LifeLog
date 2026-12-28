@@ -43,9 +43,6 @@ export function TodayAgenda({
   const [all, setAll] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const active = w.entries.some(
-    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
-  );
   const done = plans.filter((p) => p.outcome?.status === 'completed').length;
   async function start(id: string) {
     setBusy(true);
@@ -168,7 +165,7 @@ export function TodayAgenda({
                   variant="ghost"
                   size="icon"
                   aria-label={tr('开始日程：') + p.title}
-                  disabled={busy || active || locked}
+                  disabled={busy || locked}
                   onClick={() => void start(p.id)}
                 >
                   <Play size={16} />

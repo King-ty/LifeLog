@@ -1,6 +1,7 @@
 import {
   addEntry,
   updateEntry,
+  clone,
   type Entry,
   type Workspace,
   type EntryInput,
@@ -29,7 +30,7 @@ export type QuickAction = Identity &
  */
 export function applyQuickAction(
   w: Workspace,
-  state: Pick<LocalState, 'deviceId' | 'conflicts'>,
+  state: Pick<LocalState, 'deviceId' | 'conflicts' | 'entryUndo'>,
   action: QuickAction,
   create?: (ws: Workspace, at: string) => Entry,
 ) {
@@ -119,6 +120,15 @@ export function applyQuickAction(
     if (created.endedAt || created.deletedAt || created.startedAt !== at)
       throw new AppError('timer.stale');
     created.id = action.id;
+  }
+  if (stopped && created) {
+    state.entryUndo = {
+      kind: 'switch',
+      workspaceId: action.workspaceId,
+      at,
+      before: [clone(target)],
+      after: clone([stopped, created]),
+    };
   }
   if (stopped) w.entries[targetIndex] = stopped;
   if (created) w.entries.push(created);

@@ -39,7 +39,6 @@ import { useGoalProgress } from '@/hooks/use-goal-progress';
 import { goalResult } from '@/lib/time-goals';
 import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
-import { readDeviceName } from '@/lib/device-settings';
 import {
   canonical,
   clone,
@@ -288,7 +287,6 @@ export function HabitsWorkspace({
   initialId,
   schedule,
   guardStart,
-  displayStart,
 }: {
   state: LocalState;
   zone: string;
@@ -296,7 +294,7 @@ export function HabitsWorkspace({
   displayStart?: string;
   change: HabitChange;
   schedule: (id: string) => void;
-  guardStart?: (run: () => Promise<unknown>) => Promise<unknown>;
+  guardStart: import('@/hooks/use-running-timer').RunningTimer['begin'];
   stop: (entry: Entry) => Promise<unknown>;
   openEntry: (entry: Entry) => void;
   showConflicts: (id?: string) => void;
@@ -372,8 +370,8 @@ export function HabitsWorkspace({
     [w.habits, status, group],
   );
   const selectedHabit = w.habits?.find((h) => h.id === selected);
-  const active = w.entries.find(
-    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
+  const runningHabits = w.entries.filter(
+    (e) => !e.deletedAt && !e.endedAt && e.habitId,
   );
   const details = useMemo(
     () =>
@@ -408,18 +406,13 @@ export function HabitsWorkspace({
   }
   async function quick(h: Habit) {
     if (h.kind === 'duration') {
-      if (active?.habitId === h.id) await stop(active);
-      else {
-        const begin = () =>
-          change((ws, s) => {
-            assertHabitEditable(ws, h.id, s.conflicts);
-            const entry = startHabit(ws, h.id, s.deviceId, zone);
-            const device = readDeviceName();
-            if (device)
-              entry.extensions = { ...entry.extensions, deviceName: device };
-          }, tr('已开始计时，记录已保存到本机'));
-        await (guardStart ? guardStart(begin) : begin());
-      }
+      const active = runningHabits.find((e) => e.habitId === h.id);
+      if (active) await stop(active);
+      else
+        await guardStart((ws, s, at) => {
+          assertHabitEditable(ws, h.id, s.conflicts);
+          return startHabit(ws, h.id, s.deviceId, zone, at);
+        });
       return;
     }
     let result: HabitUndo = [];
@@ -731,7 +724,8 @@ export function HabitsWorkspace({
           const d = habitDay(h, selectedDate, progress),
             period = habitPeriod(h, selectedDate, progress),
             locked = index.blocked.has(h.id);
-          const running = active?.habitId === h.id;
+          const active = runningHabits.find((e) => e.habitId === h.id);
+          const running = !!active;
           const range =
             d.goal?.bound && !d.goal.daysPerWeek ? d.goal : undefined;
           const scale = range?.upper ?? period.target;
@@ -782,8 +776,7 @@ export function HabitsWorkspace({
                       locked ||
                       selectedDate > today ||
                       selectedDate < h.startDate ||
-                      (h.kind === 'duration' &&
-                        ((!!active && !running) || selectedDate !== today))
+                      (h.kind === 'duration' && selectedDate !== today)
                     }
                     variant={
                       d.complete && h.kind === 'check' ? 'outline' : 'default'
@@ -854,11 +847,7 @@ export function HabitsWorkspace({
                 (running || d.entries.some((e) => !e.endedAt)) && (
                   <p className="habit-running">
                     <Clock3 size={14} />
-                    {active && running && (
-                      <LiveDuration
-                        starts={[displayStart || active.startedAt]}
-                      />
-                    )}
+                    {active && <LiveDuration starts={[active.startedAt]} />}
                     <span>{tr('含进行中的计时，结束后计入统计')}</span>
                   </p>
                 )}

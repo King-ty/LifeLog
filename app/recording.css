@@ -1,3 +1,56 @@
+.timer-choice,
+.timer-current-actions,
+.timer-parallel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.timer-choice {
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  text-align: left;
+  padding: 0.875rem;
+}
+.timer-choice:hover,
+.timer-choice:focus-visible {
+  background: var(--muted);
+}
+.timer-choice span:first-child,
+.timer-parallel-row button:first-child {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.timer-choice strong,
+.timer-choice small,
+.timer-parallel-row strong,
+.timer-parallel-row small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timer-parallel {
+  margin-block: 0.75rem;
+}
+.timer-parallel small,
+.timer-choice small {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.timer-parallel-row {
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.timer-current-actions {
+  flex-wrap: wrap;
+  padding-block: 0.35rem;
+}
+.timer-current-actions small {
+  margin-right: auto;
+}
 .segmented {
   display: flex;
   flex-wrap: wrap;

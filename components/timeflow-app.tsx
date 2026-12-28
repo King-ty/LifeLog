@@ -115,6 +115,7 @@ import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
 import { completeReminderTask } from '@/lib/reminder-actions';
+import { TimerDialogs } from '@/components/timer-dialogs';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
@@ -655,9 +656,7 @@ export default function TimeFlowApp() {
   const timer = useRunningTimer({
     workspace: w,
     deviceId: state?.deviceId,
-    stateRef,
     zone,
-    setConfirm,
     change,
     goToday: () => setPage('today'),
     correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
@@ -669,7 +668,6 @@ export default function TimeFlowApp() {
     shortStop,
     flushRunningDraft,
     requestStart,
-    confirmRemoteStart,
     stop,
     startTask,
     startCalendarPlan,
@@ -793,8 +791,8 @@ export default function TimeFlowApp() {
       p.id,
     );
   }
-  async function finishCurrent() {
-    const ended = await stop();
+  async function finishCurrent(entry?: Entry) {
+    const ended = await stop(entry);
     if (isMobile && ended && !ended.description.trim()) openEntry(ended);
   }
   async function showQuick(asWindow = true) {
@@ -852,6 +850,34 @@ export default function TimeFlowApp() {
     now,
     async (request) => {
       if (busy || demoRef.current) return false;
+      if (
+        (request.kind === 'stop' || request.kind === 'habit-stop') &&
+        request.entryId
+      ) {
+        if (
+          hasUnsavedChanges(window) ||
+          document.querySelector('[role="dialog"],[role="alertdialog"]')
+        )
+          return false;
+        await flushRunningDraft();
+        const latest = await readState();
+        const target = latest.workspace.entries.find(
+          (e) => e.id === request.entryId,
+        );
+        if (
+          latest.workspace.manifest.workspaceId !== request.workspaceId ||
+          !target ||
+          target.deletedAt ||
+          target.endedAt ||
+          (request.kind === 'habit-stop' &&
+            target.habitId !== request.habitId) ||
+          (request.expectedStart && target.startedAt !== request.expectedStart)
+        )
+          return true;
+        setState(latest);
+        await timer.stop(target, Date.parse(request.at));
+        return true;
+      }
       if (request.kind.startsWith('habit-')) {
         const { handleHabitWidgetAction } =
           await import('@/lib/platform/habit-widget-actions');
@@ -888,15 +914,6 @@ export default function TimeFlowApp() {
           setState(latest);
           notify(tr('工作区已变化，请重新打开快捷记录'), true);
           return true;
-        }
-        if (request.kind === 'stop') {
-          const entry = latest.workspace.entries.find(
-            (e) => e.id === request.entryId && !e.endedAt && !e.deletedAt,
-          );
-          if (entry) {
-            await stop(entry, undefined, Date.parse(request.at));
-            return true;
-          }
         }
         await change(
           (_, local) => applyWidgetRequest(local, request),
@@ -1076,16 +1093,13 @@ export default function TimeFlowApp() {
         // render. Stop the current timer while preserving any unsaved UI draft.
         const current = await readState();
         setState(current);
-        if (command === 'start') await requestStart();
+        const entries = current.workspace.entries.filter(
+          (e) => !e.endedAt && !e.deletedAt,
+        );
+        if (command === 'start') await timer.begin(undefined, entries);
         if (command === 'stop') {
-          const entry = current.workspace.entries.find(
-            (e) =>
-              !e.deletedAt &&
-              !e.endedAt &&
-              e.createdOnDeviceId === current.deviceId,
-          );
-          if (!entry) throw new Error(tr('当前没有正在计时的记录'));
-          await stop(entry);
+          if (!entries.length) throw new Error(tr('当前没有正在计时的记录'));
+          await stop(undefined, Date.now(), entries);
         }
         if (command === 'sync') {
           await githubSync.syncNow(
@@ -1223,17 +1237,25 @@ export default function TimeFlowApp() {
                     void action(async () => {
                       const { repeatEntry } =
                         await import('@/lib/entry-organizer');
-                      await change((ws, local) => {
-                        repeatEntry(
-                          ws,
-                          e.id,
-                          local.deviceId,
-                          zone,
-                          new Date().toISOString(),
-                          local.conflicts,
-                        );
-                      }, tr('已开启新的计时，原记录保持不变'));
-                      setPage('today');
+                      await timer.begin(
+                        (ws, local, at, original) => {
+                          const source = original.entries.find(
+                            (row) => row.id === e.id,
+                          );
+                          if (!source || source.deletedAt || !source.endedAt)
+                            throw new Error(tr('记录不存在'));
+                          return repeatEntry(
+                            { ...ws, entries: [source] },
+                            e.id,
+                            local.deviceId,
+                            zone,
+                            at,
+                            local.conflicts,
+                          );
+                        },
+                        undefined,
+                        false,
+                      );
                     }),
                 },
                 {
@@ -1798,7 +1820,7 @@ export default function TimeFlowApp() {
             showConflicts={openConflicts}
             initialId={focusedHabit}
             schedule={setSchedulingHabit}
-            guardStart={confirmRemoteStart}
+            guardStart={timer.begin}
             displayStart={timer.displayStart}
           />
         )}
@@ -2123,7 +2145,7 @@ export default function TimeFlowApp() {
             active={active}
             displayStart={timer.displayStart}
             clockFrozenAt={timer.clockFrozenAt}
-            count={active ? 1 : 0}
+            count={timer.running.length}
             description={description}
             busy={busy}
             stop={() => void action(finishCurrent)}
@@ -2134,7 +2156,9 @@ export default function TimeFlowApp() {
                   disabled={busy}
                   aria-label={active ? tr('结束计时') : tr('开始计时')}
                   onClick={() =>
-                    void action(active ? finishCurrent : requestStart)
+                    void action(
+                      active ? () => finishCurrent(active) : requestStart,
+                    )
                   }
                 >
                   {active ? (
@@ -2254,6 +2278,13 @@ export default function TimeFlowApp() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <TimerDialogs
+          timer={timer}
+          state={state}
+          zone={zone}
+          busy={busy}
+          action={action}
+        />
         <ShortTimerDialog
           request={shortStop}
           busy={busy}
@@ -2261,13 +2292,13 @@ export default function TimeFlowApp() {
           onDiscard={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              await stop(request.entry, 'discard', request.atMs);
+              await request.commit('discard');
             })
           }
           onSave={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              const ended = await stop(request.entry, 'keep', request.atMs);
+              const ended = await request.commit('keep');
               if (isMobile && ended && !ended.description.trim())
                 openEntry(ended);
             })
