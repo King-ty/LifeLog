@@ -10,7 +10,6 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Picker } from '@/components/timeflow-controls';
 import { addEntry, timeLabel } from '@/lib/core';
 import { entryDeviceName } from '@/lib/device-settings';
 import type { RunningTimer } from '@/hooks/use-running-timer';
@@ -132,17 +131,23 @@ function TimerComposer({ timer, state, zone, busy, action }: Props) {
           value={category}
           onChange={setCategory}
         />
-        <Picker
-          label={tr('计时分类')}
+        {/* This must work on the first switch after going offline, even
+            before a service worker has taken control of the page. */}
+        <select
+          aria-label={tr('计时分类')}
+          className="h-10 min-w-0 w-full truncate rounded-lg border border-input bg-background px-3 text-sm"
           value={category}
-          onChange={setCategory}
-          options={[
-            { value: 'none', label: tr('未分类') },
-            ...w.categories
-              .filter((c) => !c.archivedAt)
-              .map((c) => ({ value: c.id, label: categoryPath(w, c.id) })),
-          ]}
-        />
+          onChange={(event) => setCategory(event.target.value)}
+        >
+          <option value="none">{tr('未分类')}</option>
+          {w.categories
+            .filter((c) => !c.archivedAt)
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {categoryPath(w, c.id)}
+              </option>
+            ))}
+        </select>
         <Button
           disabled={busy}
           onClick={() =>
