@@ -10,6 +10,7 @@ import {
   dialSlices,
   concurrentItems,
   dialTime,
+  planDiscrepancy,
   type DialItem,
   type DialSlice,
 } from '@/lib/day-dial';
@@ -35,6 +36,7 @@ export function DayDial({
   date,
   now,
   plans = emptyPlans,
+  compare = false,
   openEntry,
   openGap,
   openPlan,
@@ -45,6 +47,7 @@ export function DayDial({
   date: string;
   now: number;
   plans?: Plan[];
+  compare?: boolean;
   openEntry: (e: Entry) => void;
   openGap?: (interval: TimeInterval) => void;
   openPlan?: (id: string) => void;
@@ -87,7 +90,10 @@ export function DayDial({
         plan.outcome?.status === 'skipped'
       )
         continue;
-      const start = Math.max(elapsed, Date.parse(plan.schedule.start)),
+      const start = Math.max(
+          compare ? bounds.start : elapsed,
+          Date.parse(plan.schedule.start),
+        ),
         end = Math.min(bounds.end, Date.parse(plan.schedule.end));
       if (!(end > start)) continue;
       schedule.push({
@@ -115,7 +121,17 @@ export function DayDial({
       detail,
       planned: dialSlices(schedule, bounds),
     };
-  }, [current.categories, entries, bounds, now, elapsed, tr, plans, expanded]);
+  }, [
+    current.categories,
+    entries,
+    bounds,
+    now,
+    elapsed,
+    tr,
+    compare,
+    plans,
+    expanded,
+  ]);
   const stamp = (at: number) =>
     at === bounds.end
       ? '24:00'
@@ -146,8 +162,10 @@ export function DayDial({
       plan = kind === 'plan',
       overlap = kind === 'actual' && slot.count > 1;
     const count = plan || item ? slot.items.length : 1;
-    const width = 39 / Math.max(1, count);
-    const radius = 108 - width * (lane + 0.5);
+    const width =
+      (plan && compare ? 13 : compare ? 28 : 39) / Math.max(1, count);
+    const radius =
+      (plan && compare ? 114 : compare ? 97 : 108) - width * (lane + 0.5);
     const description =
       label(slot) +
       ' · ' +
@@ -396,6 +414,9 @@ export function DayDial({
       {model.schedule.length > 0 && (
         <div className="dial-plans">
           {model.schedule.map((p) => {
+            const diff = compare
+              ? planDiscrepancy(p.plan!, entries, now)
+              : undefined;
             return (
               <button type="button" key={p.id} onClick={() => openPlan?.(p.id)}>
                 <i style={{ borderColor: p.color }} />
@@ -403,6 +424,26 @@ export function DayDial({
                   {p.label}
                   <small>{label(p)}</small>
                 </span>
+                {diff && p.start < now && (
+                  <small>
+                    {diff.missing
+                      ? tr('未关联记录')
+                      : [
+                          diff.lateMs
+                            ? tr('晚开始 {{duration}}', {
+                                duration: duration(diff.lateMs),
+                              })
+                            : '',
+                          diff.earlyMs
+                            ? tr('提前结束 {{duration}}', {
+                                duration: duration(diff.earlyMs),
+                              })
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || tr('已关联')}
+                  </small>
+                )}
               </button>
             );
           })}

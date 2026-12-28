@@ -62,6 +62,28 @@ export function concurrentItems(items: readonly DialItem[], slice: Span) {
       (a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id),
     );
 }
+export function planDiscrepancy(
+  plan: Plan,
+  actual: readonly Entry[],
+  now: number,
+) {
+  if (plan.schedule.kind !== 'timed') return;
+  let first = Infinity,
+    last = -Infinity;
+  for (const e of actual) {
+    if (e.deletedAt || e.planId !== plan.id) continue;
+    first = Math.min(first, Date.parse(e.startedAt));
+    last = Math.max(last, e.endedAt ? Date.parse(e.endedAt) : now);
+  }
+  const start = Date.parse(plan.schedule.start),
+    end = Date.parse(plan.schedule.end);
+  if (first === Infinity) return { missing: true, lateMs: 0, earlyMs: 0 };
+  return {
+    missing: false,
+    lateMs: Math.max(0, first - start),
+    earlyMs: now >= end ? Math.max(0, end - last) : 0,
+  };
+}
 export function dialTime(x: number, y: number, bounds: Span, allowed: Span) {
   const fraction = (Math.atan2(x - 150, 150 - y) / (Math.PI * 2) + 1) % 1;
   const at = bounds.start + fraction * (bounds.end - bounds.start);

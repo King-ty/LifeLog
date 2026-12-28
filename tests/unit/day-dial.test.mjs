@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dialSlices, concurrentItems, dialTime } from '../../lib/day-dial.ts';
+import {
+  dialSlices,
+  concurrentItems,
+  dialTime,
+  planDiscrepancy,
+} from '../../lib/day-dial.ts';
 void test('only the overlapping half-hour splits into rings; touching boundaries stay single', () => {
   const items = [
     { id: 'bus', start: 480, end: 540 },
@@ -43,4 +48,23 @@ void test('clock coordinates follow the same day length as the dated time scale'
     assert.equal(dialTime(x, y, day, day), h * 3600000);
   const short = { start: 0, end: 23 * 3600000 };
   assert.equal(dialTime(150, 245, short, short), 11.5 * 3600000);
+});
+void test('plan comparison only considers explicitly linked entries, reports late start and early finish without inferring completion', () => {
+  const at = (minutes) => new Date(minutes * 60000).toISOString();
+  const plan = {
+    id: 'p',
+    schedule: { kind: 'timed', start: at(0), end: at(60) },
+  };
+  const entries = [
+    { planId: 'p', startedAt: at(20), endedAt: at(40) },
+    { planId: 'p', startedAt: at(42), endedAt: at(55) },
+    { planId: 'q', startedAt: at(0), endedAt: at(60) },
+  ];
+  assert.deepEqual(planDiscrepancy(plan, entries, 120 * 60000), {
+    missing: false,
+    lateMs: 20 * 60000,
+    earlyMs: 5 * 60000,
+  });
+  assert.equal(planDiscrepancy(plan, [], 120 * 60000).missing, true);
+  assert.equal(plan.outcome, undefined);
 });

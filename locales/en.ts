@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  计划对照: 'Compare plans',
+  未关联记录: 'No linked entries',
+  已关联: 'Linked',
+  '晚开始 {{duration}}': 'Started {{duration}} late',
+  '提前结束 {{duration}}': 'Finished {{duration}} early',
   '日程 {{name}}': 'Plan · {{name}}',
   '{{count}} 项同时进行，查看详情':
     '{{count}} simultaneous activities. View details',

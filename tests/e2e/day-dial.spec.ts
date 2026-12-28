@@ -85,7 +85,9 @@ test('仅实际重叠区间分层，键盘可展开并行详情并查看累计�
   await expect(daily.locator('.dial-details')).toHaveCount(0);
 });
 
-test('时间盘空档、实际、未来与日程四类入口', async ({ page }, info) => {
+test('时间盘空档、实际、未来与日程四类入口，计划对照不改变实际时长', async ({
+  page,
+}, info) => {
   await openApp(page);
   await addManualEntry(page, {
     text: '早课',
@@ -128,6 +130,9 @@ test('时间盘空档、实际、未来与日程四类入口', async ({ page }, 
   await page.clock.fastForward(10 * 3600000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(face.locator('[data-kind=plan]')).toHaveCount(0);
+  await page.getByLabel('计划对照').check();
+  await expect(face.locator('[data-kind=plan]')).toHaveCount(1);
+  await expect(page.locator('.dial-plans')).toContainText('未关联记录');
   await expect(page.locator('.dial-summary')).toContainText('累计投入1 小时');
   await page.screenshot({
     path: info.outputPath('home-desktop.png'),

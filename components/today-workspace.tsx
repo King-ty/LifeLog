@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { CommonCategories } from '@/components/common-categories';
 import { useDevicePreference } from '@/hooks/use-device-preference';
-import { isList, oneOf } from '@/lib/device-layout';
+import { isList, isFlag, oneOf } from '@/lib/device-layout';
 import {
   LayoutButton,
   ModuleBlock,
@@ -235,6 +235,11 @@ export function TodayWorkspace({
     'clock',
     oneOf('clock', 'share'),
   );
+  const [compare, setCompare] = useDevicePreference(
+    'home.compare',
+    false,
+    isFlag,
+  );
   const plans = useMemo(
     () => planList(w, { from: selectedDate, to: selectedDate }, zone),
     [w, selectedDate, zone],
@@ -326,6 +331,7 @@ export function TodayWorkspace({
             entries={validEntries}
             date={selectedDate}
             now={now}
+            compare={compare}
             plans={plans}
             openEntry={openEntry}
             openGap={openInterval}
@@ -334,6 +340,14 @@ export function TodayWorkspace({
           />
           <div className="dial-toggle">
             <span>{tr('当前按 {{zone}} 显示', { zone })}</span>
+            <label>
+              <input
+                type="checkbox"
+                checked={compare}
+                onChange={(event) => setCompare(event.target.checked)}
+              />
+              {tr('计划对照')}
+            </label>
           </div>
         </>
       ) : (
