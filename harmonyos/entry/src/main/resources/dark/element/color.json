@@ -1,0 +1,44 @@
+{
+  "color": [
+    {
+      "name": "start_background",
+      "value": "#151A2B"
+    },
+    {
+      "name": "card_bg",
+      "value": "#1C2236"
+    },
+    {
+      "name": "card_button_soft",
+      "value": "#2B3454"
+    },
+    {
+      "name": "card_accent_fill",
+      "value": "#5B5FEF"
+    },
+    {
+      "name": "card_track",
+      "value": "#333C57"
+    },
+    {
+      "name": "card_on_accent",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "card_text",
+      "value": "#E4E8F5"
+    },
+    {
+      "name": "card_muted",
+      "value": "#9AA4BF"
+    },
+    {
+      "name": "card_accent",
+      "value": "#9EA4FF"
+    },
+    {
+      "name": "card_danger",
+      "value": "#FF8A9E"
+    }
+  ]
+}

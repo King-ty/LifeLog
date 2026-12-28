@@ -1,6 +1,7 @@
 import { AppError } from './errors.ts';
 export const DEVICE_KEYS = {
   language: 'timeflow-ui-language-v1',
+  theme: 'timeflow-ui-theme-v1',
   deviceName: 'timeflow-device-name-v1',
   credential: 'timeflow-github-credential-v1',
   reminderDatabase: 'timeflow-reminders',
@@ -84,4 +85,37 @@ export function observeLanguage(change: () => void) {
     window.removeEventListener('storage', receive);
     window.removeEventListener('languagechange', change);
   };
+}
+export type ThemePreference = 'auto' | 'light' | 'dark';
+export function themePreference(value: unknown): ThemePreference {
+  return value === 'light' || value === 'dark' ? value : 'auto';
+}
+export function readTheme(storage?: Pick<Storage, 'getItem'>): ThemePreference {
+  try {
+    return themePreference(
+      (storage || localStorage).getItem(DEVICE_KEYS.theme),
+    );
+  } catch {
+    return 'auto';
+  }
+}
+export function saveTheme(
+  value: ThemePreference,
+  storage?: Pick<Storage, 'setItem'>,
+) {
+  try {
+    (storage || localStorage).setItem(
+      DEVICE_KEYS.theme,
+      themePreference(value),
+    );
+  } catch {
+    throw new AppError('settings.write');
+  }
+}
+export function observeTheme(change: () => void) {
+  const receive = (event: StorageEvent) => {
+    if (event.key === DEVICE_KEYS.theme || event.key === null) change();
+  };
+  window.addEventListener('storage', receive);
+  return () => window.removeEventListener('storage', receive);
 }

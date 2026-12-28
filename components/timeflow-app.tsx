@@ -1,6 +1,7 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
 import { LanguageSettings } from '@/components/language-settings';
+import { ThemeSettings } from '@/components/theme-settings';
 import { BrandMark } from '@/components/brand-mark';
 import {
   MobileNavigation,
@@ -2153,11 +2154,12 @@ export default function TimeFlowApp() {
         )}
         <Dialog open={languageOpen} onOpenChange={setLanguageOpen}>
           <DialogContent closeLabel={tr('关闭')} className="language-dialog">
-            <DialogTitle>{tr('界面语言')}</DialogTitle>
+            <DialogTitle>{tr('语言与外观')}</DialogTitle>
             <DialogDescription>
-              {tr('语言偏好仅保存在此设备，不随工作区同步。')}
+              {tr('语言与外观偏好仅保存在此设备，不随工作区同步。')}
             </DialogDescription>
             <LanguageSettings />
+            <ThemeSettings />
           </DialogContent>
         </Dialog>
         <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />

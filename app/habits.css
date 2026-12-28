@@ -153,7 +153,7 @@
 .habit-day-complete .habit-day-tile,
 .habit-key-complete {
   background: var(--habit-color);
-  color: #fff;
+  color: var(--on-accent);
 }
 .habit-day-partial .habit-day-tile,
 .habit-key-partial {

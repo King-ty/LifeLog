@@ -94,9 +94,37 @@ func nextCardRefresh(_ snapshot: Snapshot?) -> Date {
   if let zone = snapshot?.view.habits?.timeZone, let tz = TimeZone(identifier: zone) { calendar.timeZone = tz }
   return min(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date().addingTimeInterval(3600), Date().addingTimeInterval(1800))
 }
-let accent = Color(red: 0.37, green: 0.35, blue: 0.93)
-let ink = Color(red: 0.43, green: 0.45, blue: 0.55)
-let cardBackground = Color(red: 0.98, green: 0.98, blue: 1)
+#if os(iOS)
+import UIKit
+private func adaptiveColor(
+  _ lr: Double, _ lg: Double, _ lb: Double,
+  _ dr: Double, _ dg: Double, _ db: Double
+) -> Color {
+  Color(uiColor: UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: dr, green: dg, blue: db, alpha: 1)
+      : UIColor(red: lr, green: lg, blue: lb, alpha: 1)
+  })
+}
+#else
+import AppKit
+private func adaptiveColor(
+  _ lr: Double, _ lg: Double, _ lb: Double,
+  _ dr: Double, _ dg: Double, _ db: Double
+) -> Color {
+  Color(nsColor: NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      ? NSColor(srgbRed: dr, green: dg, blue: db, alpha: 1)
+      : NSColor(srgbRed: lr, green: lg, blue: lb, alpha: 1)
+  })
+}
+#endif
+let accent = adaptiveColor(0.37, 0.35, 0.93, 0.60, 0.63, 1.00)
+// Button fills keep white labels legible in both appearances.
+let accentFill = Color(red: 0.37, green: 0.35, blue: 0.93)
+let ink = adaptiveColor(0.43, 0.45, 0.55, 0.67, 0.71, 0.82)
+let titleInk = adaptiveColor(0.23, 0.24, 0.34, 0.95, 0.96, 0.99)
+let cardBackground = adaptiveColor(0.98, 0.98, 1.00, 0.11, 0.13, 0.21)
 var zh: Bool { Locale.current.language.languageCode?.identifier == "zh" }
 func copy(_ cn: String, _ en: String) -> String { zh ? cn : en }
 func color(_ hex: String) -> Color {
@@ -133,7 +161,7 @@ struct Action: View {
     }
     .font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
     .foregroundStyle(primary ? .white : accent)
-    .background(primary ? accent : accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+    .background(primary ? accentFill : accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
   }
   @ViewBuilder var body: some View {
 #if os(iOS)

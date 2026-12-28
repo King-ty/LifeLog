@@ -5,7 +5,9 @@ import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
 import { createRoot } from 'react-dom/client';
 import TimeFlowApp from '../components/timeflow-app';
+import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+initTheme();
 import { bootstrapDesktopCredential } from '../lib/github-credential';
 import { getPlatform } from '../lib/platform';
 

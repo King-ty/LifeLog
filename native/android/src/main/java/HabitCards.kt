@@ -104,8 +104,8 @@ class HabitWidgetConfigure : Activity() {
         val selected=(savedInstanceState?.getStringArrayList("selected") ?: store.selected(id) ?: rows.take(if(single)1 else 3).map{it.getString("id")}).toMutableList()
         val workspace=store.view()?.optString("workspaceId")
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(32),dp(24),dp(24));setBackgroundColor(Color.rgb(250,250,255)) }
-        fun label(text: String)=TextView(this).apply { this.text=text;textSize=18f;setTextColor(Color.rgb(74,76,112));setPadding(dp(8),dp(12),dp(8),dp(12)) }
+        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(32),dp(24),dp(24));setBackgroundColor(getColor(R.color.card_bg)) }
+        fun label(text: String)=TextView(this).apply { this.text=text;textSize=18f;setTextColor(getColor(R.color.card_title));setPadding(dp(8),dp(12),dp(8),dp(12)) }
         root.addView(label(getString(if(single) R.string.widget_habit_name else R.string.widget_habits_name)))
         root.addView(label(getString(if(single) R.string.widget_habit_choose_one else R.string.widget_habit_choose_three)))
         val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }

@@ -1,4 +1,5 @@
 import { WidgetStatistics, StatisticsRow } from '../host/QuickCards';
+import { mediaquery } from '@kit.ArkUI';
 let storage: LocalStorage = new LocalStorage();
 
 @Entry(storage)
@@ -17,7 +18,7 @@ struct LifeLogCard {
     if (!this.ready) return;
     const c = this.context, size = Math.min(c.width, c.height), center = size / 2, radius = center - 6;
     c.clearRect(0, 0, c.width, c.height);
-    c.lineWidth = 11; c.strokeStyle = '#EBEDF6'; c.beginPath(); c.arc(center, center, radius, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 11; c.strokeStyle = this.trackColor(); c.beginPath(); c.arc(center, center, radius, 0, Math.PI * 2); c.stroke();
     let start = -Math.PI / 2;
     if (!this.statistics) return;
     this.statistics.rows.forEach((row: StatisticsRow) => {
@@ -25,6 +26,10 @@ struct LifeLogCard {
       const gap = this.statistics && this.statistics.rows.length > 1 ? Math.min(0.02, (end - start) / 4) : 0;
       c.strokeStyle = row.color; c.beginPath(); c.arc(center, center, radius, start + gap, end - gap); c.stroke(); start = end;
     });
+  }
+  private trackColor(): string {
+    // Canvas needs a CSS string; resource lookups are unavailable in form processes.
+    return mediaquery.matchMediaSync('(dark-mode: true)').matches ? '#333C57' : '#EBEDF6';
   }
   private open(action: string): void {
     postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { lifelogQuick: action } });
@@ -35,8 +40,8 @@ struct LifeLogCard {
         Stack() {
           Canvas(this.context).width(112).height(112).onReady(() => { this.ready = true; this.paint(); })
           Column({ space: 3 }) {
-            Text(this.statistics?.totalText || '—').fontSize(27).minFontSize(12).maxFontSize(27).fontColor('#5657B2').fontWeight(FontWeight.Medium).maxLines(1).width('100%').textAlign(TextAlign.Center)
-            Text(this.statistics?.labels.unit || $r('app.string.card_stats_unit')).fontSize(9).fontColor('#959BB0').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.statistics?.totalText || '—').fontSize(27).minFontSize(12).maxFontSize(27).fontColor($r('app.color.card_accent')).fontWeight(FontWeight.Medium).maxLines(1).width('100%').textAlign(TextAlign.Center)
+            Text(this.statistics?.labels.unit || $r('app.string.card_stats_unit')).fontSize(9).fontColor($r('app.color.card_muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.width(86)
         }.width(112).height(112)
         Column({ space: 7 }) {
@@ -44,11 +49,11 @@ struct LifeLogCard {
             ForEach(this.statistics.rows, (row: StatisticsRow) => {
               Row({ space: 4 }) {
                 Circle().width(5).height(5).fill(row.color)
-                Text(row.name).fontSize(12).fontColor('#73798F').layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(row.name).fontSize(12).fontColor($r('app.color.card_text')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }.width('100%').height(20)
             }, (row: StatisticsRow) => JSON.stringify(row))
           } else {
-            Text(this.statistics?.labels.empty || $r('app.string.card_stats_empty')).fontSize(10).fontColor('#9298AD').maxLines(3)
+            Text(this.statistics?.labels.empty || $r('app.string.card_stats_empty')).fontSize(10).fontColor($r('app.color.card_muted')).maxLines(3)
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).onClick(() => this.open('statistics'))
@@ -56,16 +61,16 @@ struct LifeLogCard {
         Button() {
           Row({ space: 4 }) {
             Image(this.startedAt > 0 ? $r('app.media.card_stop') : $r('app.media.card_play')).width(16).height(16)
-            Text(this.error || this.primary || $r('app.string.card_start')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor('#FFFFFF').maxLines(1).layoutWeight(1)
+            Text(this.error || this.primary || $r('app.string.card_start')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor($r('app.color.card_on_accent')).maxLines(1).layoutWeight(1)
           }.padding({ left: 9, right: 7 }).width('100%')
-        }.width('100%').height(48).backgroundColor('#5B5FEF').borderRadius(12).onClick(() => this.act())
+        }.width('100%').height(48).backgroundColor($r('app.color.card_accent_fill')).borderRadius(12).onClick(() => this.act())
         Button() {
           Row({ space: 5 }) {
             Image($r('app.media.card_clock')).width(16).height(16)
-            Text(this.manual || $r('app.string.card_manual')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor('#6566C2').maxLines(1)
+            Text(this.manual || $r('app.string.card_manual')).fontSize(14).minFontSize(11).maxFontSize(14).fontColor($r('app.color.card_accent')).maxLines(1)
           }
-        }.width('100%').height(44).backgroundColor('#EEEEFB').borderRadius(12).onClick(() => this.open('manual'))
+        }.width('100%').height(44).backgroundColor($r('app.color.card_button_soft')).borderRadius(12).onClick(() => this.open('manual'))
       }.width(104)
-    }.width('100%').height('100%').padding(12).borderRadius(24).backgroundColor('#FAFAFF')
+    }.width('100%').height('100%').padding(12).borderRadius(24).backgroundColor($r('app.color.card_bg'))
   }
 }
