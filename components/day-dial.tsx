@@ -1,10 +1,17 @@
 'use client';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
+import { Button } from '@/components/ui/button';
 import { rangeBounds, timeLabel, type Entry } from '@/lib/core';
 import type { InsightReport } from '@/lib/insights';
 import type { TimeInterval } from '@/lib/entry-intervals';
-import { dialSlices, type DialItem, type DialSlice } from '@/lib/day-dial';
+import {
+  dialSlices,
+  concurrentItems,
+  type DialItem,
+  type DialSlice,
+} from '@/lib/day-dial';
 
 const point = (fraction: number, radius: number) => ({
   x: 150 + Math.sin(fraction * Math.PI * 2) * radius,
@@ -40,6 +47,8 @@ export function DayDial({
   const elapsed = Math.max(bounds.start, Math.min(bounds.end, now));
   const ratio = (at: number) => (at - bounds.start) / span;
   const hours = span / 3600000;
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [limit, setLimit] = useState(12);
   const model = useMemo(() => {
     const categories = new Map(current.categories.map((c) => [c.id, c]));
     const actual: DialItem[] = [];
@@ -61,8 +70,13 @@ export function DayDial({
       });
     }
     const past = dialSlices(actual, { start: bounds.start, end: elapsed });
-    return { actual, past };
-  }, [current.categories, entries, bounds, now, elapsed, tr]);
+    const overlaps =
+      expanded == null
+        ? undefined
+        : past.find((s) => s.start === expanded && s.count > 1);
+    const detail = overlaps ? concurrentItems(actual, overlaps) : [];
+    return { actual, past, overlaps, detail };
+  }, [current.categories, entries, bounds, now, elapsed, tr, expanded]);
   const stamp = (at: number) =>
     at === bounds.end
       ? '24:00'
@@ -76,6 +90,10 @@ export function DayDial({
   const label = (slot: TimeInterval) =>
     stamp(slot.start) + ' – ' + stamp(slot.end);
   const marker = point(ratio(elapsed), 112);
+  const toggle = (slot: DialSlice) => {
+    setExpanded((v) => (v === slot.start ? null : slot.start));
+    setLimit(12);
+  };
   const crowded = model.past.length > 650;
   const visible = crowded ? model.past.slice(0, 650) : model.past;
 
@@ -86,22 +104,31 @@ export function DayDial({
     lane = 0,
   ) {
     const gap = kind === 'gap';
-
+    const overlap = slot.count > 1;
     const width = 39 / Math.max(1, slot.items.length);
     const radius = 108 - width * (lane + 0.5);
     const description =
-      label(slot) + ' · ' + (gap ? tr('未记录') : item!.label);
+      label(slot) +
+      ' · ' +
+      (gap
+        ? tr('未记录')
+        : overlap
+          ? tr('{{count}} 项同时进行，查看详情', { count: slot.count })
+          : item!.label);
     const enabled = !!item?.entry;
     function activate() {
+      if (overlap) return toggle(slot);
       if (item?.entry) openEntry(item.entry);
     }
-    const interactive = enabled;
+    const interactive = enabled && (!overlap || lane === 0);
     return (
       <path
         key={kind + slot.start + '-' + lane}
         data-kind={kind}
         data-count={slot.count}
-        className={'dial-segment'}
+        className={
+          'dial-segment' + (model.overlaps === slot ? ' is-selected' : '')
+        }
         d={arc(ratio(slot.start), ratio(slot.end), radius)}
         fill="none"
         stroke={item?.color ?? 'var(--dial-gap)'}
@@ -109,6 +136,9 @@ export function DayDial({
         role={interactive ? 'button' : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-label={interactive ? description : undefined}
+        aria-expanded={
+          overlap && interactive ? model.overlaps === slot : undefined
+        }
         onClick={enabled ? activate : undefined}
         onKeyDown={
           interactive
@@ -125,6 +155,8 @@ export function DayDial({
       </path>
     );
   }
+  const first = model.detail.reduce((v, d) => Math.min(v, d.start), Infinity);
+  const last = model.detail.reduce((v, d) => Math.max(v, d.end), -Infinity);
   const dayTotal = model.actual.reduce(
     (total, e) => total + (e.entry?.endedAt ? e.end - e.start : 0),
     0,
@@ -226,6 +258,58 @@ export function DayDial({
         <p className="microcopy">
           {tr('时段密集，时间盘仅显示部分色块。全部记录可在时间轴中查看。')}
         </p>
+      )}
+      {model.past.some((s) => s.count > 1) && (
+        <div className="dial-overlaps">
+          {model.past
+            .filter((s) => s.count > 1)
+            .slice(0, 6)
+            .map((slot) => (
+              <button
+                type="button"
+                key={slot.start}
+                aria-expanded={model.overlaps === slot}
+                onClick={() => toggle(slot)}
+              >
+                {label(slot)} ·{' '}
+                {tr('{{count}} 项同时进行', { count: slot.count })}
+                <ChevronDown size={14} />
+              </button>
+            ))}
+        </div>
+      )}
+      {model.overlaps && (
+        <section className="dial-details" aria-label={tr('同时进行的活动')}>
+          <div>
+            {stamp(first)}
+            <span>{stamp(last)}</span>
+          </div>
+          {model.detail.slice(0, limit).map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => openEntry(d.entry!)}
+            >
+              <strong>{d.label}</strong>
+              <small>{label(d)}</small>
+              <span>
+                <i
+                  style={{
+                    marginLeft:
+                      ((d.start - first) * 100) / (last - first) + '%',
+                    width: ((d.end - d.start) * 100) / (last - first) + '%',
+                    background: d.color,
+                  }}
+                />
+              </span>
+            </button>
+          ))}
+          {limit < model.detail.length && (
+            <Button variant="ghost" onClick={() => setLimit((n) => n + 25)}>
+              {tr('加载更多')}
+            </Button>
+          )}
+        </section>
       )}
     </div>
   );

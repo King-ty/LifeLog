@@ -38,3 +38,49 @@ test('时间盘默认开启，分类切换保留日期和计时状态，重开�
   await expect(dial).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
+
+test('仅实际重叠区间分层，键盘可展开并行详情并查看累计与覆盖时长', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await addManualEntry(page, {
+    text: '通勤',
+    start: '2026-09-21T08:00',
+    end: '2026-09-21T09:00',
+  });
+  await addManualEntry(page, {
+    text: '听英语',
+    start: '2026-09-21T08:30',
+    end: '2026-09-21T09:00',
+    allowOverlap: true,
+  });
+  const card = page.locator('.timer-card'),
+    daily = page.locator('.today-analysis'),
+    agenda = page.locator('[data-module="agenda"]');
+  const top = async (item: typeof card) => (await item.boundingBox())!.y;
+  expect(await top(card)).toBeLessThan(await top(daily));
+  expect(await top(daily)).toBeLessThan(await top(agenda));
+  await expect(button(page, '时间盘')).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    daily.locator('path[data-kind="actual"][data-count="1"]'),
+  ).toHaveCount(1);
+  const overlap = daily.locator('path[data-kind="actual"][data-count="2"]');
+  await expect(overlap).toHaveCount(2);
+  await expect(daily.locator('.dial-details')).toHaveCount(0);
+  await overlap.first().press('Enter');
+  await expect(daily.locator('.dial-details button')).toHaveCount(2);
+  await expect(daily.locator('.dial-details')).toContainText('通勤');
+  await expect(daily.locator('.dial-details')).toContainText('听英语');
+  await expect(daily.locator('.dial-summary')).toContainText(
+    '累计投入1 小时 30 分钟',
+  );
+  await expect(daily.locator('.dial-summary')).toContainText('时间覆盖1 小时');
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({
+    path: info.outputPath('home-mobile.png'),
+    fullPage: true,
+  });
+  await overlap.first().press('Space');
+  await expect(daily.locator('.dial-details')).toHaveCount(0);
+});

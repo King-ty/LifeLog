@@ -1,5 +1,9 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '{{count}} 项同时进行，查看详情':
+    '{{count}} simultaneous activities. View details',
+  '{{count}} 项同时进行': '{{count}} simultaneous activities',
+  同时进行的活动: 'Simultaneous activities',
   时间盘: 'Day clock',
   分类占比: 'Category shares',
   今日剩余: 'Time left today',
