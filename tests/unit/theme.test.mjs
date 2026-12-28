@@ -39,7 +39,7 @@ function fakeDocument() {
   };
 }
 
-test('theme preference falls back to auto for unknown values', () => {
+void test('theme preference falls back to auto for unknown values', () => {
   assert.equal(themePreference('dark'), 'dark');
   assert.equal(themePreference('light'), 'light');
   assert.equal(themePreference('auto'), 'auto');
@@ -48,7 +48,7 @@ test('theme preference falls back to auto for unknown values', () => {
   assert.equal(themePreference(undefined), 'auto');
 });
 
-test('theme preference persists per device and survives storage failures', () => {
+void test('theme preference persists per device and survives storage failures', () => {
   const storage = memoryStorage();
   assert.equal(readTheme(storage), 'auto');
   saveTheme('dark', storage);
@@ -62,14 +62,14 @@ test('theme preference persists per device and survives storage failures', () =>
   assert.equal(readTheme(broken), 'auto');
 });
 
-test('resolveTheme follows the OS only in auto mode', () => {
+void test('resolveTheme follows the OS only in auto mode', () => {
   assert.equal(resolveTheme('auto', true), 'dark');
   assert.equal(resolveTheme('auto', false), 'light');
   assert.equal(resolveTheme('light', true), 'light');
   assert.equal(resolveTheme('dark', false), 'dark');
 });
 
-test('applyTheme toggles the dark class, color-scheme and theme-color meta', () => {
+void test('applyTheme toggles the dark class, color-scheme and theme-color meta', () => {
   const doc = fakeDocument();
   applyTheme('dark', doc);
   assert.equal(doc.classes.has('dark'), true);

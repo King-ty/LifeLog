@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  button,
-  expectNoHorizontalOverflow,
-  openApp,
-  pickOption,
-} from './helpers';
+import { expectNoHorizontalOverflow, openApp, pickOption } from './helpers';
 
 const nav = (page: import('@playwright/test').Page, label: string) =>
   page.locator('.sidebar-nav').getByRole('button', { name: label }).click();
