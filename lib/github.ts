@@ -23,6 +23,7 @@ import {
 import { SyncError } from './sync-error.ts';
 import {
   readSnapshot,
+  releaseSnapshotBodies,
   repoRoot as root,
   type GitCommit,
   type GitRef,
@@ -314,7 +315,14 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
         s.syncOwner = owner;
       });
       claimed = true;
-      return await syncUnlocked(token, owner, options, observedHead);
+      const integrated = await syncUnlocked(
+        token,
+        owner,
+        options,
+        observedHead,
+      );
+      await releaseSnapshotBodies();
+      return integrated;
     } catch (error) {
       const failure =
         error instanceof SyncError
@@ -762,7 +770,7 @@ export async function adoptRemote(
       };
       const remote = await readRemote(state.remote, auth);
       if (!remote.workspace) throw new Error('远端还没有 LifeLog 工作区');
-      return await transact((s) => {
+      const loaded = await transact((s) => {
         guard(s);
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
         s.workspace = clone(remote.workspace!);
@@ -781,6 +789,8 @@ export async function adoptRemote(
         s.lastSyncedAt = new Date().toISOString();
         s.revision++;
       });
+      await releaseSnapshotBodies();
+      return loaded;
     } finally {
       await transact((s) => {
         if (s.syncOwner === owner) s.syncOwner = null;

@@ -1,3 +1,4 @@
+import { originalChanges, rememberOriginals } from './merge-base.ts';
 import {
   clone,
   fromFiles,
@@ -223,6 +224,7 @@ export function entryPatch(
     removed,
     catalog: index,
     changedIds,
+    originals: originalChanges(next, previous),
     modified: modified || !!removed.length,
   };
 }
@@ -231,6 +233,7 @@ export function stageEntryChanges(
   meta: {
     revision: number;
     localRevision?: number;
+    baseline?: unknown;
     pendingEntries?: Record<string, number>;
     dirty?: boolean;
   },
@@ -240,6 +243,7 @@ export function stageEntryChanges(
   meta.revision++;
   if (!patch.modified) return;
   meta.dirty = true;
+  rememberOriginals(meta.baseline, patch.originals);
   if (!deferSync) meta.localRevision = (meta.localRevision || 0) + 1;
   const pending = (meta.pendingEntries ??= {});
   for (const id of patch.changedIds) pending[id] = meta.revision;

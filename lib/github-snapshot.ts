@@ -45,6 +45,12 @@ export function syncCapacityFromFiles(files: Record<string, string>) {
   };
 }
 let snapshotCache: { key: string; blobs: Map<string, string> } | null = null;
+// A confirmed workspace now supplies all reusable bodies locally. Keep the
+// much smaller tree inventory across syncs and explicit cache maintenance.
+export async function releaseSnapshotBodies() {
+  snapshotCache = null;
+  await getPlatform().syncCache.clearBodies();
+}
 export async function digest(text: string, algorithm = 'SHA-256') {
   const hash = await crypto.subtle.digest(
     algorithm,

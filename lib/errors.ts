@@ -1,6 +1,7 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'file.backupInvalid': '备份格式或同步恢复信息无效，未替换本机数据',
   'entry.futureStart': '实际记录的开始时间不能在未来',
   'timer.short': '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',
   'timer.select': '正在进行多项计时，请先选择一项。',
@@ -66,6 +67,8 @@ export const ERROR_MESSAGES = {
   'sync.lockUnsupported': '此浏览器不支持安全同步锁，请使用其他浏览器或 CLI',
   'sync.concurrent': '仓库持续发生并发修改，稍后重试',
   'sync.treeTruncated': '仓库目录读取不完整，已停止同步，本机记录已保留',
+  'sync.baseInvalid':
+    '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。',
   'sync.invalidSnapshot': '仓库返回的数据不完整，已停止同步，本机记录已保留',
   'sync.capacity':
     '同步数据超过本机安全处理范围，本机记录已保留，可使用 CLI 同步',

@@ -1,5 +1,9 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '备份格式或同步恢复信息无效，未替换本机数据':
+    '备份格式或同步恢复信息无效，未替换本机数据',
+  '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。':
+    '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。',
   '历史记录读取中断，当前只显示部分结果。':
     '历史记录读取中断，当前只显示部分结果。',
   '还有 {{count}} 条历史数据待同步，仅显示本机结果。':

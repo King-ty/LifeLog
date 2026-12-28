@@ -496,6 +496,9 @@ void test('a new device joins a selected repository and retains its own entries 
   assert.equal(s.workspace.tags.length, 1);
   assert.ok(s.workspace.entries.find((e) => e.id === localEntry.id));
   assert.deepEqual(s.joinBackups[0].workspace, local);
+  assert.equal(await getPlatform().syncCache.read(), null);
+  const inventory = await getPlatform().syncCache.versions();
+  assert.ok(inventory && !inventory.body.includes('远端'));
   assert.equal(api.current().entries.length, 2);
   assert.equal(workspaceDirty(s), false);
   await syncGithub('test-token');

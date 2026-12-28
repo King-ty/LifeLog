@@ -324,6 +324,17 @@ impl Store {
             }
         }
         let mut meta = guard.meta;
+        if meta["baseline"]["kind"] == "timeflow-base-v1" {
+            let additions = patch.meta["originals"]
+                .as_object()
+                .ok_or("storage.journal")?;
+            let records = meta["baseline"]["originals"]
+                .as_object_mut()
+                .ok_or("storage.journal")?;
+            for (key, body) in additions {
+                records.entry(key.clone()).or_insert_with(|| body.clone());
+            }
+        }
         for key in ["revision", "localRevision", "dirty", "entryUndo"] {
             if let Some(value) = patch.meta.get(key) {
                 meta[key] = value.clone();

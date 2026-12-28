@@ -1,3 +1,4 @@
+import { compactRecovery, expandRecovery } from './merge-base.ts';
 import { locationsOf, retainedLocations } from './entry-path.ts';
 import type { Workspace } from './core.ts';
 const localTrees = new WeakMap<LocalState, Workspace>();
@@ -128,6 +129,7 @@ export function decodeDesktopState(
   for (const field of SHARED_FIELDS)
     if (meta[field] !== undefined)
       Object.assign(state, { [field]: clone(meta[field]) });
+  expandRecovery(workspace, state);
   if (state.baseline) validateWorkspace(state.baseline);
   state.remote = githubRemote(meta.remote);
   state.nativeRemoteUrl =
@@ -184,6 +186,7 @@ export function encodeDesktopState(
         })
       : null;
   }
+  compactRecovery(state.workspace, meta);
   const previousTree = localTrees.get(state);
   return {
     files: toFiles(

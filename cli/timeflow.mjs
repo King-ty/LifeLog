@@ -25,6 +25,7 @@ import {
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
 import { fileStore, commandScope } from './file-store.mjs';
+import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
 import { HELP_EN } from './help.en.mjs';
 import {
@@ -495,10 +496,11 @@ async function load() {
   const metadata = await readWorkspaceText(statePath);
   if (metadata === null)
     throw new Error('工作区未初始化，请先运行 timeflow init');
-  return {
-    meta: JSON.parse(metadata),
-    workspace: fromFiles(await scan()),
-  };
+  const meta = JSON.parse(metadata),
+    workspace = fromFiles(await scan());
+  if (!workspace) throw new AppError('storage.journal');
+  expandRecovery(workspace, meta);
+  return { meta, workspace };
 }
 async function recover() {
   const p = join(local, 'transaction.json');
@@ -700,8 +702,9 @@ async function save(workspace, meta, { forceBackup = false } = {}) {
       ),
     ),
     removed: Object.keys(previous).filter((p) => !(p in files)),
-    meta,
+    meta: clone(meta),
   };
+  compactRecovery(workspace, tx.meta);
   await atomicWorkspace(join(local, 'transaction.json'), JSON.stringify(tx));
   await recover();
 }

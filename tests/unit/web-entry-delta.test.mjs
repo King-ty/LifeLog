@@ -103,6 +103,9 @@ void test('ordinary recording reads only running bodies and updates one row, rev
       ['state', 'get', 'backup-index'],
       ['state', 'get', 'active'],
       ['byEnd', 'getAll', Number.MAX_SAFE_INTEGER],
+      ...(op === 'add'
+        ? [['state', 'add', { name: 'entries/' + id, original: null }]]
+        : []),
       ['entries', op, id],
       ['pending', 'put', undefined],
       ['state', 'put', 'active'],
@@ -523,4 +526,71 @@ void test('replaying an old widget or quick action probes its original ID after 
       .length,
     1,
   );
+});
+
+void test('IndexedDB keeps one common preimage across edits during an upload and drops it after acknowledgement', async (t) => {
+  const store = await fresh(t, 'sparse-flight');
+  const original = mixedWorkspace(120);
+  original.entries.pop();
+  await store.transact((state) => {
+    state.workspace = clone(original);
+    state.baseline = clone(original);
+    state.baselineHead = 'head-A';
+  });
+  const id = original.entries[0].id;
+  const edit = async (description) =>
+    store.webStore.record(
+      await store.readRecordingView(),
+      (s) => updateEntry(s.workspace, id, { description }),
+      false,
+      { ids: [id] },
+    );
+  const disk = async (key) => {
+    const db = await request(indexedDB.open(DB));
+    try {
+      return await request(
+        db.transaction('state').objectStore('state').get(key),
+      );
+    } finally {
+      db.close();
+    }
+  };
+  await edit('one');
+  await edit('two');
+  await store.transact((s) => {
+    s.flight = {
+      batchId: uid(),
+      expectedHead: 'head-A',
+      captured: clone(s.workspace),
+      sent: clone(s.workspace),
+    };
+  });
+  await edit('three');
+  const row = ['merge-base', 'entries/' + id];
+  assert.deepEqual((await disk(row)).original, original.entries[0]);
+  assert.deepEqual((await disk('baseline')).originals, {});
+  const flight = JSON.parse(await disk('flight'));
+  assert.equal(flight.sent.kind, 'timeflow-base-v1');
+  assert.deepEqual(flight.captured.originals, {});
+  const reopened =
+    await import('../../lib/platform/web-store.ts?delta=recovered-flight');
+  const state = await reopened.readState();
+  const description = (w) => w.entries.find((e) => e.id === id).description;
+  assert.equal(description(state.workspace), 'three');
+  assert.equal(description(state.flight.sent), 'two');
+  assert.deepEqual(state.baseline, original);
+  await reopened.transact((s) => {
+    s.baseline = s.flight.sent;
+    s.flight = null;
+    s.baselineHead = 'head-B';
+  });
+  assert.equal((await disk(row)).original.description, 'two');
+  assert.equal((await reopened.readState()).dirty, true);
+  await reopened.transact((s) => {
+    s.baseline = clone(s.workspace);
+    s.baselineHead = 'head-C';
+  });
+  assert.equal(await disk(row), undefined);
+  assert.deepEqual(await readPending(), []);
+  assert.equal((await reopened.readState()).dirty, false);
 });

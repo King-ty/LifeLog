@@ -224,6 +224,15 @@ export class WorkspaceFiles {
         this.backupLocked(this.expand(this.header()));
       const changed: Record<string, string> = {};
       const pending = (meta['pendingEntries'] || {}) as Record<string, number>;
+      const base = meta['baseline'] as Record<string, Object>;
+      if (base && base['kind'] === 'timeflow-base-v1') {
+        const originals = base['originals'] as Record<string, Object | null>;
+        const additions = input.meta['originals'] as Record<string, Object | null>;
+        if (!originals || !additions) throw new Error('mobile.corrupt');
+        Object.keys(additions).forEach((key: string) => {
+          if (originals[key] === undefined) originals[key] = additions[key];
+        });
+      }
       ['revision','localRevision','dirty','entryUndo'].forEach((key: string) => {
         if (input.meta[key] !== undefined) meta[key] = input.meta[key];
       });

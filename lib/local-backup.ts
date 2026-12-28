@@ -1,3 +1,4 @@
+import { expandRecovery } from './merge-base.ts';
 import { clone, validateWorkspace, type Workspace } from './core.ts';
 import type { LocalState } from './local-state.ts';
 import { AppError } from './errors.ts';
@@ -119,7 +120,16 @@ export function localBackup(
   exportedAt = new Date().toISOString(),
 ) {
   validateWorkspace(workspace);
-  const meta = metadata || {};
+  const meta = {
+    baseline: metadata?.baseline,
+    baselineHead: metadata?.baselineHead,
+    flight: metadata?.flight,
+    conflicts: metadata?.conflicts,
+    joinBackups: metadata?.joinBackups,
+    linkedWorkspaceId: metadata?.linkedWorkspaceId,
+    linkedRemoteKey: metadata?.linkedRemoteKey,
+  };
+  expandRecovery(workspace, meta);
   // Deliberate allowlist: no device IDs, credentials, remote URLs or sync locks.
   return clone({
     format: 'timeflow-backup',

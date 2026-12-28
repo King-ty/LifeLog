@@ -1,3 +1,5 @@
+import { originalChanges, compactFlight, expandFlight } from '../merge-base.ts';
+import { readBase, writeBase, preserveBase } from './web-base.ts';
 import {
   hasCheckpoints,
   protectRecording,
@@ -62,6 +64,7 @@ type LoadContext = {
   flightJson: string | null;
   storedDirty: boolean | undefined;
   storedHasBaseline: boolean;
+  sparseBase?: boolean;
   storedHasJoin: boolean;
   legacy: boolean;
   split?: boolean;
@@ -225,7 +228,8 @@ async function loadState(
   // Legacy records carried the cold bodies inline inside 'active'.
   const legacy = 'baseline' in raw || 'flight' in raw || 'joinBackups' in raw;
   const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
-  const wantBaseline = legacy || !!options.withBaseline || due;
+  const wantBaseline =
+    legacy || !!options.withBaseline || due || !!raw.hasFlight;
   // joinBackups only exists after a repository join and is rendered by
   // Settings, so load it whenever present; only baseline is worth deferring.
   const wantJoin = true;
@@ -259,6 +263,7 @@ async function loadState(
   delete hot.flight;
   delete hot.joinBackups;
   delete hot.hasBaseline;
+  delete hot.sparseBase;
   delete hot.hasFlight;
   delete hot.hasJoinBackups;
   const state = hot as unknown as LocalState;
@@ -272,7 +277,10 @@ async function loadState(
     legacy || !hasBaseline || (wantBaseline && hasBaseline);
   const baselineValue: Workspace | null = legacy
     ? ((raw.baseline as Workspace | null) ?? null)
-    : (baseline ?? null);
+    : baseline
+      ? await readBase(store, state.workspace, baseline)
+      : null;
+  if (state.flight) state.flight = expandFlight(state.flight, baselineValue);
   const joinLoaded = legacy || !hasJoin || (wantJoin && hasJoin);
   const joinValue: LocalState['joinBackups'] = legacy
     ? (raw.joinBackups as LocalState['joinBackups'])
@@ -291,6 +299,7 @@ async function loadState(
     flightJson: state.flight ? JSON.stringify(state.flight) : null,
     storedDirty: typeof raw.dirty === 'boolean' ? raw.dirty : undefined,
     storedHasBaseline: hasBaseline,
+    sparseBase: !!raw.sparseBase,
     storedHasJoin: hasJoin,
     legacy,
     split,
@@ -366,21 +375,27 @@ function saveState(
   hot.hasBaseline = baselineSlot.loaded
     ? baseline != null
     : ctx.storedHasBaseline;
+  hot.sparseBase = baselineSlot.loaded ? !!baseline : !!ctx.sparseBase;
   hot.hasFlight = !!state.flight;
   hot.hasJoinBackups = joinSlot.loaded
     ? !!joinBackups?.length
     : ctx.storedHasJoin;
   delete hot.workspace;
-  hot.storage = saveFullWorkspace(store.transaction, state, previous);
+  const storage = saveFullWorkspace(store.transaction, state, previous);
+  hot.storage = storage;
   store.put(hot, ACTIVE);
 
   if (ctx.legacy || baselineSlot.loaded || baselineSlot.assigned) {
-    if (baseline) store.put(baseline, BASELINE);
-    else store.delete(BASELINE);
+    writeBase(store, state.workspace, baseline, storage.stamp);
   }
   const flightJson = state.flight ? JSON.stringify(state.flight) : null;
-  if (ctx.legacy || flightJson !== ctx.flightJson) {
-    if (flightJson !== null) store.put(flightJson, FLIGHT);
+  if (
+    ctx.legacy ||
+    flightJson !== ctx.flightJson ||
+    (!!state.flight && baselineSlot.loaded)
+  ) {
+    if (state.flight)
+      store.put(JSON.stringify(compactFlight(state.flight, baseline)), FLIGHT);
     else store.delete(FLIGHT);
   }
   if (ctx.legacy || joinSlot.loaded || joinSlot.assigned) {
@@ -467,6 +482,8 @@ export async function transact(
       const { state } = ctx;
       if (hasCheckpoints(items)) await sealCheckpoints(store, items, state);
       const oldId = state.workspace.manifest.workspaceId;
+      const preserve =
+        ctx.sparseBase && !ctx.baselineLoaded ? clone(state.workspace) : null;
       const previous = loaded?.split
         ? snapshotEntries(state.workspace)
         : undefined;
@@ -536,6 +553,37 @@ export async function transact(
             .sort((a, b) => b.id.localeCompare(a.id)),
           'backup-index',
         );
+      }
+      // The very first in-flight write can arrive through an ordinary
+      // transaction. Anchor it to the pre-transaction base before persisting
+      // the candidate, even if the caller had no reason to open that slot.
+      if (
+        state.flight &&
+        ctx.storedHasBaseline &&
+        !ctx.baselineLoaded &&
+        !ctx.baselineAssigned
+      ) {
+        const header = await request(store.get(BASELINE));
+        if (!header) throw new AppError('storage.journal');
+        state.baseline = await readBase(
+          store,
+          preserve ?? state.workspace,
+          header,
+        );
+      }
+      if (
+        preserve &&
+        !slotState(
+          state,
+          'baseline',
+          ctx.baselineLoaded,
+          ctx.baselineAssigned,
+          ctx.baselineValue,
+        ).loaded
+      ) {
+        if (oldId !== state.workspace.manifest.workspaceId)
+          throw new AppError('sync.baseInvalid');
+        await preserveBase(store, originalChanges(state.workspace, preserve));
       }
       saveState(
         store,

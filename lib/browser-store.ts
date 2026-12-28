@@ -1,8 +1,9 @@
 import { locationsOf } from './entry-path.ts';
+import { parseBackup } from './backup-format.ts';
+export { parseBackup };
 import {
   uid,
   clone,
-  validateWorkspace,
   requireComplete,
   mergeWorkspaces,
   type Workspace,
@@ -175,8 +176,8 @@ export function joinRemoteState(
   s.workspace = joined.workspace;
   s.conflicts = combineConflicts(s.conflicts, joined.conflicts);
   s.baseline = clone(remote);
-  s.baselineLocations = locationsOf(remote);
   s.baselineHead = head;
+  s.baselineLocations = locationsOf(remote);
   s.linkedWorkspaceId = remote.manifest.workspaceId;
   s.linkedRemoteKey = remoteKey(s.remote);
   delete s.dirty;
@@ -193,78 +194,6 @@ export function remoteKey(c: RemoteConfig | null) {
     ? `${c.provider}:${c.owner.toLowerCase()}/${c.repo.toLowerCase()}:${c.branch}`
     : '';
 }
-export function parseBackup(value: unknown) {
-  const v = value as {
-    workspace?: unknown;
-    format?: string;
-    recovery?: Record<string, unknown>;
-  } | null;
-  const workspace = validateWorkspace(v?.workspace || v);
-  const recovery = v?.format === 'timeflow-backup' ? v.recovery : null;
-  if (
-    recovery?.conflicts !== undefined &&
-    (!Array.isArray(recovery.conflicts) ||
-      recovery.conflicts.some(
-        (c: unknown) =>
-          !c ||
-          typeof c !== 'object' ||
-          !('id' in c) ||
-          !('collection' in c) ||
-          typeof c.collection !== 'string' ||
-          typeof c.id !== 'string' ||
-          ![
-            'entries',
-            'categories',
-            'tags',
-            'tasks',
-            'notes',
-            'plans',
-            'planSeries',
-            'projects',
-            'projectBudgets',
-            'habits',
-            'habitLogs',
-            'preferences',
-          ].includes(c.collection) ||
-          !('local' in c) ||
-          !('remote' in c) ||
-          !('base' in c),
-      ))
-  )
-    throw new Error('备份中的冲突恢复信息无效，未替换本机数据');
-  if (recovery?.baseline) validateWorkspace(recovery.baseline);
-  for (const field of ['linkedWorkspaceId', 'linkedRemoteKey'])
-    if (
-      recovery?.[field] !== undefined &&
-      recovery[field] !== null &&
-      typeof recovery[field] !== 'string'
-    )
-      throw new Error('备份中的仓库关联信息无效');
-  if (recovery?.joinBackups !== undefined) {
-    if (!Array.isArray(recovery.joinBackups))
-      throw new Error('合并恢复副本格式无效');
-    for (const snapshot of recovery.joinBackups) {
-      if (!snapshot || typeof snapshot.id !== 'string')
-        throw new Error('合并恢复副本格式无效');
-      validateWorkspace(snapshot.workspace);
-      if (snapshot.baseline) validateWorkspace(snapshot.baseline);
-    }
-  }
-  return {
-    workspace,
-    recovery: recovery as Partial<
-      Pick<
-        LocalState,
-        | 'baseline'
-        | 'conflicts'
-        | 'joinBackups'
-        | 'linkedWorkspaceId'
-        | 'linkedRemoteKey'
-      >
-    > | null,
-  };
-}
-
 export function restoreBackupState(s: LocalState, value: unknown) {
   const parsed = parseBackup(value),
     recovery = parsed.recovery;

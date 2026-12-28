@@ -1,3 +1,5 @@
+import { preserveBase } from './web-base.ts';
+import type { Originals } from '../merge-base.ts';
 import {
   clone,
   uid,
@@ -94,6 +96,7 @@ type Header = Omit<
   storage: StorageVersion;
   hasFlight: boolean;
   hasBaseline: boolean;
+  sparseBase?: boolean;
   hasJoinBackups: boolean;
 };
 const CATALOG = 'catalog';
@@ -173,6 +176,7 @@ function view(
   const {
     storage,
     hasBaseline,
+    sparseBase: _sparseBase,
     hasFlight,
     hasJoinBackups: _hasJoinBackups,
     ...state
@@ -391,6 +395,17 @@ export async function writeRecording(
     );
   const stamp = uid();
   const pending = tx.objectStore('pending');
+  if (header.sparseBase) {
+    const originals: Originals = {};
+    for (const entry of updates.values())
+      originals['entries/' + entry.id] = byId.get(entry.id)?.entry ?? null;
+    for (const tag of working.tags.slice(original.tags.length))
+      originals['tags/' + tag.id] = null;
+    for (const plan of working.plans.slice(original.plans.length))
+      originals['plans/' + plan.id] = null;
+    if (manifestChanged) originals.manifest = original.manifest;
+    await preserveBase(store, originals);
+  }
   for (const entry of updates.values()) {
     const row = byId.get(entry.id);
     if (row) bodies.put(indexed(entry, row.position));

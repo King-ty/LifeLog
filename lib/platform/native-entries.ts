@@ -157,6 +157,7 @@ export function createFileEntries(
           localRevision: state.localRevision,
           dirty: state.dirty,
           entryUndo: state.entryUndo,
+          originals: patch.originals,
         },
         forceBackup: !!scope.protect,
       },

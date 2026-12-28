@@ -68,6 +68,13 @@ export const syncCache = {
       return null;
     }
   },
+  async clearBodies(): Promise<void> {
+    try {
+      await access('readwrite', (store) => store.delete('snapshot'));
+    } catch {
+      // As with eviction, the optional cache cannot fail a completed sync.
+    }
+  },
   async write(value: SyncCache): Promise<void> {
     try {
       await access('readwrite', (store) => store.put(value, 'snapshot'));
