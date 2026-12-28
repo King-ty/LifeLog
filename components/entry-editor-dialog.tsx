@@ -1,16 +1,14 @@
 'use client';
-import type { CSSProperties } from 'react';
+import { CommonCategories } from '@/components/common-categories';
 import {
   CalendarDays,
   Check,
   ChevronDown,
   CircleCheck,
-  Plus,
   RotateCcw,
   Target,
 } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
-import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -149,55 +147,14 @@ export function EntryEditorDialog({
                   )}
                 </div>
               )}
-              <Field label={tr('分类')}>
-                <div className="category-quick-picks">
-                  <button
-                    type="button"
-                    aria-pressed={entryForm.categoryId === 'none'}
-                    className={
-                      entryForm.categoryId === 'none' ? 'selected' : ''
-                    }
-                    onClick={() =>
-                      setEntryForm({ ...entryForm, categoryId: 'none' })
-                    }
-                  >
-                    {tr('未分类')}
-                  </button>
-                  {w.categories
-                    .filter(
-                      (c) => !c.archivedAt || c.id === entryForm.categoryId,
-                    )
-                    .map((c) => (
-                      <button
-                        type="button"
-                        key={c.id}
-                        style={{ '--category-color': c.color } as CSSProperties}
-                        aria-pressed={entryForm.categoryId === c.id}
-                        className={
-                          entryForm.categoryId === c.id ? 'selected' : ''
-                        }
-                        onClick={() =>
-                          setEntryForm({ ...entryForm, categoryId: c.id })
-                        }
-                      >
-                        <CategoryIcon category={c} size={16} />
-                        {categoryPath(w, c.id)}
-                      </button>
-                    ))}
-                  <button
-                    type="button"
-                    className="category-quick-create"
-                    onClick={() =>
-                      requestQuickCategory((id) =>
-                        setEntryForm({ ...entryForm, categoryId: id }),
-                      )
-                    }
-                  >
-                    <Plus size={15} />
-                    {tr('新建')}
-                  </button>
-                </div>
-              </Field>
+              <CommonCategories
+                editor
+                workspace={w}
+                value={entryForm.categoryId}
+                onChange={(categoryId) =>
+                  setEntryForm({ ...entryForm, categoryId })
+                }
+              />
               <button
                 type="button"
                 className="entry-details-toggle"

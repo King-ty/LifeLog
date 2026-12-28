@@ -1,5 +1,10 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '置顶{{title}}': '置顶{{title}}',
+  '取消置顶{{title}}': '取消置顶{{title}}',
+  '当前分类 {{name}}': '当前分类 {{name}}',
+  常用分类: '常用分类',
+  全部分类: '全部分类',
   '历史记录尚未完整载入，请稍后重试': '历史记录尚未完整载入，请稍后重试',
   '为阅读设一个下限，或给娱乐设一个上限。':
     '为阅读设一个下限，或给娱乐设一个上限。',

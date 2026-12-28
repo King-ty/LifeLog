@@ -1,4 +1,5 @@
 'use client';
+import { CommonCategories } from '@/components/common-categories';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight,
@@ -302,6 +303,15 @@ export function TodayWorkspace({
           {(active?.taskId || active?.planId) && (
             <p className="task-timer-link">{taskLink(active)}</p>
           )}
+          <CommonCategories
+            now={now}
+            workspace={w}
+            value={categoryId}
+            onChange={(id) => {
+              setCategoryId(id);
+              saveRunning(description, id, tagsInput);
+            }}
+          />
           <div className="timer-meta">
             <Picker
               value={categoryId}

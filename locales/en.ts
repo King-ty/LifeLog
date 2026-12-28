@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '置顶{{title}}': 'Pin {{title}}',
+  '取消置顶{{title}}': 'Unpin {{title}}',
+  '当前分类 {{name}}': 'Selected category · {{name}}',
+  常用分类: 'Frequent categories',
+  全部分类: 'All categories',
   '历史记录尚未完整载入，请稍后重试':
     'History is still loading. Please try again shortly.',
   '为阅读设一个下限，或给娱乐设一个上限。':
