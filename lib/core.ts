@@ -14,7 +14,6 @@ import {
   entryEditMarker,
   groupEntryConflicts,
 } from './entry-edit-conflicts.ts';
-import { alignTimerStart } from './entry-time.ts';
 export type Category = {
   id: string;
   name: string;
@@ -416,8 +415,8 @@ export type DurationParts =
   | { kind: 'minutes'; hours: number; minutes: number };
 export function durationParts(ms: number): DurationParts {
   if (ms <= 0) return { kind: 'zero' };
-  if (ms < 60000) return { kind: 'subMinute' };
-  const total = Math.floor(ms / 60000);
+  if (ms < 30000) return { kind: 'subMinute' };
+  const total = Math.round(ms / 60000);
   return {
     kind: 'minutes',
     hours: Math.floor(total / 60),
@@ -463,11 +462,7 @@ export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
     throw new Error('本机已有正在计时的记录，请先结束');
   const now = new Date().toISOString();
   const linkedPlan = w.plans.find((p) => p.id === input.planId);
-  const startMs = Date.parse(input.startedAt);
-  const startedAt =
-    !input.endedAt && input.source === 'timer' && Number.isFinite(startMs)
-      ? alignTimerStart(w.entries, startMs)
-      : input.startedAt;
+  const startedAt = input.startedAt;
   const e: Entry = {
     schemaVersion: 1,
     id: uid(),

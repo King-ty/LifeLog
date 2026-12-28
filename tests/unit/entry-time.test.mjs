@@ -12,7 +12,6 @@ import {
   uid,
 } from '../../lib/core.ts';
 import {
-  alignTimerStart,
   autoTimerStop,
   floorMinute,
   planTimerStop,
@@ -30,10 +29,10 @@ const startTimer = (w, startedAt) =>
     device,
   );
 
-void test('new timers start on a whole minute while manual and finished entries keep exact instants', () => {
+void test('new timers and manual entries preserve the exact instant', () => {
   const w = createWorkspace();
   const timer = startTimer(w, '2026-09-01T09:00:37.482Z');
-  assert.equal(timer.startedAt, '2026-09-01T09:00:00.000Z');
+  assert.equal(timer.startedAt, '2026-09-01T09:00:37.482Z');
   const manual = addEntry(
     w,
     {
@@ -65,24 +64,23 @@ void test('legacy sub-minute entries still load, validate and sync', () => {
   assert.doesNotThrow(() => validateWorkspace(w));
 });
 
-void test('finished timers end on a whole minute so consecutive timers meet without gaps or overlaps', () => {
+void test('finished timers preserve the click and the gap between consecutive actions', () => {
   const w = createWorkspace();
   const first = startTimer(w, '2026-09-01T09:00:40.000Z');
   const stop = planTimerStop(first, Date.parse('2026-09-01T09:02:50.000Z'));
-  assert.deepEqual(stop, { kind: 'stop', endedAt: '2026-09-01T09:02:00.000Z' });
+  assert.deepEqual(stop, { kind: 'stop', endedAt: '2026-09-01T09:02:50.000Z' });
   const ended = updateEntry(w, first.id, {
     endedAt: stop.endedAt,
     endTimeZone: 'UTC',
   });
   const second = startTimer(w, '2026-09-01T09:02:55.000Z');
-  assert.equal(second.startedAt, ended.endedAt);
+  assert.equal(Date.parse(second.startedAt) - Date.parse(ended.endedAt), 5000);
 });
 
 void test('stopping under one minute asks for a choice and rounding up stays within the future tolerance', () => {
   const w = createWorkspace();
-  // Real-time boundary: aligned start is the current minute, stop a moment later.
   const minuteStart = floorMinute(Date.now());
-  const timer = startTimer(w, new Date(minuteStart + 500).toISOString());
+  const timer = startTimer(w, new Date(minuteStart).toISOString());
   assert.equal(timer.startedAt, new Date(minuteStart).toISOString());
   const plan = planTimerStop(timer, minuteStart + 2000);
   assert.equal(plan.kind, 'short');
@@ -90,42 +88,6 @@ void test('stopping under one minute asks for a choice and rounding up stays wit
   assert.equal(plan.elapsedMs, 2000);
   assert.doesNotThrow(() =>
     updateEntry(w, timer.id, { endedAt: plan.roundUpAt, endTimeZone: 'UTC' }),
-  );
-  // Starting another timer right away begins when the rounded-up entry ends.
-  const next = startTimer(w, new Date(minuteStart + 3000).toISOString());
-  assert.equal(next.startedAt, plan.roundUpAt);
-});
-
-void test('alignTimerStart only clamps to whole-minute ends inside the same minute', () => {
-  const base = Date.parse('2026-09-01T09:00:00.000Z');
-  const entry = (endedAt, extra = {}) => ({
-    id: uid(),
-    endedAt,
-    deletedAt: null,
-    ...extra,
-  });
-  assert.equal(
-    alignTimerStart([entry('2026-09-01T09:05:00.000Z')], base + 10000),
-    '2026-09-01T09:00:00.000Z',
-  );
-  assert.equal(
-    alignTimerStart(
-      [
-        entry('2026-09-01T09:01:00.000Z', {
-          deletedAt: '2026-09-01T09:00:30Z',
-        }),
-      ],
-      base + 10000,
-    ),
-    '2026-09-01T09:00:00.000Z',
-  );
-  assert.equal(
-    alignTimerStart([entry('2026-09-01T09:00:30.000Z')], base + 40000),
-    '2026-09-01T09:00:00.000Z',
-  );
-  assert.equal(
-    alignTimerStart([entry('2026-09-01T09:01:00.000Z')], base + 40000),
-    '2026-09-01T09:01:00.000Z',
   );
 });
 
@@ -151,7 +113,7 @@ void test('stop earlier than start stays invalid instead of rounding into a vali
     timeZone: 'UTC',
   };
   applyWidgetRequest(s, req);
-  assert.equal(s.workspace.entries[0].startedAt, '2026-09-20T01:00:00.000Z');
+  assert.equal(s.workspace.entries[0].startedAt, req.at);
   assert.throws(() =>
     applyWidgetRequest(s, {
       ...req,
@@ -160,36 +122,6 @@ void test('stop earlier than start stays invalid instead of rounding into a vali
       entryId: req.id,
       at: '2026-09-19T01:00:00.000Z',
     }),
-  );
-});
-
-void test('stopping a timer clamped to a just-rounded-up end is treated as too short without round-up', () => {
-  const w = createWorkspace();
-  const first = startTimer(w, '2026-09-01T09:00:40.000Z');
-  updateEntry(w, first.id, {
-    endedAt: '2026-09-01T09:01:00.000Z',
-    endTimeZone: 'UTC',
-  });
-  const second = startTimer(w, '2026-09-01T09:00:50.000Z');
-  assert.equal(second.startedAt, '2026-09-01T09:01:00.000Z');
-  assert.deepEqual(
-    planTimerStop(second, Date.parse('2026-09-01T09:00:55.000Z')),
-    {
-      kind: 'short',
-      roundUpAt: null,
-      elapsedMs: 0,
-    },
-  );
-  assert.equal(
-    autoTimerStop(second, Date.parse('2026-09-01T09:00:55.000Z'), 'raw'),
-    'raw',
-  );
-  // Stale stops from an earlier day remain invalid.
-  assert.deepEqual(
-    planTimerStop(second, Date.parse('2026-09-01T08:59:00.000Z')),
-    {
-      kind: 'invalid',
-    },
   );
 });
 
@@ -238,12 +170,6 @@ void test('runningTimers separates this device from synced timers, newest remote
 
 void test('CLI refuses to stop under one minute unless --round-up or --discard is given', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'timeflow-minute-cli-'));
-  // Start well before the next minute boundary: start() floors startedAt to the
-  // whole minute, so starting at :59 would make stop() see a full 60s elapsed.
-  const waitForEarlyMinute = async () => {
-    while (new Date().getSeconds() >= 40)
-      await new Promise((r) => setTimeout(r, 250));
-  };
   const run = (args) =>
     spawnSync(
       process.execPath,
@@ -261,9 +187,12 @@ void test('CLI refuses to stop under one minute unless --round-up or --discard i
     );
   try {
     assert.equal(run(['init']).status, 0);
-    await waitForEarlyMinute();
+    const beforeStart = Date.now();
     const started = JSON.parse(run(['start', '--text', 'short']).stdout);
-    assert.equal(Date.parse(started.startedAt) % 60000, 0);
+    assert.ok(
+      Date.parse(started.startedAt) >= beforeStart &&
+        Date.parse(started.startedAt) <= Date.now(),
+    );
     const refused = run(['stop']);
     assert.equal(refused.status, 2);
     assert.match(refused.stderr, /--round-up/);
@@ -274,7 +203,6 @@ void test('CLI refuses to stop under one minute unless --round-up or --discard i
       Date.parse(rounded.endedAt) - Date.parse(rounded.startedAt),
       60000,
     );
-    await waitForEarlyMinute();
     const second = JSON.parse(run(['start']).stdout);
     const discarded = JSON.parse(run(['stop', '--discard']).stdout);
     assert.equal(discarded.id, second.id);
@@ -289,7 +217,7 @@ void test('live clock counts from the local click without changing the stored wh
   const w = createWorkspace();
   const clickMs = Date.parse('2026-09-01T09:00:37.482Z');
   const timer = startTimer(w, new Date(clickMs).toISOString());
-  assert.equal(timer.startedAt, '2026-09-01T09:00:00.000Z');
+  assert.equal(timer.startedAt, '2026-09-01T09:00:37.482Z');
   assert.equal(
     timerDisplayStart(timer, { id: timer.id, atMs: clickMs }),
     '2026-09-01T09:00:37.482Z',
