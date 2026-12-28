@@ -1,5 +1,6 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '已保存「{{title}}」的投入': '已保存「{{title}}」的投入',
   '这项日程已变化，请重新确认关联。': '这项日程已变化，请重新确认关联。',
   解除关联: '解除关联',
   推荐关联日程: '推荐关联日程',

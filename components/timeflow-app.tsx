@@ -129,6 +129,11 @@ import { useCategoryEditor } from '@/hooks/use-category-editor';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
 import { TimerDialogs } from '@/components/timer-dialogs';
+import {
+  canCompleteSegment,
+  completeSegment,
+  type SavedSegment,
+} from '@/lib/plan-completion';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import { registerQuickCategory } from '@/lib/quick-category';
 import { nextCategoryColor } from '@/lib/taxonomy';
@@ -509,14 +514,18 @@ export default function TimeFlowApp() {
       text: string;
       error: boolean;
       calendarDate?: string;
+      segment?: SavedSegment;
       undo?: LocalState['entryUndo'];
     } | null>(null),
     [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!notice || notice.error || notice.calendarDate) return;
-    const timer = setTimeout(() => {
-      setNotice((current) => (current === notice ? null : current));
-    }, 6000);
+    const timer = setTimeout(
+      () => {
+        setNotice((current) => (current === notice ? null : current));
+      },
+      notice.segment ? 15000 : 6000,
+    );
     return () => clearTimeout(timer);
   }, [notice]);
   const [pinnedDate, setPinnedDate] = useState<string | null>(null);
@@ -736,6 +745,12 @@ export default function TimeFlowApp() {
     goToday: () => {
       if (page !== 'habits') setPage('today');
     },
+    onSegment: (segment) =>
+      setNotice({
+        segment,
+        text: tr('已保存「{{title}}」的投入', { title: segment.plan.title }),
+        error: false,
+      }),
     correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
   });
   const {
@@ -1864,6 +1879,8 @@ export default function TimeFlowApp() {
           </div>
         )}
         {notice &&
+          (!notice.segment ||
+            canCompleteSegment(w, notice.segment, state.conflicts)) &&
           createPortal(
             <div
               className={
@@ -1890,6 +1907,23 @@ export default function TimeFlowApp() {
                 <output aria-live="polite">
                   {localizeMessage(notice.text)}
                 </output>
+              )}
+              {notice.segment && (
+                <button
+                  type="button"
+                  className="complete-segment"
+                  disabled={busy}
+                  onClick={() => {
+                    const segment = notice.segment!;
+                    void action(() =>
+                      change((ws, s) => {
+                        completeSegment(ws, segment, s.conflicts);
+                      }, tr('本次日程已完成，实际计时保持独立')),
+                    );
+                  }}
+                >
+                  {tr('标记完成')}
+                </button>
               )}
               {notice.undo && (
                 <button

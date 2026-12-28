@@ -13,6 +13,7 @@ import type { LocalState } from '@/lib/local-state';
 import { getPlatform } from '@/lib/platform';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { recordTask } from '@/lib/tasks';
+import { savedSegment, type SavedSegment } from '@/lib/plan-completion';
 import { recordPlan } from '@/lib/plans';
 import { addEntry } from '@/lib/core';
 import {
@@ -55,6 +56,7 @@ export function useRunningTimer({
   change,
   goToday,
   correctTime,
+  onSegment,
 }: {
   workspace: Workspace | undefined;
   deviceId: string | undefined;
@@ -67,6 +69,7 @@ export function useRunningTimer({
     recording?: import('@/lib/entry-transaction').EntryWrite,
   ) => Promise<LocalState>;
   goToday: () => void;
+  onSegment: (segment: SavedSegment) => void;
   correctTime: (entry: Entry, atMs: number) => void;
 }) {
   const { tr, categoryPath } = useI18n();
@@ -79,7 +82,6 @@ export function useRunningTimer({
   const [selection, setSelection] = useState<TimerSelection | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [composer, setComposer] = useState<{ target?: Entry } | null>(null);
-  const [stoppedPlan, setStoppedPlan] = useState<Entry | null>(null);
   const draftRef = useRef<RunningDraft | null>(null);
   const draftVersion = useRef(0);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -296,8 +298,9 @@ export function useRunningTimer({
     );
     const ended =
       target && saved.workspace.entries.find((e) => e.id === target.id);
-    if (ended?.endedAt && !ended.deletedAt && ended.planId)
-      setStoppedPlan(ended);
+    const segment =
+      ended && savedSegment(saved.workspace, ended, saved.conflicts);
+    if (segment) onSegment(segment);
     if (command.kind === 'stop') {
       if (target?.id === active?.id) clearRunningInputs();
       return ended?.deletedAt ? undefined : ended;
@@ -424,8 +427,6 @@ export function useRunningTimer({
     setSelection,
     composer,
     setComposer,
-    stoppedPlan,
-    setStoppedPlan,
     launch,
     begin,
     clockFrozenAt:

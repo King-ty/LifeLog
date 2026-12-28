@@ -1035,3 +1035,17 @@
     margin-inline-start: 0;
   }
 }
+
+.notice-floating .complete-segment {
+  flex: 0 0 auto;
+  font-weight: 650;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.notice-floating:has(.complete-segment) > output {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}

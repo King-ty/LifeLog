@@ -1,5 +1,6 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '已保存「{{title}}」的投入': 'Time saved for “{{title}}”',
   '这项日程已变化，请重新确认关联。':
     'This event has changed. Review the link again.',
   解除关联: 'Unlink',
