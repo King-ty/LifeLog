@@ -39,6 +39,14 @@
     {
       "name": "card_danger",
       "value": "#B44F63"
+    },
+    {
+      "name": "consent_title",
+      "value": "#202536"
+    },
+    {
+      "name": "consent_border",
+      "value": "#E2E5F0"
     }
   ]
 }
