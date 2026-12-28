@@ -1,5 +1,6 @@
 import type { Entry } from './core.ts';
 
+export type TimeBasis = 'recorded' | 'elapsed' | 'calendar';
 export type Coverage = {
   totalMs: number;
   coveredMs: number;
@@ -44,6 +45,19 @@ export function intervalCoverage(
         ? Math.max(0, observedUntil - runningFrom)
         : 0),
   };
+}
+
+type Period = { totalMs: number; elapsedMs: number; calendarMs: number };
+export function denominator(period: Period, basis: TimeBasis) {
+  return basis === 'recorded'
+    ? period.totalMs
+    : basis === 'elapsed'
+      ? period.elapsedMs
+      : period.calendarMs;
+}
+export function share(ms: number, period: Period, basis: TimeBasis) {
+  const base = denominator(period, basis);
+  return base > 0 ? ms / base : 0;
 }
 
 /** The same ID remains editable from either end of a day boundary. */

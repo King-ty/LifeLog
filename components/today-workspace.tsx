@@ -25,7 +25,7 @@ import { LiveDuration } from '@/components/live-duration';
 import { TodayAgenda } from '@/components/today-agenda';
 import { HabitsWorkspace } from '@/components/habits-workspace';
 import { TasksWorkspace } from '@/components/tasks-workspace';
-import { TimeDistribution } from '@/components/time-distribution';
+import { CategoryRanking, useBasis } from '@/components/category-ranking';
 import { StatCards } from '@/components/stat-cards';
 import { EmptyState as Empty } from '@/components/empty-state';
 import { entryDeviceName } from '@/lib/device-settings';
@@ -149,11 +149,12 @@ export function TodayWorkspace({
   const todayReport = useMemo(
     () =>
       report(w, selectedDate || today, selectedDate || today, zone, {
+        endAt: now,
         excludedIds: state.conflicts
           .filter((c) => c.collection === 'entries')
           .map((c) => c.entityId),
       }),
-    [w, selectedDate, today, zone, state.conflicts],
+    [w, selectedDate, today, zone, state.conflicts, now],
   );
   const dayBounds = useMemo(
     () => rangeBounds(selectedDate || today, selectedDate || today, zone),
@@ -185,8 +186,11 @@ export function TodayWorkspace({
         .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)),
     [w.entries, dayBounds, now],
   );
+  const [basis, setBasis] = useBasis('home');
   const distribution = (r: ReturnType<typeof report>) => (
-    <TimeDistribution
+    <CategoryRanking
+      basis={basis}
+      setBasis={setBasis}
       report={r}
       onSelect={(id) => openRecords(id, 'all', { from: r.from, to: r.to })}
       onAll={() => openRecords('all', 'all', { from: r.from, to: r.to })}

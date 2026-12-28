@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Picker } from '@/components/timeflow-controls';
+import { useBasis } from '@/components/category-ranking';
+import { denominator } from '@/lib/time-coverage';
 import { InsightCharts } from '@/components/insight-charts';
 import { StatCards } from '@/components/stat-cards';
 import type { Entry, Workspace } from '@/lib/core';
@@ -45,6 +47,7 @@ export function AnalyticsWorkspace({
   exportFile: (name: string, contents: string, type?: string) => void;
 }) {
   const { tr, duration } = useI18n();
+  const [basis, setBasis] = useBasis('analytics');
   const {
     view,
     setView,
@@ -137,6 +140,8 @@ export function AnalyticsWorkspace({
                   ...current,
                   entries: undefined,
                   definitionVersion: 1,
+                  basis,
+                  denominatorMs: denominator(current, basis),
                   generatedAt: new Date().toISOString(),
                   filters: {
                     categoryId: category,
@@ -160,6 +165,8 @@ export function AnalyticsWorkspace({
           <>
             {view !== 'year' && <StatCards report={current} />}
             <InsightCharts
+              basis={basis}
+              setBasis={setBasis}
               view={view}
               setView={setView}
               workspace={workspace}

@@ -1,3 +1,122 @@
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--surface-subtle);
+  padding: 4px;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.segmented > button {
+  flex: 1 1 auto;
+  color: var(--text-secondary);
+  border-radius: 9px;
+  font-weight: 500;
+  min-height: 36px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.segmented > button[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--primary);
+  box-shadow: 0 1px 5px var(--ring-soft);
+  font-weight: 650;
+}
+.ranking {
+  min-width: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.rank-summary,
+.rank-row,
+.rank-foot {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.rank-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+}
+.rank-summary strong,
+.rank-foot b {
+  color: var(--foreground);
+  margin-inline-start: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rank-summary button {
+  min-height: 36px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.rank-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(50px, 1fr) auto auto;
+  gap: 9px 12px;
+  align-items: center;
+  text-align: start;
+  padding: 12px 0 10px;
+}
+.rank-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.rank-row:hover .rank-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rank-name i {
+  height: 9px;
+  width: 9px;
+  flex: none;
+  border-radius: 3px;
+}
+.rank-row strong {
+  min-width: 5.6ch;
+  text-align: end;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.rank-track {
+  grid-column: 1/-1;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.rank-track i {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+}
+.rank-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 16px 0 4px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.rank-list > .microcopy {
+  padding: 22px 0;
+  text-align: center;
+}
+.ranking > .microcopy {
+  margin-top: 10px;
+}
+
 .module-block,
 .module-content {
   min-width: 0;

@@ -24,7 +24,12 @@ import {
   type InsightReport,
 } from '@/lib/insights';
 
+import type { TimeBasis } from '@/lib/time-coverage';
+import { CategoryRanking } from '@/components/category-ranking';
+
 export function InsightCharts({
+  basis,
+  setBasis,
   workspace,
   view,
   setView,
@@ -38,6 +43,8 @@ export function InsightCharts({
   openDay,
   exportFile,
 }: {
+  basis: TimeBasis;
+  setBasis: (value: TimeBasis) => void;
   workspace: Workspace;
   view: string;
   setView: (view: string) => void;
@@ -241,6 +248,13 @@ export function InsightCharts({
       )}
       {view === 'distribution' && (
         <div className="insight-distribution">
+          <CategoryRanking
+            report={current}
+            basis={basis}
+            setBasis={setBasis}
+            onSelect={(id) => choose('current', id)}
+            onAll={() => choose('current')}
+          />
           <TimeDistribution
             report={current}
             onSelect={(id) => choose('current', id)}

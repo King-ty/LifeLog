@@ -6,7 +6,11 @@ import {
   report,
   rangeBounds,
 } from '../../lib/core.ts';
-import { intervalCoverage, dayPortion } from '../../lib/time-coverage.ts';
+import {
+  intervalCoverage,
+  share,
+  dayPortion,
+} from '../../lib/time-coverage.ts';
 const hour = 3600000;
 const day = '2026-03-02';
 const base = Date.parse(day + 'T00:00:00Z');
@@ -77,6 +81,34 @@ void test('coverage sweep agrees with a minute-by-minute oracle including contai
     [r.totalMs, r.coveredMs, r.overlapMs, r.unrecordedMs],
     [1.5 * hour, 0.5 * hour, 0.5 * hour, 8.5 * hour],
   );
+});
+void test('shares use raw totals, elapsed wall period and actual calendar length', () => {
+  const w = createWorkspace();
+  add(w, 0, 6, w.categories[0].id);
+  add(w, 6, 12, w.categories[1].id);
+  const r = report(w, day, day, 'UTC', { endAt: base + 18 * hour });
+  assert.equal(share(6 * hour, r, 'recorded'), 0.5);
+  assert.equal(share(6 * hour, r, 'elapsed'), 1 / 3);
+  assert.equal(share(6 * hour, r, 'calendar'), 0.25);
+  assert.equal(r.unrecordedMs, 6 * hour);
+  assert.equal(r.remainingMs, 6 * hour);
+  const empty = report(w, day, day, 'UTC', { endAt: base });
+  for (const basis of ['recorded', 'elapsed', 'calendar'])
+    assert.equal(share(0, empty, basis), 0);
+  add(w, 0, 12);
+  add(w, 0, 12);
+  const parallel = report(w, day, day, 'UTC', { endAt: base + 18 * hour });
+  assert.equal(share(parallel.totalMs, parallel, 'calendar'), 1.5);
+  assert.equal(share(parallel.totalMs, parallel, 'elapsed'), 2);
+  assert.equal(parallel.unrecordedMs, 6 * hour);
+  for (const [date, hours] of [
+    ['2026-03-08', 23],
+    ['2026-11-01', 25],
+  ]) {
+    const r = report(w, date, date, 'America/New_York');
+    assert.equal(r.calendarMs, hours * hour);
+    assert.equal(share(hour, r, 'calendar'), 1 / hours);
+  }
 });
 void test('running timers cover gaps but conflicts, tombstones and all unfinished entries stay out of totals', () => {
   const w = createWorkspace();

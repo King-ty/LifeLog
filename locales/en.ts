@@ -1,5 +1,14 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  占比基准: 'Percentage basis',
+  分类时长排行: 'Time by category',
+  已过去时间: 'Time elapsed',
+  全天时间: 'Full day',
+  当日剩余: 'Rest of day',
+  本期剩余: 'Rest of period',
+  同时进行: 'Time in parallel',
+  '并行活动各计全时长，分类占比之和可能超过 100%。':
+    'Parallel activities each count in full, so shares can add up to more than 100%.',
   '按箭头调整顺序，点眼睛显示或隐藏。设置只保存在本机。':
     'Use the arrows to reorder and the eye to show or hide a section. Saved on this device only.',
   '上移{{title}}': 'Move {{title}} up',

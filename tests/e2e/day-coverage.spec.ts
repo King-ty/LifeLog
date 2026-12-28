@@ -29,3 +29,23 @@ test('跨午夜的两行分别显示当天与完整时长，修改始终写同�
   await button(page, '所有记录').click();
   await expect(page.getByRole('row', { name: /跨日睡眠/ })).toHaveCount(1);
 });
+
+test('分类排行可以按全天、已过去和投入切换占比', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-21T18:00:00+08:00'));
+  await page.goto('/');
+  await expect(page.locator('.timer-clock')).toBeVisible();
+  await addManualEntry(page, {
+    text: '阅读时段',
+    start: '2026-09-21T00:00',
+    end: '2026-09-21T06:00',
+  });
+
+  const rank = page.locator('.ranking .rank-row').first();
+  await expect(rank).toContainText('25.0%');
+  await button(page, '已过去时间').click();
+  await expect(rank).toContainText('33.3%');
+  await button(page, '已记录投入').click();
+  await expect(rank).toContainText('100.0%');
+  await expect(page.locator('.rank-foot')).toContainText('未记录12 小时');
+  await expect(page.locator('.rank-foot')).toContainText('当日剩余6 小时');
+});
