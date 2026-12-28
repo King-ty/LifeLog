@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  按描述查找其他日期的记录: 'Search all dates by description',
+  没有可关联的已结束记录: 'No finished entries available to link',
+  已跳过本次日程: 'This event was skipped',
+  待确认日程: 'Events to review',
+  '这些日程已结束，暂时没有关联记录。可以按实际情况处理，也可以稍后再看。':
+    'These events have ended and have no linked entries. Update them now or come back later.',
+  关联已有记录: 'Link existing entry',
   '已保存「{{title}}」的投入': 'Time saved for “{{title}}”',
   '这项日程已变化，请重新确认关联。':
     'This event has changed. Review the link again.',

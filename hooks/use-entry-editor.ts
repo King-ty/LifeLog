@@ -19,6 +19,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { checkPendingPlan } from '@/lib/pending-plans';
 import { confirmPlan } from '@/lib/plan-links';
 import { getPlan, materializePlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
@@ -81,6 +82,7 @@ export function useEntryEditor({
   const { tr, locale, message: localizeMessage } = useI18n();
   const [editing, setEditing] = useState<Entry | null | undefined>(undefined);
   const [correctionAt, setCorrectionAt] = useState<number | null>(null);
+  const [reviewPlan, setReviewPlan] = useState<Plan | null>(null);
   const [suggestion, setSuggestion] = useState<Plan | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyForm);
   const [entryDetails, setEntryDetails] = useState(false);
@@ -93,21 +95,31 @@ export function useEntryEditor({
 
   function openEntry(
     entry?: Entry,
-    start?: string,
-    end?: string,
-    interval?: TimeInterval,
-    taskId?: string,
-    planId?: string,
-    projectId?: string,
-    recordDate?: string,
-    correction?: number,
+    {
+      interval,
+      taskId,
+      planId,
+      projectId,
+      recordDate,
+      correction,
+      pending,
+    }: {
+      interval?: TimeInterval;
+      taskId?: string;
+      planId?: string;
+      projectId?: string;
+      recordDate?: string;
+      correction?: number;
+      pending?: Plan;
+    } = {},
   ) {
+    setReviewPlan(pending || null);
     setSuggestion(null);
     setCorrectionAt(correction ?? null);
     setEntryDetails(false);
     const selectedPlan = w ? getPlan(w, planId) : undefined;
     let selectedInterval = interval || null;
-    if (!entry && !start && !end && w) {
+    if (!entry && !interval && w) {
       const date =
         recordDate || (page === 'today' ? selectedDate || today : today);
       const suggested = defaultEntryInterval(w.entries, date, zone, Date.now());
@@ -116,8 +128,6 @@ export function useEntryEditor({
         return;
       }
       selectedInterval = suggested;
-      start = localInput(suggested.start, zone);
-      end = localInput(suggested.end, zone);
     }
     setEditorZone(zone);
     setEditorInterval(selectedInterval);
@@ -148,8 +158,14 @@ export function useEntryEditor({
           ? selectedPlan?.habitId
           : undefined) ||
         'none',
-      start: start || localInput(entry?.startedAt || now - 3600000, zone),
-      end: end || localInput(entry?.endedAt ?? correction ?? now, zone),
+      start: localInput(
+        selectedInterval?.start ?? entry?.startedAt ?? now - 3600000,
+        zone,
+      ),
+      end: localInput(
+        selectedInterval?.end ?? entry?.endedAt ?? correction ?? now,
+        zone,
+      ),
       categoryId:
         entry?.categoryId ||
         selectedPlan?.categoryId ||
@@ -230,6 +246,8 @@ export function useEntryEditor({
             throw new Error(
               tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
             );
+          if (reviewPlan?.id === entryForm.planId)
+            checkPendingPlan(ws, reviewPlan, editorZone, s.conflicts);
           if (suggestion?.id === entryForm.planId)
             confirmPlan(ws, suggestion, s.conflicts);
           else if (entryForm.planId !== 'none')
@@ -291,16 +309,18 @@ export function useEntryEditor({
         undefined,
         false,
         false,
-        {
-          ids: editing ? [editing.id] : [],
-          range:
-            (!editing || startChanged || endChanged) && !allowOverlap
-              ? {
-                  start: Date.parse(from),
-                  end: to ? Date.parse(to) : Date.now(),
-                }
-              : undefined,
-        },
+        reviewPlan
+          ? false
+          : {
+              ids: editing ? [editing.id] : [],
+              range:
+                (!editing || startChanged || endChanged) && !allowOverlap
+                  ? {
+                      start: Date.parse(from),
+                      end: to ? Date.parse(to) : Date.now(),
+                    }
+                  : undefined,
+            },
       );
       onSaved(result.entryUndo);
       if (editing) clearRunningDraft(editing.id);
@@ -408,17 +428,7 @@ export function useEntryEditor({
     editing,
     correctionAt,
     correctTime: (entry: Entry, atMs: number) =>
-      openEntry(
-        entry,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        atMs,
-      ),
+      openEntry(entry, { correction: atMs }),
     closeEntry: () => setEditing(undefined),
     entryForm,
     setEntryForm,

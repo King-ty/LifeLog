@@ -9,6 +9,7 @@ import { shiftDate, timeLabel, validDate, type Entry } from '@/lib/core';
 import { snapshotResult } from '@/lib/snapshot-result';
 import { onThisDay } from '@/lib/insight-series';
 import { dailyReview } from '@/lib/insights';
+import { PendingPlans, type PendingActions } from './pending-plans';
 import { DayClock } from '@/components/advanced-insights';
 import type { LocalState } from '@/lib/browser-store';
 
@@ -35,7 +36,9 @@ export function DailyReview({
   openNotes,
   showConflicts,
   logTime,
+  pending,
 }: {
+  pending: PendingActions;
   state: LocalState;
   date: string;
   today: string;
@@ -131,6 +134,14 @@ export function DailyReview({
               })}
             </p>
           </section>
+          <PendingPlans
+            key={date}
+            {...pending}
+            state={state}
+            date={date}
+            now={now}
+            zone={zone}
+          />
           <section className="panel">
             <fieldset className="insight-mode" aria-label={tr('当天记录视图')}>
               <button

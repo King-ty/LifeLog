@@ -397,9 +397,7 @@ export function TodayWorkspace({
       startTask={startTask}
       stopTask={stop}
       openEntry={openEntry}
-      addRecord={(id) =>
-        openEntry(undefined, undefined, undefined, undefined, id)
-      }
+      addRecord={(id) => openEntry(undefined, { taskId: id })}
       openTasks={() => openTask()}
     />
   );

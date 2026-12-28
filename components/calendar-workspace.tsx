@@ -81,6 +81,7 @@ import {
   recurrenceNames,
   type EditScope,
 } from '@/lib/recurrence';
+import { checkPendingPlan } from '@/lib/pending-plans';
 import type { RecurrenceRule, PlanSeries } from '@/lib/core';
 import type { LocalState } from '@/lib/browser-store';
 
@@ -93,6 +94,7 @@ export type CalendarNavigation = {
 };
 type Props = {
   editorOnly?: boolean;
+  reviewPlan?: Plan;
   onEditorClose?: () => void;
   onSaved?: (schedule: PlanSchedule) => void;
   navigationState?: CalendarNavigation;
@@ -121,6 +123,7 @@ const PX = 1.05;
 
 export function CalendarWorkspace({
   editorOnly = false,
+  reviewPlan,
   onEditorClose,
   onSaved,
   state,
@@ -164,7 +167,11 @@ export function CalendarWorkspace({
     today = dateKey(now, zone);
   const initialHabit = raw.habits?.find((h) => h.id === initialHabitId);
   const initialTask = raw.tasks.find((t) => t.id === initialTaskId);
+  const reviewSeries = reviewPlan?.occurrence
+    ? raw.planSeries.find((s) => s.id === reviewPlan.occurrence?.seriesId)
+    : undefined;
   const initialPlan =
+    reviewPlan ||
     getPlan(raw, initialPlanId) ||
     (initialTask ? taskPlan(raw, initialTask) : undefined);
   const [date, setDate] = useState(
@@ -198,9 +205,9 @@ export function CalendarWorkspace({
   );
   const [scope, setScope] = useState<EditScope>('this');
   const [repeat, setRepeat] = useState<RecurrenceRule['frequency'] | 'none'>(
-    'none',
+    reviewSeries?.recurrence.frequency || 'none',
   );
-  const [until, setUntil] = useState('');
+  const [until, setUntil] = useState(reviewSeries?.recurrence.until || '');
   const [remind, setRemind] = useState(
     initialPlan?.reminder
       ? String(initialPlan.reminder.minutesBefore)
@@ -210,6 +217,15 @@ export function CalendarWorkspace({
   );
   const [cancelPlan, setCancelPlan] = useState<Plan | null>(null);
   const [initialCreation] = useState(() => {
+    if (reviewPlan?.schedule.kind === 'timed') {
+      const { start, end, timeZone } = reviewPlan.schedule;
+      return {
+        start: Date.parse(start),
+        end: Date.parse(end),
+        zone: timeZone,
+        task: undefined,
+      };
+    }
     if (
       !initialTaskId &&
       !initialProjectId &&
@@ -233,7 +249,11 @@ export function CalendarWorkspace({
     };
   });
   const [editing, setEditing] = useState<Plan | null | undefined>(
-    initialCreation ? (initialPlan ? clone(initialPlan) : null) : undefined,
+    reviewPlan || initialCreation
+      ? initialPlan
+        ? clone(initialPlan)
+        : null
+      : undefined,
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -286,9 +306,9 @@ export function CalendarWorkspace({
       .map((id) => raw.tags.find((t) => t.id === id)?.name)
       .filter(Boolean)
       .join(', '),
-    taskId: initialCreation?.task?.id || 'none',
+    taskId: reviewPlan?.taskId || initialCreation?.task?.id || 'none',
   });
-  const originalSeries = useRef<PlanSeries | null>(null);
+  const originalSeries = useRef<PlanSeries | null>(reviewSeries || null);
   const [originalTimes, setOriginalTimes] = useState<ScheduleTimeAnchor | null>(
     initialCreation,
   );
@@ -576,6 +596,7 @@ export function CalendarWorkspace({
               },
       };
       if (editing) {
+        if (reviewPlan) checkPendingPlan(ws, reviewPlan, zone, local.conflicts);
         currentPlan(ws, editing);
         checkSeries(ws, editing, scope);
         const { tags: names, ...fields } = input;

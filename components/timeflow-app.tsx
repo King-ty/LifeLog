@@ -100,7 +100,6 @@ import {
   validateWorkspace,
   report,
   dateKey,
-  localInput,
   rangeBounds,
   systemZone,
   COLORS,
@@ -408,6 +407,7 @@ export default function TimeFlowApp() {
   const [taskRequest, setTaskRequest] = useState(0);
   const [taskCreate, setTaskCreate] = useState(false);
   const [schedulingHabit, setSchedulingHabit] = useState<string | null>(null);
+  const [rescheduling, setRescheduling] = useState<Plan | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<string | null>(null);
   const [noteRequest, setNoteRequest] = useState<{
     all?: boolean;
@@ -461,6 +461,7 @@ export default function TimeFlowApp() {
   ) {
     setPreviousNavigation({ page, navigationScope });
     setSchedulingTask(null);
+    setRescheduling(null);
     if (mobileSection(page) === 'plan') setLastPlanPage(page);
   }
   useEffect(() => {
@@ -859,38 +860,28 @@ export default function TimeFlowApp() {
     }));
     setPage('calendar');
   }
-  function recordCalendarPlan(p: Plan) {
+  function recordCalendarPlan(p: Plan, reviewDate?: string) {
     const schedule = p.schedule;
-    // oxlint-disable-next-line react/react-compiler -- addRecord is a user event; read the live clock after possible app suspension.
-    if (schedule.kind === 'timed' && Date.parse(schedule.start) < Date.now()) {
-      const interval = {
-        start: Date.parse(schedule.start),
-        end: Math.min(
-          Date.parse(schedule.end),
-          // oxlint-disable-next-line react/react-compiler -- This clock read occurs in the addRecord event handler.
-          Math.floor(Date.now() / 60000) * 60000,
-        ),
-      };
-      if (interval.end > interval.start) {
-        openEntry(
-          undefined,
-          localInput(interval.start, zone),
-          localInput(interval.end, zone),
-          interval,
-          p.taskId || undefined,
-          p.id,
-        );
-        return;
-      }
-    }
-    openEntry(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      p.taskId || undefined,
-      p.id,
-    );
+    // oxlint-disable-next-line react/react-compiler -- This event may follow a suspended tab.
+    const minute = Math.floor(Date.now() / 60000) * 60000;
+    const slot =
+      schedule.kind === 'timed'
+        ? {
+            start: Date.parse(schedule.start),
+            end: Math.min(Date.parse(schedule.end), minute),
+          }
+        : null;
+    openEntry(undefined, {
+      taskId: p.taskId || undefined,
+      planId: p.id,
+      interval: slot && slot.end > slot.start ? slot : undefined,
+      recordDate:
+        reviewDate ||
+        (schedule.kind === 'all-day' && schedule.startDate < today
+          ? schedule.startDate
+          : undefined),
+      pending: reviewDate ? p : undefined,
+    });
   }
   async function finishCurrent(entry?: Entry) {
     const ended = await stop(entry);
@@ -1044,16 +1035,7 @@ export default function TimeFlowApp() {
         return true;
       }
       if (request.kind === 'manual') {
-        openEntry(
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          dateKey(Date.now(), zone),
-        );
+        openEntry(undefined, { recordDate: dateKey(Date.now(), zone) });
         return true;
       }
       if (request.kind === 'calendar' || request.kind === 'new-plan') {
@@ -1115,12 +1097,7 @@ export default function TimeFlowApp() {
       notify(tr('请选择已经发生的日期和时间'), true);
       return;
     }
-    openEntry(
-      undefined,
-      localInput(clipped.start, zone),
-      localInput(clipped.end, zone),
-      clipped,
-    );
+    openEntry(undefined, { interval: clipped });
   }
   usePageScroll(
     page,
@@ -2053,17 +2030,7 @@ export default function TimeFlowApp() {
             initialId={focusedProject}
             change={change}
             start={(id) => startProject(id)}
-            record={(id) =>
-              openEntry(
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                id,
-              )
-            }
+            record={(id) => openEntry(undefined, { projectId: id })}
             schedule={(id) => openCalendar(undefined, undefined, id)}
             newTask={(id) => openTask(undefined, id)}
             openTask={openTask}
@@ -2075,6 +2042,11 @@ export default function TimeFlowApp() {
         )}
         {contentPage === 'day-review' && (
           <DailyReview
+            pending={{
+              change,
+              logPlan: recordCalendarPlan,
+              reschedule: setRescheduling,
+            }}
             state={state}
             date={selectedDate || today}
             today={today}
@@ -2137,6 +2109,24 @@ export default function TimeFlowApp() {
             addRecord={recordCalendarPlan}
             openEntry={(e) => openEntry(e)}
             showConflicts={openConflicts}
+          />
+        )}
+        {rescheduling && (
+          <CalendarWorkspace
+            key={navigationScope + ':reschedule:' + rescheduling.id}
+            editorOnly
+            reviewPlan={rescheduling}
+            state={state}
+            now={now}
+            zone={zone}
+            change={change}
+            startPlan={startCalendarPlan}
+            openTask={openTask}
+            addRecord={recordCalendarPlan}
+            openEntry={openEntry}
+            showConflicts={openConflicts}
+            onEditorClose={() => setRescheduling(null)}
+            onSaved={() => setRescheduling(null)}
           />
         )}
         {schedulingHabit && (
@@ -2219,9 +2209,7 @@ export default function TimeFlowApp() {
             startTask={startTask}
             stopTask={stop}
             openEntry={openEntry}
-            addRecord={(id) =>
-              openEntry(undefined, undefined, undefined, undefined, id)
-            }
+            addRecord={(id) => openEntry(undefined, { taskId: id })}
             openTasks={() => openTask()}
           />
         )}
