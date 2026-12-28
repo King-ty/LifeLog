@@ -1,5 +1,5 @@
+import { startActivity } from './reusable-activity.ts';
 import {
-  addEntry,
   canonical,
   clone,
   ensureTags,
@@ -73,41 +73,7 @@ export function repeatEntry(
   conflicts: Conflict[] = [],
 ) {
   const [e] = selected(w, [id], conflicts);
-  const project = w.projects.find(
-    (p) =>
-      p.id === e.projectId && !p.deletedAt && !p.archivedAt && !p.completedAt,
-  );
-  const task = w.tasks.find(
-    (t) => t.id === e.taskId && !t.deletedAt && !t.completedAt,
-  );
-  return addEntry(
-    w,
-    {
-      startedAt: at,
-      endedAt: null,
-      timeZone,
-      source: 'timer',
-      description: e.description,
-      categoryId: w.categories.some(
-        (c) => c.id === e.categoryId && !c.archivedAt,
-      )
-        ? e.categoryId
-        : null,
-      tags: e.tagIds.flatMap((id) => {
-        const t = w.tags.find((t) => t.id === id);
-        return t ? [t.name] : [];
-      }),
-      projectId: project?.id || null,
-      ...(w.habits?.some(
-        (h) => h.id === e.habitId && !h.deletedAt && !h.archivedAt,
-      )
-        ? { habitId: e.habitId }
-        : {}),
-      taskId: task?.id || null,
-      planId: null,
-    },
-    deviceId,
-  );
+  return startActivity(w, e, deviceId, timeZone, at, conflicts);
 }
 function attributes(e: Entry) {
   const extensions = { ...e.extensions };

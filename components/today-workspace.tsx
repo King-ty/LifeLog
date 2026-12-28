@@ -19,6 +19,7 @@ import {
   Square,
   Tag as TagIcon,
 } from 'lucide-react';
+import { ActivityBar, beginActivity } from './activity-bar';
 import { CommonCategories } from '@/components/common-categories';
 import { useDevicePreference } from '@/hooks/use-device-preference';
 import { isList, isFlag, oneOf } from '@/lib/device-layout';
@@ -98,6 +99,7 @@ export function TodayWorkspace({
   setSchedulingTask,
   cat,
   taskLink,
+  manageTemplates,
   rowActions,
 }: {
   state: LocalState;
@@ -138,6 +140,7 @@ export function TodayWorkspace({
   setSchedulingTask: (id: string) => void;
   cat: (id: string | null) => Category | undefined;
   taskLink: (entry: Entry) => ReactNode;
+  manageTemplates: () => void;
   rowActions: (entry: Entry) => ReactNode;
 }) {
   const { tr, duration, categoryPath, dateTime } = useI18n();
@@ -1005,6 +1008,15 @@ export function TodayWorkspace({
               </Button>
             </div>
           </div>
+          <ActivityBar
+            state={state}
+            now={now}
+            busy={busy}
+            manage={manageTemplates}
+            start={(option) =>
+              void action(() => beginActivity(option, timer.begin, zone))
+            }
+          />
         </section>
       </div>
       {layout.visible.length ? (

@@ -1,5 +1,49 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '开始活动「{{title}}」': 'Start “{{title}}”',
+  常用活动: 'Frequent activities',
+  管理活动模板: 'Manage activity templates',
+  本机推荐: 'Suggested on this device',
+  不关联: 'No link',
+  编辑模板: 'Edit template',
+  保存为模板: 'Save as template',
+  固定为模板: 'Pin as template',
+  新建模板: 'New template',
+  '每次开始都会创建一条新计时，保留有效关联，忽略原时段和具体日程。':
+    'Each start creates a new timer with current links. Times and scheduled events are left out.',
+  已保存活动模板: 'Activity template saved',
+  模板名称: 'Template name',
+  '例如，晨间阅读': 'Morning reading',
+  计时描述: 'Timer description',
+  留空使用模板名称: 'Leave blank to use the template name',
+  可留空: 'Optional',
+  时长习惯: 'Timed habit',
+  在本机置顶: 'Pin on this device',
+  '首次保存模板后，其他设备需要更新到支持模板的版本才能继续同步。':
+    'After the first template is saved, other devices will need a version that supports templates to keep syncing.',
+  保存模板: 'Save template',
+  '近 30 天记录了 {{count}} 次': 'Logged {{count}} times in the past 30 days',
+  请先处理同步冲突: 'Resolve sync conflicts first',
+  已置顶: 'Pinned',
+  置顶: 'Pin',
+  取消绑定: 'Unbind widget',
+  绑定小组件: 'Bind to widget',
+  删除模板: 'Delete template',
+  不再推荐: 'Hide suggestion',
+  '删除「{{title}}」会同步至其他设备，已记录的时间不受影响。':
+    '“{{title}}” will be removed from all synced devices. Existing time entries will stay intact.',
+  已删除模板: 'Template deleted',
+  确认删除: 'Confirm deletion',
+  '模板随工作区同步。推荐、置顶顺序和小组件绑定仅在本机生效。':
+    'Templates sync with the workspace. Suggestions, pin order and widget choices stay on this device.',
+  我的模板: 'My templates',
+  '可以新建模板，也可以从已结束的记录保存。':
+    'Create a template or save one from a finished entry.',
+  恢复已隐藏推荐: 'Restore hidden suggestions',
+  '最近 30 天重复记录至少 3 次的活动会显示在这里。只选分类的记录除外。':
+    'Activities logged at least three times in the past 30 days appear here. Entries with just a category are excluded.',
+  '完整备份包含活动模板、日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。':
+    'Full backups include activity templates, schedules, notes, tasks, entries, projects, habits, check-ins, category styles, tags, deletion markers and conflicts. Use CSV for spreadsheet analysis.',
   活动模板: 'Activity templates',
   '活动模板的名称、关联或格式无效，请检查后重试。':
     'Check the activity template name, links and format, then try again.',

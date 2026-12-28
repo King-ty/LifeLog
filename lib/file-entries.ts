@@ -148,7 +148,12 @@ export function selectFiles(
 export function recentEntryRange(now: number) {
   const d = new Date(now);
   return {
-    start: Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - 36 * 3600000,
+    // A short February plus the first day of March can be shorter than
+    // the rolling 30 days used by local activity suggestions.
+    start: Math.min(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - 36 * 3600000,
+      now - 30 * 86400000,
+    ),
     end: Date.UTC(9999, 11, 31, 23, 59, 59, 999),
   };
 }

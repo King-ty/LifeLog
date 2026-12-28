@@ -545,7 +545,7 @@ export function SettingsWorkspace({
           </div>
           <p className="muted">
             {tr(
-              '完整备份包含日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
+              '完整备份包含活动模板、日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
             )}
           </p>
           <div className="button-row">

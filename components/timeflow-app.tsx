@@ -168,6 +168,15 @@ const ConflictReview = deferredPanel<
     default: module.ConflictReview,
   })),
 );
+const TemplateManager = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/template-manager').TemplateManager
+  >
+>(() =>
+  import('@/components/template-manager').then((module) => ({
+    default: module.TemplateManager,
+  })),
+);
 const EntryOrganizer = deferredPanel<
   import('react').ComponentProps<
     typeof import('@/components/entry-organizer').EntryOrganizer
@@ -537,10 +546,15 @@ export default function TimeFlowApp() {
   });
   const recordsParent =
     recordsReturn.scope === navigationScope ? recordsReturn.page : 'today';
+  const [templateRequest, setTemplateRequest] = useState<{
+    workspaceId: string;
+    history?: Entry;
+  } | null>(null);
   const [organizer, setOrganizer] = useState<OrganizerRequest | null>(null);
   const [organizerScope, setOrganizerScope] = useState(navigationScope);
   if (organizerScope !== navigationScope) {
     setOrganizerScope(navigationScope);
+    setTemplateRequest(null);
     setOrganizer(null);
   }
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -1370,6 +1384,15 @@ export default function TimeFlowApp() {
                         undefined,
                         { ...byEntryId(e), running: true },
                       );
+                    }),
+                },
+                {
+                  label: tr('保存为模板'),
+                  icon: Shapes,
+                  run: () =>
+                    setTemplateRequest({
+                      workspaceId: w.manifest.workspaceId,
+                      history: clone(e),
                     }),
                 },
                 {
@@ -2262,6 +2285,9 @@ export default function TimeFlowApp() {
         )}
         {contentPage === 'today' && (
           <TodayWorkspace
+            manageTemplates={() =>
+              setTemplateRequest({ workspaceId: w.manifest.workspaceId })
+            }
             state={state}
             demo={demo}
             isMobile={isMobile}
@@ -2487,6 +2513,18 @@ export default function TimeFlowApp() {
             editor={entryEditor}
           />
         )}
+        {templateRequest &&
+          templateRequest.workspaceId === w.manifest.workspaceId && (
+            <TemplateManager
+              state={state}
+              begin={timer.begin}
+              zone={zone}
+              now={now}
+              change={change}
+              history={templateRequest.history}
+              onClose={() => setTemplateRequest(null)}
+            />
+          )}
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer
             key={organizer.entries.map((e) => e.id).join(',') + organizer.kind}
