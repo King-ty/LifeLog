@@ -72,7 +72,11 @@ function linkedKey(meta: Metadata): string | null {
   if (typeof meta.linkedRemote === 'string' && meta.linkedRemote) {
     try {
       const parsed = githubRemote(JSON.parse(meta.linkedRemote));
-      return parsed ? key(parsed) : `git:${meta.linkedRemote}`;
+      return parsed
+        ? key(parsed)
+        : meta.linkedRemoteKey?.startsWith('git-local:')
+          ? meta.linkedRemoteKey
+          : `git:${meta.linkedRemote}`;
     } catch {
       return `git:${meta.linkedRemote}`;
     }
@@ -90,6 +94,7 @@ const SHARED_FIELDS = [
   'habitWidgetReceipts',
   'baseline',
   'baselineHead',
+  'recoveryPending',
   'baselineLocations',
   'conflicts',
   'lastSyncedAt',

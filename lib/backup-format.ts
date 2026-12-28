@@ -1,5 +1,8 @@
+import { sameWorkspaceContent } from './content-equal.ts';
+import { portableKey } from './remote-identity.ts';
+import { portableFlight } from './local-backup.ts';
 import { expandRecovery } from './merge-base.ts';
-import { validateWorkspace } from './core.ts';
+import { validateWorkspace, type Workspace, clone } from './core.ts';
 import type { LocalState } from './local-state.ts';
 import { AppError } from './errors.ts';
 
@@ -35,8 +38,9 @@ export function parseBackup(value: unknown) {
     if (
       !f ||
       typeof f.batchId !== 'string' ||
-      !f.batchId ||
-      typeof f.expectedHead !== 'string'
+      !/^[\w-]{1,128}$/.test(f.batchId) ||
+      typeof f.expectedHead !== 'string' ||
+      !/^[\w-]{1,128}$/.test(f.expectedHead)
     )
       throw new AppError('file.backupInvalid');
     for (const part of [f.sent, f.captured]) {
@@ -101,6 +105,50 @@ export function parseBackup(value: unknown) {
       if (snapshot.baseline) validateWorkspace(snapshot.baseline);
     }
   }
+  if (recovery) {
+    const flight = recovery.flight as LocalState['flight'];
+    const snapshots = recovery.joinBackups as LocalState['joinBackups'];
+    const conflicts = recovery.conflicts as LocalState['conflicts'] | undefined;
+    recovery = {
+      baseline: recovery.baseline,
+      baselineHead: recovery.baselineHead,
+      linkedWorkspaceId: recovery.linkedWorkspaceId,
+      linkedRemoteKey: portableKey(
+        flight?.remoteKey || (recovery.linkedRemoteKey as string | null),
+      ),
+      flight: portableFlight(flight),
+      joinBackups: snapshots?.map(
+        ({ id, createdAt, workspace, baseline, targetWorkspaceId }) => ({
+          id,
+          createdAt,
+          workspace,
+          baseline,
+          targetWorkspaceId,
+        }),
+      ),
+      conflicts: conflicts?.map(
+        ({
+          id,
+          collection,
+          entityId,
+          base,
+          local,
+          remote,
+          previousLocal,
+          groupId,
+        }) => ({
+          id,
+          collection,
+          entityId,
+          base,
+          local,
+          remote,
+          ...(previousLocal ? { previousLocal } : {}),
+          ...(groupId ? { groupId } : {}),
+        }),
+      ),
+    };
+  }
   return {
     workspace,
     recovery: recovery as Partial<
@@ -116,4 +164,65 @@ export function parseBackup(value: unknown) {
       >
     > | null,
   };
+}
+
+/** Rehydrate common versions only for the workspace that produced them.
+ * Keep them quarantined while offline, including across a second export. */
+export function restoredProgress(
+  workspace: Workspace,
+  recovery: ReturnType<typeof parseBackup>['recovery'],
+) {
+  const linkedWorkspaceId =
+    recovery?.linkedWorkspaceId ||
+    recovery?.baseline?.manifest.workspaceId ||
+    recovery?.flight?.captured.manifest.workspaceId ||
+    null;
+  const linkedRemoteKey = portableKey(recovery?.linkedRemoteKey);
+  const scoped =
+    !!linkedRemoteKey && linkedWorkspaceId === workspace.manifest.workspaceId;
+  const headed =
+    scoped &&
+    recovery?.baseline &&
+    recovery.baselineHead &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(recovery.baselineHead);
+  const flight = scoped ? clone(recovery?.flight || null) : null;
+  return {
+    linkedWorkspaceId,
+    linkedRemoteKey,
+    baseline: headed ? clone(recovery.baseline!) : null,
+    baselineHead: headed ? recovery.baselineHead! : null,
+    flight,
+    recoveryPending: !!(headed || flight),
+    lastSyncedAt: null,
+  };
+}
+
+/** A file is never a Git acknowledgement. Read both endpoints from the
+ * selected repository. No history walk or checkout is required. */
+export function verifyProgress(
+  local: Pick<
+    LocalState,
+    | 'linkedRemoteKey'
+    | 'linkedWorkspaceId'
+    | 'baseline'
+    | 'baselineHead'
+    | 'flight'
+  >,
+  key: string | null,
+  id: string,
+  live: Workspace | null,
+  confirmed: Workspace | null,
+) {
+  if (
+    !key ||
+    key !== local.linkedRemoteKey ||
+    id !== local.linkedWorkspaceId ||
+    live?.manifest.workspaceId !== id ||
+    (local.baseline &&
+      (!confirmed ||
+        !local.baselineHead ||
+        confirmed.manifest.workspaceId !== id ||
+        !sameWorkspaceContent(local.baseline, confirmed)))
+  )
+    throw new AppError('backup.unverified');
 }

@@ -1,6 +1,7 @@
 import { AppError } from './errors.ts';
 import { locationsOf } from './entry-path.ts';
-import { parseBackup } from './backup-format.ts';
+import { localBackup } from './local-backup.ts';
+import { parseBackup, restoredProgress } from './backup-format.ts';
 export { parseBackup };
 import {
   uid,
@@ -143,23 +144,12 @@ export async function exportBackup(demo?: LocalState) {
 export function backup(s: LocalState) {
   if (s.historyRemaining) throw new AppError('storage.incomplete');
   requireComplete(s.workspace);
-  return {
-    format: 'timeflow-backup',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    workspace: s.workspace,
-    recovery: {
-      baseline: s.baseline,
-      baselineHead: s.baselineHead,
-      conflicts: s.conflicts,
-      flight: s.flight,
-      joinBackups: s.joinBackups || [],
-      linkedWorkspaceId:
-        s.linkedWorkspaceId || s.baseline?.manifest.workspaceId || null,
-      linkedRemoteKey:
-        s.linkedRemoteKey || (s.baseline ? remoteKey(s.remote) : null),
-    },
-  };
+  return localBackup(s.workspace, {
+    ...s,
+    linkedRemoteKey:
+      s.linkedRemoteKey ||
+      (s.baseline || s.flight ? remoteKey(s.remote) : null),
+  });
 }
 export function joinRemoteState(
   s: LocalState,
@@ -212,18 +202,11 @@ export function restoreBackupState(s: LocalState, value: unknown) {
   finishHistory(s);
   s.workspace = clone(parsed.workspace);
   s.entryUndo = null;
-  s.baseline = null;
+  Object.assign(s, restoredProgress(s.workspace, recovery));
   delete s.baselineLocations;
   s.dirty = true;
-  s.baselineHead = null;
   s.remote = null;
   s.nativeRemoteUrl = undefined;
-  s.flight = null;
-  s.linkedWorkspaceId =
-    recovery?.linkedWorkspaceId ||
-    recovery?.baseline?.manifest.workspaceId ||
-    null;
-  s.linkedRemoteKey = recovery?.linkedRemoteKey || null;
   const snapshots = new Map(
     [...(s.joinBackups || []), ...(recovery?.joinBackups || [])].map(
       (snapshot) => [snapshot.id, snapshot],

@@ -618,7 +618,7 @@ export function SettingsWorkspace({
               }
             >
               <Download size={16} />
-              {tr('完整 JSON 备份')}
+              {tr('导出备份')}
             </Button>
             <Button
               variant="outline"
@@ -653,7 +653,7 @@ export function SettingsWorkspace({
               }}
             >
               <Upload size={16} />
-              {tr('导入备份')}
+              {tr('恢复备份')}
             </Button>
             <input
               ref={importInput}

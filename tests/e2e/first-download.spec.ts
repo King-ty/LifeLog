@@ -62,7 +62,7 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
     await expect(
       page.getByRole('progressbar', { name: '历史数据下载进度' }),
     ).toBeVisible();
-    await expect(button(page, '完整 JSON 备份')).toBeDisabled();
+    await expect(button(page, '导出备份')).toBeDisabled();
     await nav('时间分析');
     await expect(status).toContainText('统计和搜索仅含本机数据');
     await button(page, '全局搜索').last().click();
@@ -87,7 +87,7 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
     [...remote.files().keys()].filter((p) => p.startsWith('entries/')),
   ).toHaveLength(18);
   await nav('数据与设置');
-  await expect(button(page, '完整 JSON 备份')).toBeEnabled();
+  await expect(button(page, '导出备份')).toBeEnabled();
   await page.reload();
   await expect(button(page, '结束计时')).toBeVisible();
 });

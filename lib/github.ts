@@ -1,3 +1,4 @@
+import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
 import type { ReportDownload } from './history-download.ts';
 import {
@@ -272,6 +273,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       if (
         !options.forceJoin &&
         before.remote &&
+        !before.recoveryPending &&
         before.baselineHead &&
         before.lastSyncedAt &&
         !before.conflicts.length &&
@@ -419,6 +421,54 @@ async function syncUnlocked(
     )
       throw new Error('工作区或连接在同步期间变化，已停止应用旧结果');
   };
+  if (original.recoveryPending) {
+    // Never use the imported baseline to satisfy readAtHead's cache shortcut.
+    const live = await readRemote(config, auth);
+    const saved = original.baselineHead;
+    const replaced =
+      live.workspace && live.workspace.manifest.workspaceId !== workspaceId;
+    if (replaced && !options.forceJoin)
+      throw new SyncError(
+        '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”，原始数据会自动保留恢复副本。',
+        'blocked',
+      );
+    if (!live.workspace) throw new SyncError('backup.unverified', 'blocked');
+    const confirmed =
+      replaced || !saved
+        ? null
+        : saved === live.head
+          ? live.workspace
+          : (await readAtHead(config, auth, saved)).workspace;
+    if (!replaced)
+      verifyProgress(
+        original,
+        connectionKey,
+        workspaceId,
+        live.workspace,
+        confirmed,
+      );
+    await transact(
+      (s) => {
+        guard(s);
+        if (!s.recoveryPending || s.baselineHead !== saved)
+          throw new AppError('sync.connectionChanged');
+        delete s.recoveryPending;
+        if (replaced) {
+          s.baseline = null;
+          s.baselineHead = null;
+          s.flight = null;
+          delete s.baselineLocations;
+        }
+        if (confirmed) {
+          s.baseline = confirmed;
+          s.baselineLocations = locationsOf(confirmed);
+        }
+      },
+      { withBaseline: true, forceBackup: !!replaced },
+    );
+    original = await readState();
+    observedHead = live.head;
+  }
   const saveUpload = (batchId: string) => async (progress: UploadProgress) => {
     await transact((s) => {
       guard(s);
@@ -487,7 +537,14 @@ async function syncUnlocked(
         root(config) + '/git/commits/' + cursor,
         auth,
       );
-      if (c.message.includes('TimeFlow-Batch: ' + original.flight.batchId)) {
+      if (
+        c.message
+          .split(/\r?\n/)
+          .some(
+            (line) =>
+              line.trim() === 'TimeFlow-Batch: ' + original.flight!.batchId,
+          )
+      ) {
         found = true;
         known = true;
         break;
@@ -500,16 +557,14 @@ async function syncUnlocked(
         '上次提交结果尚无法确认；已保留本地数据，请勿重复提交，先检查仓库历史',
       );
     if (found) {
-      const recovered =
-        config.provider === 'gitee'
-          ? await readSnapshot(
-              config,
-              (path, init) => request(path, auth, init),
-              cursor,
-              () => auth.check(),
-            )
-          : original.flight!.sent;
-      if (!recovered) throw new SyncError('sync.invalidSnapshot', 'blocked');
+      const recovered = await readSnapshot(
+        config,
+        (path, init) => request(path, auth, init),
+        cursor,
+        () => auth.check(),
+      );
+      if (!recovered || recovered.manifest.workspaceId !== workspaceId)
+        throw new SyncError('sync.invalidSnapshot', 'blocked');
       await transact((s) => {
         guard(s);
         integrate(
@@ -518,9 +573,7 @@ async function syncUnlocked(
           recovered,
           cursor,
           true,
-          config.provider === 'gitee'
-            ? locationsOf(recovered)
-            : original.flight!.sentLocations,
+          locationsOf(recovered),
         );
       });
     } else
@@ -672,6 +725,7 @@ async function syncUnlocked(
     const flight: Flight = {
       batchId,
       expectedHead: head,
+      remoteKey: connectionKey,
       captured,
       sent: merged.workspace,
       sentLocations: plan.locations,

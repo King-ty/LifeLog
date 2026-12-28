@@ -1,5 +1,14 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
+    '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。',
+  '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':
+    '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE',
+  '目标文件已存在，请换一个新文件名': '目标文件已存在，请换一个新文件名',
+  '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':
+    '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
+  导出备份: '导出备份',
+  恢复备份: '恢复备份',
   '无法安全替换本机 Git 缓存，已保留原数据':
     '无法安全替换本机 Git 缓存，已保留原数据',
   '请运行 timeflow cache status 或 timeflow cache clear':

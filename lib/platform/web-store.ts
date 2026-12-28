@@ -583,7 +583,11 @@ export async function transact(
       ) {
         if (oldId !== state.workspace.manifest.workspaceId)
           throw new AppError('sync.baseInvalid');
-        await preserveBase(store, originalChanges(state.workspace, preserve));
+        const changes = originalChanges(state.workspace, preserve);
+        // A full restore or resolution can edit records without going through
+        // the incremental timer path. Never skip that work on a clean ref.
+        if (Object.keys(changes).length) state.dirty = true;
+        await preserveBase(store, changes);
       }
       saveState(
         store,

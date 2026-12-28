@@ -129,6 +129,38 @@ pub fn encode(
         "categories": collection("categories/")?,
         "tags": collection("tags/")?,
     });
+    // Only portable repository identifiers and receipt evidence may travel.
+    let identity = meta
+        .pointer("/flight/remoteKey")
+        .or_else(|| meta.get("linkedRemoteKey"))
+        .and_then(Value::as_str)
+        .filter(|key| {
+            if let Some(digest) = key.strip_prefix("git-local:") {
+                return digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit());
+            }
+            let Some((repo, branch)) = key
+                .strip_prefix("github:")
+                .or_else(|| key.strip_prefix("gitee:"))
+                .and_then(|s| s.split_once(':'))
+            else {
+                return false;
+            };
+            repo.split_once('/')
+                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/'))
+                && repo
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_/.".contains(&c))
+                && !branch.is_empty()
+                && !branch
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || c == ':')
+        });
+    let flight = meta.get("flight").filter(|f| f.is_object()).map(|f| {
+        json!({
+            "batchId": f["batchId"], "expectedHead": f["expectedHead"],
+            "sent": f["sent"], "captured": f["captured"],
+        })
+    });
     let value = json!({
         "format": "timeflow-backup", "version": 1, "exportedAt": created_at,
         "workspace": workspace,
@@ -136,11 +168,11 @@ pub fn encode(
             "baseline": meta.get("baseline").unwrap_or(&Value::Null),
             "baselineHead": meta.get("baselineHead").unwrap_or(&Value::Null),
             "conflicts": meta.get("conflicts").unwrap_or(&json!([])),
-            "flight": meta.get("flight").unwrap_or(&Value::Null),
+            "flight": flight,
             "joinBackups": meta.get("joinBackups").unwrap_or(&json!([])),
             "linkedWorkspaceId": meta.get("linkedWorkspaceId").filter(|v| !v.is_null())
                 .or_else(|| meta.pointer("/baseline/manifest/workspaceId")).unwrap_or(&Value::Null),
-            "linkedRemoteKey": meta.get("linkedRemoteKey").unwrap_or(&Value::Null),
+            "linkedRemoteKey": identity,
         }
     });
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
@@ -312,7 +344,7 @@ mod tests {
             "habit-logs/check.json".into(),
             json!({"id":"check","habitId":"reading","amount":3}).to_string(),
         );
-        let meta = json!({"token":"secret-marker", "remote":{"url":"private-remote"}, "deviceId":"private-device", "baselineHead":"commit", "conflicts":[], "flight":{"batchId":"flight"}, "joinBackups":[]});
+        let meta = json!({"token":"secret-marker", "remote":{"url":"private-remote"}, "deviceId":"private-device", "baselineHead":"commit", "conflicts":[], "flight":{"batchId":"flight","upload":{"secret":"secret-marker"}},"linkedRemoteKey":"git:private-remote", "joinBackups":[]});
         let (info, raw) = encode(&files, &meta, Utc::now().timestamp_millis()).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(info.entries, 1);

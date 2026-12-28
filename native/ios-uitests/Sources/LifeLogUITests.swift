@@ -125,7 +125,7 @@ final class LifeLogUITests: XCTestCase {
     settings.tap()
     sleep(3)
 
-    let importButton = app.buttons["导入备份"].firstMatch
+    let importButton = app.buttons["恢复备份"].firstMatch
     for _ in 0..<5 {
       if importButton.exists && importButton.isHittable { break }
       app.swipeUp()
@@ -134,7 +134,7 @@ final class LifeLogUITests: XCTestCase {
     sleep(2)
     XCTAssertTrue(
       importButton.exists && importButton.isHittable,
-      "设置页未找到可点击的导入备份"
+      "设置页未找到可点击的恢复备份"
     )
     importButton.tap()
     sleep(6)

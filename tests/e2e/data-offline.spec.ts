@@ -35,7 +35,7 @@ test.describe('数据与离线', () => {
 
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download'),
-      button(page, '完整 JSON 备份').click(),
+      button(page, '导出备份').click(),
     ]);
     const jsonPath = await jsonDownload.path();
     const backupText = await readFile(jsonPath, 'utf8');

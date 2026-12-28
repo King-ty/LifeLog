@@ -355,7 +355,7 @@ test.describe('分类标签、提醒与设置', () => {
     await nav(page, '数据与设置');
     const [backupJson] = await Promise.all([
       page.waitForEvent('download'),
-      button(page, '完整 JSON 备份').click(),
+      button(page, '导出备份').click(),
     ]);
     const exported = JSON.parse(
       await readFile(await backupJson.path(), 'utf8'),

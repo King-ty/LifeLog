@@ -1,5 +1,4 @@
 #!/usr/bin/env -S node --experimental-strip-types
-import { locationsOf, retainedLocations } from '../lib/entry-path.ts';
 import {
   addProject,
   updateProject,
@@ -51,6 +50,16 @@ import {
 } from '../lib/workspace-search.ts';
 import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
 import { en as englishCatalog } from '../locales/en.ts';
+import {
+  localRepositoryKey,
+  verifyRestoredRepository,
+} from './backup-recovery.mjs';
+import {
+  parseBackup,
+  restoredProgress,
+  MAX_IMPORT_BYTES,
+} from '../lib/backup-format.ts';
+import { locationsOf, retainedLocations } from '../lib/entry-path.ts';
 import { AppError } from '../lib/errors.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import {
@@ -62,6 +71,7 @@ import {
   readdir,
   access,
   lstat,
+  link,
   open,
 } from 'node:fs/promises';
 import { resolve, join, dirname, relative, sep, isAbsolute } from 'node:path';
@@ -232,6 +242,7 @@ category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv]
 import FILE [--replace]                导入同格式 JSON；替换前自动备份
 cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
+backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工作区
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
 backup restore ID                     恢复快照；先保存当前数据并断开远端
@@ -1133,10 +1144,10 @@ function remoteKey(remote) {
   const github = githubRemote(remote);
   return github
     ? `${github.provider}:${github.owner.toLowerCase()}/${github.repo.toLowerCase()}:${github.branch}`
-    : null;
+    : localRepositoryKey(remote);
 }
 function requireConfirmedFlight(meta) {
-  if (meta.flight)
+  if (meta.flight && !meta.recoveryPending)
     throw new Error(
       '桌面端有尚未确认的仓库提交，请先打开桌面 App 完成同步确认，再使用 CLI 同步或更换仓库',
     );
@@ -1206,8 +1217,9 @@ async function syncLocked() {
   if (!meta.remote) throw new Error('请先配置 remote set');
   const selectedRemote = JSON.stringify(meta.remote);
   const connectionRevision = meta.connectionRevision || 0;
-  const movingRepository =
-    !!meta.linkedRemote && meta.linkedRemote !== selectedRemote;
+  const movingRepository = meta.linkedRemoteKey
+    ? meta.linkedRemoteKey !== remoteKey(meta.remote)
+    : !!meta.linkedRemote && meta.linkedRemote !== selectedRemote;
   if (movingRepository && !flags['merge-workspace'])
     throw new Error(
       '已更换数据仓库，请确认后运行 sync --merge-workspace，合并前副本会自动保留',
@@ -1261,8 +1273,50 @@ async function syncLocked() {
         cache,
         head,
         git,
-        movingRepository ? null : meta,
+        movingRepository || meta.recoveryPending ? null : meta,
       );
+      if (
+        meta.recoveryPending &&
+        remote &&
+        remote.manifest.workspaceId !== captured.workspace.manifest.workspaceId
+      ) {
+        if (!flags['merge-workspace']) throw new AppError('backup.unverified');
+        captured = await lock(async () => {
+          const current = await load();
+          guard(current);
+          current.meta.baseline = null;
+          current.meta.baselineHead = null;
+          current.meta.flight = null;
+          delete current.meta.baselineLocations;
+          delete current.meta.recoveryPending;
+          current.meta.revision++;
+          await save(current.workspace, current.meta, { forceBackup: true });
+          return current;
+        });
+        meta = captured.meta;
+      }
+      if (meta.recoveryPending) {
+        const apply = verifyRestoredRepository(
+          cache,
+          git,
+          remoteKey(meta.remote),
+          head,
+          remote,
+          captured,
+        );
+        captured = await lock(async () => {
+          const current = await load();
+          guard(current);
+          const verified = apply(current);
+          await save(verified.workspace, verified.meta);
+          return verified;
+        });
+        meta = captured.meta;
+        if (meta.conflicts.length)
+          throw new AppError('sync.conflicts', {
+            count: meta.conflicts.length,
+          });
+      }
       if (
         meta.historyRemaining &&
         (!remote ||
@@ -2335,26 +2389,18 @@ try {
       flags.format === 'csv'
         ? csv(workspace, undefined, zone)
         : JSON.stringify(
-            {
-              format: 'timeflow-backup',
-              version: 1,
-              exportedAt: now(),
+            localBackup(
               workspace,
-              recovery: {
-                baseline: meta.baseline,
-                baselineHead: meta.baselineHead,
-                conflicts: meta.conflicts,
-                flight: meta.flight || null,
+              {
+                ...meta,
                 linkedRemoteKey:
                   meta.linkedRemoteKey ||
-                  (meta.baseline ? remoteKey(meta.remote) : null),
-                joinBackups: meta.joinBackups || [],
-                linkedWorkspaceId:
-                  meta.linkedWorkspaceId ||
-                  meta.baseline?.manifest.workspaceId ||
-                  null,
+                  (meta.baseline || meta.flight
+                    ? remoteKey(meta.remote)
+                    : null),
               },
-            },
+              now(),
+            ),
             null,
             2,
           );
@@ -2422,41 +2468,34 @@ try {
         ? (await lock(() => readLocalBackup(arg))).text
         : await readFile(resolve(sub), 'utf8'),
     );
-    const incoming = validateWorkspace(raw.workspace || raw);
+    const { workspace: incoming, recovery } = parseBackup(raw);
     out(
       await lock(async () => {
         const current = await load();
         if (flags.replace || restoringSnapshot) {
-          current.meta.baseline = null;
+          Object.assign(current.meta, restoredProgress(incoming, recovery));
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
-          current.meta.baselineHead = null;
           delete current.meta.baselineLocations;
           current.meta.remote = null;
-          current.meta.flight = null;
           current.meta.entryUndo = null;
           current.meta.syncOwner = null;
           current.meta.autoBlocked = null;
           current.meta.autoBlockedError = null;
           current.meta.autoFailures = 0;
           current.meta.nextAutoAttemptAt = 0;
-          current.meta.linkedWorkspaceId =
-            raw.recovery?.linkedWorkspaceId ||
-            raw.recovery?.baseline?.manifest.workspaceId ||
-            null;
           current.meta.joinBackups = [
             ...new Map(
               [
                 ...(current.meta.joinBackups || []),
-                ...(raw.recovery?.joinBackups || []),
+                ...(recovery?.joinBackups || []),
               ].map((snapshot) => [snapshot.id, snapshot]),
             ).values(),
           ];
           current.meta.linkedRemote = null;
-          current.meta.linkedRemoteKey = raw.recovery?.linkedRemoteKey || null;
           current.meta.connectionRevision =
             (current.meta.connectionRevision || 0) + 1;
-          current.meta.conflicts = raw.recovery?.conflicts || [];
+          current.meta.conflicts = recovery?.conflicts || [];
           current.meta.revision++;
           current.meta.localRevision = (current.meta.localRevision || 0) + 1;
           await save(incoming, current.meta, { forceBackup: true });
@@ -2482,6 +2521,7 @@ try {
       throw new Error(
         '不要将令牌或密码放在仓库 URL 中，请使用 Git 凭证助手或 SSH',
       );
+    const options = {};
     out(
       await mutate((w, m) => {
         const next = { url: arg, branch: String(flags.branch || 'main') };
@@ -2489,14 +2529,21 @@ try {
           requireConfirmedFlight(m);
           if (m.historyProgress && m.historyProgress.key !== remoteKey(next))
             throw new AppError('storage.incomplete');
-          if (m.baseline) {
-            m.linkedWorkspaceId ||= m.baseline.manifest.workspaceId;
-            m.linkedRemote ||= JSON.stringify(m.remote);
-            m.linkedRemoteKey ||= remoteKey(m.remote);
+          if (!m.recoveryPending || m.linkedRemoteKey !== remoteKey(next)) {
+            if (m.baseline) {
+              m.linkedWorkspaceId ||= m.baseline.manifest.workspaceId;
+              if (m.remote) m.linkedRemote ||= JSON.stringify(m.remote);
+              m.linkedRemoteKey ||= remoteKey(m.remote);
+            }
+            if (m.recoveryPending) {
+              options.forceBackup = true;
+              delete m.recoveryPending;
+              m.flight = null;
+            }
+            m.baseline = null;
+            m.baselineHead = null;
+            delete m.baselineLocations;
           }
-          m.baseline = null;
-          m.baselineHead = null;
-          delete m.baselineLocations;
           m.connectionRevision = (m.connectionRevision || 0) + 1;
           m.autoBlocked = null;
           m.autoBlockedError = null;
@@ -2505,7 +2552,7 @@ try {
         }
         m.remote = next;
         return { remote: m.remote };
-      }),
+      }, options),
     );
   } else if (cmd === 'sync') out(await sync());
   else if (cmd === 'conflicts' && sub === 'list') {

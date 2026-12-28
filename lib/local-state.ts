@@ -9,6 +9,7 @@ export type RemoteConfig = {
 export type Flight = {
   batchId: string;
   expectedHead: string;
+  remoteKey?: string;
   captured: Workspace;
   sent: Workspace;
   sentLocations?: import('./entry-path.ts').EntryLocations;
@@ -38,6 +39,8 @@ export type LocalState = {
   nativeRemoteUrl?: string;
   baseline: Workspace | null;
   baselineHead: string | null;
+  /** Restored progress cannot authorize a write until a fresh repository read. */
+  recoveryPending?: boolean;
   baselineLocations?: import('./entry-path.ts').EntryLocations;
   conflicts: Conflict[];
   lastSyncedAt: string | null;
