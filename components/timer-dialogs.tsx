@@ -1,4 +1,5 @@
 'use client';
+import { CommonCategories } from '@/components/common-categories';
 import { useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import {
@@ -125,6 +126,11 @@ function TimerComposer({ timer, state, zone, busy, action }: Props) {
           placeholder={tr('可以留空，之后再补充')}
           value={description}
           onChange={(e) => setText(e.target.value)}
+        />
+        <CommonCategories
+          workspace={w}
+          value={category}
+          onChange={setCategory}
         />
         <Picker
           label={tr('计时分类')}

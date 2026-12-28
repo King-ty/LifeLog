@@ -15,6 +15,26 @@ export interface Commit {
   meta: Record<string, Object>;
   forceBackup: boolean;
 }
+export interface EntrySelection { folders: string[]; ids: string[]; }
+export interface EntryPatch extends Commit {
+  stamp: string;
+  selection: EntrySelection;
+  removed: string[];
+  catalog: string;
+}
+export interface Catalog { stamp: string; body: string; snapshot: Snapshot | null; }
+interface PageHeader extends Snapshot {
+  months: Record<string, string>;
+  catalog: string;
+  entryBytes: number;
+}
+function without<T>(source: Record<string, T>, excluded: string[]): Record<string, T> {
+  const kept: Record<string, T> = {};
+  Object.keys(source).forEach((key: string) => { if (!excluded.includes(key)) kept[key] = source[key]; });
+  return kept;
+}
+const objectName = /^[0-9a-f-]{36}\.json$/;
+const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/[a-zA-Z0-9-]{8,80}\.json$/;
 export interface BackupInfo { id: string; createdAt: string; entries: number; bytes: number; }
 const backupPattern = /^\d{13}-[0-9a-f-]{36}\.json$/;
 const maxBytes = 128 * 1024 * 1024;
@@ -25,9 +45,11 @@ export class WorkspaceFiles {
   private root: string;
   private file: string;
   private backups: string;
+  private objects: string;
   constructor(filesDir: string) {
     this.root = filesDir + '/timeflow';
     this.file = this.root + '/workspace.json';
+    this.objects = this.root + '/entry-objects';
     this.backups = this.root + '/backups';
     if (!fs.accessSync(this.backups)) fs.mkdirSync(this.backups, true);
   }
@@ -37,12 +59,198 @@ export class WorkspaceFiles {
       !value.files || !value.files['manifest.json'] || !value.meta) throw new Error('mobile.corrupt');
     return value;
   }
-  read(): Snapshot {
+  private header(): Snapshot {
     if (!fs.accessSync(this.file)) return { format: 1, files: {}, meta: null, version: 'empty', path: this.root };
     try {
       if (fs.statSync(this.file).size > maxBytes) throw new Error('mobile.corrupt');
-      return this.decode(fs.readTextSync(this.file));
+      const raw = fs.readTextSync(this.file);
+      const value = JSON.parse(raw) as PageHeader;
+      if (value.format === 1) return this.decode(raw);
+      if (value.format !== 2 || !value.files || !value.files['manifest.json'] || !value.meta ||
+        !value.months || !Number.isSafeInteger(value.entryBytes) || value.entryBytes < 0 ||
+        typeof value.version !== 'string') throw new Error('mobile.corrupt');
+      return value;
     } catch (_) { throw new Error('mobile.corrupt'); }
+  }
+  private object(key: string): string {
+    if (!objectName.test(key)) throw new Error('mobile.corrupt');
+    const path = this.objects + '/' + key;
+    if (!fs.accessSync(path) || fs.statSync(path).size > maxBytes) throw new Error('mobile.corrupt');
+    return fs.readTextSync(path);
+  }
+  private page(header: PageHeader, month: string): Record<string, string> {
+    if (!header.months[month]) return {};
+    const items = JSON.parse(this.object(header.months[month])) as Record<string, string>;
+    const keys = Object.keys(items);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (!entryName.test(key) || key.slice(8, 15) !== month || !objectName.test(items[key]))
+        throw new Error('mobile.corrupt');
+    }
+    return items;
+  }
+  private expand(value: Snapshot, selection?: EntrySelection): Snapshot {
+    if (value.format === 1) return value;
+    const header = value as PageHeader;
+    const files = value.files;
+    const months = Object.keys(header.months);
+    const ids = new Set<string>(selection ? selection.ids : []);
+    for (let i = 0; i < months.length; i++) {
+      const month = months[i];
+      const all = !selection || selection.folders.includes(month);
+      if (!all && !ids.size) continue;
+      const page = this.page(header, month);
+      const names = Object.keys(page);
+      for (let j = 0; j < names.length; j++) {
+        const name = names[j];
+        if (all || ids.has(name.slice(16, -5))) files[name] = this.object(page[name]);
+      }
+    }
+    return { format: 1, files, version: value.version, meta: value.meta, path: this.root };
+  }
+  read(): Snapshot {
+    const header = this.header();
+    if (header.format === 1) return header;
+    return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header()));
+  }
+  private storeObject(text: string, created: string[]): string {
+    const key = util.generateRandomUUID(true) + '.json';
+    this.atomic(this.objects + '/' + key, text);
+    created.push(key);
+    return key;
+  }
+  private retire(names: string[]): void {
+    names.forEach((key: string) => {
+      if (objectName.test(key)) { try { fs.unlinkSync(this.objects + '/' + key); } catch (_) {} }
+    });
+  }
+  private entrySize(key: string, text: string): number {
+    return new util.TextEncoder().encodeInto(JSON.stringify(key) + ':' + JSON.stringify(text) + ',').byteLength;
+  }
+  // Write immutable objects and a new month map first. Atomic replacement of
+  // the small header is the commit point. A failed rename keeps the old graph.
+  private publish(header: PageHeader, changes: Record<string, string>, removed: string[]): void {
+    if (!fs.accessSync(this.objects)) fs.mkdirSync(this.objects, true);
+    const created: string[] = [];
+    const retired: string[] = [];
+    const pages = new Map<string, Record<string, string>>();
+    try {
+      const names = Object.keys(changes).concat(removed);
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        if (!entryName.test(name)) throw new Error('mobile.corrupt');
+        const month = name.slice(8, 15);
+        if (!pages.has(month)) pages.set(month, this.page(header, month));
+        const page = pages.get(month)!;
+        if (page[name]) {
+          retired.push(page[name]);
+          header.entryBytes -= this.entrySize(name, this.object(page[name]));
+        }
+        if (removed.includes(name)) {
+          if (!page[name] || changes[name]) throw new Error('mobile.corrupt');
+          pages.set(month, without<string>(page, [name]));
+        } else {
+          page[name] = this.storeObject(changes[name], created);
+          header.entryBytes += this.entrySize(name, changes[name]);
+        }
+      }
+      pages.forEach((page: Record<string, string>, month: string) => {
+        if (header.months[month]) retired.push(header.months[month]);
+        if (Object.keys(page).length) header.months[month] = this.storeObject(JSON.stringify(page), created);
+        else header.months = without<string>(header.months, [month]);
+      });
+      const raw = JSON.stringify(header);
+      if (header.entryBytes + new util.TextEncoder().encodeInto(raw).byteLength > maxBytes)
+        throw new Error('storage.write');
+      this.atomic(this.file, raw);
+    } catch (error) {
+      this.retire(created);
+      throw error as Error;
+    }
+    this.retire(retired);
+  }
+  catalog(rebuild: boolean): Catalog | null {
+    return withFileLock(this.root + '/workspace.lock', (): Catalog | null => {
+      const value = this.header();
+      if (!value.meta) return null;
+      const body = value.format === 2 && !rebuild ? (value as PageHeader).catalog : '';
+      return { stamp: value.version, body, snapshot: body ? null : this.expand(value) };
+    });
+  }
+  index(stamp: string, version: string, body: string): boolean {
+    return withFileLock(this.root + '/workspace.lock', (): boolean => {
+      const value = this.header();
+      if (!value.meta || value.version !== stamp || version !== stamp) return false;
+      if (value.format === 2) {
+        const prior = value as PageHeader;
+        prior.catalog = body;
+        this.atomic(this.file, JSON.stringify(prior));
+        return true;
+      }
+      const files: Record<string, string> = {};
+      const changes: Record<string, string> = {};
+      Object.keys(value.files).forEach((key: string) => {
+        if (key.startsWith('entries/')) changes[key] = value.files[key];
+        else files[key] = value.files[key];
+      });
+      const header: PageHeader = { format: 2, files, meta: value.meta, path: this.root, version,
+        catalog: body, entryBytes: 0, months: {} };
+      this.publish(header, changes, []);
+      return true;
+    });
+  }
+  select(stamp: string, selection: EntrySelection): Snapshot | null {
+    return withFileLock(this.root + '/workspace.lock', (): Snapshot | null => {
+      const value = this.header();
+      if (value.version !== stamp || value.format !== 2 || !value.meta) return null;
+      const result = this.expand(value, selection);
+      const meta = value.meta;
+      meta['dirty'] = !meta['baseline'] || !!meta['flight'] || !!meta['dirty'];
+      result.meta = without<Object>(meta, ['baseline','joinBackups','flight','baselineLocations','pendingEntries']);
+      return result;
+    });
+  }
+  record(input: EntryPatch): string | null {
+    return withFileLock(this.root + '/workspace.lock', (): string | null => {
+      const header = this.header() as PageHeader;
+      if (header.format !== 2 || !header.meta || input.stamp !== header.version || input.expected !== header.version) return null;
+      if (input.meta['entryUndo'] === undefined) header.meta = without<Object>(header.meta, ['entryUndo']);
+      const meta = header.meta!;
+      if (Number(meta['revision']) + 1 !== input.meta['revision']) return null;
+      const ids = this.ids();
+      const newest = ids.length ? Number(ids[0].slice(0, 13)) : 0;
+      const now = Date.now();
+      if (input.forceBackup || !newest || now < newest || now - newest >= 900000)
+        this.backupLocked(this.expand(this.header()));
+      const changed: Record<string, string> = {};
+      const pending = (meta['pendingEntries'] || {}) as Record<string, number>;
+      ['revision','localRevision','dirty','entryUndo'].forEach((key: string) => {
+        if (input.meta[key] !== undefined) meta[key] = input.meta[key];
+      });
+      const names = Object.keys(input.files);
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        if (entryName.test(name)) {
+          const id = name.slice(16, -5);
+          const entity = JSON.parse(input.files[name]) as Record<string, Object>;
+          if (entity['id'] !== id) throw new Error('mobile.corrupt');
+          changed[name] = input.files[name];
+          pending[id] = Number(meta['revision']);
+        } else if (name === 'manifest.json' || name === 'preferences.json' ||
+          /^(tags|plans)\/[a-zA-Z0-9-]+\.json$/.test(name)) {
+          header.files[name] = input.files[name];
+        } else throw new Error('mobile.corrupt');
+      }
+      input.removed.forEach((name: string) => {
+        if (!entryName.test(name) || !Object.keys(changed).some((key: string) => key.slice(16) === name.slice(16)))
+          throw new Error('mobile.corrupt');
+      });
+      meta['pendingEntries'] = pending;
+      header.version = util.generateRandomUUID(true);
+      header.catalog = input.catalog;
+      this.publish(header, changed, input.removed);
+      return header.version;
+    });
   }
   private atomic(path: string, text: string): void {
     const bytes = new util.TextEncoder().encodeInto(text);
@@ -71,7 +279,7 @@ export class WorkspaceFiles {
     catch (error) { if ((error as Error).message === 'storage.busy') return null; throw error as Error; }
   }
   private commitLocked(input: Commit): Snapshot | null {
-    const previous = this.read();
+    const previous = this.expand(this.header());
     if (previous.version !== input.expected) return null;
     if (!input.files || !input.files['manifest.json'] || !input.meta) throw new Error('mobile.corrupt');
     const next: Snapshot = { format: 1, files: input.files, meta: input.meta,
@@ -89,13 +297,15 @@ export class WorkspaceFiles {
         this.backupLocked(previous);
     }
     this.atomic(this.file, encoded);
+    // A full replacement has no references into older immutable pages.
+    try { if (fs.accessSync(this.objects)) this.retire(fs.listFileSync(this.objects)); } catch (_) {}
     return next;
   }
   private ids(): string[] {
     return fs.listFileSync(this.backups).filter((name: string) => backupPattern.test(name)).sort().reverse();
   }
   createBackup(snapshot?: Snapshot): void {
-    withFileLock(this.root + '/workspace.lock', (): void => this.backupLocked(snapshot || this.read()));
+    withFileLock(this.root + '/workspace.lock', (): void => this.backupLocked(snapshot || this.expand(this.header())));
   }
   private backupLocked(snapshot: Snapshot): void {
     if (!snapshot.meta) return;

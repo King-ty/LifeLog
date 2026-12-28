@@ -85,7 +85,7 @@ test.describe('计时补充', () => {
     const remote = new FakeRemote();
     const open = async () => {
       const context = await browser.newContext({
-        baseURL: 'http://127.0.0.1:4173',
+        baseURL: test.info().project.use.baseURL,
         locale: 'zh-CN',
         timezoneId: 'Asia/Shanghai',
         serviceWorkers: 'block',

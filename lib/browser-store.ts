@@ -42,8 +42,24 @@ export const readLocalBackup = (id: string) =>
 export const createLocalBackup = () => getPlatform().workspace.backups.create();
 export async function mutateWorkspace(
   change: (w: Workspace, state: LocalState) => void,
-  options: { forceBackup?: boolean; deferSync?: boolean } = {},
+  options: {
+    forceBackup?: boolean;
+    deferSync?: boolean;
+    recording?: LocalState;
+    scope?: import('./entry-transaction.ts').EntryScope;
+  } = {},
 ) {
+  const store = getPlatform().workspace;
+  if (options.recording && store.record) {
+    return store.record(
+      options.recording,
+      (s) => change(s.workspace, s),
+      !!options.deferSync,
+      options.forceBackup
+        ? { running: !options.scope, ...options.scope, protect: true }
+        : options.scope,
+    );
+  }
   return transact(
     (s) => {
       const guarded: {
@@ -105,6 +121,14 @@ export function integrate(
   s.nextAutoAttemptAt = 0;
   s.revision++;
 }
+/** Always sample all recovery slots in the same transaction. A demo export
+ * must never fall through to the real device workspace. */
+export async function exportBackup(demo?: LocalState) {
+  return backup(
+    demo ?? (await readState({ withBaseline: true, withJoinBackups: true })),
+  );
+}
+
 export function backup(s: LocalState) {
   requireComplete(s.workspace);
   return {

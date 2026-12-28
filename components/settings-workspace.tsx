@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -26,6 +26,7 @@ import { ThemeSettings } from '@/components/theme-settings';
 import { getPlatform } from '@/lib/platform';
 import {
   backup,
+  exportBackup,
   parseBackup,
   readState,
   restoreBackupState,
@@ -33,11 +34,16 @@ import {
   type LocalState,
 } from '@/lib/browser-store';
 import { csv, toFiles, type Workspace } from '@/lib/core';
+import { snapshotResult } from '@/lib/snapshot-result';
 import { syncCapacityFromFiles } from '@/lib/github-snapshot';
-import { readBackupImport } from '@/lib/backup-import';
+import { MAX_IMPORT_BYTES, readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
+
+const capacityOf = snapshotResult((workspace: Workspace) =>
+  syncCapacityFromFiles(toFiles(workspace)),
+);
 
 async function download(name: string, contents: string, type?: string) {
   return getPlatform().exportFile(name, contents, type);
@@ -85,7 +91,7 @@ export function SettingsWorkspace({
 }) {
   const { tr, number, message: localizeMessage } = useI18n();
   const w = state.workspace;
-  const capacity = useMemo(() => syncCapacityFromFiles(toFiles(w)), [w]);
+  const capacity = capacityOf(w);
   const {
     token,
     setToken,
@@ -140,7 +146,10 @@ export function SettingsWorkspace({
         ),
         run: async () => {
           await beforeReplace();
-          const original = await readState();
+          const original = await readState({
+            withBaseline: true,
+            withJoinBackups: true,
+          });
           await download(
             'lifelog-real-before-import.json',
             JSON.stringify(backup(original), null, 2),
@@ -186,7 +195,10 @@ export function SettingsWorkspace({
       run: async () => {
         if (demo) throw new Error(tr('请先返回我的数据'));
         await beforeReplace();
-        const original = await readState();
+        const original = await readState({
+          withBaseline: true,
+          withJoinBackups: true,
+        });
         const next = await transact(
           (s) => {
             if (s.syncOwner || s.revision !== original.revision)
@@ -585,11 +597,23 @@ export function SettingsWorkspace({
           <div className="button-row">
             <Button
               variant="outline"
+              disabled={busy}
               onClick={() =>
-                exportFile(
-                  'lifelog-backup-' + today + '.json',
-                  JSON.stringify(backup(state), null, 2),
-                )
+                void action(async () => {
+                  if (!demo) await beforeReplace();
+                  const contents = JSON.stringify(
+                    await exportBackup(demo ? state : undefined),
+                  );
+                  await download('lifelog-backup-' + today + '.json', contents);
+                  if (new Blob([contents]).size > MAX_IMPORT_BYTES)
+                    notify(
+                      tr(
+                        '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。',
+                      ),
+                      true,
+                    );
+                  else notify(tr('备份已导出，可在本机离线恢复。'));
+                })
               }
             >
               <Download size={16} />

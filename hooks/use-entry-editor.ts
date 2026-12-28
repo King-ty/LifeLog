@@ -70,10 +70,7 @@ export function useEntryEditor({
   selectedDate: string;
   busy: boolean;
   setBusy: (value: boolean) => void;
-  change: (
-    fn: (workspace: Workspace, state: LocalState) => void,
-    message?: string,
-  ) => Promise<LocalState>;
+  change: import('@/lib/entry-transaction').WorkspaceChange;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
   saved: (undo: LocalState['entryUndo']) => void;
@@ -212,53 +209,33 @@ export function useEntryEditor({
         throw new Error(
           tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
         );
-      const result = await change((ws, s) => {
-        const overlap = overlapDetails(
-          ws.entries,
-          Date.parse(from),
-          to ? Date.parse(to) : Date.now(),
-          Date.now(),
-          editing?.id,
-        );
-        if (
-          overlap.totalMs &&
-          (!editing || startChanged || endChanged) &&
-          !allowOverlap
-        )
-          throw new Error(
-            tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
+      const result = await change(
+        (ws, s) => {
+          const overlap = overlapDetails(
+            ws.entries,
+            Date.parse(from),
+            to ? Date.parse(to) : Date.now(),
+            Date.now(),
+            editing?.id,
           );
-        if (entryForm.planId !== 'none') materializePlan(ws, entryForm.planId);
-        let saved: Entry;
-        if (editing) {
-          const current = ws.entries.find((e) => e.id === editing.id);
-          if (canonical(current) !== canonical(editing))
+          if (
+            overlap.totalMs &&
+            (!editing || startChanged || endChanged) &&
+            !allowOverlap
+          )
             throw new Error(
-              tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
             );
-          saved = updateEntry(ws, editing.id, {
-            projectId:
-              entryForm.projectId === 'none' ? null : entryForm.projectId,
-            description: entryForm.description,
-            taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-            planId: entryForm.planId === 'none' ? null : entryForm.planId,
-            habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
-            startedAt: from,
-            endedAt: to,
-            startTimeZone: startChanged ? formZone : editing.startTimeZone,
-            endTimeZone: to
-              ? endChanged
-                ? formZone
-                : editing.endTimeZone
-              : null,
-            categoryId:
-              entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-            tagIds: ensureTags(ws, tagNames(entryForm.tags)),
-          });
-        } else
-          saved = addEntry(
-            ws,
-            {
+          if (entryForm.planId !== 'none')
+            materializePlan(ws, entryForm.planId);
+          let saved: Entry;
+          if (editing) {
+            const current = ws.entries.find((e) => e.id === editing.id);
+            if (canonical(current) !== canonical(editing))
+              throw new Error(
+                tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              );
+            saved = updateEntry(ws, editing.id, {
               projectId:
                 entryForm.projectId === 'none' ? null : entryForm.projectId,
               description: entryForm.description,
@@ -267,21 +244,58 @@ export function useEntryEditor({
               habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
               startedAt: from,
               endedAt: to,
-              timeZone: formZone,
+              startTimeZone: startChanged ? formZone : editing.startTimeZone,
+              endTimeZone: to
+                ? endChanged
+                  ? formZone
+                  : editing.endTimeZone
+                : null,
               categoryId:
                 entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-              tags: tagNames(entryForm.tags),
-            },
-            s.deviceId,
-          );
-        s.entryUndo = {
-          workspaceId: ws.manifest.workspaceId,
-          kind: editing ? 'edit' : 'manual',
-          at: new Date().toISOString(),
-          before: editing ? [clone(editing)] : [],
-          after: [clone(saved)],
-        };
-      });
+              tagIds: ensureTags(ws, tagNames(entryForm.tags)),
+            });
+          } else
+            saved = addEntry(
+              ws,
+              {
+                projectId:
+                  entryForm.projectId === 'none' ? null : entryForm.projectId,
+                description: entryForm.description,
+                taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
+                planId: entryForm.planId === 'none' ? null : entryForm.planId,
+                habitId:
+                  entryForm.habitId === 'none' ? null : entryForm.habitId,
+                startedAt: from,
+                endedAt: to,
+                timeZone: formZone,
+                categoryId:
+                  entryForm.categoryId === 'none' ? null : entryForm.categoryId,
+                tags: tagNames(entryForm.tags),
+              },
+              s.deviceId,
+            );
+          s.entryUndo = {
+            workspaceId: ws.manifest.workspaceId,
+            kind: editing ? 'edit' : 'manual',
+            at: new Date().toISOString(),
+            before: editing ? [clone(editing)] : [],
+            after: [clone(saved)],
+          };
+        },
+        undefined,
+        false,
+        false,
+        {
+          ids: editing ? [editing.id] : [],
+          range:
+            (!editing || startChanged || endChanged) && !allowOverlap
+              ? {
+                  start: Date.parse(from),
+                  end: to ? Date.parse(to) : Date.now(),
+                }
+              : undefined,
+        },
+      );
       onSaved(result.entryUndo);
       if (editing) clearRunningDraft(editing.id);
       setEditing(undefined);
@@ -296,14 +310,20 @@ export function useEntryEditor({
     return action(async () => {
       if (!editing) return;
       try {
-        await change((ws) => {
-          const current = ws.entries.find((e) => e.id === editing.id);
-          if (canonical(current) !== canonical(editing))
-            throw new Error(
-              tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
-            );
-          updateEntry(ws, editing.id, { deletedAt: null });
-        }, tr('记录已恢复'));
+        await change(
+          (ws) => {
+            const current = ws.entries.find((e) => e.id === editing.id);
+            if (canonical(current) !== canonical(editing))
+              throw new Error(
+                tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              );
+            updateEntry(ws, editing.id, { deletedAt: null });
+          },
+          tr('记录已恢复'),
+          false,
+          false,
+          { ids: [editing.id] },
+        );
         setEditing(undefined);
       } catch (e) {
         setFormError(localizeMessage(e));

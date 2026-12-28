@@ -1,3 +1,9 @@
+import {
+  hasCheckpoints,
+  protectRecording,
+  sealCheckpoints,
+  materializeBackup,
+} from './web-checkpoints.ts';
 import { AppError } from '../errors.ts';
 import { announceWorkspace, broadcastWorkspace } from './workspace-events.ts';
 import {
@@ -16,7 +22,7 @@ import {
   nextBackupTimestamp,
   type BackupInfo,
 } from '../local-backup.ts';
-import { sameWorkspaceContent } from '../content-equal.ts';
+import { sameContent, sameWorkspaceContent } from '../content-equal.ts';
 import type { StoreReadOptions } from './index.ts';
 
 import {
@@ -27,6 +33,9 @@ import {
   saveFullWorkspace,
   snapshotEntries,
   readView,
+  writeRecording,
+  historyPages,
+  readViewEntry,
   rangeRows,
   rebuildEntries,
   intersects,
@@ -381,9 +390,15 @@ function saveState(
   }
 }
 
+type Recording = {
+  prior: LocalState;
+  deferSync: boolean;
+  scope?: import('../entry-transaction.ts').EntryScope;
+};
 export async function transact(
   change: (state: LocalState) => void,
   options: { forceBackup?: boolean } & StoreReadOptions = {},
+  recording?: Recording,
 ): Promise<LocalState> {
   const db = await database();
   const tx = db.transaction(STORES, 'readwrite');
@@ -395,83 +410,140 @@ export async function transact(
     tx.onerror = () => reject(failure || tx.error);
   });
   let ctx: LoadContext;
+  let projection: LocalState | null = null;
   try {
     const items: BackupInfo[] =
       (await request<BackupInfo[] | undefined>(store.get('backup-index'))) ||
       [];
     const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
-    const loaded = await loadState(store, items, {
-      ...options,
-      forceBackup: due,
-    });
-    if (loaded) {
-      ctx = loaded;
-    } else {
-      const fresh = initialState();
-      ctx = {
-        state: fresh,
-        baselineLoaded: true,
-        baselineAssigned: false,
-        baselineValue: null,
-        joinLoaded: true,
-        joinAssigned: false,
-        joinValue: undefined,
-        flightJson: null,
-        storedDirty: undefined,
-        storedHasBaseline: false,
-        storedHasJoin: false,
-        legacy: true,
-      };
+    if (recording) {
+      const prior = recording.prior.workspace.entryWindow
+        ? recording.prior
+        : await readView(tx, Date.now());
+      if (
+        prior &&
+        (prior.revision !== recording.prior.revision ||
+          prior.workspace.manifest.workspaceId !==
+            recording.prior.workspace.manifest.workspaceId)
+      )
+        throw new AppError('entryEdit.changed');
+      if (prior)
+        projection = await writeRecording(
+          tx,
+          prior,
+          change,
+          recording.deferSync,
+          recording.scope,
+          recording.prior,
+          (catalog, count, previous) =>
+            protectRecording(store, items, due, catalog, count, previous),
+        );
     }
-    const { state } = ctx;
-    const oldId = state.workspace.manifest.workspaceId;
-    const previous = loaded?.split
-      ? snapshotEntries(state.workspace)
-      : undefined;
-    // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
-    const original = due ? cloneWithSlots(ctx) : null;
-    // Imports/replacements are forced by their caller; cross-workspace joins
-    // already carry their own recovery snapshot.
-    change(state);
-    validateWorkspace(state.workspace);
-    if (
-      original &&
-      (options.forceBackup ||
-        oldId !== state.workspace.manifest.workspaceId ||
-        workspaceFingerprint(original.workspace) !==
-          workspaceFingerprint(state.workspace))
-    ) {
-      const at = nextBackupTimestamp(items),
-        id = `${String(at).padStart(13, '0')}-${uid()}.json`;
-      const raw = JSON.stringify(
-        localBackup(original.workspace, original, new Date(at).toISOString()),
-        null,
-        2,
+    if (!projection) {
+      const loaded = await loadState(store, items, {
+        ...options,
+        forceBackup: due,
+        withBaseline: options.withBaseline || hasCheckpoints(items),
+      });
+      if (loaded) {
+        ctx = loaded;
+      } else {
+        const fresh = initialState();
+        ctx = {
+          state: fresh,
+          baselineLoaded: true,
+          baselineAssigned: false,
+          baselineValue: null,
+          joinLoaded: true,
+          joinAssigned: false,
+          joinValue: undefined,
+          flightJson: null,
+          storedDirty: undefined,
+          storedHasBaseline: false,
+          storedHasJoin: false,
+          legacy: true,
+        };
+      }
+      const { state } = ctx;
+      if (hasCheckpoints(items)) await sealCheckpoints(store, items, state);
+      const oldId = state.workspace.manifest.workspaceId;
+      const previous = loaded?.split
+        ? snapshotEntries(state.workspace)
+        : undefined;
+      // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
+      const original = due ? cloneWithSlots(ctx) : null;
+      // Imports/replacements are forced by their caller; cross-workspace joins
+      // already carry their own recovery snapshot.
+      if (recording) {
+        if (
+          state.revision !== recording.prior.revision ||
+          oldId !== recording.prior.workspace.manifest.workspaceId
+        )
+          throw new AppError('entryEdit.changed');
+        const guarded = state.conflicts
+          .filter((c) => c.collection === 'entries')
+          .map(
+            (c) =>
+              [
+                c.entityId,
+                clone(state.workspace.entries.find((e) => e.id === c.entityId)),
+              ] as const,
+          );
+        change(state);
+        for (const [id, e] of guarded)
+          if (
+            !sameContent(
+              e,
+              state.workspace.entries.find((item) => item.id === id),
+            )
+          )
+            throw new AppError('entryEdit.conflict');
+        state.revision++;
+        state.dirty = true;
+        if (!recording.deferSync)
+          state.localRevision = (state.localRevision || 0) + 1;
+      } else change(state);
+      validateWorkspace(state.workspace);
+      if (
+        original &&
+        (options.forceBackup ||
+          oldId !== state.workspace.manifest.workspaceId ||
+          workspaceFingerprint(original.workspace) !==
+            workspaceFingerprint(state.workspace))
+      ) {
+        const at = nextBackupTimestamp(items),
+          id = `${String(at).padStart(13, '0')}-${uid()}.json`;
+        const raw = JSON.stringify(
+          localBackup(original.workspace, original, new Date(at).toISOString()),
+          null,
+          2,
+        );
+        const next = [
+          ...items,
+          {
+            id,
+            createdAt: new Date(at).toISOString(),
+            entries: original.workspace.entries.length,
+            bytes: new Blob([raw]).size,
+          },
+        ];
+        const expired = new Set(expiredBackupIds(next));
+        store.put(raw, 'backup:' + id);
+        for (const key of expired) store.delete('backup:' + key);
+        store.put(
+          next
+            .filter((v) => !expired.has(v.id))
+            .sort((a, b) => b.id.localeCompare(a.id)),
+          'backup-index',
+        );
+      }
+      saveState(
+        store,
+        ctx,
+        oldId === state.workspace.manifest.workspaceId ? previous : undefined,
       );
-      const next = [
-        ...items,
-        {
-          id,
-          createdAt: new Date(at).toISOString(),
-          entries: original.workspace.entries.length,
-          bytes: new Blob([raw]).size,
-        },
-      ];
-      const expired = new Set(expiredBackupIds(next));
-      store.put(raw, 'backup:' + id);
-      for (const key of expired) store.delete('backup:' + key);
-      store.put(
-        next
-          .filter((v) => !expired.has(v.id))
-          .sort((a, b) => b.id.localeCompare(a.id)),
-        'backup-index',
-      );
+      if (recording) projection = await readView(tx, Date.now());
     }
-    saveState(
-      store,
-      ctx,
-      oldId === state.workspace.manifest.workspaceId ? previous : undefined,
-    );
   } catch (e) {
     failure = e;
     try {
@@ -481,7 +553,7 @@ export async function transact(
     }
   }
   await done;
-  const saved = cloneWithSlots(ctx!);
+  const saved = projection ?? cloneWithSlots(ctx!);
   announceWorkspace(saved);
   broadcastWorkspace();
   return saved;
@@ -502,17 +574,19 @@ export async function listLocalBackups(): Promise<BackupInfo[]> {
 export async function readLocalBackup(id: string): Promise<string> {
   if (!isBackupId(id)) throw new AppError('backup.invalid');
   const db = await database();
-  return new Promise((resolve, reject) => {
-    const r = db
-      .transaction('state', 'readonly')
-      .objectStore('state')
-      .get('backup:' + id);
-    r.onsuccess = () =>
-      typeof r.result === 'string'
-        ? resolve(r.result)
-        : reject(new AppError('backup.missing'));
-    r.onerror = () => reject(r.error);
+  const tx = db.transaction(STORES, 'readonly'),
+    store = tx.objectStore('state');
+  const value = await request(store.get('backup:' + id));
+  if (typeof value === 'string') return value;
+  if (!value) throw new AppError('backup.missing');
+  const items = await request<BackupInfo[]>(store.get('backup-index'));
+  const info = items?.find((b) => b.id === id);
+  const context = await loadState(store, items, {
+    withBaseline: true,
+    withJoinBackups: true,
   });
+  if (!info || !context) throw new AppError('backup.invalid');
+  return materializeBackup(store, info, context.state);
 }
 
 export async function createLocalBackup(): Promise<void> {
@@ -570,7 +644,24 @@ export async function rebuildEntryIndex() {
 }
 export const webStore = {
   readView: readRecordingView,
+  async entry(prior: LocalState, id: string) {
+    return readViewEntry(await database(), prior, id);
+  },
+  async *history(prior: LocalState, signal: AbortSignal) {
+    yield* historyPages(await database(), prior, signal);
+  },
   range: entriesInRange,
+  record: (
+    prior: LocalState,
+    change: (state: LocalState) => void,
+    deferSync: boolean,
+    scope?: Recording['scope'],
+  ) =>
+    transact(
+      change,
+      { forceBackup: scope?.protect },
+      { prior, deferSync, scope },
+    ),
   read: readState,
   transact,
   backups: {

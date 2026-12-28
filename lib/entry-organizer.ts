@@ -41,8 +41,11 @@ function selected(
 ) {
   if (!ids.length || ids.length > 100 || new Set(ids).size !== ids.length)
     throw new AppError('entryEdit.selection');
-  const index = new Map(w.entries.map((e) => [e.id, e]));
-  const rows = ids.map((id) => index.get(id));
+  const index =
+    ids.length > 1 ? new Map(w.entries.map((e) => [e.id, e])) : null;
+  const rows = ids.map((id) =>
+    index ? index.get(id) : w.entries.find((e) => e.id === id),
+  );
   if (rows.some((e) => !e || e.deletedAt || !e.endedAt))
     throw new AppError('entryEdit.finished');
   if (
@@ -188,7 +191,7 @@ export function organizeEntries(
     expected,
   );
   const at = new Date().toISOString();
-  const tagsWorkspace = { ...w, tags: clone(w.tags) };
+  const tagsWorkspace = { ...w, tags: [...w.tags] };
   let after: Entry[];
   if (request.kind === 'bulk') {
     const names =

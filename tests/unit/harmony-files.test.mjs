@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { buildFileCatalog, entryPatch } from '../../lib/file-entries.ts';
 import { initialState } from '../../lib/local-state.ts';
 import { addEntry, clone } from '../../lib/core.ts';
 import { addTask } from '../../lib/tasks.ts';
@@ -21,7 +22,10 @@ import {
 } from '../../lib/desktop-state.ts';
 
 const lockSource = fs.readFileSync(
-  new URL('../../harmonyos/entry/src/main/ets/host/FileLock.ets', import.meta.url),
+  new URL(
+    '../../harmonyos/entry/src/main/ets/host/FileLock.ets',
+    import.meta.url,
+  ),
   'utf8',
 );
 const source =
@@ -52,6 +56,7 @@ function fixture(run) {
       return clock.now ?? Date.now();
     }
   }
+  const reads = [];
   const fds = new Map();
   const adapter = {
     OpenMode: {
@@ -61,7 +66,10 @@ function fixture(run) {
     },
     accessSync: fs.existsSync,
     mkdirSync: (p) => fs.mkdirSync(p, { recursive: true }),
-    readTextSync: (p) => fs.readFileSync(p, 'utf8'),
+    readTextSync: (p) => {
+      reads.push(path.basename(p));
+      return fs.readFileSync(p, 'utf8');
+    },
     statSync: fs.statSync,
     openSync(p, flags) {
       const fd = fs.openSync(p, flags);
@@ -126,6 +134,7 @@ function fixture(run) {
       dir,
       failures,
       clock,
+      reads,
       reopen: () => new NativeStore(dir),
     });
   } finally {
@@ -329,4 +338,105 @@ void test('Harmony newest recovery snapshot survives retention with equal or rev
     assert.equal(listed.length, 30);
     assert.ok(listed[0].id > ids.at(-1));
     assert.ok(!listed.some((item) => item.id === ids[0]));
+  }));
+
+void test('Harmony upgrades a full snapshot, atomically changes one body, keeps a cold page and rolls back interrupted publication', () =>
+  fixture(({ store, reopen, dir, failures, reads }) => {
+    const state = initialState(),
+      w = state.workspace;
+    const entry = (startedAt, endedAt) =>
+      addEntry(
+        w,
+        {
+          startedAt,
+          endedAt,
+          timeZone: 'UTC',
+          source: endedAt ? 'manual' : 'timer',
+        },
+        state.deviceId,
+      );
+    const old = entry('2018-04-01T10:00:00Z', '2018-04-01T11:00:00Z');
+    const active = entry('2020-03-10T10:00:00Z', null);
+    const saved = store.commit({
+      expected: 'empty',
+      ...encodeDesktopState(state, null),
+      forceBackup: false,
+    });
+    const index = buildFileCatalog(w);
+    assert.equal(store.catalog(false).snapshot.version, saved.version);
+    assert.equal(
+      store.index(saved.version, saved.version, JSON.stringify(index)),
+      true,
+    );
+    const header = () =>
+      JSON.parse(
+        fs.readFileSync(path.join(dir, 'timeflow/workspace.json'), 'utf8'),
+      );
+    assert.equal(header().format, 2);
+    const cold = header().months['2018/04'];
+    const coldBody = JSON.parse(
+      fs.readFileSync(path.join(dir, 'timeflow/entry-objects', cold), 'utf8'),
+    )['entries/2018/04/' + old.id + '.json'];
+    assert.equal(
+      reopen().read().files['entries/2018/04/' + old.id + '.json'],
+      saved.files['entries/2018/04/' + old.id + '.json'],
+    );
+    assert.equal(store.catalog(false).snapshot, null);
+    const selection = { folders: [], ids: [active.id] };
+    reads.length = 0;
+    const partial = store.select(saved.version, selection);
+    assert.ok(!reads.includes(coldBody));
+    assert.equal(
+      Object.keys(partial.files).filter((name) => name.startsWith('entries/'))
+        .length,
+      1,
+    );
+    const before = decodeDesktopState(partial, initialState).workspace;
+    const next = clone(before);
+    next.entries[0].endedAt = '2020-03-10T10:05:00Z';
+    next.entries[0].endTimeZone = 'UTC';
+    const delta = entryPatch(index, before, next);
+    const patch = {
+      selection,
+      stamp: saved.version,
+      expected: saved.version,
+      files: delta.files,
+      removed: delta.removed,
+      meta: { revision: 1, localRevision: 1, dirty: true },
+      catalog: JSON.stringify(delta.catalog),
+      forceBackup: false,
+    };
+    failures.phase = 'rename';
+    assert.throws(() => store.record(patch), /storage.write/);
+    assert.equal(reopen().read().version, saved.version);
+    assert.equal(header().months['2018/04'], cold);
+    failures.phase = '';
+    const version = store.record(patch);
+    assert.notEqual(version, saved.version);
+    assert.equal(store.record(patch), null);
+    assert.equal(header().months['2018/04'], cold);
+    assert.equal(store.select(saved.version, selection), null);
+    const after = decodeDesktopState(reopen().read(), initialState);
+    assert.equal(
+      after.workspace.entries.find((e) => e.id === active.id).endedAt,
+      next.entries[0].endedAt,
+    );
+    assert.equal(after.workspace.entries.length, 2);
+    assert.equal(store.listBackups().length, 1);
+    assert.equal(
+      store.readBackup(store.listBackups()[0].id).version,
+      saved.version,
+    );
+    assert.equal(
+      store.commit({
+        expected: version,
+        ...encodeDesktopState(after, null),
+        forceBackup: true,
+      }).format,
+      1,
+    );
+    assert.equal(
+      reopen().read().files['entries/2018/04/' + old.id + '.json'],
+      saved.files['entries/2018/04/' + old.id + '.json'],
+    );
   }));

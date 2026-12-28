@@ -60,7 +60,7 @@ async function syncNow(page: Page) {
 
 async function openDevice(browser: Browser, remote: FakeRemote) {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: test.info().project.use.baseURL,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     // Keep mocked API requests routed through Playwright in every engine;

@@ -32,10 +32,24 @@ export type StoreReadOptions = {
 };
 export type WorkspaceStore = {
   readView?(): Promise<LocalState>;
+  entry?(
+    prior: LocalState,
+    id: string,
+  ): Promise<import('../core.ts').Entry | undefined>;
+  history?(
+    prior: LocalState,
+    signal: AbortSignal,
+  ): AsyncIterable<import('../core.ts').Entry[]>;
   range?(range: {
     start: number;
     end: number;
   }): Promise<import('../core.ts').Entry[]>;
+  record?(
+    prior: LocalState,
+    change: (state: LocalState) => void,
+    deferSync: boolean,
+    scope?: import('../entry-transaction.ts').EntryScope,
+  ): Promise<LocalState>;
   read(options?: StoreReadOptions): Promise<LocalState>;
   transact(
     change: (state: LocalState) => void,
@@ -53,8 +67,7 @@ const desktopHost = {
   compact: (enabled: boolean) =>
     invokeDesktop<void>('window_set_compact', { enabled }),
   quit: () => invokeDesktop<void>('app_quit'),
-  dataPath: async () =>
-    (await invokeDesktop<{ path: string }>('workspace_read')).path,
+  dataPath: () => invokeDesktop<string>('workspace_path'),
   openExternal: (url: string) => invokeDesktop<void>('open_external', { url }),
   setLanguage: (labels: Record<string, string>) =>
     invokeDesktop<void>('desktop_set_language', { labels }),

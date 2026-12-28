@@ -133,6 +133,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             crate::workspace_read,
             crate::workspace_commit,
+            crate::workspace_path,
+            crate::workspace_catalog,
+            crate::workspace_index,
+            crate::workspace_select,
+            crate::workspace_record,
             crate::backups_list,
             crate::backups_read,
             crate::backups_create,

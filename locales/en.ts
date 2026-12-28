@@ -1,5 +1,11 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。':
+    'Backup exported. This file exceeds the 64 MiB restore limit here. Restore it with the CLI.',
+  '备份已导出，可在本机离线恢复。':
+    'Backup exported. You can restore it offline on this device.',
+  '记录有变化，请重新搜索': 'The entry changed. Search again.',
+  撤销上次保存: 'Undo last save',
   计划对照: 'Compare plans',
   未关联记录: 'No linked entries',
   已关联: 'Linked',

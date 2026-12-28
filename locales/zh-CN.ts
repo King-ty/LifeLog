@@ -1,5 +1,10 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。':
+    '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。',
+  '备份已导出，可在本机离线恢复。': '备份已导出，可在本机离线恢复。',
+  '记录有变化，请重新搜索': '记录有变化，请重新搜索',
+  撤销上次保存: '撤销上次保存',
   计划对照: '计划对照',
   未关联记录: '未关联记录',
   已关联: '已关联',

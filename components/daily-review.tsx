@@ -6,10 +6,23 @@ import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { shiftDate, timeLabel, validDate, type Entry } from '@/lib/core';
+import { snapshotResult } from '@/lib/snapshot-result';
 import { onThisDay } from '@/lib/insight-series';
 import { dailyReview } from '@/lib/insights';
 import { DayClock } from '@/components/advanced-insights';
 import type { LocalState } from '@/lib/browser-store';
+
+const reviewOf = snapshotResult(dailyReview);
+const anniversaries = snapshotResult(
+  (snapshot: LocalState, date: string, zone: string, now: number) =>
+    onThisDay(
+      snapshot.workspace,
+      date,
+      zone,
+      now,
+      snapshot.conflicts.map((c) => c.entityId),
+    ),
+);
 
 export function DailyReview({
   state,
@@ -38,21 +51,11 @@ export function DailyReview({
   const [limit, setLimit] = useState(50);
   const [view, setView] = useState('timeline');
   const [historyLimit, setHistoryLimit] = useState(6);
-  const history = useMemo(
-    () =>
-      onThisDay(
-        state.workspace,
-        date,
-        zone,
-        now,
-        state.conflicts.map((c) => c.entityId),
-      ),
-    [state.workspace, state.conflicts, date, zone, now],
-  );
+  const history = anniversaries(state, date, zone, now);
   const result = useMemo(() => {
     try {
       return {
-        value: dailyReview(state.workspace, date, zone, now, state.conflicts),
+        value: reviewOf(state.workspace, date, zone, now, state.conflicts),
         error: '',
       };
     } catch (error) {

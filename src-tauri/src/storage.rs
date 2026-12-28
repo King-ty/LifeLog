@@ -4,6 +4,10 @@
 //! replay the same journal. A hash of the complete snapshot makes a frontend
 //! transaction retry when the CLI changed any data or local sync metadata.
 
+#[path = "recording.rs"]
+mod recording;
+pub use recording::{CatalogRead, EntryPatch, FileSelection};
+
 use crate::backups::{self, BackupInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,8 +58,7 @@ impl Store {
 
     pub fn read(&self) -> Result<Snapshot, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.snapshot()
     }
@@ -80,8 +83,7 @@ impl Store {
     ) -> Result<Option<Snapshot>, String> {
         validate_files(&files, &meta)?;
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let before = self.snapshot()?;
         if before.version != expected {
@@ -132,8 +134,7 @@ impl Store {
 
     pub fn list_backups(&self) -> Result<Vec<BackupInfo>, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.list_backups_locked()
     }
@@ -143,8 +144,7 @@ impl Store {
             return Err("备份 ID 无效".into());
         }
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let raw = self
             .read_text(&self.local().join("backups").join(id))?
@@ -155,8 +155,7 @@ impl Store {
 
     pub fn create_backup(&self) -> Result<BackupInfo, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.backup_locked(&self.snapshot()?, true)?
             .ok_or("工作区尚未初始化".into())
@@ -313,7 +312,7 @@ impl Store {
 
     fn snapshot(&self) -> Result<Snapshot, String> {
         let mut files = BTreeMap::new();
-        self.scan(&self.root, "", &mut files)?;
+        self.scan(&self.root, "", &mut files, true)?;
         let state_path = self.local().join("state.json");
         let meta = match self.read_text(&state_path)? {
             Some(text) => {
@@ -346,6 +345,7 @@ impl Store {
         directory: &Path,
         prefix: &str,
         files: &mut BTreeMap<String, String>,
+        include_entries: bool,
     ) -> Result<(), String> {
         require_directory(directory)?;
         for item in fs::read_dir(directory).map_err(display)? {
@@ -362,6 +362,9 @@ impl Store {
             } else {
                 format!("{prefix}/{name}")
             };
+            if !include_entries && relative == "entries" {
+                continue;
+            }
             let is_directory = data_directory(&relative);
             let is_file = data_path(&relative);
             if !is_directory && !is_file {
@@ -372,7 +375,7 @@ impl Store {
                 return Err(format!("数据路径不能是符号链接：{relative}"));
             }
             if is_directory && kind.is_dir() {
-                self.scan(&item.path(), &relative, files)?;
+                self.scan(&item.path(), &relative, files, include_entries)?;
             } else if is_file && kind.is_file() {
                 files.insert(
                     relative,
@@ -836,6 +839,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    include!("recording_tests.rs");
     struct TestRoot(PathBuf);
     impl TestRoot {
         fn new() -> Self {

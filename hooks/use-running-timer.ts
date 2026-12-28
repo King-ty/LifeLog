@@ -64,7 +64,7 @@ export function useRunningTimer({
     message?: string,
     forceBackup?: boolean,
     deferSync?: boolean,
-    recording?: boolean,
+    recording?: import('@/lib/entry-transaction').EntryWrite,
   ) => Promise<LocalState>;
   goToday: () => void;
   correctTime: (entry: Entry, atMs: number) => void;
@@ -227,7 +227,7 @@ export function useRunningTimer({
     command: QuickAction,
     target?: Entry,
     create?: TimerFactory,
-    recording = true,
+    recording: import('@/lib/entry-transaction').EntryWrite = true,
   ): Promise<Entry | undefined> {
     const atMs = Date.parse(
       command.kind === 'stop'
@@ -310,7 +310,7 @@ export function useRunningTimer({
   function launch(
     create?: TimerFactory,
     target?: Entry,
-    recording = true,
+    recording: import('@/lib/entry-transaction').EntryWrite = true,
     expectedIdle = false,
   ) {
     const startedAt = new Date().toISOString();
@@ -343,7 +343,7 @@ export function useRunningTimer({
   async function begin(
     create?: TimerFactory,
     entries = running,
-    recording = true,
+    recording: import('@/lib/entry-transaction').EntryWrite = true,
   ) {
     if (!entries.length) return launch(create, undefined, recording, true);
     setSelection({

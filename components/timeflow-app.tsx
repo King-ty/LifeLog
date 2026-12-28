@@ -86,6 +86,7 @@ import {
 } from 'lucide-react';
 import {
   readState,
+  readRecordingView,
   mutateWorkspace,
   transact,
   applyConflict,
@@ -108,6 +109,7 @@ import {
   type Entry,
 } from '@/lib/core';
 import { CategoryIcon } from '@/components/timeflow-controls';
+import { byEntryId, undoScope, type EntryWrite } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
 import { LiveDuration } from '@/components/live-duration';
@@ -531,7 +533,7 @@ export default function TimeFlowApp() {
   );
   useEffect(() => {
     const loader = workspaceRefresh(
-      readState,
+      readRecordingView,
       (s) => {
         if (!demoRef.current) setState(s);
       },
@@ -542,12 +544,13 @@ export default function TimeFlowApp() {
     };
     refresh();
     const interval = setInterval(() => {
-      if (getPlatform().lifecycle.active())
-        setNow((previous) =>
-          floorMinute(Date.now()) === floorMinute(previous)
-            ? previous
-            : Date.now(),
-        );
+      if (!getPlatform().lifecycle.active()) return;
+      setSysZone(systemZone());
+      setNow((previous) =>
+        floorMinute(Date.now()) === floorMinute(previous)
+          ? previous
+          : Date.now(),
+      );
     }, 15000);
     const foreground = () => {
       if (!getPlatform().lifecycle.active()) return;
@@ -600,6 +603,43 @@ export default function TimeFlowApp() {
     () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
     [w?.entries, now],
   );
+  // Keep the dashboard bounded. Other consumers still expect every entry.
+  const needHistory =
+    !!w?.entryWindow &&
+    (page !== 'today' ||
+      selectedDate <= dateKey(w.entryWindow.from, zone) ||
+      today <= dateKey(w.entryWindow.from, zone));
+  useEffect(() => {
+    if (!state || demo) return;
+    // Drop the archive when returning from a report or a full-state write.
+    // Don't swap a historical day or a newer transaction out from under it.
+    if (
+      !needHistory &&
+      (state.workspace.entryWindow ||
+        page !== 'today' ||
+        selectedDate !== today ||
+        !getPlatform().workspace.readView)
+    )
+      return;
+    let stale = false;
+    void (needHistory ? readState() : readRecordingView()).then(
+      (next) => {
+        if (
+          !needHistory &&
+          (!next.workspace.entryWindow ||
+            today <= dateKey(next.workspace.entryWindow.from, zone))
+        )
+          return;
+        if (!stale) setState((current) => (current === state ? next : current));
+      },
+      (error) => {
+        if (!stale) reportWorkspaceError(error);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [state, needHistory, page, today, selectedDate, zone, demo]);
   const recordsView = useRecordsView({
     workspace: w,
     conflicts: state?.conflicts,
@@ -621,6 +661,7 @@ export default function TimeFlowApp() {
     message?: string,
     forceBackup = false,
     deferSync = false,
+    recording: EntryWrite = false,
   ) {
     try {
       let next: LocalState;
@@ -631,7 +672,13 @@ export default function TimeFlowApp() {
         next.revision++;
         setState(next);
       } else {
-        next = await mutateWorkspace(fn, { forceBackup, deferSync });
+        next = await mutateWorkspace(fn, {
+          forceBackup,
+          deferSync,
+          recording: recording ? (stateRef.current ?? undefined) : undefined,
+          scope: typeof recording === 'object' ? recording : undefined,
+        });
+        stateRef.current = next;
         setState(next);
       }
       if (message) notify(message);
@@ -820,9 +867,20 @@ export default function TimeFlowApp() {
   }
   async function saveQuick(command: QuickAction) {
     if (!demoRef.current) await flushRunningDraft();
-    return change((ws, local) => {
-      applyQuickAction(ws, local, command);
-    }, tr('快捷记录已保存'));
+    return change(
+      (ws, local) => {
+        applyQuickAction(ws, local, command);
+      },
+      tr('快捷记录已保存'),
+      false,
+      false,
+      command.kind === 'note'
+        ? false
+        : {
+            running: true,
+            probes: [command.kind === 'stop' ? command.entryId : command.id],
+          },
+    );
   }
   const systemBack = useEffectEvent(async () => {
     if (busy) return;
@@ -873,7 +931,7 @@ export default function TimeFlowApp() {
         )
           return false;
         await flushRunningDraft();
-        const latest = await readState();
+        const latest = await readRecordingView();
         const target = latest.workspace.entries.find(
           (e) => e.id === request.entryId,
         );
@@ -887,6 +945,7 @@ export default function TimeFlowApp() {
           (request.expectedStart && target.startedAt !== request.expectedStart)
         )
           return true;
+        stateRef.current = latest;
         setState(latest);
         await timer.stop(target, Date.parse(request.at));
         return true;
@@ -922,15 +981,19 @@ export default function TimeFlowApp() {
       if (request.kind === 'start' || request.kind === 'stop') {
         const { applyWidgetRequest } = await import('@/lib/widget-actions');
         // A restored or newly joined workspace must never receive an old action.
-        const latest = await readState();
+        const latest = await readRecordingView();
         if (latest.workspace.manifest.workspaceId !== request.workspaceId) {
           setState(latest);
           notify(tr('工作区已变化，请重新打开快捷记录'), true);
           return true;
         }
+        stateRef.current = latest;
         await change(
           (_, local) => applyWidgetRequest(local, request),
           tr('快捷记录已保存'),
+          false,
+          false,
+          { running: true, probes: [request.id] },
         );
       }
       if (request.kind === 'statistics') {
@@ -1101,7 +1164,8 @@ export default function TimeFlowApp() {
       await action(async () => {
         // A CLI operation may have changed the shared timer since the last
         // render. Stop the current timer while preserving any unsaved UI draft.
-        const current = await readState();
+        const current = await readRecordingView();
+        stateRef.current = current;
         setState(current);
         const entries = current.workspace.entries.filter(
           (e) => !e.endedAt && !e.deletedAt,
@@ -1165,13 +1229,16 @@ export default function TimeFlowApp() {
             !/^\d{4}-\d{2}-\d{2}$/.test(input.to)
           )
             throw new Error(tr('日期格式为 YYYY-MM-DD'));
-          const ws = stateRef.current.workspace;
+          const snapshot = stateRef.current.workspace.entryWindow
+            ? await readState()
+            : stateRef.current;
+          const ws = snapshot.workspace;
           const reportZone =
             ws.preferences.timezoneMode === 'fixed'
               ? ws.preferences.fixedTimeZone
               : systemZone();
           const r = report(ws, input.from, input.to, reportZone, {
-            excludedIds: stateRef.current.conflicts
+            excludedIds: snapshot.conflicts
               .filter((c) => c.collection === 'entries')
               .map((c) => c.entityId),
           });
@@ -1214,7 +1281,7 @@ export default function TimeFlowApp() {
     }
     return () => controller.abort();
   }, [zone, tr]);
-  if (!state || !w)
+  if (!state || !w || needHistory)
     return (
       <main className="loading-workspace">
         <BrandMark size={48} />
@@ -1231,9 +1298,15 @@ export default function TimeFlowApp() {
             icon: RotateCcw,
             run: () =>
               void action(() =>
-                change((ws) => {
-                  updateEntry(ws, e.id, { deletedAt: null });
-                }, tr('记录已恢复')),
+                change(
+                  (ws) => {
+                    updateEntry(ws, e.id, { deletedAt: null });
+                  },
+                  tr('记录已恢复'),
+                  false,
+                  false,
+                  byEntryId(e),
+                ),
               ),
           },
         ]
@@ -1264,7 +1337,7 @@ export default function TimeFlowApp() {
                           );
                         },
                         undefined,
-                        false,
+                        { ...byEntryId(e), running: true },
                       );
                     }),
                 },
@@ -1287,11 +1360,17 @@ export default function TimeFlowApp() {
             destructive: true,
             run: () =>
               void action(() =>
-                change((ws) => {
-                  updateEntry(ws, e.id, {
-                    deletedAt: new Date().toISOString(),
-                  });
-                }, tr('已移到回收站，可在所有记录中恢复')),
+                change(
+                  (ws) => {
+                    updateEntry(ws, e.id, {
+                      deletedAt: new Date().toISOString(),
+                    });
+                  },
+                  tr('已移到回收站，可在所有记录中恢复'),
+                  false,
+                  false,
+                  byEntryId(e),
+                ),
               ),
           },
         ];
@@ -1549,6 +1628,21 @@ export default function TimeFlowApp() {
                 if (result.kind === 'entry') {
                   const entry = w.entries.find((e) => e.id === result.id);
                   if (entry) openEntry(entry);
+                  else if (w.entryWindow)
+                    void action(async () => {
+                      const store = getPlatform().workspace;
+                      const found = store.entry
+                        ? await store.entry(state, result.id)
+                        : (
+                            await readState({
+                              withBaseline: false,
+                              withJoinBackups: false,
+                            })
+                          ).workspace.entries.find((e) => e.id === result.id);
+                      if (!found || stateRef.current !== state)
+                        throw new Error(tr('记录有变化，请重新搜索'));
+                      openEntry(found);
+                    });
                 } else if (result.kind === 'habit') {
                   setFocusedHabit(result.id);
                   setPage('habits');
@@ -1764,19 +1858,26 @@ export default function TimeFlowApp() {
                       await flushRunningDraft();
                       const { undoEntryEdit } =
                         await import('@/lib/entry-organizer');
-                      await change((ws, s) => {
-                        if (
-                          !s.entryUndo ||
-                          s.entryUndo.at !== notice.undo?.at ||
-                          s.entryUndo.after[0]?.id !== notice.undo.after[0]?.id
-                        )
-                          throw new Error(
-                            tr(
-                              '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
-                            ),
-                          );
-                        undoEntryEdit(ws, s);
-                      }, tr('已撤销保存'));
+                      await change(
+                        (ws, s) => {
+                          if (
+                            !s.entryUndo ||
+                            s.entryUndo.at !== notice.undo?.at ||
+                            s.entryUndo.after[0]?.id !==
+                              notice.undo.after[0]?.id
+                          )
+                            throw new Error(
+                              tr(
+                                '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
+                              ),
+                            );
+                          undoEntryEdit(ws, s);
+                        },
+                        tr('已撤销保存'),
+                        false,
+                        false,
+                        undoScope(notice.undo),
+                      );
                     })
                   }
                 >
@@ -2287,6 +2388,8 @@ export default function TimeFlowApp() {
                 },
                 tr('整理已保存，可撤销上次整理'),
                 true,
+                false,
+                { ids: edit.ids },
               );
               recordsView.clearSelection();
             }}

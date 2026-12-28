@@ -1,0 +1,210 @@
+import { clone, type Entry } from '../core.ts';
+import { sameContent } from '../content-equal.ts';
+import { AppError } from '../errors.ts';
+import {
+  buildFileCatalog,
+  entryPatch,
+  parseFileCatalog,
+  recentEntryRange,
+  selectFiles,
+  selectedWorkspace,
+  selectionAgrees,
+  stageEntryChanges,
+  type FileCatalog,
+  type FileSelection,
+} from '../file-entries.ts';
+import type { EntryScope } from '../entry-transaction.ts';
+import { initialState, type LocalState } from '../local-state.ts';
+import { decodeDesktopState, type DesktopSnapshot } from '../desktop-state.ts';
+import { announceWorkspace } from './workspace-events.ts';
+import type { NativeInvoke } from './native-store.ts';
+
+type CatalogRead = { stamp: string; body?: string; snapshot?: DesktopSnapshot };
+type Index = { stamp: string; catalog: FileCatalog };
+const stale = () => new AppError('entryEdit.changed');
+const after = (e: Entry, from: number) =>
+  e.endedAt
+    ? Date.parse(e.endedAt) > from
+    : !e.deletedAt || Date.parse(e.startedAt) + 1 > from;
+
+export function createFileEntries(
+  invoke: NativeInvoke,
+  readState: () => Promise<LocalState>,
+) {
+  const bound = new WeakMap<LocalState, Index>();
+  async function index(rebuild = false): Promise<Index | undefined> {
+    const data = await invoke<CatalogRead | null>('workspace_catalog', {
+      rebuild,
+    });
+    if (!data) return;
+    if (data.body) {
+      const catalog = parseFileCatalog(data.body);
+      if (catalog) return { stamp: data.stamp, catalog };
+      if (!rebuild) return index(true);
+    }
+    if (!data.snapshot) throw new AppError('storage.journal');
+    const catalog = buildFileCatalog(selectedWorkspace(data.snapshot.files));
+    if (
+      !(await invoke<boolean>('workspace_index', {
+        stamp: data.stamp,
+        version: data.snapshot.version,
+        body: JSON.stringify(catalog),
+      }))
+    )
+      throw stale();
+    return { stamp: data.stamp, catalog };
+  }
+  async function select(current: Index, selection: FileSelection) {
+    const snapshot = await invoke<DesktopSnapshot | null>('workspace_select', {
+      stamp: current.stamp,
+      selection,
+    });
+    if (!snapshot) throw stale();
+    const state = decodeDesktopState(snapshot, initialState);
+    state.dirty = snapshot.meta?.dirty !== false;
+    return { snapshot, state };
+  }
+
+  async function readView(): Promise<LocalState> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await index(attempt > 0);
+      if (!current) return readState();
+      const range = recentEntryRange(Date.now());
+      const selection = selectFiles(current.catalog, { range, running: true });
+      const { state } = await select(current, selection);
+      if (!selectionAgrees(current.catalog, selection, state.workspace))
+        continue;
+      state.workspace.entries = state.workspace.entries.filter((e) =>
+        after(e, range.start),
+      );
+      state.workspace.entryWindow = {
+        from: range.start,
+        total: current.catalog.count,
+      };
+      bound.set(state, current);
+      return state;
+    }
+    throw stale();
+  }
+
+  async function record(
+    prior: LocalState,
+    change: (s: LocalState) => void,
+    deferSync: boolean,
+    scope: EntryScope = { running: true },
+  ) {
+    const current = bound.get(prior) ?? (await index());
+    if (!current) throw stale();
+    const selection = selectFiles(current.catalog, scope);
+    const { snapshot, state } = await select(current, selection);
+    const previous = state.workspace;
+    if (
+      !selectionAgrees(current.catalog, selection, previous) ||
+      prior.revision !== state.revision ||
+      prior.workspace.manifest.workspaceId !== previous.manifest.workspaceId ||
+      scope.ids?.some((id) => !previous.entries.some((e) => e.id === id))
+    )
+      throw stale();
+    state.workspace = clone(previous);
+    change(state);
+    for (const c of state.conflicts) {
+      if (c.collection === 'preferences') continue;
+      if (
+        !sameContent(
+          previous[c.collection].find((e) => e.id === c.entityId),
+          state.workspace[c.collection].find((e) => e.id === c.entityId),
+        )
+      )
+        throw new AppError('entryEdit.conflict');
+    }
+    const patch = entryPatch(current.catalog, previous, state.workspace);
+    stageEntryChanges(state, patch, deferSync);
+    const changed = new Set(patch.changedIds);
+    const replacements = new Map(
+      state.workspace.entries
+        .filter((e) => changed.has(e.id))
+        .map((e) => [e.id, e]),
+    );
+    const from = prior.workspace.entryWindow?.from;
+    const entries: Entry[] = [];
+    for (const old of prior.workspace.entries) {
+      const next = replacements.get(old.id);
+      if (next) {
+        if (
+          !sameContent(
+            old,
+            previous.entries.find((e) => e.id === old.id),
+          )
+        )
+          throw stale();
+        replacements.delete(old.id);
+      }
+      const e = next ?? old;
+      if (from === undefined || after(e, from)) entries.push(e);
+    }
+    for (const entry of replacements.values())
+      if (from === undefined || after(entry, from)) entries.push(entry);
+    const stamp = await invoke<string | null>('workspace_record', {
+      patch: {
+        stamp: current.stamp,
+        expected: snapshot.version,
+        selection,
+        files: patch.files,
+        removed: patch.removed,
+        catalog: JSON.stringify(patch.catalog),
+        meta: {
+          revision: state.revision,
+          localRevision: state.localRevision,
+          dirty: state.dirty,
+          entryUndo: state.entryUndo,
+        },
+        forceBackup: !!scope.protect,
+      },
+    });
+    if (stamp === null) throw stale();
+    const result: LocalState = {
+      ...prior,
+      revision: state.revision,
+      localRevision: state.localRevision,
+      dirty: state.dirty,
+      entryUndo: state.entryUndo,
+      workspace: {
+        ...state.workspace,
+        entries,
+        ...(from === undefined
+          ? {}
+          : { entryWindow: { from, total: patch.catalog.count } }),
+      },
+    };
+    if (stamp) bound.set(result, { stamp, catalog: patch.catalog });
+    announceWorkspace(result);
+    return result;
+  }
+
+  async function entry(prior: LocalState, id: string) {
+    const current = bound.get(prior);
+    if (!current) throw stale();
+    return (
+      await select(current, { ids: [id], folders: [] })
+    ).state.workspace.entries.find((e) => e.id === id);
+  }
+
+  async function* history(prior: LocalState, signal: AbortSignal) {
+    const current = bound.get(prior);
+    if (!current) throw stale();
+    const seen = new Set(prior.workspace.entries.map((e) => e.id));
+    for (const folder of Object.keys(current.catalog.months).sort().reverse()) {
+      if (signal.aborted || seen.size === current.catalog.count) return;
+      const { state } = await select(current, { folders: [folder], ids: [] });
+      if (signal.aborted) return;
+      if (state.workspace.entries.length !== current.catalog.months[folder])
+        throw stale();
+      const rows = state.workspace.entries.filter((e) => !seen.has(e.id));
+      for (const row of rows) seen.add(row.id);
+      for (let i = 0; i < rows.length && !signal.aborted; i += 768)
+        yield rows.slice(i, i + 768);
+    }
+    if (!signal.aborted && seen.size !== current.catalog.count) throw stale();
+  }
+  return { readView, record, entry, history };
+}

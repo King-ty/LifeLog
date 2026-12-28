@@ -1,12 +1,16 @@
 import {
+  clone,
   uid,
   validateEntry,
+  validateStoredEntry,
   validateWorkspace,
   type Entry,
   type Workspace,
 } from '../core.ts';
+import { recentEntryRange } from '../file-entries.ts';
 import { AppError } from '../errors.ts';
 import type { LocalState } from '../local-state.ts';
+import { sameContent } from '../content-equal.ts';
 
 export const STORES = ['state', 'entries', 'pending'];
 export function upgradeEntries(db: IDBDatabase) {
@@ -191,10 +195,7 @@ export async function readView(tx: IDBTransaction, now: number) {
   const store = tx.objectStore('state');
   const header = await request<Header | undefined>(store.get('active'));
   if (!header?.storage || header.storage.index !== INDEX_VERSION) return null;
-  const d = new Date(now);
-  // Include time-zone offsets at the start of the preceding civil month.
-  const from =
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - 36 * 3600000;
+  const from = recentEntryRange(now).start;
   const bodies = tx.objectStore('entries');
   const [catalog, rows, count] = await Promise.all([
     request<Workspace>(store.get(CATALOG)),
@@ -206,8 +207,269 @@ export async function readView(tx: IDBTransaction, now: number) {
   if (!catalog || count !== header.storage.count)
     throw new AppError('storage.journal');
   const state = view(header, freezeCatalog(catalog), ordered(rows), from);
-  for (const e of state.workspace.entries) validateEntry(e, state.workspace);
+  for (const e of state.workspace.entries)
+    validateStoredEntry(e, state.workspace);
   return state;
+}
+
+export async function readViewEntry(
+  db: IDBDatabase,
+  prior: LocalState,
+  id: string,
+) {
+  const cached = views.get(prior);
+  if (!cached) throw new AppError('entryEdit.changed');
+  const tx = db.transaction(['state', 'entries'], 'readonly');
+  const [header, row] = await Promise.all([
+    request<Header>(tx.objectStore('state').get('active')),
+    request<Row | undefined>(tx.objectStore('entries').get(id)),
+  ]);
+  if (
+    header?.storage?.stamp !== cached.stamp ||
+    header.revision !== prior.revision
+  )
+    throw new AppError('entryEdit.changed');
+  if (row) validateStoredEntry(row.entry, prior.workspace);
+  return row?.entry;
+}
+
+// Bound every page to the header of the recent view. The same entry ID
+// cannot be skipped or revived by a concurrent restore, edit or sync.
+export async function* historyPages(
+  db: IDBDatabase,
+  prior: LocalState,
+  signal: AbortSignal,
+  pageSize = 768,
+) {
+  const current = views.get(prior);
+  const window = prior.workspace.entryWindow;
+  if (!current || !window) throw new AppError('entryEdit.changed');
+  const seen = new Set(prior.workspace.entries.map((e) => e.id));
+  const size = Math.min(2048, Math.max(1, Math.floor(pageSize) || 768));
+  let after: string | undefined;
+  while (!signal.aborted && seen.size < window.total) {
+    const tx = db.transaction(['state', 'entries'], 'readonly');
+    const [header, rows] = await Promise.all([
+      request<Header>(tx.objectStore('state').get('active')),
+      request<Row[]>(
+        tx
+          .objectStore('entries')
+          .getAll(
+            after ? IDBKeyRange.lowerBound(after, true) : undefined,
+            size,
+          ),
+      ),
+    ]);
+    if (signal.aborted) return;
+    if (
+      header?.storage?.stamp !== current.stamp ||
+      header.revision !== prior.revision
+    )
+      throw new AppError('entryEdit.changed');
+    const entries: Entry[] = [];
+    for (const row of rows) {
+      if (seen.has(row.entry.id)) continue;
+      validateStoredEntry(row.entry, prior.workspace);
+      entries.push(row.entry);
+      seen.add(row.entry.id);
+    }
+    if (entries.length) yield entries;
+    if (rows.length < size) break;
+    after = rows.at(-1)!.entry.id;
+  }
+  if (!signal.aborted && seen.size !== window.total)
+    throw new AppError('storage.journal');
+}
+
+export async function writeRecording(
+  tx: IDBTransaction,
+  prior: LocalState,
+  change: (state: LocalState) => void,
+  deferSync: boolean,
+  scope: import('../entry-transaction.ts').EntryScope = { running: true },
+  display: LocalState = prior,
+  protect?: (
+    catalog: Omit<Workspace, 'entries'>,
+    count: number,
+    before: Row[],
+  ) => Promise<void>,
+) {
+  const cached = views.get(prior);
+  if (!cached || !prior.workspace.entryWindow) return null;
+  const store = tx.objectStore('state');
+  const header = await request<Header>(store.get('active'));
+  if (
+    header?.storage?.stamp !== cached.stamp ||
+    header.revision !== prior.revision
+  )
+    throw new AppError('entryEdit.changed');
+  const bodies = tx.objectStore('entries');
+  const ids = [...new Set(scope.ids || [])];
+  const [targets, running, covered, probes] = await Promise.all([
+    Promise.all(ids.map((id) => request<Row | undefined>(bodies.get(id)))),
+    scope.running ? request<Row[]>(bodies.index('byEnd').getAll(OPEN)) : [],
+    scope.range ? intersectingRows(bodies, scope.range) : [],
+    Promise.all(
+      (scope.probes || []).map((id) =>
+        request<Row | undefined>(bodies.get(id)),
+      ),
+    ),
+  ]);
+  if (targets.some((row) => !row)) throw new AppError('entryEdit.changed');
+  const byId = new Map<string, Row>();
+  for (const row of [...targets, ...running, ...covered, ...probes])
+    if (row) byId.set(row.entry.id, row);
+  const original = cached.catalog;
+  const working: Workspace = {
+    ...original,
+    entries: clone([...byId.values()].map((row) => row.entry)),
+    tags: [...original.tags],
+    plans: [...original.plans],
+    manifest: {
+      ...original.manifest,
+      requiredFeatures: [...original.manifest.requiredFeatures],
+    },
+  };
+  const next: LocalState = {
+    ...header,
+    workspace: working,
+    baseline: null,
+    flight: null,
+  };
+  change(next);
+  const seen = new Set<string>();
+  const updates = new Map<string, Entry>();
+  for (const entry of working.entries) {
+    if (seen.has(entry.id)) throw new AppError('entryEdit.changed');
+    seen.add(entry.id);
+    const old = byId.get(entry.id)?.entry;
+    if (old && sameContent(old, entry)) continue;
+    if (
+      header.conflicts.some(
+        (c) => c.collection === 'entries' && c.entityId === entry.id,
+      )
+    )
+      throw new AppError('entryEdit.conflict');
+    validateEntry(entry, working);
+    updates.set(entry.id, entry);
+  }
+  if ([...byId.keys()].some((id) => !seen.has(id)))
+    throw new AppError('entryEdit.changed');
+  // Only append-only tag/plan creation is allowed on this path. A callback
+  // cannot silently drop or replace a reference collection.
+  for (const key of Object.keys(original) as Array<keyof typeof original>) {
+    if (
+      key !== 'tags' &&
+      key !== 'plans' &&
+      key !== 'manifest' &&
+      working[key] !== original[key]
+    )
+      throw new AppError('entryEdit.changed');
+  }
+  if (
+    working.tags.length < original.tags.length ||
+    original.tags.some((tag, i) => working.tags[i] !== tag) ||
+    working.plans.length < original.plans.length ||
+    original.plans.some((plan, i) => working.plans[i] !== plan) ||
+    original.manifest.requiredFeatures.some(
+      (f) => !working.manifest.requiredFeatures.includes(f),
+    ) ||
+    working.manifest.workspaceId !== original.manifest.workspaceId
+  )
+    throw new AppError('entryEdit.changed');
+  const manifestChanged = !sameContent(original.manifest, working.manifest);
+  if (
+    updates.size ||
+    manifestChanged ||
+    working.tags.length !== original.tags.length ||
+    working.plans.length !== original.plans.length
+  )
+    await protect?.(
+      original,
+      header.storage.count,
+      [...byId.values()].filter((r) => updates.has(r.entry.id)),
+    );
+  const stamp = uid();
+  const pending = tx.objectStore('pending');
+  for (const entry of updates.values()) {
+    const row = byId.get(entry.id);
+    if (row) bodies.put(indexed(entry, row.position));
+    else bodies.add(indexed(entry, header.storage.count++));
+    pending.put(stamp, ['entries', entry.id]);
+  }
+  let catalog = original;
+  if (
+    working.tags.length !== original.tags.length ||
+    working.plans.length !== original.plans.length ||
+    manifestChanged
+  ) {
+    validateWorkspace(working);
+    catalog = freezeCatalog({
+      ...original,
+      tags: working.tags,
+      plans: working.plans,
+      manifest: working.manifest,
+    });
+    store.put(catalog, CATALOG);
+    for (const tag of working.tags.slice(original.tags.length))
+      pending.put(stamp, ['tags', tag.id]);
+    for (const plan of working.plans.slice(original.plans.length))
+      pending.put(stamp, ['plans', plan.id]);
+    if (manifestChanged) pending.put(stamp, 'manifest');
+  }
+  if (updates.size || catalog !== original) {
+    header.entryUndo = next.entryUndo;
+    header.revision++;
+    if (!deferSync) header.localRevision = (header.localRevision || 0) + 1;
+    header.dirty = true;
+    header.storage.stamp = stamp;
+    store.put(header, 'active');
+  }
+  if (
+    !display.workspace.entryWindow &&
+    display.workspace.entries.length ===
+      header.storage.count -
+        [...updates.keys()].filter((id) => !byId.has(id)).length
+  ) {
+    // A full-screen report already has all rows. Preserve the untouched
+    // references (including cold accessors) instead of reopening the archive.
+    const entries = display.workspace.entries.slice();
+    for (const entry of updates.values()) {
+      const row = byId.get(entry.id);
+      if (!row) entries.push(entry);
+      else {
+        if (entries[row.position]?.id !== entry.id)
+          throw new AppError('entryEdit.changed');
+        entries[row.position] = entry;
+      }
+    }
+    const result = Object.defineProperties(
+      {} as LocalState,
+      Object.getOwnPropertyDescriptors(display),
+    );
+    result.workspace = { ...catalog, entries };
+    result.revision = header.revision;
+    result.localRevision = header.localRevision;
+    result.entryUndo = header.entryUndo;
+    result.dirty = header.dirty;
+    return result;
+  }
+  const from = prior.workspace.entryWindow.from;
+  const recent = (e: Entry) =>
+    !e.endedAt
+      ? !e.deletedAt || Date.parse(e.startedAt) + 1 > from
+      : Date.parse(e.endedAt) > from;
+  const entries: Entry[] = [];
+  const included = new Set<string>();
+  for (const old of prior.workspace.entries) {
+    const e = updates.get(old.id) ?? old;
+    if (!recent(e)) continue;
+    entries.push(e);
+    included.add(e.id);
+  }
+  for (const e of updates.values())
+    if (!included.has(e.id) && recent(e)) entries.push(e);
+  return view(header, catalog, entries, from);
 }
 
 // Rebuild derived keys from authoritative bodies. Abort leaves both the old

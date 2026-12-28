@@ -402,7 +402,7 @@ test.describe('分类标签、提醒与设置', () => {
   }) => {
     const remote = new FakeRemote();
     const context = await browser.newContext({
-      baseURL: 'http://127.0.0.1:4173',
+      baseURL: test.info().project.use.baseURL,
       locale: 'zh-CN',
       timezoneId: 'Asia/Shanghai',
       serviceWorkers: 'block',

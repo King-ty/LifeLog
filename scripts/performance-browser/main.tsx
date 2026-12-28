@@ -339,3 +339,48 @@ obs.observe(document.getElementById('root')!, {
   childList: true,
   subtree: true,
 });
+
+// Keep recent history and all references identical across sizes. Only older
+// entry bodies vary. This control is only bundled in the synthetic QA build.
+Object.assign(window, {
+  async seedHistory(count: number) {
+    const workspace = mixedWorkspace(1000);
+    workspace.entries.pop();
+    for (let i = 1000; i < count; i++) {
+      const sample = workspace.entries[i % 1000];
+      const end = Date.UTC(2022, 0, 1) - i * 3600000;
+      workspace.entries.push({
+        ...sample,
+        id: 'history-' + i,
+        startedAt: new Date(end - 900000).toISOString(),
+        endedAt: new Date(end).toISOString(),
+      });
+    }
+    await transact((s) =>
+      Object.assign(s, {
+        ...initialState(),
+        workspace,
+        autoSync: false,
+        deviceId: 'bench-device-0001',
+      }),
+    );
+  },
+  async verifyHistory(count: number) {
+    const { workspace } = await readState();
+    const added = workspace.entries.filter((e) => e.source === 'timer');
+    if (
+      workspace.entries.length !== count + added.length ||
+      added.length !== 23 ||
+      new Set(workspace.entries.map((e) => e.id)).size !==
+        workspace.entries.length ||
+      added.some(
+        (e) =>
+          !e.endedAt ||
+          e.deletedAt ||
+          Date.parse(e.endedAt) <= Date.parse(e.startedAt),
+      )
+    )
+      throw Error('Restart mismatch');
+    return { entries: workspace.entries.length, stopped: added.length };
+  },
+});

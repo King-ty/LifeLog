@@ -24,6 +24,7 @@ const workspace = createNativeStore(
     }
     return invokeHarmony<T>(command, args);
   },
+  true,
 );
 const lifecycle = createLifecycle(false);
 const network = createHarmonyNetwork(() => invokeHarmony('network_status'));

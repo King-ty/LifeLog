@@ -24,6 +24,7 @@ import {
   assertHabitEditable,
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
+import { fileStore, commandScope } from './file-store.mjs';
 import { HELP_EN } from './help.en.mjs';
 import {
   repeatEntry,
@@ -67,6 +68,7 @@ import {
   ensureTags,
   report,
   periodRange,
+  rangeBounds,
   shiftDate,
   dateKey,
   systemZone,
@@ -431,26 +433,62 @@ async function createLocalBackup(workspace, meta, force = false) {
   }
   return info;
 }
-async function scan(root = dir, prefix = '') {
+async function scan(root = dir, prefix = '', profile = 'full') {
   await checkWorkspacePath(join(root, prefix), true);
   const files = {};
+  const targets = [];
   for (const entry of await readdir(join(root, prefix), {
     withFileTypes: true,
   })) {
     const path = prefix ? prefix + '/' + entry.name : entry.name;
     if (entry.name.startsWith('.')) continue;
+    if (
+      profile !== 'full' &&
+      ['entries', 'notes', 'habit-logs', 'project-budgets'].includes(path)
+    )
+      continue;
+    if (profile === 'basic' && ['plans', 'tasks', 'plan-series'].includes(path))
+      continue;
     const directory = dataDirectory(path);
-    const file = dataPath(path);
-    if (!directory && !file) continue;
+    if (!directory && !dataPath(path)) continue;
     if (
       entry.isSymbolicLink() ||
       (directory ? !entry.isDirectory() : !entry.isFile())
     )
       throw new AppError('storage.path', { path });
-    if (directory) Object.assign(files, await scan(root, path));
-    else files[path] = await readWorkspaceText(join(root, path));
+    if (directory) Object.assign(files, await scan(root, path, profile));
+    else targets.push(path);
+  }
+  // Keep file order deterministic, and limit simultaneous descriptors on
+  // large imports or a cold rebuild. All reads retain the component checks.
+  for (let i = 0; i < targets.length; i += 16) {
+    const names = targets.slice(i, i + 16);
+    const values = await Promise.all(
+      names.map((name) => readWorkspaceText(join(root, name))),
+    );
+    names.forEach((name, j) => {
+      if (values[j] === null) throw new AppError('entryEdit.changed');
+      files[name] = values[j];
+    });
   }
   return files;
+}
+const incremental = fileStore({
+  dir,
+  local,
+  statePath,
+  scan,
+  readWorkspaceText,
+  atomicWorkspace,
+  dataPath,
+  backupDirectory,
+  createLocalBackup,
+  recover,
+  tr,
+  localizeMessage,
+});
+async function selected(scope) {
+  return (scope && (await incremental.read(scope))) || load();
 }
 async function load() {
   const metadata = await readWorkspaceText(statePath);
@@ -1039,9 +1077,7 @@ function inputTime(value) {
   return zonedInputToISO(String(value), zone);
 }
 async function mutate(fn, options = {}) {
-  return lock(async () => {
-    const { workspace: w, meta } = await load();
-    const before = clone(w);
+  const apply = (w, meta, before) => {
     const result = fn(w, meta);
     if (pos[0] !== 'conflicts')
       for (const c of meta.conflicts || []) {
@@ -1052,6 +1088,17 @@ async function mutate(fn, options = {}) {
         )
           throw new Error('该记录存在冲突，请先使用 conflicts resolve 处理');
       }
+    return result;
+  };
+  return lock(async () => {
+    const scope = commandScope(pos, flags);
+    if (scope) {
+      const saved = await incremental.mutate(scope, apply, options);
+      if (saved) return saved.result;
+    }
+    const { workspace: w, meta } = await load();
+    const before = clone(w);
+    const result = apply(w, meta, before);
     meta.revision++;
     if (workspaceFingerprint(before) !== workspaceFingerprint(w))
       meta.localRevision = (meta.localRevision || 0) + 1;
@@ -2014,7 +2061,9 @@ try {
     };
     if (flags.apply) out(await mutate(run, { forceBackup: true }));
     else {
-      const { workspace, meta } = await lock(load);
+      const { workspace, meta } = await lock(() =>
+        selected(commandScope(pos, flags)),
+      );
       out(run(workspace, meta));
     }
   } else if (cmd === 'undo-entry-edit')
@@ -2131,7 +2180,15 @@ try {
       }),
     );
   else if (cmd === 'list') {
-    const { workspace: w } = await lock(load);
+    const { workspace: w } = await lock(() =>
+      selected(
+        flags.date
+          ? {
+              range: rangeBounds(String(flags.date), String(flags.date), zone),
+            }
+          : null,
+      ),
+    );
     const taskId = flags.task ? taskBy(w, flags.task).id : null;
     const planId = flags.plan ? planBy(w, flags.plan).id : null;
     // Resolve each filter once. Running a full report for every entry made a
@@ -2153,7 +2210,6 @@ try {
       ),
     );
   } else if (cmd === 'report') {
-    const { workspace: w, meta } = await lock(load);
     const range =
       flags.from && flags.to
         ? { from: String(flags.from), to: String(flags.to) }
@@ -2163,6 +2219,11 @@ try {
               flags.month ? 'month' : flags.week ? 'week' : 'day',
               zone,
             );
+    const { workspace: w, meta } = await lock(() =>
+      selected({
+        range: rangeBounds(range.from, range.to, zone),
+      }),
+    );
     const r = report(w, range.from, range.to, zone, {
       categoryId: flags.category ? categoryId(w) : undefined,
       excludedIds: (meta.conflicts || [])
