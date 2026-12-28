@@ -10,7 +10,7 @@ void test('default manual interval refuses a day that has not started yet', () =
   assert.equal(defaultEntryInterval([], '2026-09-02', 'UTC', now), null);
 });
 
-void test('default manual interval picks the latest whole-minute gap capped to one hour', () => {
+void test('default manual interval fills the entire latest gap including partial minutes', () => {
   const w = createWorkspace();
   addEntry(
     w,
@@ -25,8 +25,8 @@ void test('default manual interval picks the latest whole-minute gap capped to o
   const now = Date.parse('2026-09-01T12:00:42.000Z');
   const interval = defaultEntryInterval(w.entries, '2026-09-01', 'UTC', now);
   assert.deepEqual(interval, {
-    start: Date.parse('2026-09-01T11:00:00.000Z'),
-    end: Date.parse('2026-09-01T12:00:00.000Z'),
+    start: Date.parse('2026-09-01T09:30:00.000Z'),
+    end: now,
   });
 });
 
@@ -63,4 +63,25 @@ void test('default manual interval respects a short gap and never crosses midnig
     start: Date.parse('2026-09-01T00:00:00.000Z'),
     end: Date.parse('2026-09-01T00:20:00.000Z'),
   });
+});
+
+void test('a running timer bounds the last gap, including sub-minute gaps, across a civil-day boundary', () => {
+  const entries = [
+    {
+      id: 'old-sleep',
+      startedAt: '2026-08-31T20:15:00Z',
+      endedAt: '2026-09-01T12:00:00Z',
+    },
+    { id: 'live-music', startedAt: '2026-09-01T15:00:00Z', endedAt: null },
+  ];
+  const query = () =>
+    defaultEntryInterval(
+      entries,
+      '2026-09-01',
+      'UTC',
+      Date.parse('2026-09-01T17:00:00Z'),
+    );
+  assert.equal(query().end - query().start, 3 * 3600000);
+  entries[0].endedAt = '2026-09-01T14:59:57.180Z';
+  assert.equal(query().end - query().start, 2820);
 });

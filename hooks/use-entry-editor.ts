@@ -103,7 +103,7 @@ export function useEntryEditor({
     if (!entry && !start && !end && w) {
       const date =
         recordDate || (page === 'today' ? selectedDate || today : today);
-      const suggested = defaultEntryInterval(w.entries, date, zone, now);
+      const suggested = defaultEntryInterval(w.entries, date, zone, Date.now());
       if (!suggested) {
         notify(tr('请选择已经发生的日期和时间'), true);
         return;
