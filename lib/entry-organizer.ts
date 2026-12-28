@@ -14,7 +14,7 @@ export const ENTRY_EDIT_KEY = 'timeflow.entryEdit';
 export type EntryUndo = {
   workspaceId: string;
   at: string;
-  kind: EntryEdit['kind'] | 'switch';
+  kind: EntryEdit['kind'] | 'switch' | 'edit' | 'manual';
   before: Entry[];
   after: Entry[];
 };

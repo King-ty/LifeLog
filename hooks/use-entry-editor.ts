@@ -4,6 +4,7 @@ import { useI18n } from '@/components/i18n-provider';
 import {
   addEntry,
   canonical,
+  clone,
   ensureTags,
   localInput,
   updateEntry,
@@ -59,6 +60,7 @@ export function useEntryEditor({
   action,
   notify,
   clearRunningDraft,
+  saved: onSaved,
 }: {
   workspace: Workspace | undefined;
   zone: string;
@@ -74,6 +76,7 @@ export function useEntryEditor({
   ) => Promise<LocalState>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
+  saved: (undo: LocalState['entryUndo']) => void;
   clearRunningDraft: (entryId: string) => void;
 }) {
   const { tr, locale, message: localizeMessage } = useI18n();
@@ -209,7 +212,7 @@ export function useEntryEditor({
         throw new Error(
           tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
         );
-      await change((ws, s) => {
+      const result = await change((ws, s) => {
         const overlap = overlapDetails(
           ws.entries,
           Date.parse(from),
@@ -226,13 +229,14 @@ export function useEntryEditor({
             tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
           );
         if (entryForm.planId !== 'none') materializePlan(ws, entryForm.planId);
+        let saved: Entry;
         if (editing) {
           const current = ws.entries.find((e) => e.id === editing.id);
           if (canonical(current) !== canonical(editing))
             throw new Error(
               tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
             );
-          updateEntry(ws, editing.id, {
+          saved = updateEntry(ws, editing.id, {
             projectId:
               entryForm.projectId === 'none' ? null : entryForm.projectId,
             description: entryForm.description,
@@ -252,7 +256,7 @@ export function useEntryEditor({
             tagIds: ensureTags(ws, tagNames(entryForm.tags)),
           });
         } else
-          addEntry(
+          saved = addEntry(
             ws,
             {
               projectId:
@@ -270,7 +274,15 @@ export function useEntryEditor({
             },
             s.deviceId,
           );
-      }, tr('记录已保存'));
+        s.entryUndo = {
+          workspaceId: ws.manifest.workspaceId,
+          kind: editing ? 'edit' : 'manual',
+          at: new Date().toISOString(),
+          before: editing ? [clone(editing)] : [],
+          after: [clone(saved)],
+        };
+      });
+      onSaved(result.entryUndo);
       if (editing) clearRunningDraft(editing.id);
       setEditing(undefined);
     } catch (e) {
@@ -300,6 +312,7 @@ export function useEntryEditor({
   }
 
   let editorOverlap = { count: 0, totalMs: 0 };
+  let editorDuration: number | null = null;
   const editorTimeChanged =
     !editing ||
     entryForm.start !== localInput(editing.startedAt, editorZone) ||
@@ -323,6 +336,7 @@ export function useEntryEditor({
                   editing?.endedAt ?? correctionAt ?? editorInterval?.end,
                 ),
               );
+      editorDuration = to - Date.parse(from);
       editorOverlap = overlapDetails(
         w.entries,
         Date.parse(from),
@@ -384,6 +398,7 @@ export function useEntryEditor({
     allowOverlap,
     setAllowOverlap,
     formError,
+    editorDuration,
     editorOverlap,
     editorTimeChanged,
     editorOffsetNote,

@@ -1,5 +1,8 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '时长 {{duration}}': 'Duration {{duration}}',
+  已撤销保存: 'Save undone',
+  撤销保存: 'Undo save',
   '另有 {{count}} 项计时': 'Show {{count}} more timers',
   '两台设备从同一活动切换，已保留两项计时。':
     'Two devices switched from the same activity. Both timers were kept.',

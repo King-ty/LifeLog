@@ -119,7 +119,7 @@ import { TimerDialogs } from '@/components/timer-dialogs';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
-import { wholeMinuteInterval, type TimeInterval } from '@/lib/entry-intervals';
+import type { TimeInterval } from '@/lib/entry-intervals';
 import { clockAhead, floorMinute, selectedDay } from '@/lib/entry-time';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
@@ -488,6 +488,7 @@ export default function TimeFlowApp() {
       text: string;
       error: boolean;
       calendarDate?: string;
+      undo?: LocalState['entryUndo'];
     } | null>(null),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -687,6 +688,7 @@ export default function TimeFlowApp() {
     change,
     action,
     notify,
+    saved: (undo) => setNotice({ text: tr('记录已保存'), error: false, undo }),
     clearRunningDraft: timer.clearRunningDraft,
   });
   const { openEntry } = entryEditor;
@@ -995,12 +997,9 @@ export default function TimeFlowApp() {
     setPage('records');
   }
   function openInterval(interval: TimeInterval) {
-    const clipped = wholeMinuteInterval({
-      ...interval,
-      end: Math.min(interval.end, now),
-    });
-    if (!clipped) {
-      notify(tr('这段时间还未发生，或不足一分钟'), true);
+    const clipped = { ...interval, end: Math.min(interval.end, Date.now()) };
+    if (clipped.end <= clipped.start) {
+      notify(tr('请选择已经发生的日期和时间'), true);
       return;
     }
     openEntry(
@@ -1741,6 +1740,34 @@ export default function TimeFlowApp() {
                 <output aria-live="polite">
                   {localizeMessage(notice.text)}
                 </output>
+              )}
+              {notice.undo && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      await flushRunningDraft();
+                      const { undoEntryEdit } =
+                        await import('@/lib/entry-organizer');
+                      await change((ws, s) => {
+                        if (
+                          !s.entryUndo ||
+                          s.entryUndo.at !== notice.undo?.at ||
+                          s.entryUndo.after[0]?.id !== notice.undo.after[0]?.id
+                        )
+                          throw new Error(
+                            tr(
+                              '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
+                            ),
+                          );
+                        undoEntryEdit(ws, s);
+                      }, tr('已撤销保存'));
+                    })
+                  }
+                >
+                  {tr('撤销保存')}
+                </button>
               )}
               {notice.calendarDate && (
                 <button

@@ -63,7 +63,11 @@ export function EntryEditorDialog({
         busy={busy}
         onClose={closeEntry}
       >
-        <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
+        <DialogContent
+          initialFocus={false}
+          closeLabel={tr('关闭')}
+          className="editor-dialog entry-time-editor"
+        >
           <DialogTitle>
             {editing ? tr('编辑记录') : tr('补记一段时间')}
           </DialogTitle>
@@ -87,17 +91,6 @@ export function EntryEditorDialog({
             }}
           >
             <fieldset disabled={busy} aria-busy={busy}>
-              <Field label={tr('做了什么')}>
-                <Textarea
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the primary field only inside a user-opened dialog; the dialog restores prior focus.
-                  autoFocus
-                  placeholder={tr('例如：阅读论文，整理研究笔记')}
-                  value={entryForm.description}
-                  onChange={(e) =>
-                    setEntryForm({ ...entryForm, description: e.target.value })
-                  }
-                />
-              </Field>
               <div className="form-grid">
                 <Field label={tr('开始时间')}>
                   <Input
@@ -129,6 +122,13 @@ export function EntryEditorDialog({
                   />
                 </Field>
               </div>
+              <output className="editor-elapsed">
+                {editor.editorDuration !== null && editor.editorDuration > 0
+                  ? tr('时长 {{duration}}', {
+                      duration: duration(editor.editorDuration),
+                    })
+                  : tr('结束时间必须晚于开始时间')}
+              </output>
               {editorOverlap.totalMs > 0 && (
                 <div
                   className="overlap-notice"
@@ -163,6 +163,15 @@ export function EntryEditorDialog({
                   setEntryForm({ ...entryForm, categoryId })
                 }
               />
+              <Field label={tr('做了什么')}>
+                <Textarea
+                  placeholder={tr('例如：阅读论文，整理研究笔记')}
+                  value={entryForm.description}
+                  onChange={(e) =>
+                    setEntryForm({ ...entryForm, description: e.target.value })
+                  }
+                />
+              </Field>
               <button
                 type="button"
                 className="entry-details-toggle"

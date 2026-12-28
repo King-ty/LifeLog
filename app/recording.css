@@ -337,3 +337,22 @@
     padding-inline: 0.5rem;
   }
 }
+
+.editor-elapsed {
+  display: block;
+  color: var(--primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 12px;
+}
+.entry-time-editor .editor-categories {
+  margin: 6px 0 16px;
+}
+.entry-time-editor .form-grid:has(input[type='datetime-local']) {
+  margin-bottom: 5px;
+}
+.entry-time-editor .form-grid:has(input[type='datetime-local']) input {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
+}
