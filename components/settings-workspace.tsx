@@ -22,8 +22,7 @@ import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
 import { StorageUsage } from '@/components/storage-usage';
 import { LocalBackups } from '@/components/local-backups';
-import { LanguageSettings } from '@/components/language-settings';
-import { ThemeSettings } from '@/components/theme-settings';
+import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
 import {
   backup,
@@ -670,8 +669,7 @@ export function SettingsWorkspace({
         </section>
       </div>
       <aside className="analysis-stack">
-        <LanguageSettings />
-        <ThemeSettings />
+        <AppearanceSettings />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('时区与旅行')}</h2>

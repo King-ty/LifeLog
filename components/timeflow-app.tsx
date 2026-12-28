@@ -1,7 +1,5 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
-import { LanguageSettings } from '@/components/language-settings';
-import { ThemeSettings } from '@/components/theme-settings';
 import { BrandMark } from '@/components/brand-mark';
 import {
   MobileNavigation,
@@ -109,7 +107,7 @@ import {
   type Workspace,
   type Entry,
 } from '@/lib/core';
-import { CategoryIcon } from '@/components/timeflow-controls';
+import { CategoryIcon } from '@/components/category-icon';
 import { byEntryId, undoScope, type EntryWrite } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
@@ -118,7 +116,6 @@ import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
 import { completeReminderTask } from '@/lib/reminder-actions';
-import { TimerDialogs } from '@/components/timer-dialogs';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
@@ -128,15 +125,43 @@ import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { useEntryEditor } from '@/hooks/use-entry-editor';
-import { EntryEditorDialog } from '@/components/entry-editor-dialog';
 import { useCategoryEditor } from '@/hooks/use-category-editor';
-import { CategoryEditorDialog } from '@/components/category-editor-dialog';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import { registerQuickCategory } from '@/lib/quick-category';
 import { nextCategoryColor } from '@/lib/taxonomy';
 
+const AppearanceSettings = deferredPanel(
+  () => import('@/components/appearance-settings'),
+);
+const EntryEditorDialog = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/entry-editor-dialog').EntryEditorDialog
+  >
+>(() =>
+  import('@/components/entry-editor-dialog').then((module) => ({
+    default: module.EntryEditorDialog,
+  })),
+);
+const CategoryEditorDialog = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/category-editor-dialog').CategoryEditorDialog
+  >
+>(() =>
+  import('@/components/category-editor-dialog').then((module) => ({
+    default: module.CategoryEditorDialog,
+  })),
+);
+const TimerDialogs = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/timer-dialogs').TimerDialogs
+  >
+>(() =>
+  import('@/components/timer-dialogs').then((module) => ({
+    default: module.TimerDialogs,
+  })),
+);
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
     typeof import('@/components/conflict-review').ConflictReview
@@ -2385,11 +2410,12 @@ export default function TimeFlowApp() {
             <DialogDescription>
               {tr('语言与外观偏好仅保存在此设备，不随工作区同步。')}
             </DialogDescription>
-            <LanguageSettings />
-            <ThemeSettings />
+            {languageOpen && <AppearanceSettings />}
           </DialogContent>
         </Dialog>
-        <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />
+        {entryEditor.editing !== undefined && (
+          <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />
+        )}
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer
             key={organizer.entries.map((e) => e.id).join(',') + organizer.kind}
@@ -2415,11 +2441,13 @@ export default function TimeFlowApp() {
             }}
           />
         )}
-        <CategoryEditorDialog
-          workspace={w}
-          busy={busy}
-          editor={categoryEditor}
-        />
+        {categoryEditor.categoryOpen && (
+          <CategoryEditorDialog
+            workspace={w}
+            busy={busy}
+            editor={categoryEditor}
+          />
+        )}
         <AlertDialog
           open={!!confirm}
           onOpenChange={(open) => {
@@ -2445,13 +2473,15 @@ export default function TimeFlowApp() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <TimerDialogs
-          timer={timer}
-          state={state}
-          zone={zone}
-          busy={busy}
-          action={action}
-        />
+        {(timer.composer || timer.selection) && (
+          <TimerDialogs
+            timer={timer}
+            state={state}
+            zone={zone}
+            busy={busy}
+            action={action}
+          />
+        )}
         <ShortTimerDialog
           request={shortStop}
           busy={busy}
