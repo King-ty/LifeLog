@@ -159,7 +159,7 @@ export function useRunningTimer({
         },
         undefined,
         false,
-        true,
+        false,
         true,
       ).then((saved) => {
         const latestDraft = draftRef.current;

@@ -1,7 +1,12 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AutoSyncQueue, type SyncPhase } from '@/lib/auto-sync';
+import {
+  AutoSyncQueue,
+  queueEdits,
+  syncActivity,
+  type SyncPhase,
+} from '@/lib/auto-sync';
 import { countOverlappingEntries } from '@/lib/entry-intervals';
 import {
   readState,
@@ -200,9 +205,16 @@ export function useGithubSync(
     state?.conflicts.length,
     state?.connectionRevision,
   ]);
+  const previousActivity = useRef<ReturnType<typeof syncActivity> | null>(null);
   useEffect(() => {
-    queue.current?.request();
-  }, [state?.localRevision]);
+    const next =
+      state?.remote && state.autoSync !== false && !demo
+        ? syncActivity(state)
+        : null;
+    if (next && queue.current)
+      queueEdits(queue.current, previousActivity.current, next);
+    previousActivity.current = next;
+  }, [state, demo]);
   async function setCredential(token: string, remembered: boolean) {
     const s = await readState();
     const key = remoteKey(s.remote);

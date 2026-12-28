@@ -25,6 +25,8 @@ export class AutoSyncQueue {
   private completed = 0;
   private firstPending = 0;
   private requestedAt = 0;
+  private captured = 0;
+  private urgentThrough = 0;
   private notBefore = 0;
   private timer: unknown = null;
   private active: Promise<void> | null = null;
@@ -54,10 +56,12 @@ export class AutoSyncQueue {
     this.onState = onState;
     this.clock = clock;
   }
-  request() {
+  request(immediate = false) {
     if (this.disposed) return;
-    if (this.requested === this.completed) this.firstPending = this.clock.now();
+    if (this.requested === Math.max(this.completed, this.captured))
+      this.firstPending = this.clock.now();
     this.requested++;
+    if (immediate) this.urgentThrough = this.requested;
     this.requestedAt = this.clock.now();
     this.schedule();
   }
@@ -90,7 +94,13 @@ export class AutoSyncQueue {
     this.cancelTimer();
     const at = Math.max(
       this.notBefore,
-      Math.min(this.clock.now() + 1000, this.firstPending + 10000),
+      this.urgentThrough > this.completed
+        ? this.clock.now()
+        : Math.min(
+            this.requestedAt + 1000,
+            this.firstPending + 10000,
+            this.clock.now() + 1000,
+          ),
     );
     this.onState({
       phase: at > this.clock.now() + 1000 ? 'retry' : 'scheduled',
@@ -115,18 +125,19 @@ export class AutoSyncQueue {
   private execute(automatic: boolean, forceJoin: boolean) {
     if (this.active) return this.active;
     const seq = this.requested;
+    this.captured = seq;
+    const requestedAt = this.requestedAt;
     const generation = this.generation;
     this.onState({ phase: 'running' });
     // Defer run to a microtask so active is installed even with a synchronous throw.
     this.active = Promise.resolve()
-      .then(() => this.run(automatic, this.requestedAt, forceJoin))
+      .then(() => this.run(automatic, requestedAt, forceJoin))
       .then((dirty) => {
         this.completed = seq;
-        if (generation === this.generation)
-          this.notBefore = this.clock.now() + 5000;
+        if (generation === this.generation) this.notBefore = 0;
         if (dirty && this.requested <= this.completed) {
           this.requested++;
-          this.firstPending = this.clock.now();
+          this.firstPending = this.requestedAt = this.clock.now();
         }
         if (!this.disposed) this.onState({ phase: 'idle' });
       })
@@ -166,4 +177,43 @@ export class AutoSyncQueue {
       });
     return this.active;
   }
+}
+
+/** Every recording view includes all open entries, even across month boundaries.
+ * Derive urgency from ids only. Editing a running description is a regular edit.
+ * A remote pull changes the projection but never advances localRevision. */
+export function syncActivity(state: {
+  localRevision?: number;
+  workspace: {
+    manifest: { workspaceId: string };
+    entries: ReadonlyArray<{
+      id: string;
+      endedAt?: string | null;
+      deletedAt?: string | null;
+    }>;
+  };
+}) {
+  const running = state.workspace.entries
+    .filter((e) => !e.deletedAt && !e.endedAt)
+    .map((e) => e.id)
+    .sort();
+  return {
+    workspace: state.workspace.manifest.workspaceId,
+    revision: state.localRevision ?? 0,
+    running: JSON.stringify(running),
+    active: running.length > 0,
+  };
+}
+
+export function queueEdits(
+  queue: AutoSyncQueue,
+  previous: ReturnType<typeof syncActivity> | null,
+  current: ReturnType<typeof syncActivity>,
+) {
+  if (
+    previous &&
+    previous.workspace === current.workspace &&
+    previous.revision !== current.revision
+  )
+    queue.request(previous.running !== current.running);
 }
