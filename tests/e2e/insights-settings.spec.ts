@@ -52,6 +52,14 @@ test.describe('随手记与全局搜索', () => {
     await nav(page, '今天');
     await nav(page, '每日随手记');
     await expect(page.getByLabel('随手记内容')).toHaveValue('还没保存的草稿');
+    // A full-history destination must keep the hidden editor mounted too.
+    await nav(page, '今天');
+    await nav(page, '时间分析');
+    await expect(
+      page.getByRole('tab', { name: '今天', exact: true }),
+    ).toBeVisible();
+    await nav(page, '每日随手记');
+    await expect(compose).toHaveValue('还没保存的草稿');
     let beforeUnload = 0;
     page.on('dialog', (dialog) => {
       if (dialog.type() === 'beforeunload') beforeUnload++;
