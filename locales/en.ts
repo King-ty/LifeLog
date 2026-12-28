@@ -1,5 +1,7 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。':
+    'Review in {{zone}}. Unrecorded time excludes running timers and future time. Conflicted entries are excluded from the report.',
   '当天 {{day}} · 共 {{total}}': '{{day}} this day · {{total}} total',
   '长按 iPhone 主屏幕空白处，选择编辑与添加小组件，搜索 LifeLog；交互小组件需要 iOS 17 或更新版本。':
     'Touch and hold the iPhone Home Screen, choose Edit and Add Widget, then search for LifeLog. Interactive widgets require iOS 17 or later.',

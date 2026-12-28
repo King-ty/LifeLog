@@ -1,5 +1,7 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。':
+    '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。',
   '当天 {{day}} · 共 {{total}}': '当天 {{day}} · 共 {{total}}',
   '长按 iPhone 主屏幕空白处，选择编辑与添加小组件，搜索 LifeLog；交互小组件需要 iOS 17 或更新版本。':
     '长按 iPhone 主屏幕空白处，选择编辑与添加小组件，搜索 LifeLog；交互小组件需要 iOS 17 或更新版本。',

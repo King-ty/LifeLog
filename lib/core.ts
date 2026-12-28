@@ -1,3 +1,4 @@
+import { intervalCoverage } from './time-coverage.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 import { validateHabit, validateHabitLog } from './habit-validation.ts';
 export type { Habit, HabitLog, HabitGoal } from './habit-types.ts';
@@ -1152,6 +1153,7 @@ export function report(
   } = {},
 ) {
   const bounds = rangeBounds(from, to, zone);
+  const calendarMs = bounds.end - bounds.start;
   if (options.endAt !== undefined) {
     if (!Number.isFinite(options.endAt)) throw new Error('无效时间');
     bounds.end = Math.max(bounds.start, Math.min(bounds.end, options.endAt));
@@ -1171,7 +1173,8 @@ export function report(
   }
   const excluded = new Set(options.excludedIds || []);
   let excludedCount = 0,
-    runningCount = 0;
+    runningCount = 0,
+    runningFrom = Infinity;
   const eligible = w.entries.filter((e) => {
     if (
       e.deletedAt ||
@@ -1191,6 +1194,11 @@ export function report(
     }
     if (!e.endedAt) {
       runningCount++;
+      if (options.endAt !== undefined)
+        runningFrom = Math.min(
+          runningFrom,
+          Math.max(bounds.start, Date.parse(e.startedAt)),
+        );
       return false;
     }
     return true;
@@ -1202,13 +1210,12 @@ export function report(
       Math.min(bounds.end, Date.parse(e.endedAt!)),
     ])
     .sort((a, b) => a[0] - b[0]);
-  let coveredMs = 0,
-    right = -Infinity;
-  for (const [a, b] of intervals) {
-    coveredMs += Math.max(0, b - Math.max(a, right));
-    right = Math.max(right, b);
-  }
-  const totalMs = intervals.reduce((sum, [a, b]) => sum + b - a, 0);
+  const { coveredMs, overlapMs, totalMs, occupiedMs } = intervalCoverage(
+    intervals,
+    runningFrom,
+    bounds.end,
+  );
+  const elapsedMs = bounds.end - bounds.start;
   const categories = w.categories.map((c) => ({ ...c, totalMs: 0 }));
   const tags = w.tags.map((t) => ({ ...t, totalMs: 0 }));
   const categoriesById = new Map(categories.map((c) => [c.id, c]));
@@ -1276,7 +1283,12 @@ export function report(
     runningCount,
     totalMs,
     coveredMs,
-    overlapMs: totalMs - coveredMs,
+    overlapMs,
+    occupiedMs,
+    elapsedMs,
+    calendarMs,
+    unrecordedMs: Math.max(0, elapsedMs - occupiedMs),
+    remainingMs: Math.max(0, calendarMs - elapsedMs),
     count: entries.length,
     entries,
     categories: categories.sort((a, b) => b.totalMs - a.totalMs),

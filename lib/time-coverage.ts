@@ -1,5 +1,51 @@
 import type { Entry } from './core.ts';
 
+export type Coverage = {
+  totalMs: number;
+  coveredMs: number;
+  overlapMs: number;
+  occupiedMs: number;
+};
+
+/** One sweep over sorted, clipped, half-open intervals. A triple overlap only
+ * contributes once to simultaneous time. A running timer covers the tail
+ * through the observation instant, but never adds to formal totals. */
+export function intervalCoverage(
+  intervals: readonly (readonly number[])[],
+  runningFrom = Infinity,
+  observedUntil = runningFrom,
+): Coverage {
+  let totalMs = 0,
+    coveredMs = 0,
+    overlapMs = 0,
+    beforeRunning = 0;
+  let right = -Infinity,
+    sharedRight = -Infinity;
+  for (const [start, end] of intervals) {
+    if (end <= start) continue;
+    totalMs += end - start;
+    const newStart = Math.max(start, right);
+    coveredMs += Math.max(0, end - newStart);
+    beforeRunning += Math.max(0, Math.min(end, runningFrom) - newStart);
+    if (start < right) {
+      const sharedEnd = Math.min(right, end);
+      overlapMs += Math.max(0, sharedEnd - Math.max(start, sharedRight));
+      sharedRight = Math.max(sharedRight, sharedEnd);
+    }
+    right = Math.max(right, end);
+  }
+  return {
+    totalMs,
+    coveredMs,
+    overlapMs,
+    occupiedMs:
+      beforeRunning +
+      (Number.isFinite(runningFrom)
+        ? Math.max(0, observedUntil - runningFrom)
+        : 0),
+  };
+}
+
 /** The same ID remains editable from either end of a day boundary. */
 export function dayPortion(
   entry: Pick<Entry, 'startedAt' | 'endedAt'>,

@@ -117,7 +117,7 @@ export function DailyReview({
             </div>
             <p className="microcopy">
               {tr(
-                '按 {{zone}} 回顾。未记录时长只看已过去部分，不含进行中及冲突记录的覆盖。',
+                '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。',
                 { zone },
               )}
             </p>
