@@ -10,6 +10,7 @@ import {
 import { countOverlappingEntries } from '@/lib/entry-intervals';
 import {
   readState,
+  readRecordingView,
   transact,
   remoteKey,
   workspaceDirty,
@@ -88,7 +89,7 @@ export function useGithubSync(
     };
     const q = new AutoSyncQueue(
       async (automatic, requestedAt, forceJoin) => {
-        const before = await readState();
+        const before = await readRecordingView();
         const c = credentialRef.current;
         if (latest.current.demo) throw new SyncError('sync.demo', 'blocked');
         // Manual retry must reach the server even if a platform's network
@@ -100,7 +101,11 @@ export function useGithubSync(
         const revision = c.generation;
         const signal = credentialController.current?.signal;
         const { syncGithub } = await import('@/lib/github');
-        await syncGithub(c.token, {
+        let captured = before.workspace;
+        const after = await syncGithub(c.token, {
+          onCaptured: (workspace) => {
+            captured = workspace;
+          },
           automatic,
           requestedAt,
           forceJoin,
@@ -113,10 +118,12 @@ export function useGithubSync(
             credentialRef.current.token === c.token &&
             credentialRef.current.key === c.key,
         });
-        const after = await readState();
-        if (after.revision !== before.revision) {
+        if (
+          !after.workspace.entryWindow &&
+          after.revision !== before.revision
+        ) {
           const previous = new Map(
-            before.workspace.entries.map((e) => [e.id, e.updatedAt]),
+            captured.entries.map((e) => [e.id, e.updatedAt]),
           );
           const touched = after.workspace.entries
             .filter((e) => previous.get(e.id) !== e.updatedAt)

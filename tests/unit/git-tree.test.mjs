@@ -1,0 +1,175 @@
+import 'fake-indexeddb/auto';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addEntry,
+  clone,
+  createWorkspace,
+  toFiles,
+  uid,
+} from '../../lib/core.ts';
+import { blobOid, readSnapshot } from '../../lib/github-snapshot.ts';
+import { getPlatform } from '../../lib/platform/index.ts';
+import { listDataTree } from '../../lib/git-tree.ts';
+
+async function makeTree(w) {
+  const files = toFiles(w),
+    blobs = new Map(),
+    levels = new Map([['', []]]);
+  for (const [path, text] of Object.entries(files)) {
+    const parts = path.split('/'),
+      file = parts.pop();
+    const id = await blobOid(text);
+    blobs.set(id, text);
+    const prefix = parts.join('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const p = parts.slice(0, i).join('/');
+      if (!levels.has(p)) levels.set(p, []);
+    }
+    levels.get(prefix).push({
+      path: file,
+      type: 'blob',
+      sha: id,
+      size: Buffer.byteLength(text),
+    });
+  }
+  const trees = new Map(),
+    recursive = [];
+  let root;
+  for (const [path, nodes] of [...levels].reverse()) {
+    const oid = await blobOid(JSON.stringify(nodes));
+    trees.set(oid, { path, tree: nodes });
+    recursive.push(
+      ...nodes.map((e) => ({
+        ...e,
+        path: path ? path + '/' + e.path : e.path,
+      })),
+    );
+    if (path) {
+      const parts = path.split('/'),
+        dir = parts.pop();
+      levels.get(parts.join('/')).push({ type: 'tree', sha: oid, path: dir });
+    } else root = oid;
+  }
+  return { trees, root, recursive, blobs };
+}
+
+for (const provider of ['github', 'gitee'])
+  void test(
+    provider +
+      ' skips untouched years, months and files after a cold restart and raw cache clearing',
+    async (t) => {
+      const w = createWorkspace(),
+        device = uid();
+      for (const month of ['2012-03', '2012-04', '2022-10', '2025-12']) {
+        for (let i = 1; i < 5; i++)
+          addEntry(
+            w,
+            {
+              startedAt: month + '-0' + i + 'T12:00:00Z',
+              endedAt: month + '-0' + i + 'T13:00:00Z',
+              timeZone: 'UTC',
+              description: 'sample ' + i,
+            },
+            device,
+          );
+      }
+      let current = await makeTree(w);
+      const visits = [],
+        bodies = [];
+      const config = {
+        provider,
+        owner: 'test',
+        repo: 'synthetic-tree',
+        branch: 'main',
+      };
+      async function request(path) {
+        if (path.includes('/git/commits/'))
+          return { tree: { sha: current.root } };
+        const oid = path.split('/').at(-1).split('?')[0];
+        if (path.includes('/git/trees/')) {
+          const dir = current.trees.get(oid);
+          visits.push(dir.path);
+          return {
+            tree: path.includes('?recursive=1') ? current.recursive : dir.tree,
+          };
+        }
+        const text = current.blobs.get(oid);
+        bodies.push(text);
+        return {
+          content: Buffer.from(text).toString('base64'),
+          encoding: 'base64',
+        };
+      }
+      await readSnapshot(config, request, 'one', async () => {});
+      assert.deepEqual(visits, ['']);
+      const old = await getPlatform().syncCache.versions();
+      assert.ok(old);
+      assert.ok(!old.body.includes('sample '));
+      await getPlatform().syncCache.write({ key: '', blobs: [] });
+      visits.length = bodies.length = 0;
+      const updated = clone(w);
+      updated.entries[1].description = 'historic edit';
+      current = await makeTree(updated);
+      const fresh = await import('../../lib/github-snapshot.ts?cold=' + uid());
+      const after = await fresh.readSnapshot(
+        config,
+        request,
+        'two',
+        async () => {},
+        { head: 'one', workspace: w, locations: {} },
+      );
+      assert.deepEqual(toFiles(after), toFiles(updated));
+      assert.deepEqual(visits, [
+        '',
+        'entries',
+        'entries/2012',
+        'entries/2012/03',
+      ]);
+      assert.equal(bodies.length, 1);
+      t.diagnostic(
+        'one historical edit, four directory reads, one blob, ' +
+          Buffer.byteLength(bodies[0]) +
+          ' body bytes',
+      );
+      visits.length = bodies.length = 0;
+      await fresh.readSnapshot(config, request, 'three', async () => {});
+      assert.deepEqual(visits, []);
+      assert.deepEqual(bodies, []);
+      const index = await getPlatform().syncCache.versions();
+      await getPlatform().syncCache.saveVersions({
+        ...index,
+        body: index.body.replace('2012', '2019'),
+      });
+      await fresh.readSnapshot(config, request, 'four', async () => {});
+      assert.deepEqual(visits, ['']);
+    },
+  );
+void test('truncated listings recover through directory reads or fail closed, never supply a partial tree', async () => {
+  const node = { path: 'entries', sha: 'directory', type: 'tree' };
+  const call = async (_, recursive) => ({
+    truncated: recursive,
+    tree: recursive ? [node] : [],
+  });
+  const checked = await listDataTree('k', 'h', 'root', call, null);
+  assert.deepEqual(checked.files, []);
+  await assert.rejects(
+    listDataTree(
+      'k',
+      'h',
+      'root',
+      async () => ({ tree: [node], truncated: true }),
+      null,
+    ),
+    /读取不完整/,
+  );
+  for (const tree of [
+    [node, node],
+    [{ ...node, path: '../entries' }],
+    [{ ...node, path: 'conflicts' }],
+    [{ ...node, type: 'blob' }],
+  ])
+    await assert.rejects(
+      listDataTree('k', 'h', 'root', async () => ({ tree }), null),
+    );
+});

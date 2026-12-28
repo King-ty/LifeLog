@@ -25,6 +25,7 @@ import {
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
 import { fileStore, commandScope } from './file-store.mjs';
+import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
 import { HELP_EN } from './help.en.mjs';
 import {
   repeatEntry,
@@ -1117,29 +1118,6 @@ function git(cache, args, options = {}) {
     throw new Error((r.stderr || r.stdout || 'Git 命令失败').trim());
   return r.stdout.trimEnd();
 }
-function remoteSnapshot(cache, head) {
-  if (!head) return null;
-  const files = {};
-  const lines = git(cache, ['ls-tree', '-r', '-z', head])
-    .split('\0')
-    .filter(Boolean);
-  for (const line of lines) {
-    const split = line.indexOf('\t'),
-      name = line.slice(split + 1),
-      sha = line.slice(0, split).split(' ')[2];
-    if (/^(conflicts|resolutions)\//.test(name))
-      throw new Error('远端使用了当前预览版不支持的冲突协议');
-    if (
-      name === 'manifest.json' ||
-      name === 'preferences.json' ||
-      /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^/]+\.json$/.test(
-        name,
-      )
-    )
-      files[name] = git(cache, ['cat-file', 'blob', sha]) + '\n';
-  }
-  return fromFiles(files);
-}
 function remoteKey(remote) {
   const github = githubRemote(remote);
   return github
@@ -1208,11 +1186,22 @@ async function syncLocked() {
         'refs/heads/' + branch,
       ]);
       let head = advertised.split(/\s/)[0] || null;
-      if (head) {
-        git(cache, ['fetch', '--no-tags', 'origin', 'refs/heads/' + branch]);
+      if (head && !hasTree(cache, head)) {
+        git(cache, [
+          'fetch',
+          '--depth=1',
+          '--no-tags',
+          'origin',
+          'refs/heads/' + branch,
+        ]);
         head = git(cache, ['rev-parse', 'FETCH_HEAD']);
       }
-      const remote = remoteSnapshot(cache, head);
+      const remote = remoteSnapshot(
+        cache,
+        head,
+        git,
+        movingRepository ? null : meta,
+      );
       if (!remote && meta.baseline)
         throw new Error('远端清单被删除，请恢复文件后再同步');
       if (

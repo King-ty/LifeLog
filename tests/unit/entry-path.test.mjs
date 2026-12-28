@@ -18,6 +18,7 @@ import {
   decodeDesktopState,
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
+import { remoteSnapshot } from '../../cli/git-snapshot.mjs';
 import { fileChangePlan } from '../../lib/github-upload.ts';
 import { prepareGiteeUpload } from '../../lib/gitee.ts';
 
@@ -164,6 +165,69 @@ void test('CLI reads an old folder without migrating it and moves an edited entr
       [april, may],
     );
     assert.equal(JSON.parse(git('show', after + ':' + may)).id, e.id);
+    const paths = [];
+    function command(_cache, args) {
+      paths.push(args[0]);
+      return git(...args);
+    }
+    const baseline = remoteSnapshot(remote, before, command);
+    const previous = {
+      baseline,
+      baselineHead: before,
+      baselineLocations: locationsOf(baseline),
+    };
+    paths.length = 0;
+    assert.deepEqual(
+      remoteSnapshot(remote, before, command, previous),
+      baseline,
+    );
+    assert.deepEqual(paths, []);
+    const loaded = [];
+    const updated = remoteSnapshot(
+      remote,
+      after,
+      command,
+      previous,
+      (_cache, ids) => {
+        loaded.push(...ids);
+        return new Map(
+          ids.map((id) => [id, git('cat-file', 'blob', id) + '\n']),
+        );
+      },
+    );
+    assert.deepEqual(paths, ['diff-tree']);
+    assert.deepEqual(loaded, [git('rev-parse', after + ':' + may)]);
+    assert.deepEqual(
+      toFiles(updated),
+      toFiles(remoteSnapshot(remote, after, command)),
+    );
+    const client = join(temp, 'reader');
+    const runClient = (...args) =>
+      execFileSync(
+        process.execPath,
+        [
+          '--experimental-strip-types',
+          'cli/timeflow.mjs',
+          '--path',
+          client,
+          ...args,
+          '--json',
+        ],
+        { encoding: 'utf8' },
+      );
+    runClient('init');
+    runClient('remote', 'set', remote);
+    runClient('sync');
+    const repository = join(client, '.timeflow-local', 'repository.git');
+    assert.equal(
+      execFileSync(
+        'git',
+        ['--git-dir', repository, 'rev-parse', '--is-shallow-repository'],
+        { encoding: 'utf8' },
+      ).trim(),
+      'true',
+    );
+    assert.equal(JSON.parse(runClient('list'))[0].id, e.id);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

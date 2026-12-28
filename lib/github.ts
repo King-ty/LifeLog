@@ -12,6 +12,7 @@ import {
 } from './core.ts';
 import {
   readState,
+  readRecordingView,
   transact,
   integrate,
   type RemoteConfig,
@@ -51,7 +52,7 @@ export async function recoverSyncOwnership() {
   if (getPlatform().syncLock.supported())
     await withSyncLock(async (lock) => {
       if (lock) {
-        const s = await readState();
+        const s = await readRecordingView();
         if (s.syncOwner)
           await transact((current) => {
             current.syncOwner = null;
@@ -149,6 +150,23 @@ function encode(value: string) {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s);
 }
+async function branchHead(config: RemoteConfig, auth: Auth) {
+  if (!(typeof auth === 'string' ? auth : auth.token).trim())
+    throw new Error('请填写仅用于此仓库的访问令牌');
+  if (!config.owner || !config.repo || !config.branch)
+    throw new Error('请填写仓库所有者、名称和分支');
+  const ref = await providerRequest<GitRef>(
+    root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
+    auth,
+    { cache: 'no-store' },
+    config.provider,
+  );
+  const head = ref?.object?.sha;
+  if (!head || !/^[a-zA-Z0-9_-]{1,80}$/.test(head))
+    throw new SyncError('sync.invalidSnapshot', 'blocked');
+  return head;
+}
+
 export async function readRemote(
   config: RemoteConfig,
   token: Auth,
@@ -158,21 +176,20 @@ export async function readRemote(
     locations?: EntryLocations;
   },
 ) {
-  if (!(typeof token === 'string' ? token : token.token).trim())
-    throw new Error('请填写仅用于此仓库的访问令牌');
-  if (!config.owner || !config.repo || !config.branch)
-    throw new Error('请填写仓库所有者、名称和分支');
+  return readAtHead(config, token, await branchHead(config, token), cached);
+}
+async function readAtHead(
+  config: RemoteConfig,
+  token: Auth,
+  head: string,
+  cached?: {
+    head: string | null;
+    workspace: Workspace | null;
+    locations?: EntryLocations;
+  },
+) {
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
     providerRequest<T>(path, auth, init, config.provider);
-  const ref = await request<GitRef>(
-    root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
-    token,
-    // Branch heads change after GraphQL writes or another device's sync.
-    // A cached REST response can falsely look like remote data was removed.
-    // Commit/tree/blob URLs remain cacheable because their SHAs are immutable.
-    { cache: 'no-store' },
-  );
-  const head = ref.object.sha;
   return {
     head,
     workspace:
@@ -192,6 +209,7 @@ export async function readRemote(
                 await token.check();
               }
             },
+            cached,
           ),
   };
 }
@@ -203,11 +221,18 @@ export type SyncOptions = {
   expectedConnectionRevision?: number;
   signal?: AbortSignal;
   credentialValid?: () => boolean;
+  onCaptured?: (w: Workspace) => void;
 };
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
-    const before = await readState();
+    // An untouched Web workspace can be checked without loading historical
+    // records, the merge baseline or the journal. Native readers also check
+    // the on-disk workspace for edits made outside the app.
+    const before =
+      getPlatform().kind === 'web'
+        ? await readRecordingView()
+        : await readState();
     if (options.automatic) {
       if (before.autoSync === false) return before;
       if (before.autoBlocked)
@@ -234,18 +259,62 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
     const selectedRevision =
       options.expectedConnectionRevision ?? (before.connectionRevision || 0);
     const owner = uid();
-    await transact((s) => {
-      if (
-        remoteKey(s.remote) !== selectedKey ||
-        (s.connectionRevision || 0) !== selectedRevision
-      )
-        throw new SyncError('sync.connectionChanged', 'blocked');
-      if (options.signal?.aborted || options.credentialValid?.() === false)
-        throw new SyncError('sync.revoked', 'blocked');
-      s.syncOwner = owner;
-    });
+    let claimed = false;
+    let observedHead: string | undefined;
     try {
-      return await syncUnlocked(token, owner, options);
+      if (
+        !options.forceJoin &&
+        before.remote &&
+        before.baselineHead &&
+        before.lastSyncedAt &&
+        !before.conflicts.length &&
+        !before.autoBlocked &&
+        !before.autoFailures &&
+        !before.syncOwner &&
+        !workspaceDirty(before) &&
+        (!before.linkedRemoteKey || before.linkedRemoteKey === selectedKey) &&
+        (!before.linkedWorkspaceId ||
+          before.linkedWorkspaceId === before.workspace.manifest.workspaceId)
+      ) {
+        const ensureCurrent = (s: typeof before) => {
+          if (
+            remoteKey(s.remote) !== selectedKey ||
+            (s.connectionRevision || 0) !== selectedRevision ||
+            s.workspace.manifest.workspaceId !==
+              before.workspace.manifest.workspaceId
+          )
+            throw new SyncError('sync.connectionChanged', 'blocked');
+          if (options.signal?.aborted || options.credentialValid?.() === false)
+            throw new SyncError('sync.revoked', 'blocked');
+        };
+        const head = await branchHead(before.remote, {
+          token,
+          signal: options.signal,
+          check: async () => ensureCurrent(before),
+        });
+        const current = await readRecordingView();
+        ensureCurrent(current);
+        if (current.baselineHead === before.baselineHead) observedHead = head;
+        if (
+          head === before.baselineHead &&
+          current.baselineHead === head &&
+          !current.conflicts.length &&
+          !workspaceDirty(current)
+        )
+          return current;
+      }
+      await transact((s) => {
+        if (
+          remoteKey(s.remote) !== selectedKey ||
+          (s.connectionRevision || 0) !== selectedRevision
+        )
+          throw new SyncError('sync.connectionChanged', 'blocked');
+        if (options.signal?.aborted || options.credentialValid?.() === false)
+          throw new SyncError('sync.revoked', 'blocked');
+        s.syncOwner = owner;
+      });
+      claimed = true;
+      return await syncUnlocked(token, owner, options, observedHead);
     } catch (error) {
       const failure =
         error instanceof SyncError
@@ -257,7 +326,9 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
             );
       await transact((s) => {
         if (
-          s.syncOwner !== owner ||
+          (claimed ? s.syncOwner !== owner : !!s.syncOwner) ||
+          s.workspace.manifest.workspaceId !==
+            before.workspace.manifest.workspaceId ||
           options.signal?.aborted ||
           options.credentialValid?.() === false ||
           remoteKey(s.remote) !== selectedKey ||
@@ -280,9 +351,10 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       });
       throw failure;
     } finally {
-      await transact((s) => {
-        if (s.syncOwner === owner) s.syncOwner = null;
-      });
+      if (claimed)
+        await transact((s) => {
+          if (s.syncOwner === owner) s.syncOwner = null;
+        });
     }
   });
 }
@@ -290,8 +362,10 @@ async function syncUnlocked(
   token: string,
   owner: string,
   options: SyncOptions,
+  observedHead?: string,
 ) {
   let original = await readState();
+  options.onCaptured?.(original.workspace);
   if (!original.remote) throw new Error('请先保存仓库配置');
   if (original.conflicts.length) throw new Error('请先处理已保存的同步冲突');
   const config = original.remote;
@@ -301,7 +375,7 @@ async function syncUnlocked(
     token,
     signal: options.signal,
     check: async () => {
-      guard(await readState());
+      guard(await readRecordingView());
     },
   };
   let workspaceId = original.workspace.manifest.workspaceId;
@@ -333,6 +407,7 @@ async function syncUnlocked(
     });
   };
   if (original.flight) {
+    observedHead = undefined;
     const current = await readRemote(config, auth, {
       head: original.baselineHead,
       workspace: original.baseline,
@@ -437,11 +512,16 @@ async function syncUnlocked(
   let captured = clone(original.workspace),
     base = clone(original.baseline);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { head, workspace: remote } = await readRemote(config, auth, {
-      head: original.baselineHead,
-      workspace: original.baseline,
-      locations: original.baselineLocations,
-    });
+    const { head, workspace: remote } = await readAtHead(
+      config,
+      auth,
+      (attempt === 0 && observedHead) || (await branchHead(config, auth)),
+      {
+        head: original.baselineHead,
+        workspace: original.baseline,
+        locations: original.baselineLocations,
+      },
+    );
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
     if (

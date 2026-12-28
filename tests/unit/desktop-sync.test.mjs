@@ -1,3 +1,4 @@
+import { gitObjects } from '../fixtures/git-objects.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -80,6 +81,7 @@ async function native(run, initial) {
   globalThis.window = new EventTarget();
   window.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'workspace_catalog') return null;
       if (command === 'workspace_read') return host.snapshot();
       if (command === 'workspace_commit') {
         if (host.beforeCommit) {
@@ -118,6 +120,7 @@ async function native(run, initial) {
 
 function remoteServer(workspace) {
   let head = 'h0';
+  const objects = gitObjects();
   const history = new Map([
     [head, { files: toFiles(workspace), message: 'initial', parent: null }],
   ]);
@@ -154,23 +157,10 @@ function remoteServer(workspace) {
     }
     if (path.includes('/git/trees/')) {
       const oid = path.split('/').at(-1);
-      return response({
-        tree: Object.keys(history.get(oid).files).map((path, index) => ({
-          type: 'blob',
-          path,
-          sha: oid + '_' + index,
-        })),
-      });
+      return response({ tree: objects.tree(history.get(oid).files) });
     }
-    if (path.includes('/git/blobs/')) {
-      const [oid, index] = path.split('/').at(-1).split('_');
-      return response({
-        encoding: 'base64',
-        content: Buffer.from(
-          Object.values(history.get(oid).files)[index],
-        ).toString('base64'),
-      });
-    }
+    if (path.includes('/git/blobs/'))
+      return response(objects.blob(path.split('/').at(-1)));
     assert.equal(path, '/graphql');
     const input = JSON.parse(init.body).variables.input;
     assert.equal(input.expectedHeadOid, head);

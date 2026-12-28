@@ -604,7 +604,7 @@ void test('unchanged heads reuse the baseline and automatic tab wakeups do not r
     automatic: true,
     requestedAt: requestedAt + 1,
   });
-  assert.ok(api.reads > reads);
+  assert.equal(api.reads, reads + 1);
 });
 void test('authentication pauses automatic retries; rate limits keep a shared retry deadline', async () => {
   const api = server(null);
@@ -1221,4 +1221,25 @@ void test('HTTP sync persists and resolves an entire concurrent split group with
     3600000,
   );
   assert.equal(workspaceDirty(await readState()), false);
+});
+
+void test('unchanged confirmed heads need one live ref and no archive load, lease write, blob or commit', async (t) => {
+  const w = createWorkspace();
+  for (let i = 0; i < 100; i++) entry(w, 'cold ' + i);
+  const api = server(w);
+  await reset(clone(w), {
+    baseline: clone(w),
+    baselineHead: api.head(),
+    baselineLocations: {},
+  });
+  await syncGithub('test-token');
+  const platform = getPlatform().workspace;
+  const read = t.mock.method(platform, 'read'),
+    change = t.mock.method(platform, 'transact');
+  api.requests = api.blobs = 0;
+  await syncGithub('test-token');
+  assert.equal(api.requests, 1);
+  assert.equal(api.blobs, 0);
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal(change.mock.callCount(), 0);
 });

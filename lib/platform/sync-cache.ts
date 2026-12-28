@@ -44,6 +44,21 @@ async function access<T>(
 }
 
 export const syncCache = {
+  // Version metadata is separate from the disposable content cache.
+  async versions(): Promise<{ body: string; checksum: string } | null> {
+    try {
+      return (await access('readonly', (s) => s.get('tree-versions'))) || null;
+    } catch {
+      return null;
+    }
+  },
+  async saveVersions(value: { body: string; checksum: string }) {
+    try {
+      await access('readwrite', (s) => s.put(value, 'tree-versions'));
+    } catch {
+      /* A complete tree walk is always safe on the next sync. */
+    }
+  },
   async read(): Promise<SyncCache | null> {
     try {
       return (

@@ -1,4 +1,12 @@
-import { fromFiles } from './core.ts';
+import { fromFiles, toFiles, type Workspace } from './core.ts';
+import type { EntryLocations } from './entry-path.ts';
+import {
+  listDataTree,
+  validVersions,
+  type GitFile as Path,
+  type GitListing,
+  type TreeVersions,
+} from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
@@ -53,9 +61,24 @@ function decode(value: string) {
     Uint8Array.from(atob(value.replace(/\s/g, '')), (c) => c.charCodeAt(0)),
   );
 }
-type Path = { path: string; sha: string; size?: number };
+async function previousVersions(key: string): Promise<TreeVersions | null> {
+  const stored = await getPlatform().syncCache.versions();
+  if (
+    !stored ||
+    typeof stored.body !== 'string' ||
+    stored.body.length > 24 * 1024 * 1024 ||
+    (await digest(stored.body)) !== stored.checksum
+  )
+    return null;
+  try {
+    const parsed = JSON.parse(stored.body);
+    return validVersions(parsed, key) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 async function cachedBlobs(key: string) {
-  if (snapshotCache?.key === key) return snapshotCache.blobs;
+  if (snapshotCache?.key === key) return new Map(snapshotCache.blobs);
   // Treat persistent content as untrusted: even parseable modified JSON must
   // not influence a merge. A corrupt item is a cache miss, not workspace loss.
   const stored = await getPlatform().syncCache.read();
@@ -84,37 +107,51 @@ export async function readSnapshot(
   request: GithubRequest,
   head: string,
   check: () => Promise<void>,
+  baseline?: {
+    head: string | null;
+    workspace: Workspace | null;
+    locations?: EntryLocations;
+  },
 ) {
   const commit = await request<GitCommit>(
     repoRoot(config) + '/git/commits/' + head,
   );
-  const tree = await request<{
-    truncated?: boolean;
-    tree: (Path & { type: string })[];
-  }>(repoRoot(config) + '/git/trees/' + commit.tree.sha + '?recursive=1');
-  if (tree.truncated) throw new SyncError('sync.treeTruncated', 'blocked');
-  if (!Array.isArray(tree.tree))
-    throw new SyncError('sync.invalidSnapshot', 'blocked');
-  if (tree.tree.some((x: Path) => /^(conflicts|resolutions)\//.test(x.path)))
-    throw new Error(
-      '此仓库包含预览版尚不支持的远端冲突协议，请使用完整兼容客户端',
-    );
-  const paths: Path[] = tree.tree.filter(
-    (x: Path & { type: string }) =>
-      x.type === 'blob' &&
-      (x.path === 'manifest.json' ||
-        x.path === 'preferences.json' ||
-        /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^/]+\.json$/.test(
-          x.path,
-        )),
+  const key = remoteKey(config);
+  const known = await previousVersions(key);
+  const versions = await listDataTree(
+    key,
+    head,
+    commit.tree.sha,
+    (oid, recursive) =>
+      request<GitListing>(
+        repoRoot(config) +
+          '/git/trees/' +
+          oid +
+          (recursive ? '?recursive=1' : ''),
+      ),
+    known,
   );
+  const paths = versions.files;
   if (
     paths.length > MAX_FILES ||
     paths.reduce((n, p) => n + (p.size || 0), 0) > MAX_BYTES
   )
     throw new SyncError('sync.capacity', 'blocked');
-  const key = remoteKey(config),
-    previous = await cachedBlobs(key);
+  const previous = await cachedBlobs(key);
+  // Clearing raw blob caches keeps the proven local baseline. Only reuse an
+  // encoded body when its Git blob id still agrees with the requested tree.
+  if (baseline?.workspace && paths.some((p) => !previous.has(p.sha))) {
+    const existing = toFiles(baseline.workspace, baseline.locations);
+    for (let i = 0; i < paths.length; i += 64) {
+      await Promise.all(
+        paths.slice(i, i + 64).map(async ({ path, sha }) => {
+          if (previous.has(sha) || !existing[path]) return;
+          if ((await blobOid(existing[path])) === sha)
+            previous.set(sha, existing[path]);
+        }),
+      );
+    }
+  }
   const contents = new Map<string, string>();
   const missing = [...new Map(paths.map((p) => [p.sha, p])).values()].filter(
     (p) => {
@@ -130,7 +167,9 @@ export async function readSnapshot(
     (n, v) => n + new TextEncoder().encode(v).length,
     0,
   );
-  const receive = (p: Path, text: string) => {
+  const receive = async (p: Path, text: string) => {
+    if ((await blobOid(text)) !== p.sha)
+      throw new SyncError('sync.invalidSnapshot', 'blocked');
     bytes += new TextEncoder().encode(text).length;
     if (bytes > MAX_BYTES) throw new SyncError('sync.capacity', 'blocked');
     contents.set(p.sha, text);
@@ -141,7 +180,7 @@ export async function readSnapshot(
     );
     if (blob.encoding !== 'base64' || typeof blob.content !== 'string')
       throw new SyncError('sync.invalidSnapshot', 'blocked');
-    receive(p, decode(blob.content));
+    await receive(p, decode(blob.content));
   };
   // Batch ordinary text blobs to avoid exhausting the REST quota on first join.
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
@@ -191,7 +230,7 @@ export async function readSnapshot(
           typeof blob.text === 'string' &&
           blob.isTruncated === false
         )
-          receive(p, blob.text);
+          await receive(p, blob.text);
         else await readBlob(p);
       }
     }
@@ -226,6 +265,11 @@ export async function readSnapshot(
       }
     }
   // Only complete, validated snapshots replace the last cache; no credentials.
+  const body = JSON.stringify(versions);
+  await getPlatform().syncCache.saveVersions({
+    body,
+    checksum: await digest(body),
+  });
   snapshotCache = { key, blobs: next };
   await getPlatform().syncCache.write({ key, blobs: [...next] });
   await check();
