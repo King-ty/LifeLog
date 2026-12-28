@@ -33,6 +33,7 @@ import {
 import { fileStore, commandScope } from './file-store.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { createHash } from 'node:crypto';
+import { migratePaths } from './migrate-paths.mjs';
 import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
 import { conflictDifferences } from '../lib/conflict-list.ts';
 import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
@@ -244,6 +245,8 @@ start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv]
 import FILE [--replace]                导入同格式 JSON；替换前自动备份
+migrate-paths [--git] [--rollback ID] 预览本地或已连接的 Git 分支路径调整
+  加 --apply --expect-review 版本值，先验证保护副本，再执行同一计划
 cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
 backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工作区
 backup list / create                  列出本机快照或立即创建快照
@@ -562,6 +565,38 @@ async function recover() {
     await checkWorkspacePath(statePath);
     for (const name of [...Object.keys(tx.files), ...tx.removed])
       await checkWorkspacePath(join(dir, name));
+    if (tx.migration !== undefined) {
+      const moves = tx.migration;
+      if (
+        !moves ||
+        typeof moves !== 'object' ||
+        Array.isArray(moves) ||
+        Object.keys(moves).length !== tx.removed.length ||
+        new Set(Object.values(moves)).size !== tx.removed.length
+      )
+        throw new AppError('storage.journal');
+      async function verifyExisting(path, expected) {
+        const body = await readWorkspaceText(join(dir, path));
+        if (body !== null && body !== expected)
+          throw new AppError('migration.interrupted');
+      }
+      // A writer outside this lock may have edited either location after a
+      // crash. Protect both sides before the first write or removal.
+      for (const from of tx.removed) {
+        const to = moves[from];
+        if (
+          typeof to !== 'string' ||
+          !from.startsWith('entries/') ||
+          !to.startsWith('entries/') ||
+          from.split('/').at(-1) !== to.split('/').at(-1) ||
+          !Object.hasOwn(tx.files, to)
+        )
+          throw new AppError('storage.journal');
+        await verifyExisting(from, tx.files[to]);
+      }
+      for (const [name, text] of Object.entries(tx.files))
+        await verifyExisting(name, text);
+    }
     for (const [name, text] of Object.entries(tx.files)) {
       const path = join(dir, name);
       if ((await readWorkspaceText(path)) !== text)
@@ -1513,7 +1548,23 @@ try {
     out(cliLocale === 'en' ? HELP_EN : HELP);
     process.exit(0);
   }
-  if (cmd === 'init') {
+  if (cmd === 'migrate-paths') {
+    out(
+      await migratePaths(flags, {
+        git,
+        local,
+        statePath,
+        dir,
+        remoteKey,
+        scan,
+        lock,
+        acquireLock,
+        recover,
+        atomicWorkspace,
+        readWorkspaceText,
+      }),
+    );
+  } else if (cmd === 'init') {
     await lock(async () => {
       if (await exists(join(dir, 'manifest.json')))
         throw new Error('目录已有工作区，不会覆盖');

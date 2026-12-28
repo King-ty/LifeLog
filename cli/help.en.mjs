@@ -71,6 +71,8 @@ start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
 export --output FILE [--format json|csv]
 import FILE [--replace]                    Import compatible JSON; back up before replacing
+migrate-paths [--git] [--rollback ID]     Preview local or connected Git branch path moves
+  Add --apply --expect-review VERSION to verify a backup and apply the same plan.
 cache status / clear                      Measure storage or verify and keep a shallow Git cache
 backup compact FILE --output NEW_FILE     Validate and save compact JSON without opening a workspace
 backup list / create                      List local snapshots or create one now

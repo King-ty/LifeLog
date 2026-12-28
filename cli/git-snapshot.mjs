@@ -22,7 +22,7 @@ function invalid() {
 
 // Parse Git's length-prefixed batch format, preserving newlines and multi-byte
 // text. One process reads a group of objects even during a clean installation.
-function readBatch(cache, ids) {
+export function readBatch(cache, ids) {
   const r = spawnSync('git', ['--git-dir=' + cache, 'cat-file', '--batch'], {
     input: ids.join('\n') + '\n',
     maxBuffer: 128 * 1024 * 1024,

@@ -1627,12 +1627,15 @@ export function mergeWorkspaces(
       .filter((entity) => entity !== undefined);
     Object.assign(result, { [name]: entities });
   }
+  // A path-only move must not cause a later sync to rewrite an unchanged
+  // manifest just to reorder capability names.
+  const advertised = new Set(remote.manifest.requiredFeatures);
   result.manifest.requiredFeatures = [
-    ...new Set([
-      ...local.manifest.requiredFeatures,
-      ...remote.manifest.requiredFeatures,
-    ]),
-  ].sort();
+    ...remote.manifest.requiredFeatures,
+    ...[...new Set(local.manifest.requiredFeatures)]
+      .filter((name) => !advertised.has(name))
+      .sort(),
+  ];
   result.preferences = merge(
     'preferences',
     'preferences',

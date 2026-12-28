@@ -1,6 +1,15 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'migration.interrupted':
+    '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',
+  'migration.invalid': '工作区、路径或迁移副本未通过校验，请核对目标与备份。',
+  'migration.changed': '工作区或远端版本已变化，请重新预览目录迁移。',
+  'migration.pending': '请先完成下载并处理同步冲突或待确认提交，再迁移目录。',
+  'migration.usage':
+    '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。',
+  'migration.duplicates': '多份记录使用同一 ID，请先核对重复文件。',
+
   'backup.reviewUsage':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',

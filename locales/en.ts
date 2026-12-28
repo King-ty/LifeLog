@@ -1,5 +1,17 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '工作区、路径或迁移副本未通过校验，请核对目标与备份。':
+    'Workspace, path or migration backup verification failed. Check your target and backup.',
+  '工作区或远端版本已变化，请重新预览目录迁移。':
+    'The workspace or remote revision changed. Preview path migration again.',
+  '请先完成下载并处理同步冲突或待确认提交，再迁移目录。':
+    'Finish downloads, resolve conflicts and confirm pending commits before migrating paths.',
+  '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。':
+    'Preview with migrate-paths, then add --apply --expect-review and the preview version.',
+  '多份记录使用同一 ID，请先核对重复文件。':
+    'Multiple records have the same ID. Review duplicate files before moving them.',
+  '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。':
+    'A file changed after migration was interrupted. The files and recovery journal were preserved. Check the protective backup first.',
   '本机数据或备份已变化，请重新比较后再恢复。':
     'Local data or the backup has changed. Compare again before restoring.',
   恢复差异: 'Changes on restore',

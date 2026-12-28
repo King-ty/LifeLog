@@ -354,6 +354,7 @@ impl Store {
             }
         }
         let tx = Transaction {
+            migration: None,
             files: patch.files,
             removed: patch.removed,
             meta,
