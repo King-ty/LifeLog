@@ -237,3 +237,32 @@ void test('native optimistic retry rebases quick actions onto the latest workspa
     globalThis.window = saved;
   }
 });
+
+void test('an arriving remote timer invalidates an idle start, explicit parallel still works and stale switches never touch the new interval', () => {
+  const w = createWorkspace(),
+    s = state();
+  const ordinary = { ...start(w), expectedIdle: true };
+  const other = start(w);
+  applyQuickAction(w, state(), other);
+  const before = clone(w);
+  assert.throws(() => applyQuickAction(w, s, ordinary), {
+    code: 'timer.stale',
+  });
+  assert.throws(
+    () =>
+      applyQuickAction(w, s, {
+        ...ordinary,
+        kind: 'switch',
+        stopId: other.id,
+        expectedStart: '2026-09-01T08:00:00.000Z',
+      }),
+    { code: 'timer.stale' },
+  );
+  assert.deepEqual(w, before);
+  assert.equal(
+    applyQuickAction(w, s, { ...ordinary, expectedIdle: false }).changed,
+    true,
+  );
+  assert.equal(applyQuickAction(w, s, ordinary).changed, false);
+  assert.equal(w.entries.filter((e) => !e.endedAt).length, 2);
+});

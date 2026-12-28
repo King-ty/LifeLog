@@ -307,7 +307,12 @@ export function useRunningTimer({
     goToday();
   }
 
-  function launch(create?: TimerFactory, target?: Entry, recording = true) {
+  function launch(
+    create?: TimerFactory,
+    target?: Entry,
+    recording = true,
+    expectedIdle = false,
+  ) {
     const startedAt = new Date().toISOString();
     return execute(
       {
@@ -315,6 +320,7 @@ export function useRunningTimer({
         workspaceId: w!.manifest.workspaceId,
         kind: target ? 'switch' : 'start',
         stopId: target?.id,
+        expectedIdle,
         expectedStart: target?.startedAt,
         input: {
           startedAt,
@@ -339,7 +345,7 @@ export function useRunningTimer({
     entries = running,
     recording = true,
   ) {
-    if (!entries.length) return launch(create, undefined, recording);
+    if (!entries.length) return launch(create, undefined, recording, true);
     setSelection({
       entries,
       mode: 'start',

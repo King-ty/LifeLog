@@ -16,6 +16,7 @@ type Identity = {
   workspaceId: string;
   shortChoice?: ShortChoice;
   expectedStart?: string;
+  expectedIdle?: boolean;
 };
 export type QuickAction = Identity &
   (
@@ -45,6 +46,14 @@ export function applyQuickAction(
   const collection = action.kind === 'note' ? w.notes : w.entries;
   if (action.kind !== 'stop' && collection.some((e) => e.id === action.id))
     return { id: action.id, changed: false };
+  // An ordinary start and an explicitly chosen parallel start are different
+  // intents. Recheck after any intervening commit from another device or tab.
+  if (
+    action.kind === 'start' &&
+    action.expectedIdle &&
+    w.entries.some((e) => !e.deletedAt && !e.endedAt)
+  )
+    throw new AppError('timer.stale');
   const stopId =
     action.kind === 'stop'
       ? action.entryId

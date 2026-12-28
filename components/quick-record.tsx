@@ -17,7 +17,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Picker, CategoryIcon } from '@/components/timeflow-controls';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { LiveClock } from '@/components/live-duration';
-import { dateKey, report, uid } from '@/lib/core';
+import { dateKey, report, timeLabel, uid } from '@/lib/core';
+import { entryDeviceName } from '@/lib/device-settings';
 import { planTimerStop, runningTimers } from '@/lib/entry-time';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import type { ShortStopRequest } from '@/hooks/use-running-timer';
@@ -181,6 +182,8 @@ export function QuickRecord({
       ...identity(),
       kind: switching ? 'switch' : 'start',
       stopId: switching ? active?.id : undefined,
+      expectedStart: switching ? active?.startedAt : undefined,
+      expectedIdle: !running.length,
       input: {
         startedAt: new Date().toISOString(),
         endedAt: null,
@@ -282,7 +285,13 @@ export function QuickRecord({
               { value: 'none', label: tr('选择计时器') },
               ...running.map((e) => ({
                 value: e.id,
-                label: e.description || tr('待补充内容'),
+                label: [
+                  e.description || tr('待补充内容'),
+                  timeLabel(e.startedAt, zone),
+                  e.createdOnDeviceId === state.deviceId
+                    ? tr('本机')
+                    : entryDeviceName(e) || tr('其他设备'),
+                ].join(' · '),
               })),
             ]}
           />
@@ -296,7 +305,13 @@ export function QuickRecord({
               '00:00:00'
             )}
           </strong>
-          {active && <p>{active.description || tr('待补充内容')}</p>}
+          {active && (
+            <p>
+              {active.description || tr('待补充内容')}
+              {active.createdOnDeviceId !== state.deviceId &&
+                ' · ' + (entryDeviceName(active) || tr('其他设备'))}
+            </p>
+          )}
           {active && (
             <Button
               className="primary"

@@ -111,6 +111,80 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
   // Two isolated devices with several sync rounds need more than the default
   // 45s on slower CI runners (especially WebKit on Linux).
   test.describe.configure({ timeout: 90_000 });
+  test('离线电脑的计时由另一端切换，明确并行无需重复确认，重连保留同名计时', async ({
+    browser,
+  }) => {
+    const remote = new FakeRemote();
+    const a = await openDevice(browser, remote),
+      b = await openDevice(browser, remote);
+    const today = async (page: Page) => {
+      await page
+        .locator('.sidebar-nav')
+        .getByRole('button', { name: '今天', exact: true })
+        .click();
+    };
+    const addParallel = async (page: Page) => {
+      await button(page, '新增并行计时').click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByLabel('下一项活动').fill('听英语');
+      await dialog.getByRole('button', { name: '同时计时' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByLabel('正在做什么')).toHaveValue('听英语');
+    };
+    try {
+      await connectRepo(a.page, remote);
+      await today(a.page);
+      await a.page.getByLabel('正在做什么').fill('通勤');
+      await button(a.page, '开始计时').click();
+      await expect(button(a.page, '结束计时')).toBeVisible();
+      await syncNow(a.page);
+      await a.context.setOffline(true);
+      await connectRepo(b.page, remote);
+      await syncNow(b.page);
+      await today(b.page);
+      await expect(b.page.locator('.remote-running-row')).toContainText('通勤');
+      await b.page.clock.fastForward(180000);
+      await b.page.getByLabel('正在做什么').fill('工作');
+      await button(b.page, '开始计时').click();
+      await b.page
+        .getByRole('dialog')
+        .getByRole('button', { name: /结束该项并切换/ })
+        .click();
+      await expect(b.page.getByLabel('正在做什么')).toHaveValue('工作');
+      await expect(b.page.locator('.remote-running-row')).toHaveCount(0);
+      await addParallel(b.page);
+      await syncNow(b.page);
+      await today(a.page);
+      await a.page.clock.fastForward(240000);
+      await addParallel(a.page);
+      await a.context.setOffline(false);
+      await syncNow(a.page);
+      await syncNow(b.page);
+      for (const { page } of [a, b]) {
+        await today(page);
+        const card = page.locator('.timer-card');
+        await expect(card.locator('.timer-parallel-row')).toHaveCount(2);
+        await expect(card).toContainText('工作');
+        await expect(card.locator('.timer-parallel-row')).not.toContainText([
+          '通勤',
+        ]);
+        await openRecords(page);
+        await expect(page.getByRole('row', { name: /听英语/ })).toHaveCount(2);
+        await expect(page.getByRole('row', { name: /通勤/ })).toHaveCount(1);
+      }
+      const entries = [...remote.files()]
+        .filter(([name]) => name.startsWith('entries/'))
+        .map(([, json]) => JSON.parse(json));
+      expect(entries).toHaveLength(4);
+      expect(entries.find((e) => e.description === '通勤').endedAt).toBe(
+        entries.find((e) => e.description === '工作').startedAt,
+      );
+      expect(new Set(entries.map((e) => e.id)).size).toBe(4);
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  });
   test('两台设备连接同一 GitHub 仓库，自动合并各自新增的记录', async ({
     browser,
   }) => {
