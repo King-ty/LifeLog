@@ -2267,4 +2267,16 @@ export const en = {
   '同一重复日程共 {{count}} 次待处理':
     '{{count}} unhandled reminders from this repeating event',
   '全部 {{count}} 次已处理': 'Mark all {{count}} as handled',
+  外观: 'Appearance',
+  浅色: 'Light',
+  深色: 'Dark',
+  语言与外观: 'Language & appearance',
+  '中英双语与深浅色，可跟随系统':
+    'Chinese/English and light/dark, follows system',
+  '外观偏好仅保存在此设备，不随工作区同步。':
+    'Appearance is stored on this device only and is not synced with the workspace.',
+  '语言与外观偏好仅保存在此设备，不随工作区同步。':
+    'Language and appearance are stored on this device only and are not synced with the workspace.',
+  '外观已切换，但当前浏览器无法保存偏好，重新打开后可能恢复默认。':
+    'Appearance changed, but this browser could not save the preference; it may reset after reopening.',
 } satisfies Record<keyof typeof zhCN, string>;

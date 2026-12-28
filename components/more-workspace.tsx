@@ -71,8 +71,8 @@ export function MoreWorkspace({
         <button className="more-row" onClick={openLanguage}>
           <Languages size={21} />
           <span>
-            <strong>{tr('界面语言')}</strong>
-            <small>{tr('中英双语，可跟随系统')}</small>
+            <strong>{tr('语言与外观')}</strong>
+            <small>{tr('中英双语与深浅色，可跟随系统')}</small>
           </span>
           <ChevronRight size={18} />
         </button>

@@ -5,7 +5,9 @@ import { UpdatePrompt } from '../components/update-prompt';
 import TimeFlowApp from '../components/timeflow-app';
 import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
+import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+initTheme();
 
 async function main() {
   // Keep the static startup screen in place until the active catalog is ready.

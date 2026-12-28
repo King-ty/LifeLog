@@ -2,6 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>LifeLog · 时间记录与生活档案</title>
     <meta name="description" content="从记录时间开始，保存自己的生活。" />
@@ -12,6 +13,17 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/favicon.svg?v=e1" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=e1" />
+    <script>
+      try {
+        var t = localStorage.getItem('timeflow-ui-theme-v1');
+        var d =
+          t === 'dark' ||
+          (t !== 'light' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', d);
+        document.documentElement.style.colorScheme = d ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root">

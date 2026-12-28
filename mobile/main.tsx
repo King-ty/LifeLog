@@ -7,7 +7,9 @@ import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
 import { AppError } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
+import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+initTheme();
 
 const initialLocale = browserLanguage().locale;
 async function startupI18n() {
