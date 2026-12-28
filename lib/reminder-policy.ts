@@ -6,6 +6,7 @@ export const channels = [
   'habit',
   'goal',
   'review',
+  'overtime',
 ] as const;
 export type ReminderChannel = (typeof channels)[number];
 export type ReminderChannels = Partial<Record<ReminderChannel, boolean>>;
@@ -17,13 +18,17 @@ export function channelEnabled(
   channel: ReminderChannel,
 ) {
   const value = settings?.[channel];
-  return typeof value === 'boolean' ? value : channel !== 'review';
+  return typeof value === 'boolean'
+    ? value
+    : channel !== 'review' && channel !== 'overtime';
 }
 export function reminderChannel(item: ReminderItem): ReminderChannel {
   switch (item.basis) {
     case 'goal':
     case 'limit':
       return 'goal';
+    case 'overtime':
+      return 'overtime';
     case 'schedule':
       return 'schedule';
     case 'habit':

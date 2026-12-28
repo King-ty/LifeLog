@@ -1164,3 +1164,53 @@
   opacity: 0.65;
   cursor: default;
 }
+
+.overtime-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.overtime-settings legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.overtime-settings .muted {
+  font-size: 12px;
+}
+.overtime-settings label,
+.overtime-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.overtime-settings label {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.overtime-settings input {
+  width: 100px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.overtime-settings select {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.overtime-row button {
+  padding: 10px;
+}
+.reminder-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

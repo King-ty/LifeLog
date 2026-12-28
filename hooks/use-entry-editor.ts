@@ -19,6 +19,7 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { savedSegment, type SavedSegment } from '@/lib/plan-completion';
 import { checkPendingPlan } from '@/lib/pending-plans';
 import { confirmPlan } from '@/lib/plan-links';
 import { getPlan, materializePlan } from '@/lib/recurrence';
@@ -76,7 +77,7 @@ export function useEntryEditor({
   change: import('@/lib/entry-transaction').WorkspaceChange;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  saved: (undo: LocalState['entryUndo']) => void;
+  saved: (undo: LocalState['entryUndo'], segment?: SavedSegment | null) => void;
   clearRunningDraft: (entryId: string) => void;
 }) {
   const { tr, locale, message: localizeMessage } = useI18n();
@@ -255,7 +256,14 @@ export function useEntryEditor({
           let saved: Entry;
           if (editing) {
             const current = ws.entries.find((e) => e.id === editing.id);
-            if (canonical(current) !== canonical(editing))
+            if (
+              canonical(current) !== canonical(editing) ||
+              (correctionAt !== null &&
+                s.conflicts.some(
+                  (c) =>
+                    c.collection === 'entries' && c.entityId === editing.id,
+                ))
+            )
               throw new Error(
                 tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
               );
@@ -322,7 +330,12 @@ export function useEntryEditor({
                   : undefined,
             },
       );
-      onSaved(result.entryUndo);
+      const ended =
+        correctionAt !== null ? result.entryUndo?.after[0] : undefined;
+      onSaved(
+        result.entryUndo,
+        ended ? savedSegment(result.workspace, ended, result.conflicts) : null,
+      );
       if (editing) clearRunningDraft(editing.id);
       setEditing(undefined);
     } catch (e) {

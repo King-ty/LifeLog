@@ -133,6 +133,7 @@ import {
   completeSegment,
   type SavedSegment,
 } from '@/lib/plan-completion';
+import { overtimeTarget } from '@/lib/overtime';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import { registerQuickCategory } from '@/lib/quick-category';
 import { nextCategoryColor } from '@/lib/taxonomy';
@@ -738,6 +739,17 @@ export default function TimeFlowApp() {
       setBusy(false);
     }
   }
+  function offerCompletion(
+    segment: SavedSegment,
+    undo?: LocalState['entryUndo'],
+  ) {
+    setNotice({
+      segment,
+      undo,
+      text: tr('已保存「{{title}}」的投入', { title: segment.plan.title }),
+      error: false,
+    });
+  }
   const timer = useRunningTimer({
     workspace: w,
     deviceId: state?.deviceId,
@@ -746,12 +758,7 @@ export default function TimeFlowApp() {
     goToday: () => {
       if (page !== 'habits') setPage('today');
     },
-    onSegment: (segment) =>
-      setNotice({
-        segment,
-        text: tr('已保存「{{title}}」的投入', { title: segment.plan.title }),
-        error: false,
-      }),
+    onSegment: offerCompletion,
     correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
   });
   const {
@@ -778,7 +785,10 @@ export default function TimeFlowApp() {
     change,
     action,
     notify,
-    saved: (undo) => setNotice({ text: tr('记录已保存'), error: false, undo }),
+    saved: (undo, segment) =>
+      segment
+        ? offerCompletion(segment, undo)
+        : setNotice({ text: tr('记录已保存'), error: false, undo }),
     clearRunningDraft: timer.clearRunningDraft,
   });
   const { openEntry } = entryEditor;
@@ -1703,6 +1713,32 @@ export default function TimeFlowApp() {
               zone={zone}
               demo={demo}
               openPlan={(id) => openCalendar(undefined, id)}
+              onTimer={(item, command) =>
+                void action(async () => {
+                  const clicked = Date.now();
+                  await flushRunningDraft();
+                  const current = stateRef.current;
+                  if (
+                    !current ||
+                    current.workspace.manifest.workspaceId !==
+                      w.manifest.workspaceId
+                  )
+                    throw new Error(tr('当前计时已变化，请重新选择'));
+                  const target = overtimeTarget(
+                    current.workspace,
+                    current.conflicts,
+                    item,
+                  );
+                  if (command === 'edit')
+                    entryEditor.correctTime(target, clicked);
+                  else if (command === 'end') await stop(target, clicked);
+                  else {
+                    await timer.focusTimer(target.id);
+                    setPage('today');
+                    setPinnedDate(null);
+                  }
+                })
+              }
               openReview={(date) => {
                 setSelectedDate(date);
                 setPage('day-review');

@@ -1,5 +1,16 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  超时提醒: 'Overtime alerts',
+  '到达设定时长只提醒，不会自动停表。未单独设置的分类使用默认时长。':
+    'The timer keeps running after the alert. Categories without a custom rule use the default duration.',
+  '默认时长（分钟）': 'Default duration (minutes)',
+  '{{name}}时长（分钟）': '{{name}} duration (minutes)',
+  '{{name}}恢复默认时长': 'Reset {{name}} to the default duration',
+  添加分类规则: 'Add a category rule',
+  '请输入至少 1 分钟的整数。': 'Enter a whole number of minutes, at least 1.',
+  保存超时设置: 'Save overtime settings',
+  超时设置已保存到本机: 'Overtime settings saved on this device',
+  修改结束时间: 'Edit end time',
   本机通知类型: 'Notifications on this device',
   '系统通知需要打开本机总开关。日程、待办、习惯和目标仍可在提醒中心查看。':
     'System alerts require notifications to be on for this device. Events, tasks, habits and goals stay visible in the reminder center.',

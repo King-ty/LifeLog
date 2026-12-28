@@ -26,6 +26,11 @@ import {
   reminderDescription,
   upcomingReminders,
 } from '@/lib/reminder-presentation';
+import {
+  defaultOvertime,
+  overtimeItems,
+  type OvertimeSettings,
+} from '@/lib/overtime';
 import { channelEnabled } from '@/lib/reminder-policy';
 import { getPlatform } from '@/lib/platform';
 import {
@@ -62,6 +67,7 @@ export function ReminderCenter({
   openTask,
   openHabit,
   openReview,
+  onTimer,
   openRequest = 0,
   onPendingChange,
   completeReminder,
@@ -74,6 +80,7 @@ export function ReminderCenter({
   openTask: (id: string) => void;
   openHabit: (id: string) => void;
   openReview: (date: string) => void;
+  onTimer: (r: ReminderItem, action: 'edit' | 'end' | 'show') => void;
   openRequest?: number;
   onPendingChange?: (count: number) => void;
   completeReminder: (action: NativeReminderAction) => Promise<boolean>;
@@ -189,7 +196,7 @@ export function ReminderCenter({
   const checkTick = Math.floor(now / 15000);
   const includeReview =
     !state.historyRemaining && channelEnabled(ledger.channels, 'review');
-  const items = useMemo(
+  const baseItems = useMemo(
     () =>
       reminderItems(
         state.workspace,
@@ -201,6 +208,29 @@ export function ReminderCenter({
       ),
     [state.workspace, minuteTick, zone, state.conflicts, includeReview],
   );
+  const overtimeKey = channelEnabled(ledger.channels, 'overtime')
+    ? JSON.stringify(ledger.overtime || defaultOvertime)
+    : '';
+  const items = useMemo(() => {
+    if (!overtimeKey) return baseItems;
+    const alerts = overtimeItems(
+      state.workspace,
+      state.conflicts,
+      JSON.parse(overtimeKey) as OvertimeSettings,
+      minuteTick,
+    );
+    return [
+      ...baseItems,
+      ...alerts.map((r) => ({ ...r, title: r.title || tr('正在计时') })),
+    ].sort((a, b) => a.due - b.due || a.key.localeCompare(b.key));
+  }, [
+    baseItems,
+    overtimeKey,
+    state.workspace,
+    state.conflicts,
+    minuteTick,
+    tr,
+  ]);
   const current = useRef({ items, demo, key });
   useEffect(() => {
     current.current = { items, demo, key };
@@ -563,14 +593,17 @@ export function ReminderCenter({
                             className="reminder-item-link"
                             onClick={() => {
                               setOpen(false);
-                              if (r.reviewDate) openReview(r.reviewDate);
+                              if (r.entryId) onTimer(r, 'show');
+                              else if (r.reviewDate) openReview(r.reviewDate);
                               else if (r.habitId) openHabit(r.habitId);
                               else if (r.taskId) openTask(r.taskId);
                               else openPlan(r.planId);
                             }}
                           >
                             <span className="reminder-item-icon">
-                              {r.taskId || r.habitId ? (
+                              {r.entryId ? (
+                                <Clock3 size={20} />
+                              ) : r.taskId || r.habitId ? (
                                 <CircleCheck size={20} />
                               ) : (
                                 <CalendarDays size={20} />
@@ -646,8 +679,34 @@ export function ReminderCenter({
                                 }
                               >
                                 <Check size={14} />
-                                {tr('已处理')}
+                                {r.entryId ? tr('继续计时') : tr('已处理')}
                               </Button>
+                              {r.entryId && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpen(false);
+                                      onTimer(r, 'end');
+                                    }}
+                                  >
+                                    {tr('结束计时')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpen(false);
+                                      onTimer(r, 'edit');
+                                    }}
+                                  >
+                                    {tr('修改结束时间')}
+                                  </Button>
+                                </>
+                              )}
                               {group.items.length > 1 && (
                                 <Button
                                   variant="ghost"
@@ -723,6 +782,13 @@ export function ReminderCenter({
               busy={busy}
               enabled={ledger.enabled}
               channels={ledger.channels}
+              workspace={state.workspace}
+              overtime={ledger.overtime}
+              setOvertime={(settings) =>
+                transact((l) => {
+                  l.overtime = settings;
+                })
+              }
               setChannel={(channel, value) =>
                 transact((l) => {
                   (l.channels ||= {})[channel] = value;

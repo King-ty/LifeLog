@@ -2,6 +2,7 @@ import {
   allowsNotification,
   type ReminderChannels,
 } from './reminder-policy.ts';
+import type { OvertimeSettings } from './overtime.ts';
 import { reviewReminders } from './review-reminders.ts';
 import { goalReminders } from './goal-reminders.ts';
 import {
@@ -22,6 +23,7 @@ import { taskReminderTime } from './task-time.ts';
 export type ReminderItem = {
   key: string;
   planId: string;
+  entryId?: string;
   taskId?: string;
   habitId?: string;
   seriesId?: string;
@@ -35,6 +37,7 @@ export type ReminderItem = {
     | 'schedule'
     | 'habit'
     | 'goal'
+    | 'overtime'
     | 'review'
     | 'limit';
   reviewDate?: string;
@@ -60,6 +63,7 @@ export const DELIVERY_LEASE_MS = 120000;
 export const DELIVERY_RETRY_MS = 60000;
 export type ReminderLedger = {
   channels?: ReminderChannels;
+  overtime?: OvertimeSettings;
   enabled: boolean;
   receipts: Record<string, ReminderReceipt>;
 };

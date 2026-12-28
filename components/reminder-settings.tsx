@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/components/i18n-provider';
 import { ReminderSetupGuide } from '@/components/reminder-setup-guide';
 import { getPlatform } from '@/lib/platform';
+import { OvertimeSettings } from './overtime-settings';
+import type { OvertimeSettings as Rule } from '@/lib/overtime';
+import type { Workspace } from '@/lib/core';
 import { localInput } from '@/lib/core';
 import {
   channels as availableChannels,
@@ -24,6 +27,9 @@ export type ReminderSettingsProps = {
   busy: boolean;
   enabled: boolean;
   channels?: ReminderChannels;
+  overtime?: Rule;
+  workspace: Workspace;
+  setOvertime: (settings: Rule) => Promise<void>;
   setChannel: (channel: ReminderChannel, value: boolean) => Promise<void>;
   enhanced?: boolean;
   precision?: 'standard' | 'precise';
@@ -40,6 +46,9 @@ export function ReminderSettings({
   busy,
   enabled,
   channels,
+  workspace,
+  overtime,
+  setOvertime,
   setChannel,
   enhanced,
   precision,
@@ -58,6 +67,7 @@ export function ReminderSettings({
     habit: tr('习惯'),
     goal: tr('时间目标'),
     review: tr('待确认日程'),
+    overtime: tr('超时提醒'),
   };
   const notifications = getPlatform().notifications;
   return (
@@ -124,6 +134,22 @@ export function ReminderSettings({
           )}
         </p>
       </section>
+      {channelEnabled(channels, 'overtime') && (
+        <section className="reminder-setting-card">
+          <OvertimeSettings
+            key={JSON.stringify(overtime)}
+            workspace={workspace}
+            settings={overtime}
+            disabled={busy || demo}
+            save={(next) =>
+              void run(async () => {
+                await setOvertime(next);
+                setMessage(tr('超时设置已保存到本机'));
+              })
+            }
+          />
+        </section>
+      )}
       {notifications.precision && !demo && (
         <section className="reminder-setting-card">
           <div className="reminder-setting-row">
