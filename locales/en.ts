@@ -1,5 +1,7 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '历史记录尚未完整载入，请稍后重试':
+    'History is still loading. Please try again shortly.',
   '为阅读设一个下限，或给娱乐设一个上限。':
     'Try a reading minimum or a limit on entertainment.',
   '想把时间花在哪里？': 'Where would you like to spend your time?',

@@ -1,6 +1,7 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'storage.incomplete': '历史记录尚未完整载入，请稍后重试',
   'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',
   'notification.unconfirmed':
     '系统尚未确认提醒排队，请保持 App 运行并稍后重试；应用内提醒仍保留',

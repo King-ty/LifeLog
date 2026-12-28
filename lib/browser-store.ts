@@ -3,6 +3,7 @@ import {
   uid,
   clone,
   validateWorkspace,
+  requireComplete,
   mergeWorkspaces,
   type Workspace,
   type Conflict,
@@ -32,6 +33,9 @@ export const transact = (
   change: (state: LocalState) => void,
   options: StoreTransactOptions = {},
 ): Promise<LocalState> => getPlatform().workspace.transact(change, options);
+export function readRecordingView(): Promise<LocalState> {
+  return getPlatform().workspace.readView?.() ?? readState();
+}
 export const listLocalBackups = () => getPlatform().workspace.backups.list();
 export const readLocalBackup = (id: string) =>
   getPlatform().workspace.backups.read(id);
@@ -102,6 +106,7 @@ export function integrate(
   s.revision++;
 }
 export function backup(s: LocalState) {
+  requireComplete(s.workspace);
   return {
     format: 'timeflow-backup',
     version: 1,

@@ -31,6 +31,11 @@ export type StoreReadOptions = {
   withJoinBackups?: boolean;
 };
 export type WorkspaceStore = {
+  readView?(): Promise<LocalState>;
+  range?(range: {
+    start: number;
+    end: number;
+  }): Promise<import('../core.ts').Entry[]>;
   read(options?: StoreReadOptions): Promise<LocalState>;
   transact(
     change: (state: LocalState) => void,

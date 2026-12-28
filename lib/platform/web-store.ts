@@ -19,10 +19,24 @@ import {
 import { sameWorkspaceContent } from '../content-equal.ts';
 import type { StoreReadOptions } from './index.ts';
 
-// Keys inside the single `state` object store. `active` holds the hot record
-// (metadata + current workspace); cold bodies live under their own keys so an
-// ordinary save never reads or writes the baseline copy, staged upload or join
-// snapshots. Legacy records that kept them inline are split on the next write.
+import {
+  STORES,
+  upgradeEntries,
+  request,
+  fullWorkspace,
+  saveFullWorkspace,
+  snapshotEntries,
+  readView,
+  rangeRows,
+  rebuildEntries,
+  intersects,
+  type StorageVersion,
+  type EntryQuery,
+} from './web-entries.ts';
+
+// v2 moves entries into an indexed object store. A v1 client cannot open
+// the split format. The first successful transaction converts a legacy
+// record atomically, so an aborted conversion leaves the old body intact.
 const ACTIVE = 'active';
 const BASELINE = 'baseline';
 const FLIGHT = 'flight';
@@ -41,6 +55,7 @@ type LoadContext = {
   storedHasBaseline: boolean;
   storedHasJoin: boolean;
   legacy: boolean;
+  split?: boolean;
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -49,12 +64,12 @@ function database() {
     const opening = new Promise<IDBDatabase>((resolve, reject) => {
       let r: IDBOpenDBRequest;
       try {
-        r = indexedDB.open('timeflow-workspaces-v1', 1);
+        r = indexedDB.open('timeflow-workspaces-v1', 2);
       } catch {
         reject(new AppError('storage.open'));
         return;
       }
-      r.onupgradeneeded = () => r.result.createObjectStore('state');
+      r.onupgradeneeded = () => upgradeEntries(r.result);
       r.onsuccess = () => {
         const db = r.result;
         const invalidate = () => {
@@ -77,13 +92,6 @@ function database() {
     });
   }
   return dbPromise;
-}
-
-function request<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
 }
 
 /** Attach a lazy slot: reading an unloaded cold body fails loudly (so tests
@@ -197,6 +205,14 @@ async function loadState(
     store.get(ACTIVE),
   );
   if (!raw) return null;
+  const split = !!raw.storage;
+  if (raw.storage) {
+    raw.workspace = await fullWorkspace(
+      store.transaction,
+      raw.storage as StorageVersion,
+    );
+    delete raw.storage;
+  }
   // Legacy records carried the cold bodies inline inside 'active'.
   const legacy = 'baseline' in raw || 'flight' in raw || 'joinBackups' in raw;
   const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
@@ -222,6 +238,13 @@ async function loadState(
       : undefined,
   ]);
 
+  if (
+    !legacy &&
+    ((wantBaseline && hasBaseline && !baseline) ||
+      (hasFlight && !flight) ||
+      (wantJoin && hasJoin && !joinBackups))
+  )
+    throw new AppError('storage.journal');
   const hot = { ...raw } as Record<string, unknown>;
   delete hot.baseline;
   delete hot.flight;
@@ -261,6 +284,7 @@ async function loadState(
     storedHasBaseline: hasBaseline,
     storedHasJoin: hasJoin,
     legacy,
+    split,
   };
   defineSlot(
     state,
@@ -294,7 +318,11 @@ async function loadState(
 }
 
 // Stored blobs are already JSON strings.
-function saveState(store: IDBObjectStore, ctx: LoadContext) {
+function saveState(
+  store: IDBObjectStore,
+  ctx: LoadContext,
+  previous?: ReturnType<typeof snapshotEntries>,
+) {
   const { state } = ctx;
   const baselineSlot = slotState(
     state,
@@ -333,6 +361,8 @@ function saveState(store: IDBObjectStore, ctx: LoadContext) {
   hot.hasJoinBackups = joinSlot.loaded
     ? !!joinBackups?.length
     : ctx.storedHasJoin;
+  delete hot.workspace;
+  hot.storage = saveFullWorkspace(store.transaction, state, previous);
   store.put(hot, ACTIVE);
 
   if (ctx.legacy || baselineSlot.loaded || baselineSlot.assigned) {
@@ -356,7 +386,7 @@ export async function transact(
   options: { forceBackup?: boolean } & StoreReadOptions = {},
 ): Promise<LocalState> {
   const db = await database();
-  const tx = db.transaction('state', 'readwrite');
+  const tx = db.transaction(STORES, 'readwrite');
   const store = tx.objectStore('state');
   let failure: unknown;
   const done = new Promise<void>((resolve, reject) => {
@@ -369,7 +399,11 @@ export async function transact(
     const items: BackupInfo[] =
       (await request<BackupInfo[] | undefined>(store.get('backup-index'))) ||
       [];
-    const loaded = await loadState(store, items, options);
+    const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+    const loaded = await loadState(store, items, {
+      ...options,
+      forceBackup: due,
+    });
     if (loaded) {
       ctx = loaded;
     } else {
@@ -391,7 +425,9 @@ export async function transact(
     }
     const { state } = ctx;
     const oldId = state.workspace.manifest.workspaceId;
-    const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+    const previous = loaded?.split
+      ? snapshotEntries(state.workspace)
+      : undefined;
     // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
     const original = due ? cloneWithSlots(ctx) : null;
     // Imports/replacements are forced by their caller; cross-workspace joins
@@ -431,7 +467,11 @@ export async function transact(
         'backup-index',
       );
     }
-    saveState(store, ctx);
+    saveState(
+      store,
+      ctx,
+      oldId === state.workspace.manifest.workspaceId ? previous : undefined,
+    );
   } catch (e) {
     failure = e;
     try {
@@ -484,7 +524,7 @@ export async function readState(
   options: StoreReadOptions = { withBaseline: true, withJoinBackups: true },
 ): Promise<LocalState> {
   const db = await database();
-  const tx = db.transaction('state', 'readonly');
+  const tx = db.transaction(STORES, 'readonly');
   const loaded = await loadState(tx.objectStore('state'), [], options);
   if (loaded) {
     validateWorkspace(loaded.state.workspace);
@@ -493,7 +533,44 @@ export async function readState(
   return transact(() => {});
 }
 
+export async function readRecordingView() {
+  const db = await database();
+  return (await readView(db.transaction(STORES), Date.now())) ?? readState();
+}
+export async function entriesInRange(range: EntryQuery) {
+  const db = await database();
+  const tx = db.transaction(STORES);
+  const header = await request(tx.objectStore('state').get(ACTIVE));
+  if (header?.storage?.index === 1)
+    return rangeRows(tx.objectStore('entries'), range);
+  return (await readState()).workspace.entries.filter((e) =>
+    intersects(e, range),
+  );
+}
+export async function rebuildEntryIndex() {
+  const db = await database();
+  const tx = db.transaction(STORES, 'readwrite');
+  const finished = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(new AppError('storage.write'));
+  });
+  try {
+    await rebuildEntries(tx);
+  } catch (error) {
+    try {
+      tx.abort();
+    } catch {
+      /* Already aborted. */
+    }
+    await finished.catch(() => {});
+    throw error;
+  }
+  await finished;
+  broadcastWorkspace();
+}
 export const webStore = {
+  readView: readRecordingView,
+  range: entriesInRange,
   read: readState,
   transact,
   backups: {

@@ -1,3 +1,4 @@
+import { AppError } from './errors.ts';
 import {
   entryPath,
   locateWorkspace,
@@ -155,6 +156,8 @@ export type Entry = {
   extensions: Record<string, unknown>;
 };
 export type Workspace = {
+  /** Only on a bounded UI projection. Never valid in a persisted workspace. */
+  entryWindow?: { from: number; total: number };
   manifest: {
     format: 'timelog';
     schemaVersion: 1;
@@ -927,7 +930,11 @@ export function validateProjectBudget(
     throw new Error('周预算日期须为周一，时长须为非负整数分钟');
   validateProjectReference(b.projectId, w, refs);
 }
+export function requireComplete(w: Workspace) {
+  if (w?.entryWindow !== undefined) throw new AppError('storage.incomplete');
+}
 export function validateWorkspace(input: unknown): Workspace {
+  requireComplete(input as Workspace);
   const w = input as Workspace;
   if (
     !w ||
@@ -1350,6 +1357,7 @@ export function toFiles(
   w: Workspace,
   locations = locationsOf(w),
 ): Record<string, string> {
+  requireComplete(w);
   const files: Record<string, string> = {};
   // Keep portable JSON stable across JavaScript insertion order and Rust's
   // sorted object maps. Preserve array order and all fields, including audits.
@@ -1452,6 +1460,9 @@ export function mergeWorkspaces(
   local: Workspace,
   remote: Workspace,
 ) {
+  requireComplete(local);
+  requireComplete(remote);
+  if (base) requireComplete(base);
   if (local.manifest.workspaceId !== remote.manifest.workspaceId)
     throw new Error('仓库属于另一个工作区，请先导出本地备份，再载入仓库');
   if (base) {

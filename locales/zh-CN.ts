@@ -1,5 +1,6 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '历史记录尚未完整载入，请稍后重试': '历史记录尚未完整载入，请稍后重试',
   '为阅读设一个下限，或给娱乐设一个上限。':
     '为阅读设一个下限，或给娱乐设一个上限。',
   '想把时间花在哪里？': '想把时间花在哪里？',
