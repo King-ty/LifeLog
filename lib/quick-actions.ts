@@ -1,4 +1,4 @@
-import { stoppedExtensions } from './timer-origin.ts';
+import { stoppedExtensions, switchedExtensions } from './timer-origin.ts';
 import {
   addEntry,
   updateEntry,
@@ -131,6 +131,7 @@ export function applyQuickAction(
     if (created.endedAt || created.deletedAt || created.startedAt !== at)
       throw new AppError('timer.stale');
     created.id = action.id;
+    if (target) created.extensions = switchedExtensions(created, target);
   }
   if (stopped && created) {
     state.entryUndo = {

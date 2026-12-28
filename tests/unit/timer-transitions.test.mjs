@@ -14,6 +14,7 @@ import {
 import { initialState } from '../../lib/local-state.ts';
 import { applyQuickAction } from '../../lib/quick-actions.ts';
 import { undoEntryEdit } from '../../lib/entry-organizer.ts';
+import { concurrentSwitches } from '../../lib/timer-origin.ts';
 const start = Date.parse('2026-03-02T10:15:37.247Z');
 const iso = (seconds) => new Date(start + seconds * 1000).toISOString();
 function begin(s, description = 'Commute', at = 0, source, choice) {
@@ -154,4 +155,33 @@ void test('stop tolerance never hides a description conflict or deletion, indepe
   assert.equal(merge().conflicts.length, 1);
   updateEntry(r.workspace, a.id, { deletedAt: iso(375) });
   assert.equal(merge().conflicts.length, 1);
+});
+
+void test('two switches preserve both successors, flag the common source once and merge repeated downloads', () => {
+  const s = initialState(),
+    a = begin(s),
+    l = clone(s),
+    r = clone(s);
+  r.deviceId = uid();
+  const work = begin(l, 'Work', 95, a.id),
+    meet = begin(r, 'Meet', 110, a.id);
+  const merged = mergeWorkspaces(s.workspace, l.workspace, r.workspace);
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.workspace.entries.length, 3);
+  const groups = concurrentSwitches(merged.workspace.entries);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].source, a.id);
+  assert.deepEqual(
+    new Set(groups[0].items.map((e) => e.id)),
+    new Set([work.id, meet.id]),
+  );
+  const again = mergeWorkspaces(r.workspace, merged.workspace, r.workspace);
+  assert.equal(again.workspace.entries.length, 3);
+  assert.equal(
+    concurrentSwitches(again.workspace.entries)[0].key,
+    groups[0].key,
+  );
+  const parallel = clone(s);
+  begin(parallel, 'Commute');
+  assert.deepEqual(concurrentSwitches(parallel.workspace.entries), []);
 });

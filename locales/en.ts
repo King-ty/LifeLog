@@ -1,5 +1,8 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '两台设备从同一活动切换，已保留两项计时。':
+    'Two devices switched from the same activity. Both timers were kept.',
+  查看并处理: 'Review timers',
   已切换活动: 'Switched activity',
   选择要结束的计时: 'Choose a timer to stop',
   '切换哪一项？': 'Which timer should be replaced?',

@@ -16,6 +16,9 @@ import {
   Tag as TagIcon,
 } from 'lucide-react';
 import { dayPortion } from '@/lib/time-coverage';
+import { useDevicePreference } from '@/hooks/use-device-preference';
+import { isList } from '@/lib/device-layout';
+import { concurrentSwitches } from '@/lib/timer-origin';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
@@ -143,6 +146,14 @@ export function TodayWorkspace({
     startTask,
     startCalendarPlan,
   } = timer;
+  const [seenSwitches, markSeen] = useDevicePreference<string[]>(
+    'switches.' + w.manifest.workspaceId,
+    [],
+    isList,
+  );
+  const sibling = concurrentSwitches(timer.running).find(
+    (item) => !seenSwitches.includes(item.key),
+  );
   const [showAllGaps, setShowAllGaps] = useState(false);
   const dragStart = useRef<number | null>(null);
   const todayReport = useMemo(
@@ -364,6 +375,20 @@ export function TodayWorkspace({
               />
             </div>
           </div>
+          {sibling && (
+            <section className="overlap-notice">
+              {tr('两台设备从同一活动切换，已保留两项计时。')}
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  void action(() => timer.focusTimer(sibling.items[0].id));
+                  markSeen([...seenSwitches.slice(-99), sibling.key]);
+                }}
+              >
+                {tr('查看并处理')}
+              </Button>
+            </section>
+          )}
           {state.entryUndo?.kind === 'switch' && (
             <Button
               variant="ghost"

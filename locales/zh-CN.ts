@@ -1,5 +1,8 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '两台设备从同一活动切换，已保留两项计时。':
+    '两台设备从同一活动切换，已保留两项计时。',
+  查看并处理: '查看并处理',
   已切换活动: '已切换活动',
   选择要结束的计时: '选择要结束的计时',
   '切换哪一项？': '切换哪一项？',

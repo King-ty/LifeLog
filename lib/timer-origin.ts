@@ -2,6 +2,7 @@ import type { Entry } from './core.ts';
 import { CLOCK_TOLERANCE_MS } from './entry-time.ts';
 
 const stopKey = 'lifelog.timerStop';
+const switchKey = 'lifelog.switchedFrom';
 
 type Stop = {
   operation: string;
@@ -25,6 +26,17 @@ export function stoppedExtensions(
     zone,
   };
   return { ...entry.extensions, [stopKey]: evidence };
+}
+
+export function switchedExtensions(entry: Entry, previous: Entry) {
+  return {
+    ...entry.extensions,
+    [switchKey]: {
+      entry: previous.id,
+      operation: entry.id,
+      at: entry.startedAt,
+    },
+  };
 }
 
 // Editing either boundary invalidates previous evidence, even if someone
@@ -76,4 +88,35 @@ export function reconcileStops(base: Entry, left: Entry, right: Entry) {
     extensions: { ...e.extensions, [stopKey]: chosen.extensions[stopKey] },
   });
   return [normalize(left), normalize(right)] as const;
+}
+
+/** Distinct successors from the same running item survive a three-way merge. */
+export function concurrentSwitches(entries: readonly Entry[]) {
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const from = e.extensions?.[switchKey] as
+      | { entry?: string; operation?: string; at?: string }
+      | undefined;
+    if (
+      e.deletedAt ||
+      e.endedAt ||
+      !from?.entry ||
+      from.operation !== e.id ||
+      from.at !== e.startedAt
+    )
+      continue;
+    const group = groups.get(from.entry) ?? [];
+    group.push(e);
+    groups.set(from.entry, group);
+  }
+  return [...groups]
+    .filter(([, items]) => items.length > 1)
+    .map(([source, items]) => ({
+      source,
+      items,
+      key: items
+        .map((e) => e.id)
+        .sort()
+        .join('.'),
+    }));
 }

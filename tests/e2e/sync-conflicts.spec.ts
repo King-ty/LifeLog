@@ -111,6 +111,77 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
   // Two isolated devices with several sync rounds need more than the default
   // 45s on slower CI runners (especially WebKit on Linux).
   test.describe.configure({ timeout: 90_000 });
+  test('两端分别切换同一活动，重连同时保留两个新计时并只提醒一次', async ({
+    browser,
+  }) => {
+    const remote = new FakeRemote(),
+      a = await openDevice(browser, remote),
+      b = await openDevice(browser, remote);
+    const home = async (page: Page) =>
+      page
+        .locator('.sidebar-nav')
+        .getByRole('button', { name: '今天', exact: true })
+        .click();
+    const initial = Date.parse('2026-09-21T10:01:00+08:00');
+    try {
+      await connectRepo(a.page, remote);
+      await home(a.page);
+      await a.page.clock.setFixedTime(initial);
+      await a.page.getByLabel('正在做什么').fill('出门');
+      await button(a.page, '开始计时').click();
+      await expect(button(a.page, '结束计时')).toBeVisible();
+      await syncNow(a.page);
+      await connectRepo(b.page, remote);
+      await syncNow(b.page);
+      for (const [device, name, offset] of [
+        [a, '阅读', 120],
+        [b, '地铁', 145],
+      ] as const) {
+        await home(device.page);
+        await device.page.clock.setFixedTime(initial + offset * 1000);
+        await device.context.setOffline(true);
+        await button(device.page, '切换活动').click();
+        await device.page.getByLabel('下一项活动').fill(name);
+        await button(device.page, '结束该项并切换').click();
+        await expect(device.page.getByLabel('正在做什么')).toHaveValue(name);
+      }
+      for (const device of [a, b, a]) {
+        await device.context.setOffline(false);
+        await device.page.clock.setFixedTime(initial + 200000);
+        await syncNow(device.page);
+      }
+      for (const { page } of [a, b]) {
+        await home(page);
+        const notice = button(page, '查看并处理');
+        await expect(notice).toBeVisible();
+        await notice.click();
+        await expect(notice).toBeHidden();
+        await expect(page.locator('.timer-parallel-row')).toHaveCount(1);
+        await page.reload();
+        await expect(page.locator('.timer-parallel-row')).toHaveCount(1);
+        await expect(notice).toBeHidden();
+      }
+      const rows = [...remote.files()]
+        .filter(([name]) => name.startsWith('entries/'))
+        .map(([, raw]) => JSON.parse(raw));
+      expect(rows).toHaveLength(3);
+      expect(
+        rows
+          .filter((e) => !e.deletedAt && !e.endedAt)
+          .map((e) => e.description)
+          .sort((first: string, second: string) =>
+            first.localeCompare(second, 'zh-CN'),
+          ),
+      ).toEqual(['地铁', '阅读']);
+      expect(
+        Date.parse(rows.find((e) => e.description === '出门').endedAt),
+      ).toBe(initial + 120000);
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  });
+
   test('离线电脑的计时由另一端切换，明确并行无需重复确认，重连保留同名计时', async ({
     browser,
   }) => {
