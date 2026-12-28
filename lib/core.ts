@@ -1,3 +1,4 @@
+import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import {
   entryPath,
@@ -552,7 +553,17 @@ function hasReference(
     ? refs[key].has(id as string)
     : w[key]?.some((item) => item.id === id);
 }
-export function validateEntry(
+export function validateEntry(e: Entry, w: Workspace) {
+  validateStoredEntry(e, w);
+  if (clockAhead(e, Date.now())) {
+    if (!e.endedAt) throw new AppError('entry.futureStart');
+    throw new Error('实际记录的结束时间不能在未来');
+  }
+}
+
+// Clock drift is not structural corruption. All data read from disk or Git
+// still passes schema, reference, time-zone and positive-duration checks.
+export function validateStoredEntry(
   e: Entry,
   w: Workspace,
   refs?: WorkspaceReferences,
@@ -586,8 +597,6 @@ export function validateEntry(
       Date.parse(e.endedAt) <= Date.parse(e.startedAt))
   )
     throw new Error('结束时间必须晚于开始时间');
-  if (e.endedAt && Date.parse(e.endedAt) > Date.now() + 60000)
-    throw new Error('实际记录的结束时间不能在未来');
   if (
     typeof e.description !== 'string' ||
     !Array.isArray(e.tagIds) ||
@@ -1135,7 +1144,7 @@ export function validateWorkspace(input: unknown): Workspace {
     .map((p) => p.occurrence!.seriesId + ':' + p.occurrence!.date);
   if (new Set(occurrenceKeys).size !== occurrenceKeys.length)
     throw new Error('重复日程包含同一次安排的多个例外，请先解决同步冲突');
-  for (const e of w.entries) validateEntry(e, w, refs);
+  for (const e of w.entries) validateStoredEntry(e, w, refs);
   return w;
 }
 export function categoryPath(w: Workspace, id: string | null): string {
@@ -1635,7 +1644,7 @@ export function mergeWorkspaces(
   const refs = referencesFor(result);
   for (const e of result.entries) {
     try {
-      validateEntry(e, result, refs);
+      validateStoredEntry(e, result, refs);
     } catch {
       const l = local.entries.find((x) => x.id === e.id),
         r = remote.entries.find((x) => x.id === e.id);

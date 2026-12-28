@@ -74,10 +74,11 @@ export function useEntryEditor({
   ) => Promise<LocalState>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  clearRunningDraft: () => void;
+  clearRunningDraft: (entryId: string) => void;
 }) {
   const { tr, locale, message: localizeMessage } = useI18n();
   const [editing, setEditing] = useState<Entry | null | undefined>(undefined);
+  const [correctionAt, setCorrectionAt] = useState<number | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyForm);
   const [entryDetails, setEntryDetails] = useState(false);
   const [editorZone, setEditorZone] = useState('UTC');
@@ -96,7 +97,9 @@ export function useEntryEditor({
     planId?: string,
     projectId?: string,
     recordDate?: string,
+    correction?: number,
   ) {
+    setCorrectionAt(correction ?? null);
     setEntryDetails(false);
     const selectedPlan = w ? getPlan(w, planId) : undefined;
     let selectedInterval = interval || null;
@@ -142,7 +145,7 @@ export function useEntryEditor({
           : undefined) ||
         'none',
       start: start || localInput(entry?.startedAt || now - 3600000, zone),
-      end: end || localInput(entry?.endedAt || now, zone),
+      end: end || localInput(entry?.endedAt ?? correction ?? now, zone),
       categoryId:
         entry?.categoryId ||
         selectedPlan?.categoryId ||
@@ -170,6 +173,7 @@ export function useEntryEditor({
         !editing || entryForm.start !== localInput(editing.startedAt, formZone);
       const endChanged =
         !editing ||
+        (!editing.endedAt && correctionAt !== null) ||
         (!!editing.endedAt &&
           entryForm.end !== localInput(editing.endedAt, formZone));
       const from = resolveEntryInput(
@@ -178,15 +182,15 @@ export function useEntryEditor({
         editing?.startedAt ?? editorInterval?.start,
       );
       const to =
-        editing && !editing.endedAt
+        editing && !editing.endedAt && correctionAt === null
           ? null
           : resolveEntryInput(
               entryForm.end,
               formZone,
-              editing?.endedAt ?? editorInterval?.end,
+              editing?.endedAt ?? correctionAt ?? editorInterval?.end,
             );
-      if (to && Date.parse(from) === Date.parse(to))
-        throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
+      if (to && Date.parse(from) >= Date.parse(to))
+        throw new Error(tr('结束时间必须晚于开始时间'));
       // Validate overlap before change() so the message stays inline in the
       // dialog instead of also floating over its Save button. change() still
       // re-checks against the latest workspace to guard against races.
@@ -267,7 +271,7 @@ export function useEntryEditor({
             s.deviceId,
           );
       }, tr('记录已保存'));
-      clearRunningDraft();
+      if (editing) clearRunningDraft(editing.id);
       setEditing(undefined);
     } catch (e) {
       setFormError(localizeMessage(e));
@@ -299,8 +303,9 @@ export function useEntryEditor({
   const editorTimeChanged =
     !editing ||
     entryForm.start !== localInput(editing.startedAt, editorZone) ||
-    (!!editing.endedAt &&
-      entryForm.end !== localInput(editing.endedAt, editorZone));
+    ((!!editing.endedAt || correctionAt !== null) &&
+      entryForm.end !==
+        localInput(editing.endedAt ?? correctionAt!, editorZone));
   if (editing !== undefined && w) {
     try {
       const from = resolveEntryInput(
@@ -309,13 +314,13 @@ export function useEntryEditor({
           editing?.startedAt ?? editorInterval?.start,
         ),
         to =
-          editing && !editing.endedAt
+          editing && !editing.endedAt && correctionAt === null
             ? now
             : Date.parse(
                 resolveEntryInput(
                   entryForm.end,
                   editorZone,
-                  editing?.endedAt ?? editorInterval?.end,
+                  editing?.endedAt ?? correctionAt ?? editorInterval?.end,
                 ),
               );
       editorOverlap = overlapDetails(
@@ -357,6 +362,19 @@ export function useEntryEditor({
 
   return {
     editing,
+    correctionAt,
+    correctTime: (entry: Entry, atMs: number) =>
+      openEntry(
+        entry,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        atMs,
+      ),
     closeEntry: () => setEditing(undefined),
     entryForm,
     setEntryForm,

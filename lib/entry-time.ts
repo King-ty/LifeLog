@@ -2,6 +2,17 @@ import type { Entry } from './core.ts';
 
 export const MIN_ENTRY_MS = 60_000;
 
+export const CLOCK_TOLERANCE_MS = 60_000;
+
+export function clockAhead(
+  entry: Pick<Entry, 'startedAt' | 'endedAt'>,
+  now: number,
+) {
+  return (
+    Date.parse(entry.endedAt ?? entry.startedAt) > now + CLOCK_TOLERANCE_MS
+  );
+}
+
 export function floorMinute(ms: number) {
   return Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS;
 }

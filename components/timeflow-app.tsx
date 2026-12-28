@@ -119,7 +119,7 @@ import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
 import { wholeMinuteInterval, type TimeInterval } from '@/lib/entry-intervals';
-import { floorMinute } from '@/lib/entry-time';
+import { clockAhead, floorMinute } from '@/lib/entry-time';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
@@ -590,6 +590,10 @@ export default function TimeFlowApp() {
       ? w.preferences.fixedTimeZone
       : sysZone;
   const today = dateKey(now, zone);
+  const ahead = useMemo(
+    () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
+    [w?.entries, now],
+  );
   if (w && !selectedDate) setSelectedDate(today);
   const recordsView = useRecordsView({
     workspace: w,
@@ -654,6 +658,7 @@ export default function TimeFlowApp() {
     setConfirm,
     change,
     goToday: () => setPage('today'),
+    correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
   });
   const {
     active,
@@ -1561,6 +1566,23 @@ export default function TimeFlowApp() {
             </Button>
           </div>
         </header>
+        {ahead && (
+          <section className="overlap-notice">
+            {tr(
+              '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。',
+            )}
+            <Button
+              variant="outline"
+              onClick={() =>
+                ahead.endedAt
+                  ? openEntry(ahead)
+                  : entryEditor.correctTime(ahead, Date.now())
+              }
+            >
+              {tr('修正时间')}
+            </Button>
+          </section>
+        )}
         {retainedPages.includes('quick') && (
           <div hidden={page !== 'quick'}>
             <QuickRecord

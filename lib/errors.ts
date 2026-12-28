@@ -1,6 +1,7 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'entry.futureStart': '实际记录的开始时间不能在未来',
   'timer.short': '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',
   'timer.select': '正在进行多项计时，请先选择一项。',
   'timer.stale': '当前计时已变化，请重新选择',

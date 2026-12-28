@@ -1,5 +1,11 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  实际记录的开始时间不能在未来: 'An actual entry cannot start in the future.',
+  '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。':
+    'A record is over a minute ahead of this device. Check your clock or adjust its start and end.',
+  修正时间: 'Correct times',
+  '请核对开始和结束时间。保存后结束计时，取消将继续计时。':
+    'Review both times. Saving ends the timer. Cancel to keep it running.',
   '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。':
     'This timer is under one minute. Keep timing, save the elapsed time or discard it.',
   '正在进行多项计时，请先选择一项。':

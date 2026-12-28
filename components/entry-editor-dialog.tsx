@@ -38,6 +38,7 @@ export function EntryEditorDialog({
   const { tr, duration, categoryPath, message: localizeMessage } = useI18n();
   const {
     editing,
+    correctionAt,
     closeEntry,
     entryForm,
     setEntryForm,
@@ -73,6 +74,11 @@ export function EntryEditorDialog({
               '输入。默认优先选择未记录时段；重叠可确认后保存。内容、分类和标签都可以随时补充。',
             )}
           </DialogDescription>
+          {correctionAt !== null && (
+            <p className="overlap-notice">
+              {tr('请核对开始和结束时间。保存后结束计时，取消将继续计时。')}
+            </p>
+          )}
           {editorOffsetNote && <p className="microcopy">{editorOffsetNote}</p>}
           <form
             onSubmit={(e) => {
@@ -105,7 +111,7 @@ export function EntryEditorDialog({
                 </Field>
                 <Field
                   label={
-                    editing && !editing.endedAt
+                    editing && !editing.endedAt && correctionAt === null
                       ? tr('正在计时')
                       : tr('结束时间')
                   }
@@ -113,7 +119,9 @@ export function EntryEditorDialog({
                   <Input
                     type="datetime-local"
                     value={entryForm.end}
-                    disabled={!!editing && !editing.endedAt}
+                    disabled={
+                      !!editing && !editing.endedAt && correctionAt === null
+                    }
                     onChange={(e) =>
                       setEntryForm({ ...entryForm, end: e.target.value })
                     }

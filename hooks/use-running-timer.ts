@@ -43,6 +43,7 @@ export function useRunningTimer({
   setConfirm,
   change,
   goToday,
+  correctTime,
 }: {
   workspace: Workspace | undefined;
   deviceId: string | undefined;
@@ -56,6 +57,7 @@ export function useRunningTimer({
     deferSync?: boolean,
   ) => Promise<LocalState>;
   goToday: () => void;
+  correctTime: (entry: Entry, atMs: number) => void;
 }) {
   const { tr, categoryPath } = useI18n();
   const [description, setDescription] = useState('');
@@ -248,6 +250,10 @@ export function useRunningTimer({
   ): Promise<Entry | undefined> {
     if (!entry) return;
     const plan = planTimerStop(entry, atMs);
+    if (plan.kind === 'invalid') {
+      correctTime(entry, atMs);
+      return;
+    }
     if (plan.kind === 'short' && !shortChoice) {
       setShortStop({
         entry,

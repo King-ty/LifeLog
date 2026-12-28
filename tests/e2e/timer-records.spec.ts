@@ -100,7 +100,7 @@ test.describe('计时与记录', () => {
     await expect(notice).toBeHidden();
   });
 
-  test('补记拒绝同分钟、重叠需确认后才保存', async ({ page }) => {
+  test('补记拒绝零时长、重叠需确认后才保存', async ({ page }) => {
     await openApp(page);
     await button(page, '补记').first().click();
     const dialog = page.getByRole('dialog');
@@ -112,7 +112,9 @@ test.describe('计时与记录', () => {
       .getByLabel('结束时间', { exact: true })
       .fill('2026-09-18T09:00');
     await dialog.getByRole('button', { name: '保存记录' }).click();
-    await expect(dialog.locator('.form-error')).toContainText('记录时间太短');
+    await expect(dialog.locator('.form-error')).toContainText(
+      '结束时间必须晚于开始时间',
+    );
 
     await dialog
       .getByLabel('结束时间', { exact: true })
