@@ -1,6 +1,9 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
+  'template.feature': '工作区缺少活动模板的能力声明，请检查数据来源。',
+  'template.changed': '活动模板已变更、删除或存在冲突，请重新选择。',
   'plan.linkChanged': '这项日程已变化，请重新确认关联。',
   'migration.interrupted':
     '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',

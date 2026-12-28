@@ -34,6 +34,7 @@ const icons = {
   preferences: Settings2,
   habits: Target,
   habitLogs: Check,
+  templates: Shapes,
 };
 
 export function ConflictList({

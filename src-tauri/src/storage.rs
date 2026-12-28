@@ -571,7 +571,7 @@ fn data_directory(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     match parts.as_slice() {
         ["categories" | "tags" | "tasks" | "notes" | "plans" | "plan-series" | "projects"
-        | "project-budgets" | "habits" | "habit-logs" | "entries"] => true,
+        | "project-budgets" | "habits" | "habit-logs" | "templates" | "entries"] => true,
         ["entries", year] => digits(year, 4),
         ["entries", year, month] => digits(year, 4) && digits(month, 2),
         _ => false,
@@ -588,7 +588,7 @@ fn data_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     let filename = match parts.as_slice() {
         ["categories" | "tags" | "tasks" | "notes" | "plans" | "plan-series" | "projects"
-        | "project-budgets" | "habits" | "habit-logs", filename] => *filename,
+        | "project-budgets" | "habits" | "habit-logs" | "templates", filename] => *filename,
         ["entries", year, month, filename] if digits(year, 4) && digits(month, 2) => *filename,
         _ => return false,
     };
@@ -925,9 +925,13 @@ mod tests {
     }
 
     #[test]
-    fn habit_files_survive_native_restart() {
+    fn habit_and_template_files_survive_native_restart() {
         let root = TestRoot::new();
         let mut snapshot = files();
+        snapshot.insert(
+            "templates/test-template.json".into(),
+            "{\"id\":\"test-template\",\"name\":\"Read\"}".into(),
+        );
         snapshot.insert(
             "habits/test-habit.json".into(),
             "{\"id\":\"test-habit\"}".into(),

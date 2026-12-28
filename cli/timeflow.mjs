@@ -365,7 +365,7 @@ async function atomicWorkspace(path, text) {
   await atomic(path, text);
 }
 function dataDirectory(path) {
-  return /^(?:entries(?:\/\d{4}(?:\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)$/.test(
+  return /^(?:entries(?:\/\d{4}(?:\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)$/.test(
     path,
   );
 }
@@ -375,7 +375,7 @@ function dataPath(path) {
   return (
     path === 'manifest.json' ||
     path === 'preferences.json' ||
-    /^(?:entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^./][^/]*\.json$/.test(
+    /^(?:entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)\/[^./][^/]*\.json$/.test(
       path,
     )
   );

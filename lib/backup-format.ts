@@ -74,6 +74,7 @@ export function parseBackup(value: unknown) {
             'projectBudgets',
             'habits',
             'habitLogs',
+            'templates',
             'preferences',
           ].includes(c.collection) ||
           !('local' in c) ||

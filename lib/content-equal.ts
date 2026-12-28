@@ -41,6 +41,7 @@ const WORKSPACE_COLLECTIONS = new Set([
   'projectBudgets',
   'habits',
   'habitLogs',
+  'templates',
   'categories',
   'tags',
 ]);

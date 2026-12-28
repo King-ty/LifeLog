@@ -22,6 +22,7 @@ export const collections = [
   'projectBudgets',
   'habits',
   'habitLogs',
+  'templates',
 ] as const satisfies readonly Collection[];
 type Entity = Workspace[Collection][number];
 export type Originals = Record<
@@ -66,8 +67,10 @@ export function originalChanges(
   for (const k of ['manifest', 'preferences'] as const)
     if (!sameContent(current[k], base[k])) changes[k] = base[k];
   for (const name of collections) {
-    const before = new Map<string, Entity>(base[name].map((x) => [x.id, x]));
-    for (const row of current[name]) {
+    const before = new Map<string, Entity>(
+      (base[name] ?? []).map((x) => [x.id, x]),
+    );
+    for (const row of current[name] ?? []) {
       const old = before.get(row.id);
       if (!old || old.updatedAt !== row.updatedAt || !sameContent(old, row))
         changes[name + '/' + row.id] = old ?? null;
@@ -90,10 +93,10 @@ export function compactBase(current: Workspace, base: Workspace): SparseBase {
   };
   // Keep positional hints only for a genuine reorder or physically missing id.
   for (const name of collections) {
-    const previous = base[name];
+    const previous = base[name] ?? [];
     let i = 0,
       changed = false;
-    for (const row of current[name]) {
+    for (const row of current[name] ?? []) {
       if (originals[name + '/' + row.id] === null) continue;
       if (previous[i++]?.id !== row.id) {
         changed = true;
@@ -142,7 +145,7 @@ export function expandBase(current: Workspace, stored: unknown): Workspace {
     if (!edits && !order) continue;
     if (order && !Array.isArray(order)) broken();
     const items = new Map<string, Entity>(
-      base[name].map((item) => [item.id, item]),
+      (base[name] ?? []).map((item) => [item.id, item]),
     );
     for (const [id, item] of edits ?? []) {
       if (item === null) items.delete(id);

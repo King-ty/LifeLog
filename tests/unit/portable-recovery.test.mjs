@@ -9,6 +9,7 @@ import {
   initialState,
   restoreBackupState,
 } from '../../lib/browser-store.ts';
+import { saveTemplate, deleteTemplate } from '../../lib/activity-templates.ts';
 import { clone, updateEntry, workspaceFingerprint } from '../../lib/core.ts';
 
 async function clients(t) {
@@ -216,4 +217,42 @@ void test('CLI previews are read-only and bound to both the local revision and s
       .description,
     'original',
   );
+});
+
+void test('templates survive CLI Git sync, bounded recording and tombstones without exporting shortcut preferences', async (t) => {
+  const { cli, git, connect, importFile } = await clients(t);
+  const device = initialState();
+  restoreBackupState(device, cli('one', ['export']));
+  const item = saveTemplate(device.workspace, device, {
+    name: 'Template',
+    description: 'Synthetic reading',
+    categoryId: null,
+    tagIds: [],
+    projectId: null,
+    taskId: null,
+    habitId: null,
+  });
+  device.widgetSettings = { shortcuts: { boundTemplateId: item.id } };
+  await importFile('two', backup(device));
+  connect('two');
+  cli('two', ['sync']);
+  const path = 'templates/' + item.id + '.json';
+  assert.deepEqual(JSON.parse(git('show', 'main:' + path)), item);
+  assert.doesNotMatch(
+    git('ls-tree', '-r', '--name-only', 'main'),
+    /shortcuts|timeflow-local/,
+  );
+  cli('one', ['sync']);
+  cli('one', ['start', '--text', 'Synthetic timer']);
+  const next = cli('one', ['export']);
+  assert.deepEqual(next.workspace.templates, [item]);
+  restoreBackupState(device, next);
+  deleteTemplate(device.workspace, device, item);
+  await importFile('three', backup(device));
+  connect('three');
+  cli('three', ['sync']);
+  cli('two', ['sync']);
+  const confirmed = cli('two', ['export']).workspace.templates;
+  assert.equal(confirmed[0].id, item.id);
+  assert.ok(confirmed[0].deletedAt);
 });

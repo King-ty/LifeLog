@@ -12,11 +12,11 @@ export type TreeVersions = {
 };
 
 const directory =
-  /^(entries(\/\d{4}(\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)$/;
+  /^(entries(\/\d{4}(\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)$/;
 export const dataPath = (path: string) =>
   path === 'manifest.json' ||
   path === 'preferences.json' ||
-  /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^/]+\.json$/.test(
+  /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)\/[^/]+\.json$/.test(
     path,
   );
 const validOid = (x: unknown): x is string =>

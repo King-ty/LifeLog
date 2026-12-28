@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  活动模板: 'Activity templates',
+  '活动模板的名称、关联或格式无效，请检查后重试。':
+    'Check the activity template name, links and format, then try again.',
+  '工作区缺少活动模板的能力声明，请检查数据来源。':
+    'This workspace does not declare support for activity templates. Check the data source.',
+  '活动模板已变更、删除或存在冲突，请重新选择。':
+    'This template has changed, was deleted or has a conflict. Select it again.',
   完整: 'Full',
   简洁: 'Compact',
   隐私: 'Private',

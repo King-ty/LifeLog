@@ -210,6 +210,10 @@ export async function readView(tx: IDBTransaction, now: number) {
   ]);
   if (!catalog || count !== header.storage.count)
     throw new AppError('storage.journal');
+  if (catalog.templates === undefined) catalog.templates = [];
+  // Check the advertised schema before allowing a bounded write. Older
+  // catalogs have no template field, but unsupported features must fail closed.
+  validateWorkspace({ ...catalog, entries: [] });
   const state = view(header, freezeCatalog(catalog), ordered(rows), from);
   for (const e of state.workspace.entries)
     validateStoredEntry(e, state.workspace);

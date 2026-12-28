@@ -66,6 +66,11 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
     categoryId: e.categoryId ? categoryIds.get(e.categoryId)! : null,
     tagIds: [...new Set(e.tagIds.map((id) => tagIds.get(id)!))],
   }));
+  incoming.templates = incoming.templates.map((t) => ({
+    ...t,
+    categoryId: t.categoryId ? categoryIds.get(t.categoryId)! : null,
+    tagIds: [...new Set(t.tagIds.map((id) => tagIds.get(id)!))],
+  }));
   incoming.tasks = incoming.tasks.map((t) => ({
     ...t,
     categoryId: t.categoryId ? categoryIds.get(t.categoryId)! : null,

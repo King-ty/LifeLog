@@ -267,6 +267,7 @@ async function loadState(
   delete hot.hasFlight;
   delete hot.hasJoinBackups;
   const state = hot as unknown as LocalState;
+  if (state.workspace.templates === undefined) state.workspace.templates = [];
   state.flight = legacy
     ? ((raw.flight as LocalState['flight']) ?? null)
     : flight
@@ -280,6 +281,8 @@ async function loadState(
     : baseline
       ? await readBase(store, state.workspace, baseline)
       : null;
+  if (baselineValue && baselineValue.templates === undefined)
+    baselineValue.templates = [];
   if (state.flight) state.flight = expandFlight(state.flight, baselineValue);
   const joinLoaded = legacy || !hasJoin || (wantJoin && hasJoin);
   const joinValue: LocalState['joinBackups'] = legacy

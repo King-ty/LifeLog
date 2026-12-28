@@ -15,6 +15,7 @@ const collectionLabels = (
   projects: tr('长期任务'),
   habits: tr('习惯'),
   habitLogs: tr('习惯打卡'),
+  templates: tr('活动模板'),
   projectBudgets: tr('周预算'),
   preferences: tr('工作区偏好'),
 });

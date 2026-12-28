@@ -126,6 +126,7 @@ pub fn encode(
         "projectBudgets": collection("project-budgets/")?,
         "habits": collection("habits/")?,
         "habitLogs": collection("habit-logs/")?,
+        "templates": collection("templates/")?,
         "categories": collection("categories/")?,
         "tags": collection("tags/")?,
     });
@@ -344,12 +345,18 @@ mod tests {
             "habit-logs/check.json".into(),
             json!({"id":"check","habitId":"reading","amount":3}).to_string(),
         );
-        let meta = json!({"token":"secret-marker", "remote":{"url":"private-remote"}, "deviceId":"private-device", "baselineHead":"commit", "conflicts":[], "flight":{"batchId":"flight","upload":{"secret":"secret-marker"}},"linkedRemoteKey":"git:private-remote", "joinBackups":[]});
+        files.insert(
+            "templates/example-template.json".into(),
+            json!({"id":"example-template","name":"Review"}).to_string(),
+        );
+        let meta = json!({"widgetSettings":{"shortcuts":{"boundTemplateId":"private-shortcut"}}, "token":"secret-marker", "remote":{"url":"private-remote"}, "deviceId":"private-device", "baselineHead":"commit", "conflicts":[], "flight":{"batchId":"flight","upload":{"secret":"secret-marker"}},"linkedRemoteKey":"git:private-remote", "joinBackups":[]});
         let (info, raw) = encode(&files, &meta, Utc::now().timestamp_millis()).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(info.entries, 1);
         assert_eq!(value["workspace"]["habits"][0]["name"], "Read");
         assert_eq!(value["workspace"]["habitLogs"][0]["amount"], 3);
+        assert_eq!(value["workspace"]["templates"][0]["name"], "Review");
+        assert!(!raw.contains("private-shortcut"));
         assert_eq!(value["recovery"]["baselineHead"], "commit");
         assert_eq!(value["recovery"]["flight"]["batchId"], "flight");
         assert_eq!(value["workspace"]["entries"][0]["description"], "记录");

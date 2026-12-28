@@ -156,6 +156,23 @@ export type Entry = {
   deletedAt: string | null;
   extensions: Record<string, unknown>;
 };
+export const TEMPLATE_FEATURE = 'activity-templates-v1';
+export type ActivityTemplate = {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  categoryId: string | null;
+  tagIds: string[];
+  taskId: string | null;
+  projectId: string | null;
+  habitId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdOnDeviceId: string;
+  deletedAt: string | null;
+  extensions: Record<string, unknown>;
+};
 export type Workspace = {
   /** Only on a bounded UI projection. Never valid in a persisted workspace. */
   entryWindow?: { from: number; total: number };
@@ -178,6 +195,7 @@ export type Workspace = {
   planSeries: PlanSeries[];
   habits: Habit[];
   habitLogs: HabitLog[];
+  templates: ActivityTemplate[];
   projects: Project[];
   projectBudgets: ProjectBudget[];
   categories: Category[];
@@ -194,7 +212,8 @@ export type Collection =
   | 'projects'
   | 'projectBudgets'
   | 'habits'
-  | 'habitLogs';
+  | 'habitLogs'
+  | 'templates';
 export type Conflict = {
   id: string;
   collection: Collection | 'preferences';
@@ -287,6 +306,7 @@ export function createWorkspace(): Workspace {
     projectBudgets: [],
     habits: [],
     habitLogs: [],
+    templates: [],
     categories: ['工作', '学习', '生活', '休息'].map((name, i) => ({
       id: uid(),
       name,
@@ -884,6 +904,63 @@ export function validBudget(value: unknown): value is number {
     Number.isSafeInteger(value * 60000)
   );
 }
+const templateFields = new Set([
+  'schemaVersion',
+  'id',
+  'name',
+  'description',
+  'categoryId',
+  'tagIds',
+  'taskId',
+  'projectId',
+  'habitId',
+  'createdAt',
+  'updatedAt',
+  'createdOnDeviceId',
+  'deletedAt',
+  'extensions',
+]);
+// Only portable activity attributes live here. Never accept a plan instance,
+// a time interval or local shortcut configuration as part of a template.
+export function validateTemplate(
+  t: ActivityTemplate,
+  w: Workspace,
+  refs?: WorkspaceReferences,
+  habits?: Map<string, Habit>,
+) {
+  const date = (value: unknown) =>
+    typeof value === 'string' && Number.isFinite(Date.parse(value));
+  if (
+    !t ||
+    t.schemaVersion !== 1 ||
+    Object.keys(t).some((key) => !templateFields.has(key)) ||
+    typeof t.name !== 'string' ||
+    !t.name.trim() ||
+    t.name.length > 200 ||
+    typeof t.description !== 'string' ||
+    typeof t.createdOnDeviceId !== 'string' ||
+    !t.createdOnDeviceId.trim() ||
+    !date(t.createdAt) ||
+    !date(t.updatedAt) ||
+    (t.deletedAt !== null && !date(t.deletedAt)) ||
+    !t.extensions ||
+    typeof t.extensions !== 'object' ||
+    Array.isArray(t.extensions) ||
+    !Array.isArray(t.tagIds) ||
+    new Set(t.tagIds).size !== t.tagIds.length ||
+    t.tagIds.some((id) => !hasReference(w, 'tags', id, refs)) ||
+    (t.categoryId !== null &&
+      !hasReference(w, 'categories', t.categoryId, refs)) ||
+    (t.taskId !== null && !hasReference(w, 'tasks', t.taskId, refs)) ||
+    (t.projectId !== null && !hasReference(w, 'projects', t.projectId, refs)) ||
+    (t.habitId !== null &&
+      (habits
+        ? habits.get(t.habitId)
+        : w.habits.find((h) => h.id === t.habitId)
+      )?.kind !== 'duration')
+  )
+    throw new AppError('template.invalid');
+}
 export function validateProject(p: Project) {
   if (
     !p ||
@@ -969,6 +1046,7 @@ export function validateWorkspace(input: unknown): Workspace {
           'habits-v1',
           'time-goals-v1',
           'entry-organization-v1',
+          TEMPLATE_FEATURE,
         ].includes(f),
     )
   )
@@ -982,6 +1060,14 @@ export function validateWorkspace(input: unknown): Workspace {
   if (w.projectBudgets === undefined) w.projectBudgets = [];
   if (w.habits === undefined) w.habits = [];
   if (w.habitLogs === undefined) w.habitLogs = [];
+  if (w.templates === undefined) w.templates = [];
+  if (!Array.isArray(w.templates) || w.templates.some((t) => !t))
+    throw new AppError('template.invalid');
+  if (
+    w.templates.length &&
+    !w.manifest.requiredFeatures.includes(TEMPLATE_FEATURE)
+  )
+    throw new AppError('template.feature');
   if (!Array.isArray(w.habits) || !Array.isArray(w.habitLogs))
     throw new Error('习惯集合格式无效');
   if (
@@ -1077,6 +1163,7 @@ export function validateWorkspace(input: unknown): Workspace {
     w.projectBudgets,
     w.habits,
     w.habitLogs,
+    w.templates,
   ]) {
     const ids = collection.map((x) => x.id);
     if (
@@ -1112,6 +1199,7 @@ export function validateWorkspace(input: unknown): Workspace {
   for (const p of w.projects) validateProject(p);
   for (const h of w.habits) validateHabit(h, w);
   const habitMap = new Map(w.habits.map((h) => [h.id, h]));
+  for (const t of w.templates) validateTemplate(t, w, refs, habitMap);
   for (const log of w.habitLogs)
     validateHabitLog(log, habitMap.get(log.habitId));
   for (const b of w.projectBudgets) validateProjectBudget(b, w, refs);
@@ -1388,6 +1476,8 @@ export function toFiles(
   for (const b of w.projectBudgets || [])
     files['project-budgets/' + b.id + '.json'] = encode(b);
   for (const h of w.habits || []) files['habits/' + h.id + '.json'] = encode(h);
+  for (const t of w.templates || [])
+    files['templates/' + t.id + '.json'] = encode(t);
   for (const log of w.habitLogs || [])
     files['habit-logs/' + log.id + '.json'] = encode(log);
   for (const e of w.entries) files[entryPath(e, locations)] = encode(e);
@@ -1403,6 +1493,14 @@ export function fromFiles(files: Record<string, string>): Workspace | null {
     habits: Object.keys(files)
       .filter((p) => /^habits\/[^/]+\.json$/.test(p))
       .map(parse),
+    templates: Object.keys(files)
+      .filter((p) => /^templates\/[^/]+\.json$/.test(p))
+      .map((path) => {
+        const template = parse(path);
+        if (path !== 'templates/' + template?.id + '.json')
+          throw new AppError('template.invalid');
+        return template;
+      }),
     habitLogs: Object.keys(files)
       .filter((p) => /^habit-logs\/[^/]+\.json$/.test(p))
       .map(parse),
@@ -1477,6 +1575,7 @@ export function mergeWorkspaces(
       'projectBudgets',
       'habits',
       'habitLogs',
+      'templates',
     ] as const) {
       const localIds = new Set((local[name] || []).map((item) => item.id)),
         remoteIds = new Set((remote[name] || []).map((item) => item.id));
@@ -1617,6 +1716,7 @@ export function mergeWorkspaces(
     'projectBudgets',
     'habits',
     'habitLogs',
+    'templates',
     'entries',
   ] as const) {
     const bm = new Map(base?.[name]?.map((e) => [e.id, e]) || []),
@@ -1750,8 +1850,11 @@ export function combineConflicts(...groups: Conflict[][]): Conflict[] {
 export function workspaceFingerprint(w: Workspace) {
   const sorted = (items: { id: string }[]) =>
     [...items].sort((a, b) => a.id.localeCompare(b.id));
+  // Empty template catalogs must preserve checksums of pre-template sparse bases.
+  const { templates, ...workspace } = w;
   return canonical({
-    ...w,
+    ...workspace,
+    ...(templates?.length ? { templates: sorted(templates) } : {}),
     entries: sorted(w.entries),
     tasks: sorted(w.tasks || []),
     notes: sorted(w.notes || []),
