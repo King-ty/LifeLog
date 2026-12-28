@@ -603,11 +603,14 @@ export default function TimeFlowApp() {
     () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
     [w?.entries, now],
   );
-  // Keep the dashboard bounded. Other consumers still expect every entry.
+  // Notes use the catalog. The dashboard and quick recorder only need the
+  // running set and the chosen day. Load the archive for full reports.
   const needHistory =
     !!w?.entryWindow &&
-    (page !== 'today' ||
-      selectedDate <= dateKey(w.entryWindow.from, zone) ||
+    page !== 'notes' &&
+    page !== 'more' &&
+    ((page !== 'today' && page !== 'quick') ||
+      (page === 'today' && selectedDate <= dateKey(w.entryWindow.from, zone)) ||
       today <= dateKey(w.entryWindow.from, zone));
   useEffect(() => {
     if (!state || demo) return;
@@ -1281,7 +1284,10 @@ export default function TimeFlowApp() {
     }
     return () => controller.abort();
   }, [zone, tr]);
-  if (!state || !w || needHistory)
+  // Loading an archive must not unmount retained editors. A draft can
+  // outlive multiple transitions between a recent view and the full view.
+  const contentPage = needHistory ? null : page;
+  if (!state || !w)
     return (
       <main className="loading-workspace">
         <BrandMark size={48} />
@@ -1734,6 +1740,11 @@ export default function TimeFlowApp() {
             </Button>
           </section>
         )}
+        {needHistory && (
+          <p className="microcopy" aria-live="polite">
+            {tr('正在打开本机工作区…')}
+          </p>
+        )}
         {retainedPages.includes('quick') && (
           <div hidden={page !== 'quick'}>
             <QuickRecord
@@ -1922,7 +1933,7 @@ export default function TimeFlowApp() {
             <button onClick={() => openConflicts()}>{tr('比较并解决')}</button>
           </div>
         )}
-        {page === 'conflicts' && (
+        {contentPage === 'conflicts' && (
           <ConflictList
             key={navigationScope + ':' + conflictRequest.request}
             conflicts={state.conflicts}
@@ -1941,7 +1952,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'more' && (
+        {contentPage === 'more' && (
           <MoreWorkspace
             demo={demo}
             conflictCount={conflictItems.length}
@@ -1952,7 +1963,7 @@ export default function TimeFlowApp() {
             toggleDemo={() => void toggleDemo()}
           />
         )}
-        {page === 'habits' && (
+        {contentPage === 'habits' && (
           <HabitsWorkspace
             key={navigationScope + ':' + (focusedHabit || '')}
             state={state}
@@ -1968,7 +1979,7 @@ export default function TimeFlowApp() {
             displayStart={timer.displayStart}
           />
         )}
-        {page === 'projects' && (
+        {contentPage === 'projects' && (
           <ProjectsWorkspace
             key={focusedProject || 'all'}
             state={state}
@@ -1997,7 +2008,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'day-review' && (
+        {contentPage === 'day-review' && (
           <DailyReview
             state={state}
             date={selectedDate || today}
@@ -2022,7 +2033,7 @@ export default function TimeFlowApp() {
             }}
           />
         )}
-        {page === 'review' && (
+        {contentPage === 'review' && (
           <PlanReview
             state={state}
             zone={zone}
@@ -2033,7 +2044,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'calendar' && (
+        {contentPage === 'calendar' && (
           <CalendarWorkspace
             key={
               w.manifest.workspaceId +
@@ -2126,7 +2137,7 @@ export default function TimeFlowApp() {
             />
           </div>
         )}
-        {page === 'tasks' && (
+        {contentPage === 'tasks' && (
           <TasksWorkspace
             key={taskRequest}
             scheduleTask={setSchedulingTask}
@@ -2149,7 +2160,7 @@ export default function TimeFlowApp() {
             openTasks={() => openTask()}
           />
         )}
-        {page === 'today' && (
+        {contentPage === 'today' && (
           <TodayWorkspace
             state={state}
             demo={demo}
@@ -2183,7 +2194,7 @@ export default function TimeFlowApp() {
             rowActions={rowActions}
           />
         )}
-        {page === 'records' && (
+        {contentPage === 'records' && (
           <RecordsWorkspace
             state={state}
             isMobile={isMobile}
@@ -2204,7 +2215,7 @@ export default function TimeFlowApp() {
             entryActions={entryActions}
           />
         )}
-        {page === 'analytics' && (
+        {contentPage === 'analytics' && (
           <AnalyticsWorkspace
             workspace={w}
             zone={zone}
@@ -2221,7 +2232,7 @@ export default function TimeFlowApp() {
             exportFile={exportFile}
           />
         )}
-        {page === 'categories' && (
+        {contentPage === 'categories' && (
           <CategoriesWorkspace
             workspace={w}
             onEditCategory={(category) =>
@@ -2255,7 +2266,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'settings' && (
+        {contentPage === 'settings' && (
           <SettingsWorkspace
             state={state}
             demo={demo}
