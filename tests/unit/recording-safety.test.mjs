@@ -6,6 +6,7 @@ import {
   updateEntry,
   validateWorkspace,
   clone,
+  dateKey,
 } from '../../lib/core.ts';
 import * as clock from '../../lib/entry-time.ts';
 const at = Date.parse('2026-05-01T00:00Z');
@@ -49,4 +50,20 @@ void test('stored times stay readable after a clock rollback, edits still valida
     broken.entries[0].endedAt = iso(-140);
     assert.throws(() => validateWorkspace(broken), /结束时间/);
   }
+});
+
+void test('following today survives midnight, waking and a zone change, a pinned day stays put', () => {
+  const initial = dateKey(at - 240000, 'UTC'),
+    next = dateKey(at + 120000, 'UTC');
+  assert.equal(clock.selectedDay(null, initial), '2026-04-30');
+  assert.equal(clock.selectedDay(null, next), '2026-05-01');
+  assert.equal(clock.selectedDay(initial, next), initial);
+  assert.equal(
+    clock.selectedDay(null, dateKey(at + 120000, 'America/New_York')),
+    initial,
+  );
+  assert.equal(
+    clock.selectedDay(initial, dateKey(at + 86400000, 'Asia/Shanghai')),
+    initial,
+  );
 });

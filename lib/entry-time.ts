@@ -13,6 +13,11 @@ export function clockAhead(
   );
 }
 
+/** Null follows the current civil day, including changes to the report zone. */
+export function selectedDay(pinned: string | null, today: string) {
+  return pinned ?? today;
+}
+
 export function floorMinute(ms: number) {
   return Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS;
 }

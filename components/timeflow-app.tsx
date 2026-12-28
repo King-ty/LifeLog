@@ -119,7 +119,7 @@ import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
 import { wholeMinuteInterval, type TimeInterval } from '@/lib/entry-intervals';
-import { clockAhead, floorMinute } from '@/lib/entry-time';
+import { clockAhead, floorMinute, selectedDay } from '@/lib/entry-time';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
@@ -496,7 +496,7 @@ export default function TimeFlowApp() {
     }, 6000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const [selectedDate, setSelectedDate] = useState('');
+  const [pinnedDate, setPinnedDate] = useState<string | null>(null);
   const [recordsReturn, setRecordsReturn] = useState({
     page: 'today',
     scope: navigationScope,
@@ -590,11 +590,13 @@ export default function TimeFlowApp() {
       ? w.preferences.fixedTimeZone
       : sysZone;
   const today = dateKey(now, zone);
+  const selectedDate = selectedDay(pinnedDate, today);
+  const setSelectedDate = (day: string) =>
+    setPinnedDate(day === today ? null : day);
   const ahead = useMemo(
     () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
     [w?.entries, now],
   );
-  if (w && !selectedDate) setSelectedDate(today);
   const recordsView = useRecordsView({
     workspace: w,
     conflicts: state?.conflicts,

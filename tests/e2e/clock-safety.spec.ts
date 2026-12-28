@@ -1,6 +1,32 @@
 import { expect, test } from '@playwright/test';
 import { button, fillDialogDateTime } from './helpers';
 
+test('午夜跟随今天，已打开的表单与固定历史日期均不跳动', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-09-21T23:56:00+08:00') });
+  await page.goto('/');
+  const date = page.getByLabel('统计日期', { exact: true });
+  await expect(date).toHaveValue('2026-09-21');
+  await button(page, '补记').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('做了什么').fill('before midnight');
+  const start = dialog.getByLabel('开始时间', { exact: true });
+  const before = await start.inputValue();
+  await page.clock.fastForward('06:00');
+  await expect(start).toHaveValue(before);
+  await expect(dialog.getByLabel('做了什么')).toHaveValue('before midnight');
+  await dialog.getByRole('button', { name: '保存记录' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(date).toHaveValue('2026-09-22');
+  await button(page, '前一天').first().click();
+  await page.clock.fastForward(24 * 60 * 60 * 1000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(date).toHaveValue('2026-09-21');
+  await page.locator('.home-return-today').click();
+  await expect(date).toHaveValue('2026-09-23');
+  await button(page, '补记').first().click();
+  await expect(start).toHaveValue(/^2026-09-23T/);
+});
+
 test('设备回拨后结束计时会打开可修改的起止时间，取消保留计时', async ({
   page,
 }) => {
