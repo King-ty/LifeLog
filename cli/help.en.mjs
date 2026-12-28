@@ -76,6 +76,7 @@ backup compact FILE --output NEW_FILE     Validate and save compact JSON without
 backup list / create                      List local snapshots or create one now
 backup export ID --output FILE            Export a snapshot without connection tokens
 backup restore ID                         Back up current data, disconnect, then restore
+  Use --preview [--details] with either full restore. Confirm with --expect-review VERSION.
 remote set URL [--branch main]             Connect GitHub, Gitee or a local Git remote
 sync                                      Sync through Git; automatically merge on first connection
      [--merge-workspace]                   Confirm joining another workspace, keeping a recovery copy

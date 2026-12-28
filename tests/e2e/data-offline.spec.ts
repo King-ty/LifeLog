@@ -73,7 +73,7 @@ test.describe('数据与离线', () => {
       buffer: Buffer.from(backupText),
     });
     const confirm = page.getByRole('alertdialog');
-    await expect(confirm.getByText('导入这个工作区？')).toBeVisible();
+    await expect(confirm.getByText('恢复这份备份？')).toBeVisible();
     // Importing downloads a safety copy of the current workspace first.
     const [safetyCopy] = await Promise.all([
       page.waitForEvent('download'),

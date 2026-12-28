@@ -21,6 +21,12 @@ import { Field, Picker } from '@/components/timeflow-controls';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
 import { StorageUsage } from '@/components/storage-usage';
+import { RestoreDialog } from './restore-dialog';
+import {
+  previewRestore,
+  applyRestore,
+  type RestorePreview,
+} from '@/lib/restore-workspace';
 import { LocalBackups } from '@/components/local-backups';
 import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
@@ -29,7 +35,6 @@ import {
   exportBackup,
   parseBackup,
   readState,
-  restoreBackupState,
   transact,
   type LocalState,
 } from '@/lib/browser-store';
@@ -126,102 +131,51 @@ export function SettingsWorkspace({
   }, []);
   const importInput = useRef<HTMLInputElement>(null);
 
+  const [preview, setPreview] = useState<RestorePreview>();
+  async function compare(
+    parsed: ReturnType<typeof parseBackup>,
+    fromFile: boolean,
+  ) {
+    if (demo)
+      throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
+    await beforeReplace();
+    setPreview(await previewRestore(parsed, fromFile));
+  }
   async function importFile(file: Pick<File, 'size' | 'text'>) {
     try {
-      if (demo)
-        throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
-      const parsed = await readBackupImport(file);
-      setConfirm({
-        title: tr('导入这个工作区？'),
-        text: tr(
-          '将载入 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。先保存当前数据备份，再替换本机工作区；仓库连接会断开。',
-          {
-            entries: parsed.workspace.entries.length,
-            tasks: parsed.workspace.tasks.length,
-            plans: parsed.workspace.plans.length,
-            notes: parsed.workspace.notes.length,
-            habits: parsed.workspace.habits.length,
-            habitLogs: parsed.workspace.habitLogs.length,
-          },
-        ),
-        run: async () => {
-          await beforeReplace();
-          const original = await readState({
-            withBaseline: true,
-            withJoinBackups: true,
-          });
-          await download(
-            'lifelog-real-before-import.json',
-            JSON.stringify(backup(original), null, 2),
-          );
-          const next = await transact(
-            (s) => {
-              if (s.syncOwner || s.revision !== original.revision)
-                throw new Error(tr('本机数据在导入期间变化，请重新备份后重试'));
-              restoreBackupState(s, {
-                format: 'timeflow-backup',
-                version: 1,
-                workspace: parsed.workspace,
-                recovery: parsed.recovery,
-              });
-            },
-            { forceBackup: true, withBaseline: true, withJoinBackups: true },
-          );
-          onReplaced(next, { exitDemo: true });
-          notify(tr('导入完成；请重新连接对应仓库'));
-        },
-      });
+      await compare(await readBackupImport(file), true);
     } catch (e) {
       notify(localizeMessage(e), true);
     }
   }
-
   async function restoreLocalSnapshot(raw: string) {
-    if (demo) throw new Error(tr('请先返回我的数据'));
-    const parsed = parseBackup(JSON.parse(raw));
-    setConfirm({
-      title: tr('恢复这个历史版本？'),
-      text: tr(
-        '将恢复 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。当前数据会先保存为新的本机快照，恢复后需重新连接数据仓库。',
-        {
-          entries: parsed.workspace.entries.length,
-          tasks: parsed.workspace.tasks.length,
-          plans: parsed.workspace.plans.length,
-          notes: parsed.workspace.notes.length,
-          habits: parsed.workspace.habits.length,
-          habitLogs: parsed.workspace.habitLogs.length,
-        },
-      ),
-      run: async () => {
-        if (demo) throw new Error(tr('请先返回我的数据'));
-        await beforeReplace();
-        const original = await readState({
-          withBaseline: true,
-          withJoinBackups: true,
-        });
-        const next = await transact(
-          (s) => {
-            if (s.syncOwner || s.revision !== original.revision)
-              throw new Error(tr('本机记录在恢复期间变化，请重试'));
-            restoreBackupState(s, {
-              format: 'timeflow-backup',
-              version: 1,
-              workspace: parsed.workspace,
-              recovery: parsed.recovery,
-            });
-          },
-          { forceBackup: true, withBaseline: true, withJoinBackups: true },
-        );
-        onReplaced(next);
-        notify(
-          tr('已恢复历史版本；恢复前的数据也已保留为快照，请重新连接仓库'),
-        );
-      },
-    });
+    await compare(parseBackup(JSON.parse(raw)), false);
   }
-
   return (
     <div className="settings-grid">
+      {preview && (
+        <RestoreDialog
+          preview={preview}
+          zone={zone}
+          busy={busy}
+          onClose={() => setPreview(undefined)}
+          onRefresh={() => compare(preview.parsed, preview.fromFile)}
+          onApply={async () => {
+            if (demo) throw new Error(tr('请先返回我的数据'));
+            await beforeReplace();
+            const next = await applyRestore(preview, (data) =>
+              download('lifelog-real-before-import.json', data),
+            );
+            setPreview(undefined);
+            onReplaced(next, { exitDemo: true });
+            notify(
+              tr(
+                '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。',
+              ),
+            );
+          }}
+        />
+      )}
       <div className="analysis-stack">
         <section className="panel">
           <div className="panel-title">

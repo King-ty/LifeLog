@@ -32,6 +32,9 @@ import {
 } from './repository-cache.mjs';
 import { fileStore, commandScope } from './file-store.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
+import { createHash } from 'node:crypto';
+import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
+import { conflictDifferences } from '../lib/conflict-list.ts';
 import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
 import { HELP_EN } from './help.en.mjs';
 import {
@@ -246,6 +249,7 @@ backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工�
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
 backup restore ID                     恢复快照；先保存当前数据并断开远端
+  整体恢复支持 --preview [--details] 预览，确认时带 --expect-review 版本值
 remote set URL [--branch main]         配置 GitHub、Gitee 或本地 Git 远端
 sync                                  通过标准 Git 同步；首次连接自动合并
      [--merge-workspace]               确认迁入另一个已有工作区，自动留副本
@@ -2472,7 +2476,49 @@ try {
     out(
       await lock(async () => {
         const current = await load();
+        if (flags.preview || flags['expect-review'] !== undefined) {
+          if (!flags.replace && !restoringSnapshot)
+            throw new AppError('backup.reviewUsage');
+          const version = createHash('sha256')
+            .update(
+              JSON.stringify([
+                current.workspace,
+                current.meta.revision,
+                current.meta.connectionRevision,
+                current.meta.conflicts,
+                incoming,
+                recovery,
+              ]),
+            )
+            .digest('hex');
+          if (flags.preview) {
+            const { changes, counts, otherWorkspace } = restoreDifferences(
+              current.workspace,
+              incoming,
+            );
+            return {
+              preview: true,
+              version,
+              counts,
+              otherWorkspace,
+              changes: changes.map((c) => ({
+                collection: c.collection,
+                id: c.entityId,
+                action: restoreKind(c),
+                fields: conflictDifferences(c),
+                ...(flags.details
+                  ? { current: c.local, backup: c.remote }
+                  : {}),
+              })),
+            };
+          }
+          if (flags['expect-review'] !== version)
+            throw new AppError('backup.staleReview');
+        }
         if (flags.replace || restoringSnapshot) {
+          if (current.meta.historyRemaining)
+            throw new AppError('storage.incomplete');
+          if (current.meta.syncOwner) throw new AppError('sync.busy');
           Object.assign(current.meta, restoredProgress(incoming, recovery));
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;

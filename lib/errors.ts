@@ -1,6 +1,9 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'backup.reviewUsage':
+    '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
+  'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
   'backup.unverified':
     '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
   'cache.unsafe': '无法安全替换本机 Git 缓存，已保留原数据',

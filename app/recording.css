@@ -856,3 +856,103 @@
 .storage-usage button {
   margin: 10px 10px 0 0;
 }
+
+[data-slot='alert-dialog-content'].restore-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(800px, calc(var(--dialog-viewport-height, 100dvh) - 2rem));
+  overflow: hidden;
+}
+.restore-dialog > * {
+  min-width: 0;
+}
+.restore-dialog header {
+  display: grid;
+  gap: 6px;
+}
+.restore-dialog .restore-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 2px 3px;
+}
+.restore-dialog .restore-scroll > h3 {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.restore-dialog .conflict-list {
+  border: 0;
+  box-shadow: none;
+  padding: 8px 0 0;
+}
+.restore-dialog .conflict-list-row {
+  min-height: 62px;
+}
+.restore-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.restore-counts button {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  align-content: start;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--muted);
+  border: 1px solid transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.restore-counts button:not(:disabled) {
+  cursor: pointer;
+}
+.restore-dialog .restore-counts button strong {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+.restore-dialog .restore-counts button[data-kind='added'] strong {
+  color: light-dark(#11775b, #58c9a3);
+}
+.restore-dialog .restore-counts button[data-kind='removed'] strong {
+  color: light-dark(#b1442b, #ff9680);
+}
+.restore-counts button[aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+.restore-warning {
+  font-size: 13px;
+  color: var(--destructive);
+  padding-block: 6px;
+}
+.restore-dialog [role='alert'] {
+  margin-bottom: 10px;
+}
+@media (max-width: 600px) {
+  .restore-counts {
+    gap: 6px;
+  }
+  .restore-counts button {
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+  .restore-dialog .restore-counts button strong {
+    font-size: 21px;
+  }
+  .restore-dialog .conflict-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .restore-dialog [data-slot='alert-dialog-footer'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    padding: 12px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}

@@ -557,16 +557,23 @@ export default function TimeFlowApp() {
   const reportWorkspaceError = useEffectEvent((e: unknown) =>
     notify(localizeMessage(e), true),
   );
+  // Replacing a full settings view with a timer projection unmounts the
+  // comparison dialog. Keep the current reader across external refreshes.
+  const archivePage = !['today', 'quick', 'notes', 'more'].includes(page);
+  const needsArchive = useEffectEvent(() => archivePage);
   useEffect(() => {
     const loader = workspaceRefresh(
-      readRecordingView,
+      () => (needsArchive() ? readState() : readRecordingView()),
       (s) => {
         if (!demoRef.current) setState(s);
       },
       reportWorkspaceError,
     );
     const refresh = (saved?: LocalState) => {
-      if (!demoRef.current) loader.refresh(saved);
+      if (!demoRef.current)
+        loader.refresh(
+          saved?.workspace.entryWindow && needsArchive() ? undefined : saved,
+        );
     };
     refresh();
     const interval = setInterval(() => {
@@ -633,11 +640,9 @@ export default function TimeFlowApp() {
   // running set and the chosen day. Load the archive for full reports.
   const needHistory =
     !!w?.entryWindow &&
-    page !== 'notes' &&
-    page !== 'more' &&
-    ((page !== 'today' && page !== 'quick') ||
+    (archivePage ||
       (page === 'today' && selectedDate <= dateKey(w.entryWindow.from, zone)) ||
-      today <= dateKey(w.entryWindow.from, zone));
+      (page === 'today' && today <= dateKey(w.entryWindow.from, zone)));
   useEffect(() => {
     if (!state || demo) return;
     // Drop the archive when returning from a report or a full-state write.

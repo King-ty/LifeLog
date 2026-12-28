@@ -1,5 +1,27 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '本机数据或备份已变化，请重新比较后再恢复。':
+    'Local data or the backup has changed. Compare again before restoring.',
+  恢复差异: 'Changes on restore',
+  没有内容差异: 'No differences in content',
+  查看差异: 'Compare',
+  将新增: 'Will be added',
+  将更改: 'Will change',
+  将移出当前工作区: 'Will leave this workspace',
+  '这份备份来自另一个工作区。': 'This backup comes from a different workspace.',
+  返回差异列表: 'Back to changes',
+  当前工作区: 'Current workspace',
+  备份中的版本: 'Backup version',
+  重新比较: 'Compare again',
+  返回汇总: 'Back to summary',
+  '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
+    'Backup restored offline. The previous workspace was saved as a local snapshot.',
+  '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
+    'Use import FILE --replace or backup restore ID to compare a full workspace.',
+  '恢复这份备份？': 'Restore this backup?',
+  将移出: 'Will leave',
+  '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。先保存当前工作区副本，恢复后保持离线。':
+    'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your current workspace will be saved first. You’ll stay offline.',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     'An entry changed after the switch. Edit the entries individually to keep those changes.',
   '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':

@@ -79,7 +79,7 @@ async function clients(t) {
   ]);
   connect('one');
   cli('one', ['sync']);
-  return { cli, remote, git, item, removed, connect, importFile, state };
+  return { cli, remote, git, item, removed, connect, importFile, file, state };
 }
 
 void test('CLI to GUI to a new CLI: offline edits and a tombstone merge with the original branch without exporting an origin path', async (t) => {
@@ -176,6 +176,43 @@ void test('CLI verifies a restored receipt against actual Git history, even afte
   assert.equal((await state('two')).flight, null);
   assert.equal(
     cli('two', ['export']).workspace.entries.find((e) => e.id === item.id)
+      .description,
+    'original',
+  );
+});
+
+void test('CLI previews are read-only and bound to both the local revision and selected restore file', async (t) => {
+  const { cli, importFile, file, item } = await clients(t);
+  const original = cli('one', ['export']);
+  await importFile('target', original);
+  cli('target', ['edit', item.id, '--text', 'edited after backup']);
+  const base = ['import', file, '--replace'];
+  const preview = cli('target', [...base, '--preview', '--details']);
+  assert.equal(preview.counts.changed, 1);
+  assert.equal(preview.changes[0].current.description, 'edited after backup');
+  assert.equal(preview.changes[0].backup.description, 'original');
+  cli('target', ['edit', item.id, '--text', 'another change']);
+  assert.match(
+    cli('target', [...base, '--expect-review', preview.version], true),
+    /重新比较|Compare again/,
+  );
+  const next = cli('target', [...base, '--preview']);
+  const altered = clone(original);
+  updateEntry(altered.workspace, item.id, { description: 'swapped file' });
+  await writeFile(file, JSON.stringify(altered));
+  assert.match(
+    cli('target', [...base, '--expect-review', next.version], true),
+    /重新比较|Compare again/,
+  );
+  assert.equal(
+    cli('target', ['export']).workspace.entries.find((e) => e.id === item.id)
+      .description,
+    'another change',
+  );
+  await writeFile(file, JSON.stringify(original));
+  cli('target', [...base, '--expect-review', next.version]);
+  assert.equal(
+    cli('target', ['export']).workspace.entries.find((e) => e.id === item.id)
       .description,
     'original',
   );
