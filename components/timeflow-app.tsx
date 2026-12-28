@@ -658,7 +658,9 @@ export default function TimeFlowApp() {
     deviceId: state?.deviceId,
     zone,
     change,
-    goToday: () => setPage('today'),
+    goToday: () => {
+      if (page !== 'habits') setPage('today');
+    },
     correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
   });
   const {
