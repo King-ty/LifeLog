@@ -86,6 +86,7 @@ type Props = {
   state: LocalState;
   zone: string;
   now: number;
+  displayStart?: string;
   compact?: boolean;
   change: (
     fn: (w: Workspace, s: LocalState) => void,
@@ -106,6 +107,7 @@ export function TasksWorkspace({
   state,
   zone,
   now,
+  displayStart,
   compact = false,
   change,
   startTask,
@@ -709,7 +711,8 @@ export function TasksWorkspace({
           <div>
             <strong>{active.description || tr('未填写内容')}</strong>
             <span>
-              <LiveDuration starts={[active.startedAt]} /> {tr(' · 正在计时')}
+              <LiveDuration starts={[displayStart || active.startedAt]} />{' '}
+              {tr(' · 正在计时')}
             </span>
           </div>
           <Button

@@ -1,7 +1,8 @@
-import { cp, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import './build-harmony-widget.mjs';
+import { privacyHtmlToText } from './harmony-privacy-text.mjs';
 const source = new URL('../dist-mobile/', import.meta.url);
 const destination = new URL(
   '../harmonyos/entry/src/main/resources/rawfile/web/',
@@ -18,6 +19,16 @@ assert.ok(assets.some((name) => name.endsWith('.js')));
 await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });
 await cp(source, destination, { recursive: true });
+// The first-launch consent screen renders the published policy offline.
+await writeFile(
+  new URL(
+    '../harmonyos/entry/src/main/resources/rawfile/privacy.txt',
+    import.meta.url,
+  ),
+  privacyHtmlToText(
+    await readFile(new URL('../public/privacy.html', import.meta.url), 'utf8'),
+  ),
+);
 let bytes = (await stat(new URL('index.html', source))).size;
 for (const name of assets)
   bytes += (await stat(new URL('assets/' + name, source))).size;

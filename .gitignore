@@ -63,6 +63,7 @@ yarn-error.log*
 /harmonyos/**/build/
 /harmonyos/**/oh_modules/
 /harmonyos/entry/src/main/resources/rawfile/web/
+/harmonyos/entry/src/main/resources/rawfile/privacy.txt
 /harmonyos/entry/src/main/ets/generated/widget-runtime.js
 /harmonyos/*.p12
 /harmonyos/*.cer

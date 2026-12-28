@@ -284,10 +284,12 @@ export function HabitsWorkspace({
   initialId,
   schedule,
   guardStart,
+  displayStart,
 }: {
   state: LocalState;
   zone: string;
   now: number;
+  displayStart?: string;
   change: HabitChange;
   schedule: (id: string) => void;
   guardStart?: (run: () => Promise<unknown>) => Promise<unknown>;
@@ -721,7 +723,7 @@ export function HabitsWorkspace({
               {running && (
                 <p className="habit-running">
                   <Clock3 size={14} />
-                  <LiveDuration starts={[active.startedAt]} />
+                  <LiveDuration starts={[displayStart || active.startedAt]} />
                   <span>{tr('结束计时后计入进度')}</span>
                 </p>
               )}

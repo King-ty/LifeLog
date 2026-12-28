@@ -1021,7 +1021,9 @@ export default function TimeFlowApp() {
     running: !!active && !demo,
     label:
       active && !demo
-        ? duration(now - Date.parse(active.startedAt)) +
+        ? duration(
+            now - Date.parse(timer.displayStart || active.startedAt),
+          ) +
           (active.description ? ' · ' + active.description : tr(' · 正在计时'))
         : tr('准备记录'),
     status: githubSync.status,
@@ -1766,6 +1768,7 @@ export default function TimeFlowApp() {
             initialId={focusedHabit}
             schedule={setSchedulingHabit}
             guardStart={confirmRemoteStart}
+            displayStart={timer.displayStart}
           />
         )}
         {page === 'projects' && (
@@ -1937,6 +1940,7 @@ export default function TimeFlowApp() {
             state={state}
             zone={zone}
             now={now}
+            displayStart={timer.displayStart}
             change={change}
             startTask={startTask}
             stopTask={stop}
@@ -2110,7 +2114,10 @@ export default function TimeFlowApp() {
                   <span className="mobile-record-label">
                     {active && (
                       <small>
-                        <LiveDuration starts={[active.startedAt]} seconds />
+                        <LiveDuration
+                          starts={[timer.displayStart || active.startedAt]}
+                          seconds
+                        />
                       </small>
                     )}
                     <span>{active ? tr('结束计时') : tr('开始计时')}</span>

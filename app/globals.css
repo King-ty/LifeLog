@@ -130,6 +130,12 @@ body {
     'Microsoft YaHei', sans-serif;
 }
 :root {
+  /* Native shells whose WebView reports env(safe-area-inset-*) as 0 (HarmonyOS
+   * ArkWeb) inject --lifelog-safe-* on <html>; everywhere else falls back to env(). */
+  --safe-top: var(--lifelog-safe-top, env(safe-area-inset-top));
+  --safe-bottom: var(--lifelog-safe-bottom, env(safe-area-inset-bottom));
+  --safe-left: var(--lifelog-safe-left, env(safe-area-inset-left));
+  --safe-right: var(--lifelog-safe-right, env(safe-area-inset-right));
   --background: #f6f7fb;
   --foreground: #202536;
   --card: #ffffff;
@@ -4472,8 +4478,8 @@ textarea:focus-visible {
     height: var(--dialog-viewport-height, 100dvh);
     max-height: var(--dialog-viewport-height, 100dvh) !important;
     border-radius: 0 !important;
-    padding: max(24px, env(safe-area-inset-top)) 18px
-      max(24px, env(safe-area-inset-bottom)) !important;
+    padding: max(24px, var(--safe-top)) 18px
+      max(24px, var(--safe-bottom)) !important;
     align-content: start;
   }
   .conflict-review-dialog .conflict-options {
@@ -5009,7 +5015,7 @@ textarea:focus-visible {
     left: 16px;
     width: auto;
     max-width: none;
-    bottom: calc(86px + env(safe-area-inset-bottom));
+    bottom: calc(86px + var(--safe-bottom));
     padding: 12px;
     font-size: 12px;
   }
@@ -5018,7 +5024,7 @@ textarea:focus-visible {
     min-width: 44px;
   }
   .notice-floating.has-mobile-timer-notice {
-    bottom: calc(164px + env(safe-area-inset-bottom));
+    bottom: calc(164px + var(--safe-bottom));
   }
   .records-toolbar {
     display: grid;

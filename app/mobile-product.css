@@ -280,18 +280,30 @@
     margin-inline: -22px;
     margin-bottom: -22px;
     background: var(--popover);
-    padding: 12px 22px max(22px, env(safe-area-inset-bottom));
+    padding: 12px 22px max(22px, var(--safe-bottom));
     z-index: 1;
   }
   /* Specificity keeps older page-level rules from redefining the app shell. */
+  /* Keeps scrolled text from colliding with the clock and battery icons. */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--safe-top);
+    background: var(--background);
+    z-index: 40;
+    pointer-events: none;
+  }
   main.workspace {
-    padding: max(18px, env(safe-area-inset-top))
-      max(16px, env(safe-area-inset-right))
-      calc(94px + env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
+    padding: calc(18px + var(--safe-top))
+      max(16px, var(--safe-right))
+      calc(94px + var(--safe-bottom))
+      max(16px, var(--safe-left));
   }
   main.workspace.has-mobile-timer {
-    padding-bottom: calc(168px + env(safe-area-inset-bottom));
+    padding-bottom: calc(168px + var(--safe-bottom));
   }
   .workspace .topbar {
     display: flex;
@@ -380,8 +392,8 @@
     inset: auto 0 0;
     z-index: 30;
     background: var(--card);
-    padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
-      max(8px, env(safe-area-inset-left));
+    padding: 0 max(8px, var(--safe-right)) var(--safe-bottom)
+      max(8px, var(--safe-left));
     border-top: 1px solid var(--border);
   }
   .mobile-dock .mobile-nav {
