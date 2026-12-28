@@ -26,6 +26,7 @@ import {
   reminderDescription,
   upcomingReminders,
 } from '@/lib/reminder-presentation';
+import { channelEnabled } from '@/lib/reminder-policy';
 import { getPlatform } from '@/lib/platform';
 import {
   consumeReminderActions,
@@ -60,6 +61,7 @@ export function ReminderCenter({
   openPlan,
   openTask,
   openHabit,
+  openReview,
   openRequest = 0,
   onPendingChange,
   completeReminder,
@@ -71,6 +73,7 @@ export function ReminderCenter({
   openPlan: (id: string) => void;
   openTask: (id: string) => void;
   openHabit: (id: string) => void;
+  openReview: (date: string) => void;
   openRequest?: number;
   onPendingChange?: (count: number) => void;
   completeReminder: (action: NativeReminderAction) => Promise<boolean>;
@@ -135,6 +138,7 @@ export function ReminderCenter({
     enabled: false,
     receipts: {},
   });
+  const [ready, setReady] = useState(demo);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [scheduleStatus, setScheduleStatus] = useState<ScheduleStatus>();
@@ -183,9 +187,19 @@ export function ReminderCenter({
     ? now
     : Math.floor(now / 60000) * 60000;
   const checkTick = Math.floor(now / 15000);
+  const includeReview =
+    !state.historyRemaining && channelEnabled(ledger.channels, 'review');
   const items = useMemo(
-    () => reminderItems(state.workspace, minuteTick, zone, state.conflicts),
-    [state.workspace, minuteTick, zone, state.conflicts],
+    () =>
+      reminderItems(
+        state.workspace,
+        minuteTick,
+        zone,
+        state.conflicts,
+        undefined,
+        includeReview,
+      ),
+    [state.workspace, minuteTick, zone, state.conflicts, includeReview],
   );
   const current = useRef({ items, demo, key });
   useEffect(() => {
@@ -207,6 +221,23 @@ export function ReminderCenter({
     },
     [demo, key],
   );
+  // Restore device preferences before the first native reconciliation.
+  // Starting with defaults could otherwise cancel a scheduled review.
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    void transact(() => true)
+      .then(() => {
+        if (live) setReady(true);
+      })
+      .catch((e) => {
+        if (live)
+          setBackgroundError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [ready, transact, revision]);
   const send = useCallback(
     async (items: ReminderItem[]) => {
       const title =
@@ -229,7 +260,10 @@ export function ReminderCenter({
     () =>
       serial.current(async () => {
         const active = () =>
-          !demo && current.current.key === key && !current.current.demo;
+          ready &&
+          !demo &&
+          current.current.key === key &&
+          !current.current.demo;
         const actions = getPlatform().notifications.actions;
         if (actions && active())
           await consumeReminderActions({
@@ -270,14 +304,13 @@ export function ReminderCenter({
         const sent = await deliverReminders({
           transact,
           currentItems: () => current.current.items,
-          active: () =>
-            !demo && current.current.key === key && !current.current.demo,
+          active,
           send,
         });
         if (schedule?.error) throw new Error(schedule.error);
         return sent || schedule?.supported;
       }),
-    [transact, demo, key, send, zone, tr, locale],
+    [transact, demo, key, send, zone, tr, locale, ready],
   );
   useEffect(() => registerReminderFlush(deliver), [deliver]);
   useEffect(
@@ -530,7 +563,8 @@ export function ReminderCenter({
                             className="reminder-item-link"
                             onClick={() => {
                               setOpen(false);
-                              if (r.habitId) openHabit(r.habitId);
+                              if (r.reviewDate) openReview(r.reviewDate);
+                              else if (r.habitId) openHabit(r.habitId);
                               else if (r.taskId) openTask(r.taskId);
                               else openPlan(r.planId);
                             }}
@@ -688,6 +722,12 @@ export function ReminderCenter({
               demo={demo}
               busy={busy}
               enabled={ledger.enabled}
+              channels={ledger.channels}
+              setChannel={(channel, value) =>
+                transact((l) => {
+                  (l.channels ||= {})[channel] = value;
+                })
+              }
               enhanced={enhanced}
               precision={precision}
               scheduleStatus={scheduleStatus}

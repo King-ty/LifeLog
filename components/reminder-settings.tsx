@@ -11,12 +11,20 @@ import { useI18n } from '@/components/i18n-provider';
 import { ReminderSetupGuide } from '@/components/reminder-setup-guide';
 import { getPlatform } from '@/lib/platform';
 import { localInput } from '@/lib/core';
+import {
+  channels as availableChannels,
+  channelEnabled,
+  type ReminderChannel,
+  type ReminderChannels,
+} from '@/lib/reminder-policy';
 import type { ScheduleStatus } from '@/lib/reminder-scheduler';
 
 export type ReminderSettingsProps = {
   demo: boolean;
   busy: boolean;
   enabled: boolean;
+  channels?: ReminderChannels;
+  setChannel: (channel: ReminderChannel, value: boolean) => Promise<void>;
   enhanced?: boolean;
   precision?: 'standard' | 'precise';
   scheduleStatus?: ScheduleStatus;
@@ -31,6 +39,8 @@ export function ReminderSettings({
   demo,
   busy,
   enabled,
+  channels,
+  setChannel,
   enhanced,
   precision,
   scheduleStatus,
@@ -42,6 +52,13 @@ export function ReminderSettings({
   setMessage,
 }: ReminderSettingsProps) {
   const { tr } = useI18n();
+  const labels = {
+    schedule: tr('日程'),
+    task: tr('待办'),
+    habit: tr('习惯'),
+    goal: tr('时间目标'),
+    review: tr('待确认日程'),
+  };
   const notifications = getPlatform().notifications;
   return (
     <div className="reminder-settings">
@@ -72,6 +89,40 @@ export function ReminderSettings({
             <ChevronRight size={15} />
           </Button>
         )}
+      </section>
+      <section className="reminder-setting-card">
+        <strong>{tr('本机通知类型')}</strong>
+        <p className="muted">
+          {tr(
+            '系统通知需要打开本机总开关。日程、待办、习惯和目标仍可在提醒中心查看。',
+          )}
+        </p>
+        <div className="reminder-channels">
+          {availableChannels.map((channel) => {
+            const checked = channelEnabled(channels, channel);
+            return (
+              <label key={channel}>
+                <span>{labels[channel]}</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-checked={checked}
+                  disabled={busy || demo}
+                  checked={checked}
+                  onChange={(event) => {
+                    const value = event.currentTarget.checked;
+                    void run(() => setChannel(channel, value));
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+        <p className="muted">
+          {tr(
+            '待确认日程默认关闭。开启后，日程结束时若没有关联记录，可从提醒进入每日回顾。',
+          )}
+        </p>
       </section>
       {notifications.precision && !demo && (
         <section className="reminder-setting-card">

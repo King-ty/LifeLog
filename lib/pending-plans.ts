@@ -19,7 +19,7 @@ export function hasEnded(plan: Plan, now: number, zone: string) {
 
 // An unresolved version may already have accounted for a plan. Only a full,
 // unambiguous set of records can establish the absence of a link.
-function linkedPlans(w: Workspace, conflicts: readonly Conflict[]) {
+export function linkedPlans(w: Workspace, conflicts: readonly Conflict[]) {
   const ids = new Set<string>();
   for (const e of w.entries) if (!e.deletedAt && e.planId) ids.add(e.planId);
   for (const conflict of conflicts) {

@@ -1703,6 +1703,10 @@ export default function TimeFlowApp() {
               zone={zone}
               demo={demo}
               openPlan={(id) => openCalendar(undefined, id)}
+              openReview={(date) => {
+                setSelectedDate(date);
+                setPage('day-review');
+              }}
               openHabit={(id) => {
                 setFocusedHabit(id);
                 setPage('habits');

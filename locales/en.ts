@@ -1,5 +1,10 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  本机通知类型: 'Notifications on this device',
+  '系统通知需要打开本机总开关。日程、待办、习惯和目标仍可在提醒中心查看。':
+    'System alerts require notifications to be on for this device. Events, tasks, habits and goals stay visible in the reminder center.',
+  '待确认日程默认关闭。开启后，日程结束时若没有关联记录，可从提醒进入每日回顾。':
+    'Event reviews are off by default. If enabled, the reminder opens Daily Review when an event ends without a linked entry.',
   按描述查找其他日期的记录: 'Search all dates by description',
   没有可关联的已结束记录: 'No finished entries available to link',
   已跳过本次日程: 'This event was skipped',

@@ -1120,3 +1120,47 @@
     min-height: 44px;
   }
 }
+
+.reminder-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(166px, 1fr));
+  gap: 2px 24px;
+  margin: 6px 0;
+}
+.reminder-channels label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.reminder-channels input[role='switch'] {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 22px;
+  border-radius: 20px;
+  padding: 3px;
+  background: var(--muted-foreground);
+  cursor: pointer;
+}
+.reminder-channels input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+}
+.reminder-channels input[role='switch']:checked {
+  background: var(--primary);
+}
+.reminder-channels input[role='switch']:checked::before {
+  transform: translateX(14px);
+}
+.reminder-channels input[role='switch']:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

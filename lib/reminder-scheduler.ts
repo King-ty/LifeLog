@@ -1,3 +1,4 @@
+import { allowsNotification } from './reminder-policy.ts';
 import { reminderDescription } from './reminder-presentation.ts';
 import type { Locale } from './i18n/locale.ts';
 import type { ReminderTransaction } from './reminder-delivery.ts';
@@ -33,6 +34,7 @@ export function scheduledCandidates(
   if (!ledger.enabled) return [];
   return items
     .flatMap((item) => {
+      if (!allowsNotification(ledger, item)) return [];
       const receipt = ledger.receipts[item.key];
       const due = receipt?.snoozedUntil || item.due;
       if (receipt?.dismissed || due <= now || receipt?.notifiedFor === due)
@@ -66,29 +68,29 @@ export async function scheduleReminders(options: {
   if (!options.active()) return;
   const now = options.now || Date.now;
   const before = now();
-  const { candidates, enabled } = await options.transact((ledger) => ({
-    candidates: scheduledCandidates(
-      options.currentItems(),
+  const { candidates, enabled, retain } = await options.transact((ledger) => {
+    // Pending and previously handed-off items must see the same policy,
+    // even if a second tab toggles a channel during reconciliation.
+    const items = options.currentItems();
+    const candidates = scheduledCandidates(
+      items,
       ledger,
       before,
       options.zone,
       options.locale,
-    ),
-    enabled: ledger.enabled,
-  }));
-  const retain = await options.transact((ledger) =>
-    !ledger.enabled
-      ? []
-      : options.currentItems().flatMap((item) => {
-          const receipt = ledger.receipts[item.key];
-          const due = receipt?.snoozedUntil || item.due;
-          return !receipt?.dismissed &&
-            receipt?.scheduledFor === due &&
-            due <= before
-            ? [{ key: item.key, due, title: item.title, body: '' }]
-            : [];
-        }),
-  );
+    );
+    const retain = items.flatMap((item) => {
+      const receipt = ledger.receipts[item.key];
+      const due = receipt?.snoozedUntil || item.due;
+      return allowsNotification(ledger, item) &&
+        !receipt?.dismissed &&
+        receipt?.scheduledFor === due &&
+        due <= before
+        ? [{ key: item.key, due, title: item.title, body: '' }]
+        : [];
+    });
+    return { candidates, enabled: ledger.enabled, retain };
+  });
   if (!options.active()) return;
   const selected = candidates.slice(0, 60);
   const result = await options.reconcile(selected, retain, enabled);

@@ -15,19 +15,21 @@ export function reminderDescription(
     formatters.set(locale, i18n);
   }
   const label =
-    item.basis === 'goal'
-      ? i18n.tr('时间目标已达标')
-      : item.basis === 'limit'
-        ? i18n.tr('时间目标已超限')
-        : item.basis === 'habit'
-          ? i18n.tr('习惯')
-          : item.basis === 'deadline'
-            ? i18n.tr('截止')
-            : item.basis === 'planned'
-              ? i18n.tr('计划')
-              : item.basis === 'custom'
-                ? i18n.tr('提醒')
-                : i18n.tr('日程');
+    item.basis === 'review'
+      ? i18n.tr('待确认日程')
+      : item.basis === 'goal'
+        ? i18n.tr('时间目标已达标')
+        : item.basis === 'limit'
+          ? i18n.tr('时间目标已超限')
+          : item.basis === 'habit'
+            ? i18n.tr('习惯')
+            : item.basis === 'deadline'
+              ? i18n.tr('截止')
+              : item.basis === 'planned'
+                ? i18n.tr('计划')
+                : item.basis === 'custom'
+                  ? i18n.tr('提醒')
+                  : i18n.tr('日程');
   const date = item.allDayDate
     ? i18n.dateTime(item.allDayDate + 'T12:00:00Z', 'UTC', {
         month: 'short',
