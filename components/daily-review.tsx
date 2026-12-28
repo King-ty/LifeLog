@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, NotebookPen, Plus } from 'lucide-react';
+import { dayPortion } from '@/lib/time-coverage';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -166,14 +167,12 @@ export function DailyReview({
                 <p className="muted">{tr('这一天还没有时间记录。')}</p>
               )}
               {value.entries.slice(0, limit).map((entry) => {
-                const start = Math.max(
-                  value.report.startAt,
-                  Date.parse(entry.startedAt),
+                const part = dayPortion(
+                  entry,
+                  { start: value.report.startAt, end: value.report.endAt },
+                  now,
                 );
-                const end = Math.min(
-                  value.report.endAt,
-                  entry.endedAt ? Date.parse(entry.endedAt) : now,
-                );
+                const { start, end } = part;
                 const color =
                   state.workspace.categories.find(
                     (c) => c.id === entry.categoryId,
@@ -204,7 +203,14 @@ export function DailyReview({
                             : ''}
                       </small>
                     </span>
-                    <span>{duration(Math.max(0, end - start))}</span>
+                    <span>
+                      {part.crosses
+                        ? tr('当天 {{day}} · 共 {{total}}', {
+                            day: duration(part.dayMs),
+                            total: duration(part.totalMs),
+                          })
+                        : duration(part.dayMs)}
+                    </span>
                   </button>
                 );
               })}

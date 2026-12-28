@@ -14,6 +14,7 @@ import {
   Square,
   Tag as TagIcon,
 } from 'lucide-react';
+import { dayPortion } from '@/lib/time-coverage';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
@@ -597,72 +598,81 @@ export function TodayWorkspace({
           </div>
           {dayEntries.length ? (
             <div className="timeline">
-              {dayEntries.map((e) => (
-                <article className="timeline-row" key={e.id}>
-                  <div className="timeline-time">
-                    {timeLabel(e.startedAt, zone)}
-                    <span>
-                      {e.endedAt ? timeLabel(e.endedAt, zone) : tr('进行中')}
-                    </span>
-                  </div>
-                  <div
-                    className="timeline-point"
-                    style={{
-                      background: cat(e.categoryId)?.color || '#9aa4b7',
-                    }}
-                  />
-                  <div className="timeline-detail">
-                    <button
-                      className="entry-title timeline-open-entry"
-                      onClick={() => openEntry(e)}
-                      aria-label={
-                        tr('编辑记录') +
-                        ': ' +
-                        (e.description || tr('待补充内容'))
-                      }
-                    >
-                      {e.description || (
-                        <span className="incomplete">{tr('待补充内容')}</span>
-                      )}
-                    </button>
-                    <div className="entry-meta">
-                      <button
-                        className="category-badge"
-                        onClick={() => openRecords(e.categoryId || 'none')}
-                        style={{ color: cat(e.categoryId)?.color }}
-                      >
-                        {categoryPath(w, e.categoryId)}
-                      </button>
-                      {taskLink(e)}
-                      {e.tagIds.map((id) => (
-                        <button
-                          className="tag-chip"
-                          key={id}
-                          onClick={() => openRecords('all', id)}
-                        >
-                          #{w.tags.find((t) => t.id === id)?.name}
-                        </button>
-                      ))}
+              {dayEntries.map((e) => {
+                const part = dayPortion(e, dayBounds, now);
+                return (
+                  <article className="timeline-row" key={e.id}>
+                    <div className="timeline-time">
+                      {timeLabel(part.start, zone)}
+                      <span>
+                        {part.end === dayBounds.end
+                          ? '24:00'
+                          : e.endedAt
+                            ? timeLabel(part.end, zone)
+                            : tr('进行中')}
+                      </span>
                     </div>
-                  </div>
-                  <div className="entry-duration">
-                    {duration(
-                      (e.endedAt ? Date.parse(e.endedAt) : now) -
-                        Date.parse(e.startedAt),
-                    )}
-                    {!e.endedAt && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void action(() => stop(e))}
+                    <div
+                      className="timeline-point"
+                      style={{
+                        background: cat(e.categoryId)?.color || '#9aa4b7',
+                      }}
+                    />
+                    <div className="timeline-detail">
+                      <button
+                        className="entry-title timeline-open-entry"
+                        onClick={() => openEntry(e)}
+                        aria-label={
+                          tr('编辑记录') +
+                          ': ' +
+                          (e.description || tr('待补充内容'))
+                        }
                       >
-                        {tr('结束')}
-                      </Button>
-                    )}
-                  </div>
-                  {rowActions(e)}
-                </article>
-              ))}
+                        {e.description || (
+                          <span className="incomplete">{tr('待补充内容')}</span>
+                        )}
+                      </button>
+                      <div className="entry-meta">
+                        <button
+                          className="category-badge"
+                          onClick={() => openRecords(e.categoryId || 'none')}
+                          style={{ color: cat(e.categoryId)?.color }}
+                        >
+                          {categoryPath(w, e.categoryId)}
+                        </button>
+                        {taskLink(e)}
+                        {e.tagIds.map((id) => (
+                          <button
+                            className="tag-chip"
+                            key={id}
+                            onClick={() => openRecords('all', id)}
+                          >
+                            #{w.tags.find((t) => t.id === id)?.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="entry-duration">
+                      {part.crosses
+                        ? tr('当天 {{day}} · 共 {{total}}', {
+                            day: duration(part.dayMs),
+                            total: duration(part.totalMs),
+                          })
+                        : duration(part.dayMs)}
+                      {!e.endedAt && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void action(() => stop(e))}
+                        >
+                          {tr('结束')}
+                        </Button>
+                      )}
+                    </div>
+                    {rowActions(e)}
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <Empty
