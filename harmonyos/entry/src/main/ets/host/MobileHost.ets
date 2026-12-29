@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
-import { WorkspaceFiles, Commit, EntrySelection, EntryPatch } from './WorkspaceFiles';
+import { WorkspaceFiles, Commit, EntrySelection, EntryPatch, EntrySyncStep } from './WorkspaceFiles';
 import { Credentials, Credential } from './Credentials';
 import { NetworkState } from './NetworkState';
 import { Reminders, SystemReminder } from './Reminders';
@@ -11,7 +11,7 @@ import { QuickCards, WidgetView, CardRequest } from './QuickCards';
 
 interface CardResult { value: CardRequest | null; }
 interface BooleanResult { value: boolean; }
-interface Arguments extends Commit { stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
+interface Arguments extends Commit { stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; step: EntrySyncStep; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
 interface Request { id: string; command: string; args: Arguments; }
 interface Response { id: string; ok: boolean; data: Object | null; code: string; }
 const trustedPage = /^https:\/\/timeflow\.local\/index\.html(?:#.*)?$/;
@@ -142,6 +142,7 @@ export class MobileHost {
       case 'workspace_index': return this.store.index(args.stamp, args.version, args.body);
       case 'workspace_select': return this.store.select(args.stamp, args.selection);
       case 'workspace_record': return this.store.record(args.patch);
+      case 'workspace_entry_sync': return this.store.entrySync(args.step);
       case 'workspace_read': return this.store.read();
       case 'workspace_commit': return this.store.commit(args);
       case 'backups_create': this.store.createBackup(); return null;
