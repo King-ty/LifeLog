@@ -151,6 +151,41 @@ test.describe('待办', () => {
 });
 
 test.describe('日历与日程', () => {
+  test('月历跨月记录仅计入覆盖的日期，切换实际记录后可进入当天明细', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await addManualEntry(page, {
+      text: '跨月阅读',
+      start: '2026-08-31T23:30',
+      end: '2026-09-01T00:30',
+    });
+    await addManualEntry(page, {
+      text: '睡前散步',
+      start: '2026-09-01T23:00',
+      end: '2026-09-02T00:00',
+    });
+    await nav(page, '日历');
+    await page.getByRole('tab', { name: '月', exact: true }).click();
+    const count = (day: string) =>
+      page
+        .locator('.cal-month-days article')
+        .filter({ has: button(page, '查看 ' + day) })
+        .locator('.cal-more');
+    await expect(count('2026-08-31')).toHaveText('1 条记录');
+    await expect(count('2026-09-01')).toHaveText('2 条记录');
+    await expect(count('2026-09-02')).toHaveCount(0);
+    const actual = page.getByRole('checkbox', { name: '显示实际记录' });
+    await actual.uncheck();
+    await expect(count('2026-09-01')).toHaveCount(0);
+    await actual.check();
+    await count('2026-09-01').click();
+    await expect(page.locator('.cal-event.is-actual')).toHaveCount(2);
+    await expect(
+      page.locator('.cal-event.is-actual', { hasText: '跨月阅读' }),
+    ).toBeVisible();
+  });
+
   test('日／周／月切换、新建定时与全天日程、完成与跳过、取消与恢复', async ({
     page,
   }) => {
