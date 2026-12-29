@@ -1472,6 +1472,10 @@ export default function TimeFlowApp() {
   const rowActions = (e: Entry) => (
     <EntryActions disabled={busy} actions={entryActions(e)} />
   );
+  const statusInHeader =
+    isMobile &&
+    (['today', 'analytics', 'notes', 'more'].includes(page) ||
+      mobileSection(page) === 'plan');
   const mobileStatus = (
     <button
       className="mobile-sync-status"
@@ -1622,6 +1626,7 @@ export default function TimeFlowApp() {
           'workspace' + (active || page === 'today' ? ' has-mobile-timer' : '')
         }
         data-page={page}
+        data-compact-header={statusInHeader || undefined}
         data-platform={getPlatform().kind}
       >
         <header className="topbar">
@@ -1676,7 +1681,7 @@ export default function TimeFlowApp() {
                               ? tr('今天，专注当下')
                               : nav.find((n) => n.id === page)?.label}
               </h1>
-              {isMobile && page === 'today' && mobileStatus}
+              {statusInHeader && mobileStatus}
             </div>
             <p className="muted">
               {page === 'today'
@@ -1954,7 +1959,7 @@ export default function TimeFlowApp() {
               </button>
             </fieldset>
           )}
-          {page !== 'today' && mobileStatus}
+          {!statusInHeader && mobileStatus}
         </div>
         {demo && (
           <div className="notice demo">

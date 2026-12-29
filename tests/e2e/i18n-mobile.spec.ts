@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  addManualEntry,
   button,
   expectNoHorizontalOverflow,
   openApp,
@@ -148,4 +149,60 @@ test('窄屏鼠标和键盘都能在补记中选择分类图标', async ({ page 
   await page.keyboard.press('Enter');
   await expect(icon).toContainText('书本');
   await expect(page.getByRole('listbox')).toBeHidden();
+});
+
+test('时间盘按分钟显示，切到英文窄屏仍保留分类名和同步状态', async ({
+  page,
+}) => {
+  await openApp(page);
+  await addManualEntry(page, {
+    text: '合成练习',
+    start: '2026-09-21T08:00',
+    end: '2026-09-21T09:31',
+  });
+  await page.clock.setFixedTime(new Date('2026-09-21T15:37:00+08:00'));
+  await page.reload();
+  const figure = page.locator('.day-dial .dial-figure');
+  const total = page.locator('.day-dial .dial-secondary');
+  await expect(figure).toHaveText('8 小时 23 分钟');
+  await expect(total).toHaveText('已记录 1 小时 31 分钟');
+  await button(page, '数据与设置').click();
+  await pickOption(page, 'Language / 语言', 'English');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page
+    .locator('.sidebar-nav')
+    .getByRole('button', { name: 'Today', exact: true })
+    .click();
+  await page.setViewportSize({ width: 320, height: 695 });
+  await expect(figure).toHaveText('8 hr 23 min');
+  await expect(total).toContainText('1 hr 31 min');
+  const category = page.locator('.timer-meta .picker .picker-option-text');
+  await expect(category).toHaveText('Uncategorized');
+  expect(
+    await category.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await expectNoHorizontalOverflow(page);
+  await page
+    .locator('.mobile-dock')
+    .getByRole('button', { name: 'Insights' })
+    .click();
+  await expect(page.locator('.topbar .mobile-sync-status')).toBeVisible();
+  await expect(page.locator('.stats-grid').first()).toContainText(
+    '1 hr 31 min',
+  );
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const compare = page
+    .locator('.insight-tabs')
+    .getByRole('button', { name: 'Compare periods' });
+  await expect(compare).toBeVisible();
+  const lines = await compare.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set(
+      Array.from(range.getClientRects(), (rect) => Math.round(rect.y)),
+    ).size;
+  });
+  expect(lines).toBeLessThanOrEqual(2);
+  await expectNoHorizontalOverflow(page);
 });

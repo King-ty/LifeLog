@@ -1703,8 +1703,7 @@ export const en = {
   '正在体验独立示例，修改不会影响你的真实记录，也不会同步到仓库。':
     'You are exploring an isolated demo. Changes do not affect your data or sync to your repository.',
   正在做什么: 'What are you doing?',
-  '正在做什么？也可以稍后填写':
-    'What are you doing? You can fill this in later.',
+  '正在做什么？也可以稍后填写': 'What are you doing? (optional)',
   '正在同步…': 'Syncing…',
   '正在同步，请完成后再修改连接':
     'Sync is in progress. Wait before changing the connection.',
@@ -2278,7 +2277,7 @@ export const en = {
   明暗: 'Lightness',
   每日投入: 'Daily effort',
   分类分布: 'Category share',
-  周期对比: 'Period comparison',
+  周期对比: 'Compare periods',
   统计图表: 'Analysis charts',
   分类堆叠: 'Effort by category',
   '点色块查看记录，点日期回顾当天。':

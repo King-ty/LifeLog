@@ -53,7 +53,7 @@ export function DayDial({
   openPlan?: (id: string) => void;
   newPlan?: (start: number) => void;
 }) {
-  const { tr, duration, axisDuration, dateTime } = useI18n();
+  const { tr, duration, dateTime } = useI18n();
   const zone = current.timeZone;
   const bounds = useMemo(() => rangeBounds(date, date, zone), [date, zone]);
   const span = bounds.end - bounds.start;
@@ -254,6 +254,10 @@ export function DayDial({
   const singleDay = current.from === current.to;
   const showRemaining =
     !!openGap && elapsed > bounds.start && elapsed < bounds.end;
+  const figure = duration(showRemaining ? bounds.end - elapsed : dayTotal);
+  const caption = showRemaining
+    ? tr('已记录 {{value}}', { value: duration(dayTotal) })
+    : date.slice(5).replace('-', ' / ');
   return (
     <div className="day-dial">
       <svg
@@ -320,13 +324,21 @@ export function DayDial({
           <text x="150" y="126" className="dial-caption">
             {showRemaining ? tr('今日剩余') : tr('累计投入')}
           </text>
-          <text x="150" y="155" className="dial-figure">
-            {axisDuration(showRemaining ? bounds.end - elapsed : dayTotal)}
+          <text
+            x="150"
+            y="155"
+            className="dial-figure"
+            data-long={figure.length > 8}
+          >
+            {figure}
           </text>
-          <text x="150" y="179" className="dial-secondary">
-            {showRemaining
-              ? tr('已记录 {{value}}', { value: axisDuration(dayTotal) })
-              : date.slice(5).replace('-', ' / ')}
+          <text
+            x="150"
+            y="179"
+            className="dial-secondary"
+            data-long={caption.length > 17}
+          >
+            {caption}
           </text>
         </g>
       </svg>

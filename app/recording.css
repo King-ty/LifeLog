@@ -485,6 +485,12 @@
   font-weight: 680;
   letter-spacing: -0.35px;
 }
+.dial-figure[data-long='true'] {
+  font-size: 14px;
+}
+.dial-secondary[data-long='true'] {
+  font-size: 9px;
+}
 .dial-summary {
   display: flex;
   gap: 4px;
@@ -663,31 +669,34 @@
   grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
 }
 @media (max-width: 767px) {
-  main.workspace[data-page='today'] {
+  main.workspace[data-compact-header] {
     padding-top: calc(10px + var(--safe-top));
   }
-  main.workspace[data-page='today'] .topbar {
+  main.workspace[data-compact-header] .topbar {
     align-items: center;
     margin-bottom: 6px;
     padding: 0;
   }
-  main.workspace[data-page='today'] .topbar > div:first-child {
+  main.workspace[data-compact-header] .topbar > div:first-child {
     display: flex;
     align-items: center;
     gap: 9px;
   }
-  main.workspace[data-page='today'] .topbar h1 {
+  main.workspace[data-compact-header] .topbar h1 {
     font-size: 18px;
     margin: 0;
     letter-spacing: 0;
   }
-  main.workspace[data-page='today'] .mobile-brand > span {
+  main.workspace[data-compact-header] .mobile-brand > span {
     display: none;
   }
-  main.workspace[data-page='today'] .mobile-page-controls {
+  main.workspace[data-compact-header] .mobile-page-controls:empty {
     display: none;
   }
-  main.workspace[data-page='today'] .mobile-sync-status {
+  main.workspace[data-compact-header] .mobile-page-tabs {
+    margin-top: 4px;
+  }
+  main.workspace[data-compact-header] .mobile-sync-status {
     min-width: 0;
     max-width: 110px;
     line-height: 1.4;
@@ -710,6 +719,40 @@
   }
   .home-stack .timer-card .timer-meta {
     margin-bottom: 0;
+  }
+  .workspace .timer-card .timer-meta .picker {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .workspace .timer-card .timer-meta .picker-option {
+    gap: 4px;
+  }
+  .workspace .stats-grid {
+    gap: 8px;
+    margin-block: 14px;
+  }
+  .workspace .stats-grid .stat {
+    padding: 12px clamp(6px, 2vw, 11px);
+  }
+  .workspace .stats-grid .stat strong,
+  .dial-summary strong {
+    margin-top: 6px;
+    font-size: clamp(13px, 3.45vw, 16px);
+    word-break: keep-all;
+    text-wrap: balance;
+    font-variant-numeric: tabular-nums;
+  }
+  .workspace .insight-panel .insight-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .workspace .insight-panel .insight-tabs button {
+    padding: 6px 3px;
+    min-height: 36px;
+    text-wrap: balance;
   }
   .home-stack .timer-card .common-toolbar {
     margin: 0;
