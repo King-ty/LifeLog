@@ -32,6 +32,17 @@ export function createFileEntries(
   readState: () => Promise<LocalState>,
 ) {
   const bound = new WeakMap<LocalState, Index>();
+  // Only these two successful, metadata-only CAS steps are known to keep
+  // every entry and the edit revision intact. Never infer that from a
+  // similar-looking directory stamp or from an external write.
+  const retagged = new Map<string, string>();
+  function retag(old: string, next: string) {
+    if (old === next) return;
+    for (const [k, v] of retagged) if (v === old) retagged.set(k, next);
+    retagged.set(old, next);
+    if (retagged.size > 4) retagged.delete(retagged.keys().next().value!);
+  }
+  const latestStamp = (stamp: string) => retagged.get(stamp) ?? stamp;
   async function index(rebuild = false): Promise<Index | undefined> {
     const data = await invoke<CatalogRead | null>('workspace_catalog', {
       rebuild,
@@ -55,14 +66,20 @@ export function createFileEntries(
     return { stamp: data.stamp, catalog };
   }
   async function select(current: Index, selection: FileSelection) {
-    const snapshot = await invoke<DesktopSnapshot | null>('workspace_select', {
-      stamp: current.stamp,
-      selection,
-    });
-    if (!snapshot) throw stale();
-    const state = decodeDesktopState(snapshot, initialState);
-    state.dirty = snapshot.meta?.dirty !== false;
-    return { snapshot, state };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const stamp = latestStamp(current.stamp);
+      const snapshot = await invoke<DesktopSnapshot | null>(
+        'workspace_select',
+        { stamp, selection },
+      );
+      if (snapshot) {
+        const state = decodeDesktopState(snapshot, initialState);
+        state.dirty = snapshot.meta?.dirty !== false;
+        return { snapshot, state, stamp };
+      }
+      if (latestStamp(stamp) === stamp) break;
+    }
+    throw stale();
   }
 
   async function readView(): Promise<LocalState> {
@@ -96,7 +113,11 @@ export function createFileEntries(
     const current = bound.get(prior) ?? (await index());
     if (!current) throw stale();
     const selection = selectFiles(current.catalog, scope);
-    const { snapshot, state } = await select(current, selection);
+    const {
+      snapshot,
+      state,
+      stamp: selectedStamp,
+    } = await select(current, selection);
     const previous = state.workspace;
     if (
       !selectionAgrees(current.catalog, selection, previous) ||
@@ -144,24 +165,37 @@ export function createFileEntries(
     }
     for (const entry of replacements.values())
       if (from === undefined || after(entry, from)) entries.push(entry);
-    const stamp = await invoke<string | null>('workspace_record', {
-      patch: {
-        stamp: current.stamp,
-        expected: snapshot.version,
-        selection,
-        files: patch.files,
-        removed: patch.removed,
-        catalog: JSON.stringify(patch.catalog),
-        meta: {
-          revision: state.revision,
-          localRevision: state.localRevision,
-          dirty: state.dirty,
-          entryUndo: state.entryUndo,
-          originals: patch.originals,
+    const save = (stamp: string, expected: string) =>
+      invoke<string | null>('workspace_record', {
+        patch: {
+          stamp,
+          expected,
+          selection,
+          files: patch.files,
+          removed: patch.removed,
+          catalog: JSON.stringify(patch.catalog),
+          meta: {
+            revision: state.revision,
+            localRevision: state.localRevision,
+            dirty: state.dirty,
+            entryUndo: state.entryUndo,
+            originals: patch.originals,
+          },
+          forceBackup: !!scope.protect,
         },
-        forceBackup: !!scope.protect,
-      },
-    });
+      });
+    let stamp = await save(selectedStamp, snapshot.version);
+    // The host releases its write lock between select and commit. Resolve
+    // a racing receipt once, without replaying the business callback.
+    if (stamp === null && latestStamp(selectedStamp) !== selectedStamp) {
+      const fresh = await select(current, selection);
+      if (
+        fresh.state.revision !== prior.revision ||
+        JSON.stringify(fresh.snapshot.files) !== JSON.stringify(snapshot.files)
+      )
+        throw stale();
+      stamp = await save(fresh.stamp, fresh.snapshot.version);
+    }
     if (stamp === null) throw stale();
     const result: LocalState = {
       ...prior,
@@ -207,5 +241,14 @@ export function createFileEntries(
     }
     if (!signal.aborted && seen.size !== current.catalog.count) throw stale();
   }
-  return { readView, record, entry, history };
+  return {
+    readView,
+    record,
+    entry,
+    history,
+    async entryUploads() {
+      const { fileUploads } = await import('./native-entry-upload.ts');
+      return fileUploads(invoke, bound, readView, retag);
+    },
+  };
 }

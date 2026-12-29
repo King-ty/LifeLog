@@ -180,3 +180,120 @@ fn recording_interop_cli_native() {
     assert!(store.catalog(false).unwrap().unwrap().body.is_some());
     assert!(after.meta["pendingEntries"].get(id).is_some());
 }
+
+// Construct a synthetic, already verified base; the shared TS client tests
+// cover calculation of the per-month summaries themselves.
+fn upload_fixture(root: &TestRoot) -> (Store, Value, Value, String) {
+    let store = root.store();
+    let empty = store.read().unwrap();
+    let mut data = files();
+    let path = "entries/2026/09/test-record.json";
+    let body = json!({"id":"test-record","description":"current"});
+    data.insert(path.into(), body.to_string());
+    data.insert(
+        "entries/2001/01/cold-data.json".into(),
+        json!({"id":"cold-data"}).to_string(),
+    );
+    let key = "github:example/synthetic:main";
+    let before = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v1:before","originals":{"entries/test-record":null}});
+    let after = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v1:after","originals":{}});
+    let meta = json!({"revision":7,"dirty":true,"baseline":before,"baselineLocations":{},
+        "conflicts":[],"baselineHead":"head-0","linkedRemoteKey":key,
+        "linkedWorkspaceId":"test-workspace","pendingEntries":{"test-record":7},
+        "unknownField":"keep","joinBackups":[{"private":"local only"}]});
+    let saved = store.commit(&empty.version, data, meta).unwrap().unwrap();
+    let stamp = store.catalog(false).unwrap().unwrap().stamp;
+    assert!(store
+        .cache_catalog(&stamp, &saved.version, "catalog")
+        .unwrap());
+    let selection = json!({"ids":[],"folders":["2026/09"]});
+    let read = store
+        .entry_sync(json!({"action":"read","stamp":stamp,"selection":selection}))
+        .unwrap();
+    assert!(read["snapshot"]["meta"].get("joinBackups").is_none());
+    assert!(read["snapshot"]["files"]
+        .get("entries/2001/01/cold-data.json")
+        .is_none());
+    let mut sent = after.clone();
+    sent["originals"]["entries/test-record"] = body;
+    let flight = json!({"batchId":"batch","expectedHead":"head-0","remoteKey":key,"sentLocations":{},"sent":sent,"captured":after});
+    let claim = json!({"action":"claim","owner":"owner","batchId":"batch","stamp":stamp,"selection":selection,"expected":read["expected"],"flight":flight});
+    let confirm = json!({"action":"confirm","owner":"owner","batchId":"batch","stamp":stamp,"selection":selection,"expected":read["expected"],"head":"head-1","at":"2026-09-02T12:00:00Z"});
+    (store, claim, confirm, path.to_string())
+}
+
+#[test]
+fn entry_sync_preserves_unread_bodies_and_rebinds_a_verified_catalog() {
+    let root = TestRoot::new();
+    let (store, claim, mut receipt, path) = upload_fixture(&root);
+    // In-place change of an untouched file does not alter the directory
+    // stamp. Reading this body as UTF-8 on this path would fail the test.
+    let cold = root.0.join("entries/2001/01/cold-data.json");
+    let saved = fs::read(&cold).unwrap();
+    fs::write(&cold, [0xff]).unwrap();
+    let old = fs::read(root.0.join(&path)).unwrap();
+    let next = store.entry_sync(claim.clone()).unwrap();
+    assert!(next.is_string());
+    assert!(store.entry_sync(claim).unwrap().is_null());
+    assert!(store.entry_sync(receipt.clone()).unwrap().is_null());
+    receipt["stamp"] = next;
+    let mut wrong = receipt.clone();
+    wrong["owner"] = json!("different");
+    assert!(store.entry_sync(wrong).unwrap().is_null());
+    let reopened = root.store();
+    let final_stamp = reopened.entry_sync(receipt.clone()).unwrap();
+    assert!(final_stamp.is_string());
+    assert!(reopened.entry_sync(receipt).unwrap().is_null());
+    let catalog = reopened.catalog(false).unwrap().unwrap();
+    assert_eq!(catalog.body.as_deref(), Some("catalog"));
+    assert_eq!(final_stamp, catalog.stamp);
+    assert_eq!(fs::read(&cold).unwrap(), [0xff]);
+    fs::write(&cold, saved).unwrap();
+    assert_eq!(fs::read(root.0.join(path)).unwrap(), old);
+    let state = reopened.read().unwrap().meta;
+    assert_eq!(state["revision"], 7);
+    assert_eq!(state["baselineHead"], "head-1");
+    assert_eq!(state["unknownField"], "keep");
+    assert_eq!(state["joinBackups"][0]["private"], "local only");
+    assert_eq!(state["dirty"], false);
+    assert!(state.get("pendingEntries").is_none());
+    assert!(state["flight"].is_null());
+}
+
+#[test]
+fn entry_sync_stops_on_external_content_edits_before_claim_and_before_receipt() {
+    let root = TestRoot::new();
+    let (store, claim, mut confirm, path) = upload_fixture(&root);
+    let file = root.0.join(path);
+    let original = fs::read(&file).unwrap();
+    let edited = json!({"id":"test-record","description":"other tool"}).to_string();
+    fs::write(&file, &edited).unwrap();
+    assert!(store.entry_sync(claim.clone()).unwrap().is_null());
+    assert!(store.read().unwrap().meta["flight"].is_null());
+    fs::write(&file, original).unwrap();
+    confirm["stamp"] = store.entry_sync(claim).unwrap();
+    assert!(confirm["stamp"].is_string());
+    fs::write(&file, &edited).unwrap();
+    assert!(store.entry_sync(confirm).unwrap().is_null());
+    assert_eq!(fs::read_to_string(file).unwrap(), edited);
+    let state = store.read().unwrap().meta;
+    assert_eq!(state["baselineHead"], "head-0");
+    assert_eq!(state["flight"]["batchId"], "batch");
+    assert_eq!(state["pendingEntries"]["test-record"], 7);
+}
+
+#[test]
+fn entry_sync_never_acknowledges_over_a_later_recording() {
+    let root = TestRoot::new();
+    let (store, claim, mut confirm, path) = upload_fixture(&root);
+    confirm["stamp"] = store.entry_sync(claim).unwrap();
+    let mut patch = draft_entry(&store, &path, "edited during upload");
+    patch.meta["originals"] = json!({"entries/test-record":{"id":"test-record"}});
+    assert!(store.record(patch).unwrap().is_some());
+    assert!(store.entry_sync(confirm).unwrap().is_null());
+    let record = root.store().read().unwrap();
+    assert!(record.files[&path].contains("edited during upload"));
+    assert_eq!(record.meta["pendingEntries"]["test-record"], 8);
+    assert_eq!(record.meta["flight"]["batchId"], "batch");
+    assert_eq!(record.meta["baselineHead"], "head-0");
+}
