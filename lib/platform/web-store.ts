@@ -403,11 +403,11 @@ export async function transact(
   const db = await database();
   const tx = db.transaction(STORES, 'readwrite');
   const store = tx.objectStore('state');
-  let failure: unknown;
-  const done = new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(failure || new AppError('storage.write'));
-    tx.onerror = () => reject(failure || tx.error);
+  // Request errors bubble before rollback, when tx.error can still be null.
+  // Wait for a terminal event even if an outstanding read fails during abort.
+  const committed = new Promise<boolean>((resolve) => {
+    tx.oncomplete = () => resolve(true);
+    tx.onabort = () => resolve(false);
   });
   let ctx: LoadContext;
   let projection: LocalState | null = null;
@@ -545,14 +545,16 @@ export async function transact(
       if (recording) projection = await readView(tx, Date.now());
     }
   } catch (e) {
-    failure = e;
     try {
       tx.abort();
     } catch {
       // Transaction already aborted.
     }
+    await committed;
+    if (e instanceof DOMException) throw new AppError('storage.write');
+    throw e;
   }
-  await done;
+  if (!(await committed)) throw new AppError('storage.write');
   const saved = projection ?? cloneWithSlots(ctx!);
   announceWorkspace(saved);
   broadcastWorkspace();
