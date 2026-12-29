@@ -41,7 +41,8 @@ test('设置分列本机数据、缓存和备份，清理后断网仍可打开�
   const storage = page.getByRole('region', { name: '存储空间用量' });
   const values = storage.locator('dd');
   await expect(values).toHaveCount(3);
-  await expect(values.nth(1)).toContainText('KiB');
+  // 2,000 UTF-16 characters plus the 7-byte object ID.
+  await expect(values.nth(1)).toHaveText('3.9 KiB');
   const data = await values.nth(0).innerText(),
     backups = await values.nth(2).innerText();
   await button(page, '清理缓存').click();

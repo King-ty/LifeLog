@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto';
+import { IDBObjectStore } from 'fake-indexeddb';
+import { DEVICE_KEYS } from '../../lib/device-settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getPlatform } from '../../lib/platform/index.ts';
@@ -86,4 +88,95 @@ void test('manual cache cleanup preserves offline history, pending edits, tombst
   );
   assert.deepEqual(await listLocalBackups(), snapshots);
   assert.equal(await readLocalBackup(snapshots[0].id), raw);
+});
+
+void test('settings reads only the cached byte count and uses the eviction budget for ASCII and multilingual bodies', async (t) => {
+  const cache = getPlatform().syncCache;
+  const text = '旧'.repeat(80);
+  const more = 'test';
+  const rows = [
+    [await blobOid(text), text],
+    [await blobOid(more), more],
+  ];
+  await cache.write({ key: 'synthetic', blobs: rows });
+  const gets = [];
+  const get = Object.getOwnPropertyDescriptor(
+    IDBObjectStore.prototype,
+    'get',
+  ).value;
+  t.mock.method(IDBObjectStore.prototype, 'get', function (key) {
+    gets.push(key);
+    return get.call(this, key);
+  });
+  assert.equal(await cache.bodyBytes(), 280 + 48);
+  assert.equal(await cache.bodyBytes(), 280 + 48);
+  assert.equal(gets.filter((key) => key === 'snapshot').length, 0);
+  await cache.clearBodies();
+  assert.equal(await cache.bodyBytes(), 0);
+  assert.equal(await cache.read(), null);
+});
+
+void test('legacy snapshot acquires a size once and subsequent writes replace it', async (t) => {
+  const cache = getPlatform().syncCache;
+  const text = '旧'.repeat(100);
+  const old = { key: 'legacy', blobs: [[await blobOid(text), text]] };
+  await cache.clearBodies();
+  const db = await new Promise((ok, fail) => {
+    const request = indexedDB.open(DEVICE_KEYS.syncCacheDatabase, 1);
+    request.onsuccess = () => ok(request.result);
+    request.onerror = () => fail(request.error);
+  });
+  try {
+    await new Promise((ok, fail) => {
+      const tx = db.transaction('cache', 'readwrite');
+      tx.objectStore('cache').put(old, 'snapshot');
+      tx.oncomplete = ok;
+      tx.onabort = () => fail(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+  const get = Object.getOwnPropertyDescriptor(
+    IDBObjectStore.prototype,
+    'get',
+  ).value;
+  let payloads = 0;
+  t.mock.method(IDBObjectStore.prototype, 'get', function (key) {
+    if (key === 'snapshot') payloads++;
+    return get.call(this, key);
+  });
+  assert.equal(await cache.bodyBytes(), 340);
+  assert.equal(await cache.bodyBytes(), 340);
+  assert.equal(payloads, 1);
+  assert.deepEqual(await cache.read(), old);
+  await cache.write({ key: 'next', blobs: [[await blobOid('a'), 'a']] });
+  assert.equal(await cache.bodyBytes(), 42);
+  await cache.clearBodies();
+});
+
+void test('an aborted cache write never mixes an old payload with a new size', async (t) => {
+  const cache = getPlatform().syncCache;
+  const row = [await blobOid('first'), 'first'];
+  await cache.write({ key: 'first', blobs: [row] });
+  const put = Object.getOwnPropertyDescriptor(
+    IDBObjectStore.prototype,
+    'put',
+  ).value;
+  let aborted = false;
+  t.mock.method(IDBObjectStore.prototype, 'put', function (...args) {
+    const request = put.apply(this, args);
+    if (args[1] === 'snapshot') {
+      this.transaction.abort();
+      aborted = true;
+    }
+    return request;
+  });
+  await cache.write({
+    key: 'other',
+    blobs: [[await blobOid('other-body'), 'other-body']],
+  });
+  assert(aborted);
+  assert.equal(await cache.bodyBytes(), 50);
+  assert.deepEqual(await cache.read(), { key: 'first', blobs: [row] });
+  await cache.clearBodies();
 });
