@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { initialState } from '../lib/local-state.ts';
 import { encodeDesktopState } from '../lib/desktop-state.ts';
-import { dateKey, uid } from '../lib/core.ts';
+import { saveTemplate } from '../lib/activity-templates.ts';
+import { dateKey, uid, addEntry } from '../lib/core.ts';
 import { addHabit, ALL_WEEKDAYS } from '../lib/habits.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -37,10 +38,39 @@ addHabit(
   state.deviceId,
 );
 const habit = state.workspace.habits[0];
+const oldEntry = addEntry(
+  state.workspace,
+  {
+    startedAt: '2012-01-01T05:00:00Z',
+    endedAt: '2012-01-01T05:40:00Z',
+    timeZone: 'UTC',
+    description: 'Archive',
+  },
+  state.deviceId,
+);
+const bound = saveTemplate(state.workspace, state, {
+  name: 'Synthetic template',
+  description: 'Synthetic activity',
+  categoryId: state.workspace.categories[0].id,
+  projectId: null,
+  taskId: null,
+  habitId: null,
+  tagIds: [],
+});
+state.widgetSettings = {
+  shortcuts: {
+    workspaceId: state.workspace.manifest.workspaceId,
+    pinnedTemplates: [],
+    pinnedTimers: [],
+    hiddenSuggestions: [],
+    boundTemplateId: bound.id,
+  },
+};
 await writeFile(
   join(output, 'fixture.json'),
   JSON.stringify({
     snapshot: encodeDesktopState(state, null),
+    archive: 'entries/2012/01/' + oldEntry.id + '.json',
     request: {
       id: uid(),
       workspaceId: state.workspace.manifest.workspaceId,

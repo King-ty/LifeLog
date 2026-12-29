@@ -1434,3 +1434,78 @@
     grid-template-columns: 1fr;
   }
 }
+
+.timer-widget-pin[aria-pressed='true'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+.timer-parallel .timer-current-actions small {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.timer-parallel {
+  container-type: inline-size;
+  container-name: parallel;
+}
+.timer-parallel-row small {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+}
+.parallel-device {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.parallel-elapsed {
+  flex: none;
+  color: var(--foreground);
+}
+.parallel-action svg {
+  display: none;
+}
+.timer-parallel-row.remote-running-row + .timer-parallel-row {
+  margin-top: 0.3rem;
+}
+@container parallel (max-width: 420px) {
+  .timer-parallel-row .parallel-action,
+  .timer-parallel-row .timer-widget-pin {
+    width: 36px;
+    min-height: 36px;
+    flex: none;
+    padding: 0;
+  }
+  .timer-parallel-row .parallel-action span {
+    display: none;
+  }
+  .timer-parallel-row .parallel-action svg {
+    display: block;
+  }
+  .timer-parallel-row .parallel-stop {
+    color: var(--primary);
+  }
+  .timer-parallel-row.remote-running-row {
+    padding-inline: 0.5rem;
+  }
+}
+@container parallel (max-width: 320px) {
+  .timer-parallel-row small {
+    display: grid;
+    gap: 0;
+    line-height: 1.25;
+  }
+  .timer-parallel-row strong {
+    font-size: 0.875rem;
+  }
+  .timer-parallel-row .parallel-device {
+    font-size: 0.75rem;
+  }
+}
+
+/* A success toast from the previous timer can cover the next confirmation's
+   buttons on small screens. Keep the pending action fully interactive. */
+body:has(.short-timer-dialog) .notice-floating {
+  display: none;
+}

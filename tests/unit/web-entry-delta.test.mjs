@@ -594,3 +594,47 @@ void test('IndexedDB keeps one common preimage across edits during an upload and
   assert.deepEqual(await readPending(), []);
   assert.equal((await reopened.readState()).dirty, false);
 });
+
+void test('local pin and privacy updates only write metadata, never dirty history or create a pending sync', async (t) => {
+  const store = await fresh(t, 'local-widget-settings');
+  const id = uid();
+  await store.transact((s) => {
+    start(id)(s);
+    s.baseline = clone(s.workspace);
+    s.baselineHead = 'head-before-pin';
+  });
+  const initial = await store.readRecordingView();
+  const put = t.mock.method(IDBObjectStore.prototype, 'put');
+  const next = await store.webStore.record(
+    initial,
+    (s) => {
+      assert.equal(s.workspace.entries[0].id, id);
+      s.widgetSettings = {
+        privacy: 'private',
+        shortcuts: {
+          workspaceId: s.workspace.manifest.workspaceId,
+          pinnedTemplates: [],
+          pinnedTimers: [id],
+          hiddenSuggestions: [],
+          boundTemplateId: null,
+        },
+      };
+    },
+    false,
+    { running: true },
+  );
+  assert.deepEqual(
+    put.mock.calls.map((call) => [call.this.name, call.arguments[1]]),
+    [['state', 'active']],
+  );
+  assert.equal(next.revision, initial.revision + 1);
+  assert.equal(next.localRevision, initial.localRevision);
+  assert.equal(next.dirty, false);
+  assert.deepEqual(await readPending(), []);
+  const reopened =
+    await import('../../lib/platform/web-store.ts?delta=reopened-pins');
+  const full = await reopened.readState();
+  assert.deepEqual(full.widgetSettings, next.widgetSettings);
+  assert.equal(full.dirty, false);
+  assert.deepEqual(full.workspace, full.baseline);
+});

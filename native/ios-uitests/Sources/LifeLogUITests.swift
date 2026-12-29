@@ -21,6 +21,19 @@ final class LifeLogUITests: XCTestCase {
     add(shot)
   }
 
+  private func enterNote(_ note: String, in app: XCUIApplication) {
+    let field = app.textFields["正在做什么"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 8), "未出现计时描述输入框")
+    field.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "首次点击输入框未显示键盘")
+    attach("editing-timer")
+    // In WKWebView the native content view owns the keyboard, while
+    // accessibility exposes a separate element for the HTML input.
+    app.typeText(note)
+    XCTAssertEqual(field.value as? String, note)
+    app.staticTexts["常用分类"].firstMatch.tap()
+  }
+
   func testFiveTabsRender() throws {
     continueAfterFailure = false
     let app = launchApp()
@@ -49,22 +62,16 @@ final class LifeLogUITests: XCTestCase {
 
     let note = ProcessInfo.processInfo.environment["LIFELOG_UITEST_NOTE"]
       ?? "iOS XCUITest 合成记录"
-    let field = app.textFields["正在做什么？也可以稍后填写"].firstMatch
-    if field.waitForExistence(timeout: 3) {
-      field.tap()
-      field.typeText(note)
-    }
-
+    enterNote(note, in: app)
     start.tap()
     sleep(3)
     let stop = app.buttons["结束计时"].firstMatch
     XCTAssertTrue(stop.waitForExistence(timeout: 10), "未出现结束计时")
     stop.tap()
 
-    let roundUp = app.buttons["补足到 1 分钟"].firstMatch
-    if roundUp.waitForExistence(timeout: 6) {
-      roundUp.tap()
-    }
+    let keepElapsed = app.buttons["保留实际时长"].firstMatch
+    XCTAssertTrue(keepElapsed.waitForExistence(timeout: 6), "短计时没有显示确认")
+    keepElapsed.tap()
     XCTAssertTrue(
       app.buttons["开始计时"].firstMatch.waitForExistence(timeout: 15),
       "结束后未回到待开始状态"
@@ -80,12 +87,16 @@ final class LifeLogUITests: XCTestCase {
     let start = app.buttons["开始计时"].firstMatch
     XCTAssertTrue(start.waitForExistence(timeout: 40), "首页未出现开始计时")
 
-    let field = app.textFields["正在做什么？也可以稍后填写"].firstMatch
-    if field.waitForExistence(timeout: 3) {
-      field.tap()
-      field.typeText("iOS 后台挂起计时验证")
-    }
+    // Keep the suspension test independent of the simulator input method.
+    let category = app.switches["工作"].firstMatch
+    XCTAssertTrue(category.waitForExistence(timeout: 5))
+    category.tap()
+    let selected = NSPredicate(format: "value == '1'")
+    _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: category)], timeout: 4)
+    attach("selected-category")
+    XCTAssertEqual(category.value as? String, "1")
     start.tap()
+    XCTAssertTrue(app.buttons["结束计时"].firstMatch.waitForExistence(timeout: 10))
     sleep(5)
     attach("before-background")
 
@@ -99,11 +110,14 @@ final class LifeLogUITests: XCTestCase {
     let stop = app.buttons["结束计时"].firstMatch
     XCTAssertTrue(stop.waitForExistence(timeout: 15), "切后台后计时状态丢失")
     stop.tap()
-    let roundUp = app.buttons["补足到 1 分钟"].firstMatch
+    let keepElapsed = app.buttons["保留实际时长"].firstMatch
     XCTAssertFalse(
-      roundUp.waitForExistence(timeout: 4),
+      keepElapsed.waitForExistence(timeout: 4),
       "切后台 70 秒后仍被判定为不足 1 分钟，说明计时在挂起期间冻结"
     )
+    let save = app.buttons["保存记录"].firstMatch
+    XCTAssertTrue(save.waitForExistence(timeout: 8), "空描述结束后未出现补充入口")
+    save.tap()
     XCTAssertTrue(
       app.buttons["开始计时"].firstMatch.waitForExistence(timeout: 15),
       "结束后未回到待开始状态"
@@ -140,10 +154,21 @@ final class LifeLogUITests: XCTestCase {
     sleep(6)
     attach("document-picker")
 
-    let cell = app.cells.firstMatch
-    XCTAssertTrue(cell.waitForExistence(timeout: 10), "文档选择器里未找到备份文件")
-    cell.tap()
-    sleep(6)
+    // Cloud providers, folders and the previously exported safety backup
+    // can all precede the actual fixture. Never tap an arbitrary first row.
+    let fixture = app.cells.matching(
+      NSPredicate(format: "label MATCHES %@", "^LifeLog-UI-QA([.]json)?(,.*)?$")
+    ).firstMatch
+    if !fixture.waitForExistence(timeout: 2) {
+      let browse = app.buttons["浏览"].firstMatch
+      if browse.exists && browse.isHittable { browse.tap() }
+      let local = app.cells.containing(.staticText, identifier: "我的 iPhone").firstMatch
+      if local.waitForExistence(timeout: 3) && local.isHittable { local.tap() }
+    }
+    attach("document-location")
+    XCTAssertTrue(fixture.waitForExistence(timeout: 8), "请选择本机的 LifeLog-UI-QA.json 合成备份")
+    fixture.tap()
+    attach("preview-import")
 
     let confirm = app.buttons["备份并继续"].firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 10), "未出现导入确认按钮")
@@ -154,7 +179,10 @@ final class LifeLogUITests: XCTestCase {
     let save = app.buttons["保存"].firstMatch
     XCTAssertTrue(save.waitForExistence(timeout: 10), "未出现安全备份保存面板")
     save.tap()
-    sleep(10)
+    let offline = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "已恢复备份，当前处于离线状态")
+    ).firstMatch
+    XCTAssertTrue(offline.waitForExistence(timeout: 15), "未确认备份已在本机离线恢复")
     attach("after-import")
     XCTAssertFalse(
       app.buttons["备份并继续"].exists,

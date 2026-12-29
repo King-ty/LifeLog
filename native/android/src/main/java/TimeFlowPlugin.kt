@@ -22,7 +22,9 @@ class OperationArgs { var operation: String = ""; var payload: String = "{}" }
 class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
     private var view: WebView? = null
     private val widgetSaved = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: Intent) { emit("timeflow-changed") }
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            emit(if (intent.getBooleanExtra("review", false)) "timeflow-quick-entry" else "timeflow-changed")
+        }
     }
     private var fileBusy = false
     private var exportContents: String? = null

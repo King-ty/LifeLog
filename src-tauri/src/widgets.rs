@@ -18,6 +18,8 @@ struct Cache {
     pending: Vec<Value>,
     #[serde(default)]
     workspace_token: String,
+    #[serde(default)]
+    timer_tokens: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Configuration {
@@ -91,18 +93,50 @@ impl Widgets {
         {
             cache.workspace_token = uuid::Uuid::new_v4().to_string();
         }
-        let same = cache.view.as_ref().is_some_and(|old| {
-            old["workspaceId"] == view["workspaceId"] && old["entryId"] == view["entryId"]
-        });
-        if !same || cache.token.is_empty() {
-            cache.token = uuid::Uuid::new_v4().to_string();
+        // Tokens follow immutable commands even when pins reorder the list.
+        // A changed start instant, template binding or workspace revokes it.
+        let prior = cache
+            .view
+            .as_ref()
+            .filter(|old| old["workspaceId"] == view["workspaceId"]);
+        let commands = view["timers"]["commands"].as_array();
+        if let Some(rows) = commands {
+            if rows.is_empty()
+                || rows.len() > 5
+                || rows.iter().any(|r| {
+                    r["workspaceId"] != view["workspaceId"]
+                        || !matches!(r["kind"].as_str(), Some("start" | "stop"))
+                })
+            {
+                return Err("widget.cache".into());
+            }
+            let old = prior.and_then(|old| old["timers"]["commands"].as_array());
+            cache.timer_tokens = rows
+                .iter()
+                .map(|row| {
+                    old.and_then(|rows| rows.iter().position(|r| r == row))
+                        .and_then(|i| cache.timer_tokens.get(i).cloned())
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
+                })
+                .collect();
+            cache.token = cache.timer_tokens[0].clone();
+        } else {
+            if cache.token.is_empty()
+                || !cache.timer_tokens.is_empty()
+                || !prior.is_some_and(|old| {
+                    old["entryId"] == view["entryId"] && old["startedAt"] == view["startedAt"]
+                })
+            {
+                cache.token = uuid::Uuid::new_v4().to_string();
+            }
+            cache.timer_tokens.clear();
         }
         cache.view = Some(view);
         self.save(&cache)?; // Persist target before publishing a button that can invoke it.
         atomic(
             &config.path.join("lifelog-widget-snapshot.json"),
             &serde_json::to_vec(
-                &json!({"view":cache.view,"token":cache.token,"workspaceToken":cache.workspace_token,"scheme":config.scheme}),
+                &json!({"view":cache.view,"token":cache.token,"timerTokens":cache.timer_tokens,"workspaceToken":cache.workspace_token,"scheme":config.scheme}),
             )
             .map_err(|_| "widget.cache")?,
         )?;
@@ -111,8 +145,7 @@ impl Widgets {
         if let Some(workspace) = &self.workspace {
             atomic(
                 &config.path.join("lifelog-widget-workspace.json"),
-                &serde_json::to_vec(&json!({"directory":workspace}))
-                    .map_err(|_| "widget.cache")?,
+                &serde_json::to_vec(&json!({"directory":workspace})).map_err(|_| "widget.cache")?,
             )?;
         }
         // Call WidgetKit with the containing app's identity, after publication.
@@ -145,21 +178,39 @@ impl Widgets {
         let mut cache = self.read()?;
         let kind = url.path().trim_start_matches('/');
         let request = if kind == "toggle" {
-            let tokens: Vec<_> = url
-                .query_pairs()
-                .filter(|(k, _)| k == "token")
-                .map(|(_, v)| v.to_string())
-                .collect();
-            if cache.token.is_empty() || tokens != vec![cache.token.clone()] {
+            let mut pairs = url.query_pairs();
+            let Some((name, token)) = pairs.next() else {
+                return Ok(false);
+            };
+            if name != "token" || token.is_empty() || pairs.next().is_some() {
                 return Ok(false);
             }
             let Some(view) = &cache.view else {
                 return Ok(false);
             };
-            json!({"id":cache.token,"workspaceId":view["workspaceId"],"entryId":view["entryId"],"kind":if view["entryId"].is_null(){"start"}else{"stop"},"at":now,"timeZone":zone})
+            let mut target = if let Some(slot) =
+                cache.timer_tokens.iter().position(|key| *key == token)
+            {
+                let item = &view["timers"]["commands"][slot];
+                if item["workspaceId"] != view["workspaceId"]
+                    || !matches!(item["kind"].as_str(), Some("start" | "stop"))
+                {
+                    return Ok(false);
+                }
+                item.clone()
+            } else if cache.timer_tokens.is_empty() && cache.token == token {
+                json!({"workspaceId":view["workspaceId"],"entryId":view["entryId"],"expectedStart":view["startedAt"],"kind":if view["entryId"].is_null(){"start"}else{"stop"}})
+            } else {
+                return Ok(false);
+            };
+            target["id"] = json!(token);
+            target["at"] = json!(now);
+            target["timeZone"] = json!(zone);
+            target
         } else {
             if ![
                 "quick",
+                "timers",
                 "note",
                 "notes",
                 "statistics",
@@ -507,7 +558,8 @@ mod tests {
     fn publication_records_the_workspace_for_sandboxed_background_wake() {
         let d = tempfile::tempdir().unwrap();
         let s = fixture(d.path());
-        s.publish(json!({"workspaceId":"qa","entryId":null})).unwrap();
+        s.publish(json!({"workspaceId":"qa","entryId":null}))
+            .unwrap();
         let recorded: Value = serde_json::from_slice(
             &fs::read(d.path().join("group/lifelog-widget-workspace.json")).unwrap(),
         )
@@ -540,6 +592,45 @@ mod tests {
         s.publish(changed).unwrap();
         assert_ne!(fs::read(&snapshot).unwrap(), before);
     }
+    #[test]
+    fn timer_tokens_follow_the_target_across_reordering_but_not_a_new_start() {
+        let d = tempfile::tempdir().unwrap();
+        let s = fixture(d.path());
+        let first = json!({"kind":"stop","workspaceId":"qa","entryId":"first","expectedStart":"a"});
+        let mut other =
+            json!({"kind":"stop","workspaceId":"qa","entryId":"other","expectedStart":"b"});
+        let start = json!({"kind":"start","workspaceId":"qa","templateId":"sample","templateUpdatedAt":"v","expectedRevision":4});
+        s.publish(
+            json!({"workspaceId":"qa","entryId":"first","timers":{"commands":[first,other,start]}}),
+        )
+        .unwrap();
+        let tokens = s.read().unwrap().timer_tokens;
+        let url = |i: usize| {
+            format!("lifelog-qa://widget/toggle?token={}", tokens[i])
+                .parse()
+                .unwrap()
+        };
+        s.publish(
+            json!({"workspaceId":"qa","entryId":"other","timers":{"commands":[other,first,start]}}),
+        )
+        .unwrap();
+        assert!(s.accept(&url(1), "tap", "UTC").unwrap());
+        assert!(s.accept(&url(2), "tap", "UTC").unwrap());
+        assert_eq!(s.read().unwrap().pending[0]["entryId"], "other");
+        assert_eq!(s.read().unwrap().pending[0]["expectedStart"], "b");
+        assert_eq!(s.read().unwrap().pending[1]["templateId"], "sample");
+        other["expectedStart"] = json!("new");
+        s.publish(
+            json!({"workspaceId":"qa","entryId":"other","timers":{"commands":[other,first]}}),
+        )
+        .unwrap();
+        assert!(!s.accept(&url(1), "late", "UTC").unwrap());
+        assert!(!s.accept(&url(2), "late", "UTC").unwrap());
+        assert!(!s
+            .accept(&format!("{}&row=0", url(0)).parse().unwrap(), "late", "UTC")
+            .unwrap());
+    }
+
     #[test]
     fn stale_or_forged_actions_do_not_write_and_navigation_is_only_a_request() {
         let d = tempfile::tempdir().unwrap();

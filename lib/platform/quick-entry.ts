@@ -3,6 +3,7 @@ import type { WidgetAgenda, WidgetNote } from '../widget-overview.ts';
 import type { WidgetStatistics } from '../widget-statistics.ts';
 import type { WidgetRequest } from '../widget-actions.ts';
 export type WidgetView = {
+  timers?: import('../widget-timers.ts').WidgetTimers;
   privacy?: import('../display-privacy.ts').DisplayPrivacy;
   statistics?: WidgetStatistics;
   agenda?: WidgetAgenda;
@@ -36,6 +37,52 @@ export type QuickEntryPort = {
     kind?: 'timer' | 'statistics' | 'agenda' | 'note' | 'habits' | 'habit',
   ): Promise<boolean>;
 };
+
+export type WidgetHandler = (
+  request: WidgetRequest,
+) => Promise<boolean | 'review'>;
+
+// Only one native request may own the editor. Keep that request durable until
+// the prompt closes, so terminating the process while deciding cannot drop it.
+export function createWidgetInbox() {
+  let processing = false;
+  let rerun = false;
+  let reviewing = '';
+  return async (
+    port: Pick<QuickEntryPort, 'peek' | 'acknowledge'>,
+    handle: WidgetHandler,
+    resume = false,
+  ) => {
+    if (reviewing && !resume) return;
+    if (processing) {
+      rerun = true;
+      return;
+    }
+    processing = true;
+    try {
+      if (reviewing) {
+        await port.acknowledge(reviewing);
+        reviewing = '';
+      }
+      do {
+        rerun = false;
+        while (true) {
+          const request = await port.peek();
+          if (!request) break;
+          const result = await handle(request);
+          if (result === 'review') {
+            reviewing = request.id;
+            return;
+          }
+          if (!result) break;
+          await port.acknowledge(request.id);
+        }
+      } while (rerun);
+    } finally {
+      processing = false;
+    }
+  };
+}
 
 export function createQuickEntry(
   operation: <T>(name: string, payload?: Record<string, unknown>) => Promise<T>,

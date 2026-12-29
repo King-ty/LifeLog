@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { addManualEntry, button, openApp, waitForMidMinute } from './helpers';
+import { addManualEntry, button, openApp } from './helpers';
 
 test.describe('数据与离线', () => {
   test('记录与随手记在刷新后保留', async ({ page }) => {
@@ -101,7 +101,6 @@ test.describe('数据与离线', () => {
     });
 
     await context.setOffline(true);
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('断网计时');
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();

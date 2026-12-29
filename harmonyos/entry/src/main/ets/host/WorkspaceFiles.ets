@@ -220,7 +220,8 @@ export class WorkspaceFiles {
       const ids = this.ids();
       const newest = ids.length ? Number(ids[0].slice(0, 13)) : 0;
       const now = Date.now();
-      if (input.forceBackup || !newest || now < newest || now - newest >= 900000)
+      const modified = input.removed.length > 0 || Object.keys(input.files).some((key: string) => input.files[key] !== header.files[key]);
+      if (input.forceBackup || (modified && (!newest || now < newest || now - newest >= 900000)))
         this.backupLocked(this.expand(this.header()));
       const changed: Record<string, string> = {};
       const pending = (meta['pendingEntries'] || {}) as Record<string, number>;
@@ -233,7 +234,7 @@ export class WorkspaceFiles {
           if (originals[key] === undefined) originals[key] = additions[key];
         });
       }
-      ['revision','localRevision','dirty','entryUndo'].forEach((key: string) => {
+      ['revision','localRevision','dirty','entryUndo','widgetSettings'].forEach((key: string) => {
         if (input.meta[key] !== undefined) meta[key] = input.meta[key];
       });
       const names = Object.keys(input.files);

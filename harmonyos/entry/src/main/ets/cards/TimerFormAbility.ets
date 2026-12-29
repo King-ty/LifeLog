@@ -11,7 +11,9 @@ export default class TimerFormAbility extends FormExtensionAbility {
     const name = want.parameters?.[formInfo.FormParam.NAME_KEY];
     const kind = name === 'LifeLogHabits' ? 'habits' : name === 'LifeLogHabit' ? 'habit' : name === 'LifeLogSchedule' ? 'schedule' : name === 'LifeLogNote' ? 'note' : name === 'LifeLogStatistics' ? 'statistics' : 'timer';
     const id = String(want.parameters?.[formInfo.FormParam.IDENTITY_KEY] || '');
-    cards.register(id, kind);
+    const dimension = Number(want.parameters?.[formInfo.FormParam.DIMENSION_KEY]);
+    cards.register(id, kind, dimension === formInfo.FormDimension.Dimension_2_2 ? 1 :
+      dimension === formInfo.FormDimension.Dimension_4_4 ? 4 : 2);
     return formBindingData.createFormBindingData(cards.data(id));
   }
   onUpdateForm(formId: string): void {

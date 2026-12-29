@@ -271,6 +271,9 @@ export function QuickRecord({
       <div hidden={view !== 'record'}>
         <ShortTimerDialog
           request={short}
+          title={short?.entry.description?.trim() || tr('待补充内容')}
+          deviceId={state.deviceId}
+          zone={zone}
           busy={busy}
           onKeep={() => setShort(null)}
           onSave={(r) => void r.commit('keep')}

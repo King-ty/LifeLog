@@ -41,7 +41,10 @@ class WidgetBackgroundTest {
         }
         app.registerActivityLifecycleCallbacks(observer)
         fun row(kind:String):JSONObject {
-            val rows=store.view()!!.getJSONObject("habits").getJSONArray("rows")
+            val snapshot = checkNotNull(store.view()) {
+                "Run check-android-habit-widgets.mjs with ready before starting the background test"
+            }
+            val rows=snapshot.getJSONObject("habits").getJSONArray("rows")
             return (0 until rows.length()).map{rows.getJSONObject(it)}.first{it.getString("kind")==kind}
         }
         fun until(check:()->Boolean) {
@@ -71,13 +74,25 @@ class WidgetBackgroundTest {
             until { !row("check").optBoolean("complete") && store.peek(true)==null }
             tap(store.habitToken(row("duration"))!!)
             until { row("duration").getString("action")=="habit-stop" && store.peek(true)==null }
-            Thread.sleep(1200)
-            tap(store.habitToken(row("duration"))!!)
+            // Simulate a tap at the minute boundary using the durable mailbox.
+            // The published timestamp is the start from the first tap.
+            val habitStop = store.habitToken(row("duration"))!!
+            val stopIntent = Intent("app.timeflow.HABIT_WIDGET").setData(Uri.parse("lifelog-widget://habit/$habitStop"))
+            val began = java.time.Instant.parse(store.view()!!.getString("startedAt")).toEpochMilli()
+            assertTrue(store.accept(stopIntent, began + 60000, true))
+            tap(habitStop)
             until { row("duration").getString("action")=="habit-start" && store.peek(true)==null }
             tap(store.token()!!,false)
             until { !store.view()!!.isNull("entryId") && store.peek(true)==null }
-            Thread.sleep(1000)
-            tap(store.token()!!,false)
+            val short = store.token()!!
+            tap(short, false)
+            until { store.peek(false)?.optString("id") == short && store.peek(true) == null }
+            assertEquals(store.view()!!.getString("entryId"), store.peek(false)!!.getString("entryId"))
+            store.acknowledge(short) // Explicitly continue, then make a valid stop.
+            val start = java.time.Instant.parse(store.view()!!.getString("startedAt")).toEpochMilli()
+            val intent = Intent("app.timeflow.WIDGET").setData(Uri.parse("lifelog-widget://action/$short"))
+            assertTrue(store.accept(intent, start + 60000, true))
+            tap(short, false)
             until { store.view()!!.isNull("entryId") && store.peek(true)==null }
             assertEquals("A widget mutation must never create or foreground an Activity",0,activities)
             // These are the actual card PendingIntents, not just direct broadcasts.

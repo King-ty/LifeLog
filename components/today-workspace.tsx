@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   CalendarDays,
   ChevronDown,
@@ -14,6 +15,8 @@ import {
   ChevronRight,
   Folder,
   NotebookPen,
+  Pin,
+  PinOff,
   Play,
   Plus,
   Square,
@@ -33,6 +36,8 @@ import { linkEntry } from '@/lib/plan-links';
 import { planList } from '@/lib/plans';
 import { DayDial } from '@/components/day-dial';
 import { dayPortion } from '@/lib/time-coverage';
+import { shortcutSettings, updateShortcuts } from '@/lib/activity-suggestions';
+import { AppError } from '@/lib/errors';
 import { concurrentSwitches } from '@/lib/timer-origin';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
@@ -179,6 +184,51 @@ export function TodayWorkspace({
   const sibling = concurrentSwitches(timer.running).find(
     (item) => !seenSwitches.includes(item.key),
   );
+  function pinAction(entry: Entry) {
+    const pinned = shortcutSettings(state).pinnedTimers.includes(entry.id);
+    const title = remoteEntryName(entry);
+    const label = pinned
+      ? tr('取消小组件置顶「{{title}}」', { title })
+      : tr('在小组件置顶「{{title}}」', { title });
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="timer-widget-pin"
+        disabled={busy}
+        aria-pressed={pinned}
+        title={label}
+        aria-label={label}
+        onClick={() =>
+          void action(() =>
+            change(
+              (ws, s) => {
+                const running = new Map(
+                  ws.entries
+                    .filter((e) => !e.endedAt && !e.deletedAt)
+                    .map((e) => [e.id, e]),
+                );
+                if (running.get(entry.id)?.startedAt !== entry.startedAt)
+                  throw new AppError('timer.stale');
+                updateShortcuts(s, w.manifest.workspaceId, (local) => {
+                  const ids = local.pinnedTimers.filter(
+                    (id) => id !== entry.id && running.has(id),
+                  );
+                  return { pinnedTimers: pinned ? ids : [entry.id, ...ids] };
+                });
+              },
+              pinned ? tr('已取消小组件置顶') : tr('已在小组件置顶'),
+              false,
+              false,
+              { running: true },
+            ),
+          )
+        }
+      >
+        {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+      </Button>
+    );
+  }
   const [expandedTimers, setExpandedTimers] = useState(false);
   const [showAllGaps, setShowAllGaps] = useState(false);
   const dragStart = useRef<number | null>(null);
@@ -882,6 +932,7 @@ export function TodayWorkspace({
                         ? tr('本机')
                         : entryDeviceName(active) || tr('其他设备')}
                     </small>
+                    {pinAction(active)}
                     <Button
                       size="sm"
                       variant="outline"
@@ -923,40 +974,52 @@ export function TodayWorkspace({
                     >
                       <strong>{remoteEntryName(entry)}</strong>
                       <small>
-                        {entry.createdOnDeviceId === state.deviceId
-                          ? tr('本机')
-                          : entryDeviceName(entry)
-                            ? tr('{{device}} 正在计时', {
-                                device: entryDeviceName(entry),
-                              })
-                            : tr('另一台设备正在计时')}{' '}
-                        ·{' '}
-                        <LiveDuration
-                          seconds
-                          starts={[entry.startedAt]}
-                          frozenAt={
-                            timer.shortStop?.entry.id === entry.id
-                              ? timer.shortStop.atMs
-                              : null
-                          }
-                        />
+                        <span className="parallel-device">
+                          {entry.createdOnDeviceId === state.deviceId
+                            ? tr('本机')
+                            : entryDeviceName(entry)
+                              ? tr('{{device}} 正在计时', {
+                                  device: entryDeviceName(entry),
+                                })
+                              : tr('另一台设备正在计时')}
+                        </span>
+                        <span className="parallel-elapsed">
+                          <LiveDuration
+                            seconds
+                            starts={[entry.startedAt]}
+                            frozenAt={
+                              timer.shortStop?.entry.id === entry.id
+                                ? timer.shortStop.atMs
+                                : null
+                            }
+                          />
+                        </span>
                       </small>
                     </button>
+                    {pinAction(entry)}
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={busy}
                       onClick={() => timer.setComposer({ target: entry })}
+                      className="parallel-action"
+                      aria-label={tr('切换活动')}
+                      title={tr('切换活动')}
                     >
-                      {tr('切换活动')}
+                      <ArrowLeftRight size={16} aria-hidden />
+                      <span>{tr('切换活动')}</span>
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => void action(() => stop(entry))}
+                      className="parallel-action parallel-stop"
+                      aria-label={tr('结束')}
+                      title={tr('结束')}
                     >
-                      {tr('结束')}
+                      <Square size={13} fill="currentColor" aria-hidden />
+                      <span>{tr('结束')}</span>
                     </Button>
                   </div>
                 ))}

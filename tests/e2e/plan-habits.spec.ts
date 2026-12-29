@@ -5,7 +5,6 @@ import {
   openApp,
   pickOption,
   TEST_TODAY,
-  waitForMidMinute,
 } from './helpers';
 
 /** Fixed morning time today so new events never straddle midnight in CI. */
@@ -134,7 +133,6 @@ test.describe('待办', () => {
     await expect(schedule).toBeHidden();
     await expect(page.getByText('已安排时段')).toBeVisible();
 
-    await waitForMidMinute(page);
     await button(page, '开始').first().click();
     await button(page, '结束').first().click();
     const shortStop = page.getByRole('alertdialog');
@@ -290,7 +288,6 @@ test.describe('长期任务与习惯', () => {
 
     const card = page.locator('.project-card', { hasText: '写书' });
     await expect(card).toBeVisible();
-    await waitForMidMinute(page);
     await card.getByRole('button', { name: '开始计时' }).click();
     await stopShortTimer(page);
 
@@ -432,7 +429,6 @@ test.describe('长期任务与习惯', () => {
     await expect(water).toContainText('1 杯 / 6 杯');
 
     const reading = await createHabit('阅读', '累计时长', { amount: '30' });
-    await waitForMidMinute(page);
     await reading.getByRole('button', { name: '计时', exact: true }).click();
     await reading.getByRole('button', { name: '结束', exact: true }).click();
     const habitShortStop = page.getByRole('alertdialog');

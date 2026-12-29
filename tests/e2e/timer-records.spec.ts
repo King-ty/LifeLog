@@ -6,7 +6,6 @@ import {
   openApp,
   readClockSeconds,
   setRecordMode,
-  waitForMidMinute,
 } from './helpers';
 
 test.describe('计时与记录', () => {
@@ -14,7 +13,6 @@ test.describe('计时与记录', () => {
     page,
   }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('晨间专注');
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
@@ -48,7 +46,6 @@ test.describe('计时与记录', () => {
 
   test('放弃短计时后不计入记录，再次计时重新从 0 起跳', async ({ page }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await page.waitForTimeout(1500);
     await button(page, '结束计时').click();
@@ -58,7 +55,6 @@ test.describe('计时与记录', () => {
       .click();
     await expect(page.getByText('已放弃这段不足 1 分钟的计时')).toBeVisible();
 
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
     expect(await readClockSeconds(page)).toBeLessThanOrEqual(2);
@@ -75,7 +71,6 @@ test.describe('计时与记录', () => {
 
   test('模态弹窗打开时浮动提示仍在可访问树中且可关闭', async ({ page }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await page.waitForTimeout(1200);
     await button(page, '结束计时').click();

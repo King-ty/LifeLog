@@ -118,6 +118,12 @@ export function createFileEntries(
         throw new AppError('entryEdit.conflict');
     }
     const patch = entryPatch(current.catalog, previous, state.workspace);
+    // Settings-only changes preserve even a hand-formatted JSON workspace.
+    // The native journal still needs the original identity and preferences.
+    if (!patch.modified) {
+      for (const name of ['manifest.json', 'preferences.json'])
+        if (snapshot.files[name]) patch.files[name] = snapshot.files[name];
+    }
     stageEntryChanges(state, patch, deferSync);
     const changed = new Set(patch.changedIds);
     const replacements = new Map(
@@ -157,6 +163,7 @@ export function createFileEntries(
           localRevision: state.localRevision,
           dirty: state.dirty,
           entryUndo: state.entryUndo,
+          widgetSettings: state.widgetSettings,
           originals: patch.originals,
         },
         forceBackup: !!scope.protect,
@@ -169,6 +176,7 @@ export function createFileEntries(
       localRevision: state.localRevision,
       dirty: state.dirty,
       entryUndo: state.entryUndo,
+      widgetSettings: state.widgetSettings,
       workspace: {
         ...state.workspace,
         entries,

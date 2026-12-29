@@ -335,7 +335,13 @@ impl Store {
                 records.entry(key.clone()).or_insert_with(|| body.clone());
             }
         }
-        for key in ["revision", "localRevision", "dirty", "entryUndo"] {
+        for key in [
+            "revision",
+            "localRevision",
+            "dirty",
+            "entryUndo",
+            "widgetSettings",
+        ] {
             if let Some(value) = patch.meta.get(key) {
                 meta[key] = value.clone();
             } else if key == "entryUndo" {

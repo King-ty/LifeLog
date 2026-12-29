@@ -983,7 +983,9 @@ export default function TimeFlowApp() {
       ) {
         if (
           hasUnsavedChanges(window) ||
-          document.querySelector('[role="dialog"],[role="alertdialog"]')
+          document.querySelector(
+            '[role="dialog"]:not([data-closed]),[role="alertdialog"]:not([data-closed])',
+          )
         )
           return false;
         await flushRunningDraft();
@@ -998,13 +1000,29 @@ export default function TimeFlowApp() {
           target.endedAt ||
           (request.kind === 'habit-stop' &&
             target.habitId !== request.habitId) ||
-          (request.expectedStart && target.startedAt !== request.expectedStart)
-        )
+          (request.expectedStart &&
+            target.startedAt !== request.expectedStart) ||
+          (request.kind === 'stop' &&
+            target.createdOnDeviceId !== latest.deviceId &&
+            !request.expectedStart)
+        ) {
+          setState(latest);
+          notify(tr('小组件上的计时已变化，请重新选择。'), true);
           return true;
+        }
+        if (
+          latest.conflicts.some(
+            (c) => c.collection === 'entries' && c.entityId === target.id,
+          )
+        ) {
+          setState(latest);
+          openConflicts(target.id);
+          return true;
+        }
         stateRef.current = latest;
         setState(latest);
-        await timer.stop(target, Date.parse(request.at));
-        return true;
+        const saved = await timer.stop(target, Date.parse(request.at));
+        return saved ? true : 'review';
       }
       if (request.kind.startsWith('habit-')) {
         const { handleHabitWidgetAction } =
@@ -1044,13 +1062,35 @@ export default function TimeFlowApp() {
           return true;
         }
         stateRef.current = latest;
-        await change(
-          (_, local) => applyWidgetRequest(local, request),
-          tr('快捷记录已保存'),
-          false,
-          false,
-          { running: true, probes: [request.id] },
-        );
+        try {
+          let changed = false;
+          await change(
+            (_, local) => {
+              changed = !!applyWidgetRequest(local, request)?.changed;
+            },
+            undefined,
+            false,
+            false,
+            { running: true, probes: [request.id] },
+          );
+          if (changed) notify(tr('快捷记录已保存'));
+          setPage('today');
+        } catch (error) {
+          // Do not leave a rejected template blocking later widget actions.
+          if (
+            !error ||
+            typeof error !== 'object' ||
+            !('code' in error) ||
+            !['template.changed', 'timer.stale'].includes(String(error.code))
+          )
+            throw error;
+        }
+        return true;
+      }
+      if (request.kind === 'timers') {
+        setSelectedDate(today);
+        setPage('today');
+        return true;
       }
       if (request.kind === 'statistics') {
         const day = dateKey(Date.now(), zone);
@@ -1087,6 +1127,7 @@ export default function TimeFlowApp() {
     },
     (error) => notify(localizeMessage(error), true),
     busy,
+    !!shortStop || entryEditor.editing !== undefined,
   );
   const categoryOptions = [
     { value: 'none', label: tr('未分类'), icon: <Folder size={16} /> },
@@ -1721,11 +1762,17 @@ export default function TimeFlowApp() {
             <ReminderCenter
               openRequest={reminderRequest}
               setWidgetPrivacy={async (privacy) => {
-                await change((ws, local) => {
-                  if (ws.manifest.workspaceId !== w.manifest.workspaceId)
-                    throw new Error(tr('工作区已变化，请重新打开快捷记录'));
-                  local.widgetSettings = { ...local.widgetSettings, privacy };
-                });
+                await change(
+                  (ws, local) => {
+                    if (ws.manifest.workspaceId !== w.manifest.workspaceId)
+                      throw new Error(tr('工作区已变化，请重新打开快捷记录'));
+                    local.widgetSettings = { ...local.widgetSettings, privacy };
+                  },
+                  undefined,
+                  false,
+                  false,
+                  {},
+                );
               }}
               onPendingChange={setPendingReminders}
               completeReminder={async (request) => {
@@ -2593,6 +2640,9 @@ export default function TimeFlowApp() {
         )}
         <ShortTimerDialog
           request={shortStop}
+          title={shortStop ? timer.remoteEntryName(shortStop.entry) : ''}
+          deviceId={state.deviceId}
+          zone={zone}
           busy={busy}
           onKeep={timer.dismissShortStop}
           onDiscard={(request) =>

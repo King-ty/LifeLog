@@ -4,7 +4,6 @@ import {
   expectNoHorizontalOverflow,
   openApp,
   pickOption,
-  waitForMidMinute,
 } from './helpers';
 
 test.describe('多语言', () => {
@@ -79,7 +78,6 @@ test.describe('手机布局', () => {
     );
     expect(truncated).toBe(false);
 
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('手机端计时');
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
@@ -104,8 +102,12 @@ test.describe('手机布局', () => {
       .getByRole('dialog')
       .filter({ hasText: '创建并选用' });
     await categoryDialog.getByLabel('分类名称').fill('通勤');
-    await categoryDialog.getByRole('combobox', { name: '分类图标' }).click();
-    await page.getByRole('option', { name: '运动', exact: true }).click();
+    // A touch context needs an actual tap. Firefox's emulated mouse click in
+    // this mode can omit pointerdown and toggle the popup twice.
+    const icon = categoryDialog.getByRole('combobox', { name: '分类图标' });
+    await icon.tap();
+    await page.getByRole('option', { name: '运动', exact: true }).tap();
+    await expect(icon).toContainText('运动');
     await categoryDialog.getByRole('button', { name: '创建并选用' }).click();
     await expect(categoryDialog).toBeHidden();
     await dialog.getByRole('button', { name: '保存记录' }).click();
@@ -118,4 +120,32 @@ test.describe('手机布局', () => {
     }
     await expect(page.locator('.timer-clock')).toBeVisible();
   });
+});
+
+test('窄屏鼠标和键盘都能在补记中选择分类图标', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await button(page, '补记').click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: '新建', exact: true })
+    .click();
+  const editor = page.getByRole('dialog').filter({ hasText: '创建并选用' });
+  await editor.getByLabel('分类名称').fill('通勤');
+  const icon = editor.getByRole('combobox', { name: '分类图标' });
+  await icon.click({ delay: 80 });
+  await page.getByRole('option', { name: '运动', exact: true }).click();
+  await expect(icon).toContainText('运动');
+  await icon.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  const option = (name: string) =>
+    page.getByRole('option', { name, exact: true });
+  await expect(option('运动')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(option('代码')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(option('书本')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(icon).toContainText('书本');
+  await expect(page.getByRole('listbox')).toBeHidden();
 });

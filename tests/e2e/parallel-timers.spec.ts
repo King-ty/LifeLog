@@ -57,6 +57,8 @@ test('五秒跨分钟切换先确认，保留时按点击瞬间提交', async ({
   await button(page, '结束该项并切换').click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('上课');
+  await expect(dialog).toContainText('本机');
   await page.clock.setFixedTime(new Date('2026-09-21T10:18:03+08:00'));
   await dialog.getByRole('button', { name: '保留实际时长' }).click();
   await expect(page.getByLabel('正在做什么')).toHaveValue('课间');
@@ -65,4 +67,44 @@ test('五秒跨分钟切换先确认，保留时按点击瞬间提交', async ({
   await expect(page.getByRole('row', { name: /上课/ })).toContainText(
     '不足 1 分钟',
   );
+});
+
+test('小屏连续短计时确认显示目标和秒数，提示不遮挡选择', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 610 });
+  await openApp(page);
+  const title = '合成测试'.repeat(18);
+  await page.getByLabel('正在做什么').fill(title);
+  await button(page, '开始计时').click();
+  await expect(page.locator('.notice-floating')).toBeVisible();
+  await page.clock.fastForward(3100);
+  await button(page, '结束计时').click();
+  const prompt = page.getByRole('alertdialog');
+  await expect(prompt).toContainText(title);
+  await expect(prompt).toContainText(/00:00:0[3-5]/);
+  await expect(page.locator('.notice-floating')).toBeHidden();
+  await expectNoHorizontalOverflow(page);
+  expect(await prompt.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await prompt.getByRole('button', { name: '继续计时' }).click();
+  await expect(prompt).toBeHidden();
+  await expect(page.getByLabel('正在做什么')).toHaveValue(title);
+  await button(page, '结束计时').click();
+  await prompt.getByRole('button', { name: '保留实际时长' }).click();
+  await expect(page.locator('.notice-floating')).toBeVisible();
+});
+
+test('保留短于一秒的有效记录时不显示零时长', async ({ page }) => {
+  await openApp(page);
+  await page.clock.setFixedTime(new Date('2026-09-21T10:30:01.100+08:00'));
+  await page.getByLabel('正在做什么').fill('快速检查');
+  await button(page, '开始计时').click();
+  await expect(button(page, '结束计时')).toBeVisible();
+  await page.clock.setFixedTime(new Date('2026-09-21T10:30:01.520+08:00'));
+  await button(page, '结束计时').click();
+  const prompt = page.getByRole('alertdialog');
+  await expect(prompt).toContainText('时长 不足 1 秒');
+  await expect(prompt).not.toContainText('00:00:00');
+  await prompt.getByRole('button', { name: '保留实际时长' }).click();
+  await expect(button(page, '开始计时')).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { WidgetStatistics, StatisticsRow } from '../host/QuickCards';
+import { WidgetStatistics, StatisticsRow, TimerCardData, TimerDisplay } from '../host/QuickCards';
 import { mediaquery } from '@kit.ArkUI';
 let storage: LocalStorage = new LocalStorage();
 
@@ -6,9 +6,21 @@ let storage: LocalStorage = new LocalStorage();
 @Component
 struct LifeLogCard {
   @LocalStorageProp('statistics') @Watch('paint') statistics: WidgetStatistics | null = null;
+  @LocalStorageProp('timerCard') timerCard: TimerCardData | null = null;
+  @State now: number = Date.now();
+  private timerClock: TextTimerController = new TextTimerController();
   @LocalStorageProp('token') token: string = '';
   @LocalStorageProp('error') error: string = '';
-  private act(): void { if (this.token) postCardAction(this, { action: 'message', params: { lifelogQuick: this.token } }); else this.open('quick'); }
+  private act(token: string = this.token): void {
+    if (token) postCardAction(this, { action: 'message', params: { lifelogQuick: token } });
+    else this.open('timers');
+  }
+  private duration(startedAt: number): string {
+    const seconds = Math.floor((this.now - startedAt) / 1000);
+    if (!Number.isFinite(seconds) || seconds < 0) return '—';
+    return String(Math.floor(seconds / 3600)) + ':' + String(Math.floor(seconds / 60) % 60).padStart(2, '0') +
+      ':' + String(seconds % 60).padStart(2, '0');
+  }
   @LocalStorageProp('primary') primary: string = '';
   @LocalStorageProp('manual') manual: string = '';
   @LocalStorageProp('startedAt') startedAt: number = 0;
@@ -34,7 +46,81 @@ struct LifeLogCard {
   private open(action: string): void {
     postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { lifelogQuick: action } });
   }
+  @Builder
+  private timerRow(row: TimerDisplay, compact: boolean) {
+    Row({ space: 6 }) {
+      Column({ space: 2 }) {
+        Row({ space: 3 }) {
+          if (row.pinned) { Text('★').fontSize(11).fontColor($r('app.color.card_accent')) }
+          else { Circle().width(6).height(6).fill(row.color) }
+          Text(row.title).fontWeight(FontWeight.Medium).fontSize(14).fontColor($r('app.color.card_text'))
+            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.width('100%')
+        if (row.device) {
+          Text(row.device).fontSize(11).fontColor($r('app.color.card_muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        if (compact) {
+          Text(this.duration(row.startedAt)).fontSize(15).fontColor($r('app.color.card_accent')).maxLines(1)
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => this.open('timers'))
+      if (!compact) {
+        Text(this.duration(row.startedAt)).fontSize(15).fontColor($r('app.color.card_accent')).maxLines(1)
+      }
+      Button(row.token ? $r('app.string.card_timer_stop') : $r('app.string.card_timer_open'))
+        .fontSize(13).width(54).height(40).borderRadius(12)
+        .fontColor(row.token ? $r('app.color.card_on_accent') : $r('app.color.card_accent'))
+        .backgroundColor(row.token ? $r('app.color.card_accent_fill') : $r('app.color.card_button_soft'))
+        .onClick(() => this.act(row.token))
+    }.width('100%').layoutWeight(1)
+  }
+  @Builder
+  private timers(data: TimerCardData) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
+        Text(this.error || data.remaining || $r('app.string.card_timer_title'))
+          .fontColor($r('app.color.card_accent')).fontSize(13).minFontSize(10).maxFontSize(13).maxLines(1)
+          .layoutWeight(1).onClick(() => this.open('timers'))
+        if (!data.compact) {
+          if (data.startToken && data.rows.length > 0) {
+            Button('＋' + data.startLabel).fontSize(12).fontColor($r('app.color.card_accent'))
+              .backgroundColor($r('app.color.card_button_soft')).height(30).width(84)
+              .onClick(() => this.act(data.startToken))
+          }
+          Text($r('app.string.card_timer_stats')).fontSize(12).fontColor($r('app.color.card_text')).onClick(() => this.open('statistics'))
+          Text(this.manual || $r('app.string.card_manual')).fontSize(12).fontColor($r('app.color.card_text')).onClick(() => this.open('manual'))
+        }
+      }.width('100%')
+      if (data.rows.length) {
+        ForEach(data.rows, (row: TimerDisplay) => {
+          this.timerRow(row, data.compact)
+        }, (row: TimerDisplay) => JSON.stringify(row))
+        // One visible-lifetime native clock drives all rows. Read the actual
+        // instant on each tick so suspension never accumulates drift.
+        TextTimer({ controller: this.timerClock }).format('ss').width(1).height(1).opacity(0)
+          .onTimer(() => { this.now = Date.now(); }).onAppear(() => { this.timerClock.start(); })
+          .onDisAppear(() => { this.timerClock.pause(); })
+      } else {
+        Blank()
+        Text(this.statistics?.totalText || '—').fontSize(27).fontWeight(FontWeight.Medium).fontColor($r('app.color.card_accent'))
+          .onClick(() => this.open('statistics'))
+        Blank()
+      }
+      if (data.startToken && (data.compact || !data.rows.length)) {
+        Button((data.rows.length ? '＋' : '') + data.startLabel).fontSize(13).height(36).width('100%')
+          .fontColor($r('app.color.card_accent')).backgroundColor($r('app.color.card_button_soft'))
+          .onClick(() => this.act(data.startToken))
+      }
+    }.width('100%').height('100%').padding(12).borderRadius(24).backgroundColor($r('app.color.card_bg'))
+  }
   build() {
+    if (this.timerCard && (this.timerCard.compact || this.timerCard.rows.length > 0)) {
+      this.timers(this.timerCard)
+    } else {
+      this.combined()
+    }
+  }
+  @Builder
+  private combined() {
     Row({ space: 10 }) {
       Row({ space: 8 }) {
         Stack() {

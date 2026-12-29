@@ -1,5 +1,12 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '不足 1 秒': '不足 1 秒',
+  开始活动: '开始活动',
+  '在小组件置顶「{{title}}」': '在小组件置顶「{{title}}」',
+  '取消小组件置顶「{{title}}」': '取消小组件置顶「{{title}}」',
+  已在小组件置顶: '已在小组件置顶',
+  已取消小组件置顶: '已取消小组件置顶',
+  '小组件上的计时已变化，请重新选择。': '小组件上的计时已变化，请重新选择。',
   '开始活动「{{title}}」': '开始活动「{{title}}」',
   常用活动: '常用活动',
   管理活动模板: '管理活动模板',

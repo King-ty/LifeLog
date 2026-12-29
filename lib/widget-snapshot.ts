@@ -1,3 +1,4 @@
+import { widgetTimers } from './widget-timers.ts';
 import { displayPrivacy } from './display-privacy.ts';
 import { widgetStatistics } from './widget-statistics.ts';
 import { widgetOverview } from './widget-overview.ts';
@@ -72,12 +73,10 @@ export function widgetSnapshot(
     }));
   }
   const w = state.workspace;
-  const running = w.entries.filter(
-    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
-  );
-  const active = running[0];
-  const category = w.categories.find((c) => c.id === active?.categoryId);
+  const timers = widgetTimers(state, zone, tr);
+  const active = timers.rows[0];
   const view = {
+    timers,
     privacy,
     ...(statistics ? { statistics } : {}),
     ...overview,
@@ -88,19 +87,17 @@ export function widgetSnapshot(
     workspaceId: w.manifest.workspaceId,
     entryId: active?.id || null,
     startedAt: active?.startedAt || null,
-    title: active
-      ? (full && active.description.trim().slice(0, 120)) || tr('正在计时')
-      : tr('随时开始，记录此刻'),
+    title:
+      active?.title ||
+      (timers.start?.title && timers.commands[0]?.templateId
+        ? timers.start.title
+        : tr('随时开始，记录此刻')),
     subtitle: hide
       ? tr('打开 LifeLog 查看')
-      : running.length > 1
-        ? tr('本机有 {{count}} 条计时，显示其中一条', {
-            count: running.length,
-          })
-        : active
-          ? category?.name || tr('未分类')
-          : tr('点击开始，说明和分类可随后补充'),
-    color: (!hide && category?.color) || '#5B5FEF',
+      : timers.total > 1
+        ? timers.remaining[1]
+        : active?.device || tr('点击开始，说明和分类可随后补充'),
+    color: active?.color || '#5B5FEF',
     labels: {
       manual: tr('补记'),
       shortStart: tr('开始'),

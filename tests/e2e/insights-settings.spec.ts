@@ -7,7 +7,6 @@ import {
   openApp,
   pickOption,
   TEST_TODAY,
-  waitForMidMinute,
 } from './helpers';
 
 function todayAt(hhmm: string) {
@@ -340,7 +339,6 @@ test.describe('分类标签、提醒与设置', () => {
     await pickOption(page, '时区模式', '自动跟随当前设备');
 
     await nav(page, '今天');
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('设备名称计时');
     await button(page, '开始计时').click();
     await button(page, '结束计时').click();

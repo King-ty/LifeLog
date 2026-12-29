@@ -143,6 +143,22 @@
     {
       "name": "card_habit_retry",
       "value": "保存失败，请重试。"
+    },
+    {
+      "name": "card_timer_title",
+      "value": "计时"
+    },
+    {
+      "name": "card_timer_stop",
+      "value": "结束"
+    },
+    {
+      "name": "card_timer_open",
+      "value": "查看"
+    },
+    {
+      "name": "card_timer_stats",
+      "value": "统计"
     }
   ]
 }

@@ -442,6 +442,13 @@ export async function writeRecording(
     if (!deferSync) header.localRevision = (header.localRevision || 0) + 1;
     header.dirty = true;
     header.storage.stamp = stamp;
+    header.widgetSettings = next.widgetSettings;
+    store.put(header, 'active');
+  } else if (!sameContent(next.widgetSettings, header.widgetSettings)) {
+    // Shortcut preferences only change local metadata, never pending edits.
+    header.widgetSettings = next.widgetSettings;
+    header.revision++;
+    header.storage.stamp = stamp;
     store.put(header, 'active');
   }
   if (
@@ -470,6 +477,7 @@ export async function writeRecording(
     result.revision = header.revision;
     result.localRevision = header.localRevision;
     result.entryUndo = header.entryUndo;
+    result.widgetSettings = header.widgetSettings;
     result.dirty = header.dirty;
     return result;
   }

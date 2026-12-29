@@ -1,12 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FakeRemote } from './fake-remote';
-import {
-  addManualEntry,
-  button,
-  openApp,
-  pickOption,
-  waitForMidMinute,
-} from './helpers';
+import { addManualEntry, button, openApp, pickOption } from './helpers';
 
 async function nav(page: Page, label: string | RegExp) {
   await page
@@ -34,7 +28,6 @@ test.describe('计时补充', () => {
       end: '2026-09-18T09:30',
     });
     await nav(page, '所有记录');
-    await waitForMidMinute(page);
     await page
       .getByRole('row', { name: /重复实验/ })
       .getByRole('button', { name: '再做一次' })

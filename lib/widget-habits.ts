@@ -42,6 +42,7 @@ export type WidgetHabitRow = {
   action: WidgetRequest['kind'];
   actionLabel: string;
   entryId: string | null;
+  expectedStart?: string;
   blocked: boolean;
   complete: boolean;
   status: string;
@@ -166,6 +167,7 @@ export function widgetHabits(
                 : tr('打卡')
               : `+${number(h.step)} ${h.unit === 'times' ? tr('次') : h.unit.slice(0, 20)}`,
         entryId: running?.id || null,
+        expectedStart: running?.startedAt,
         blocked: blocked || (h.kind === 'check' && day.complete),
         complete: period.complete,
         status,

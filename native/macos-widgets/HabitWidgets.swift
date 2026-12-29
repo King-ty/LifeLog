@@ -22,6 +22,7 @@ struct HabitCardRow: Decodable, Identifiable {
   let action: String
   let actionLabel: String
   let entryId: String?
+  var expectedStart: String?
   let blocked: Bool
   let complete: Bool
   let status: String
@@ -121,6 +122,7 @@ struct HabitActionIntent: AppIntent {
   @Parameter(title: "Workspace") var workspaceID: String
   @Parameter(title: "Revision") var revision: String
   @Parameter(title: "Entry") var entryID: String?
+  @Parameter(title: "Timer start") var expectedStart: String?
   @Parameter(title: "Undo") var undoID: String?
   @Parameter(title: "Authorization") var token: String
   @Parameter(title: "Time zone") var timeZone: String
@@ -132,6 +134,7 @@ struct HabitActionIntent: AppIntent {
     workspaceID = snapshot.view.workspaceId ?? ""
     revision = row.updatedAt
     entryID = row.entryId
+    expectedStart = row.expectedStart
     undoID = row.undoId
     token = snapshot.workspaceToken ?? ""
     timeZone = snapshot.view.habits?.timeZone ?? TimeZone.current.identifier
@@ -184,6 +187,7 @@ struct HabitActionIntent: AppIntent {
       "timeZone": timeZone,
     ]
     if let entryID { request["entryId"] = entryID }
+    if let expectedStart { request["expectedStart"] = expectedStart }
     if let undoID { request["undoId"] = undoID }
 #if os(iOS)
     try await IOSWidgetRuntime.perform(request: request)
@@ -279,6 +283,16 @@ private struct HabitButton: View {
   var undo = false
   var compact = false
   var body: some View {
+    if !undo && snapshot.needsReview(row.entryId, start: row.expectedStart) {
+      Link(destination: link(CardEntry(date: Date(), snapshot: snapshot), "timers")) {
+        Text(copy("确认", "Review")).font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.7)
+          .frame(maxWidth: .infinity, minHeight: compact ? 28 : 32)
+          .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+      }.buttonStyle(.plain)
+    } else { actionButton }
+  }
+  private var actionButton: some View {
     Button(intent: HabitActionIntent(row: row, snapshot: snapshot, undo: undo)) {
       HStack(spacing: 4) {
         if !undo && !row.blocked && !compact {

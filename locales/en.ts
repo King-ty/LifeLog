@@ -1,5 +1,13 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '不足 1 秒': 'Under 1 second',
+  开始活动: 'Start activity',
+  '在小组件置顶「{{title}}」': 'Pin “{{title}}” on widgets',
+  '取消小组件置顶「{{title}}」': 'Unpin “{{title}}” on widgets',
+  已在小组件置顶: 'Pinned on widgets',
+  已取消小组件置顶: 'Unpinned on widgets',
+  '小组件上的计时已变化，请重新选择。':
+    'This timer changed. Choose it again on the widget.',
   '开始活动「{{title}}」': 'Start “{{title}}”',
   常用活动: 'Frequent activities',
   管理活动模板: 'Manage activity templates',

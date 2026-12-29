@@ -2,8 +2,16 @@ import { util, url } from '@kit.ArkTS';
 import { i18n } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import * as runtime from '../generated/widget-runtime';
-import { WorkspaceFiles, Commit } from './WorkspaceFiles';
-import { QuickCards, WidgetView } from './QuickCards';
+import { WorkspaceFiles, Commit, EntryPatch, EntrySelection, Catalog, Snapshot } from './WorkspaceFiles';
+import { QuickCards, WidgetView, CardRequest } from './QuickCards';
+
+interface TimerCall {
+  operation: string; rebuild: boolean; stamp: string; version: string; body: string;
+  selection: EntrySelection; patch: EntryPatch;
+}
+interface TimerReply { value: Catalog | Snapshot | string | boolean | null; }
+interface TimerResult { view?: WidgetView; error?: string; review?: boolean; }
+interface HabitCommit extends Commit { review?: boolean; }
 
 // Form message handling is short-lived. No UIAbility, WebView, network, or
 // resident service. Native CAS and the shared mutations own the durable write.
@@ -19,6 +27,22 @@ export class BackgroundCards {
         hash: parsed.hash, username: parsed.username, password: parsed.password, protocol: parsed.protocol, port: parsed.port });
     });
   }
+  private fileCall(raw: string): string {
+    const input = JSON.parse(raw) as TimerCall;
+    let value: Catalog | Snapshot | string | boolean | null = null;
+    switch (input.operation) {
+      case 'catalog': value = this.store.catalog(input.rebuild); break;
+      case 'index': value = this.store.index(input.stamp, input.version, input.body); break;
+      case 'select': value = this.store.select(input.stamp, input.selection); break;
+      case 'record': value = this.store.record(input.patch); break;
+      default: throw new Error('storage.write');
+    }
+    return JSON.stringify({ value } as TimerReply);
+  }
+  private timer(request: CardRequest | null): TimerResult {
+    return JSON.parse(runtime.timerBridge((raw: string): string => this.fileCall(raw),
+      JSON.stringify(request), this.cards.locale(), i18n.getTimeZone().getID())) as TimerResult;
+  }
   async run(value: string = ''): Promise<void> {
     const started = Date.now();
     let phase = 'accept';
@@ -30,10 +54,28 @@ export class BackgroundCards {
         const request = this.cards.mutation();
         if (!request) break;
         try {
+          if (request.kind === 'start' || request.kind === 'stop') {
+            phase = 'timer';
+            const result = this.timer(request);
+            if (result.view) {
+              await this.cards.publish(result.view);
+              this.cards.acknowledge(request.id);
+              processed++;
+              continue;
+            }
+            if (result.review) this.cards.review(request.id);
+            else this.cards.acknowledge(request.id);
+            throw new Error('timer.stale');
+          }
           phase = 'read';
           const previous = this.store.read();
           phase = 'prepare';
-          const input = JSON.parse(runtime.prepare(JSON.stringify(previous), JSON.stringify(request))) as Commit;
+          const input = JSON.parse(runtime.prepare(JSON.stringify(previous), JSON.stringify(request))) as HabitCommit;
+          if (input.review) {
+            phase = 'review';
+            this.cards.review(request.id);
+            throw new Error('timer.short');
+          }
           input.expected = previous.version; input.forceBackup = false;
           phase = 'commit';
           if (!this.store.commit(input)) { await this.pause(); continue; }
@@ -49,6 +91,7 @@ export class BackgroundCards {
         }
       }
       if (this.cards.mutation()) throw new Error('storage.busy');
+      if (this.cards.awaitingReview()) throw new Error('timer.short');
       this.cards.setError('');
       phase = 'view';
       await this.refreshView();
@@ -63,8 +106,8 @@ export class BackgroundCards {
     }
   }
   private async refreshView(): Promise<void> {
-    const latest = this.store.read();
-    if (latest.meta) await this.cards.publish(JSON.parse(runtime.view(JSON.stringify(latest), this.cards.locale(), i18n.getTimeZone().getID())) as WidgetView);
+    const result = this.timer(null);
+    if (result.view) await this.cards.publish(result.view);
   }
   private pause(): Promise<void> { return new Promise((resolve) => { setTimeout(resolve, 60); }); }
 }

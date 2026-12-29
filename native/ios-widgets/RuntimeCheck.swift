@@ -47,6 +47,8 @@ func copy(_ cn: String, _ en: String) -> String { en }
         try await IOSWidgetRuntime.perform(request: start)
         let running = try snapshot()
         try require((running["view"] as? [String: Any])?["entryId"] is String, "timer did not start")
+        let firstView = running["view"] as! [String: Any]
+        try require(firstView["title"] as? String == "Synthetic activity", "bound template did not start")
         var rejected = false
         do { try await IOSWidgetRuntime.perform(request: start) } catch { rejected = true }
         try require(rejected, "stale timer button was accepted")
@@ -57,9 +59,97 @@ func copy(_ cn: String, _ en: String) -> String { en }
         } catch { shortRejected = true }
         let afterShort = try snapshot()
         try require(shortRejected && afterShort["token"] as? String == running["token"] as? String, "short interval was silently stopped")
+        let reviewHost = IOSWidgetHost()
+        try require(try reviewHost.open("lifelog://widget/timers"), "timers link was rejected")
+        let short = try reviewHost.perform("widgetPeek", [:])["value"]!! as! [String: Any]
+        try require(short["entryId"] as? String == firstView["entryId"] as? String &&
+            short["expectedStart"] as? String == firstView["startedAt"] as? String &&
+            short["at"] as? String == formatter.string(from: started.addingTimeInterval(3)), "short tap did not retain target and instant")
+        _ = try reviewHost.perform("widgetAck", ["id": short["id"]!])
+        // With a warm catalog and backup, a malformed unrelated month must
+        // never reach the widget worker. Only touch this disposable fixture.
+        let archive = path.appendingPathComponent(fixture["archive"] as! String)
+        let archiveBody = try Data(contentsOf: archive)
+        try Data("unreadable historical JSON".utf8).write(to: archive)
         try await IOSWidgetRuntime.perform(request: ["kind": "toggle", "token": running["token"]!, "at": formatter.string(from: Date()), "timeZone": "Asia/Shanghai"])
+        try require(try Data(contentsOf: archive) == Data("unreadable historical JSON".utf8), "cold file was changed")
+        try archiveBody.write(to: archive)
         let stopped = try snapshot()
         try require(!((stopped["view"] as? [String: Any])?["entryId"] is String), "timer did not stop")
+        var both = try store(path, ["operation": "read"]) as! [String: Any]
+        var files = both["files"] as! [String: String]
+        let firstId = firstView["entryId"] as! String
+        let name = files.keys.first(where: { $0.hasSuffix("/" + firstId + ".json") })!
+        var row = try JSONSerialization.jsonObject(with: Data(files[name]!.utf8)) as! [String: Any]
+        let remoteId = UUID().uuidString.lowercased()
+        let group = String(name.dropLast(firstId.count + 5))
+        func timerFile(_ id: String, _ remote: Bool) throws -> String {
+            row["id"] = id
+            row["description"] = remote ? "Remote" : "Local"
+            if remote { row["createdOnDeviceId"] = "another-device" }
+            row["startedAt"] = formatter.string(from: started.addingTimeInterval(remote ? 0 : -30))
+            row["endedAt"] = NSNull()
+            row["endTimeZone"] = NSNull()
+            row["extensions"] = [String: String]()
+            return String(data: try JSONSerialization.data(withJSONObject: row), encoding: .utf8)!
+        }
+        files[name] = try timerFile(firstId, false)
+        files[group + remoteId + ".json"] = try timerFile(remoteId, true)
+        var twoMeta = both["meta"] as! [String: Any]
+        var settings = twoMeta["widgetSettings"] as! [String: Any]
+        var shortcuts = settings["shortcuts"] as! [String: Any]
+        shortcuts["pinnedTimers"] = [firstId]
+        settings["shortcuts"] = shortcuts
+        twoMeta["widgetSettings"] = settings
+        twoMeta["revision"] = (twoMeta["revision"] as! Int) + 1
+        both["meta"] = twoMeta
+        both["files"] = files
+        both["operation"] = "commit"
+        both["expected"] = both["version"]!
+        _ = try store(path, both)
+        IOSWidgetRuntime.refresh()
+        let multi = try snapshot()
+        let rows = ((multi["view"] as! [String: Any])["timers"] as! [String: Any])["rows"] as! [[String: Any]]
+        let tokens = multi["timerTokens"] as! [String]
+        try require(rows.count == 2 && tokens.count == 3 && rows[0]["title"] as? String == "Local" && rows[1]["remote"] as? Bool == true, "pin order or template action missing")
+        try require(tokens[0] != running["token"] as? String, "edited start reused a token")
+        // Navigation must never displace either pending stop. A duplicate
+        // action and an acknowledgement arriving out of order leave the head intact.
+        try require(try reviewHost.open("lifelog://widget/timers"), "navigation failed")
+        for (slot, offset) in [(0, -25.0), (1, 2.0), (0, -23.0)] {
+            var review = false
+            do {
+                try await IOSWidgetRuntime.perform(request: ["kind": "toggle", "token": tokens[slot],
+                    "at": formatter.string(from: started.addingTimeInterval(offset)), "timeZone": "UTC"])
+            } catch { review = true }
+            try require(review, "short stop silently succeeded")
+        }
+        let shared = IOSWidgetFiles.testRoot!
+        let workspace = (multi["view"] as! [String: Any])["workspaceId"] as! String
+        try require(try IOSWidgetFiles.pendingStops(shared, workspace: workspace).count == 2, "pending reviews not visible to widget")
+        try require(try IOSWidgetFiles.pendingStops(shared, workspace: "foreign").isEmpty, "review crossed workspace boundary")
+        var repeatedLater = false
+        do {
+            try await IOSWidgetRuntime.perform(request: ["kind": "toggle", "token": tokens[1],
+                "at": formatter.string(from: Date()), "timeZone": "UTC"])
+        } catch { repeatedLater = true }
+        try require(repeatedLater, "later tap bypassed unfinished short confirmation")
+        _ = try reviewHost.perform("widgetAck", ["id": tokens[1]])
+        try require(try reviewHost.open("lifelog://widget/timers"), "timers link rejected")
+        let head = try reviewHost.perform("widgetPeek", [:])["value"]!! as! [String: Any]
+        try require(head["id"] as? String == tokens[0] && head["at"] as? String == formatter.string(from: started.addingTimeInterval(-25)), "incorrect first stop")
+        _ = try reviewHost.perform("widgetAck", ["id": tokens[0]])
+        let next = try reviewHost.perform("widgetPeek", [:])["value"]!! as! [String: Any]
+        try require(next["id"] as? String == tokens[1] && next["entryId"] as? String == remoteId, "second stop lost")
+        _ = try reviewHost.perform("widgetAck", ["id": tokens[1]])
+        try require(try IOSWidgetFiles.dictionary(shared.appendingPathComponent("widget-open.json")).isEmpty, "duplicate pending stop")
+        let stopOther: [String: Any] = ["kind":"toggle","token":tokens[1],"at":formatter.string(from: Date()),"timeZone":"UTC"]
+        try await IOSWidgetRuntime.perform(request: stopOther)
+        var duplicateRejected = false
+        do { try await IOSWidgetRuntime.perform(request: stopOther) } catch { duplicateRejected = true }
+        let remaining = try snapshot()["view"] as! [String: Any]
+        try require(duplicateRejected && remaining["entryId"] as? String == firstId &&
+            (remaining["timers"] as? [String: Any])?["total"] as? Int == 1, "remote stop changed its sibling or accepted a duplicate")
         var request = fixture["request"] as! [String: Any]
         request["token"] = stopped["workspaceToken"]!
         try await IOSWidgetRuntime.perform(request: request)
@@ -113,6 +203,6 @@ func copy(_ cn: String, _ en: String) -> String { en }
         let peek = try host.perform("widgetPeek", [:])["value"]!! as! [String: Any]
         try require(peek["kind"] as? String == "new-task", "cold navigation lost")
         _ = try host.perform("widgetAck", ["id": peek["id"]!])
-        print("PASS: migration, JavaScriptCore rendering, background start/stop, short guard, stale button, private refresh, quantity/replay/undo, persisted refresh, migration re-entry, identical snapshot suppression, bounded cache, durable editor navigation")
+        print("PASS: migration, JavaScriptCore rendering, template start, bounded stop, queued short handoffs, pinned multi-timer, targeted remote stop, stale button, private refresh, quantity/replay/undo, persisted refresh, migration re-entry, identical snapshot suppression, bounded cache, durable editor navigation")
     }
 }

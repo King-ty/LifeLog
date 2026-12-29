@@ -18,19 +18,6 @@ export function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
 }
 
-/** Start mid-minute with room before the next boundary, so whole-minute
- * flooring would be visible on the clock and Stop stays inside the minute. */
-export async function waitForMidMinute(page: Page) {
-  await page.waitForFunction(
-    () => {
-      const s = new Date().getSeconds();
-      return s >= 5 && s < 45;
-    },
-    undefined,
-    { timeout: 65_000 },
-  );
-}
-
 export function clockSeconds(value: string) {
   return value
     .trim()

@@ -1,5 +1,7 @@
 # Android 测试记录与方法
 
+> 当前计时保留真实起止。短计时可继续、保留实际时长或放弃。下方早期记录里的整分钟对齐和补足一分钟只适用于当时版本。现行组件验收见[卡片机制](WIDGETS.zh-CN.md)。
+
 本文区分**模拟器**与**真机**结果。通知可见性、厂商后台与省电策略、系统文件选择器体验和真实性能以真机为准。
 
 ## 构建与安装
@@ -25,13 +27,49 @@ npx tauri android build --debug --apk --target aarch64
 # 启动并等待开机
 $ANDROID_HOME/emulator/emulator -avd <AVD_NAME> -no-snapshot-save -no-boot-anim &
 $ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed
+```
 
-# 原生 instrumented 测试（需排除 rustBuild，因为它要求 tauri CLI 在线；.so 已由上一步编好）
-cd src-tauri/gen/android && ./gradlew :app:connectedUniversalDebugAndroidTest -x :app:rustBuildUniversalDebug
+### 隔离的卡片测试
 
-# 计时卡片端到端探针（仅限模拟器，需要 adb root）
-$ANDROID_HOME/platform-tools/adb -s emulator-5554 root
-node --experimental-strip-types scripts/check-android-widget.mjs emulator-5554
+只使用新建的 SDK 模拟器。先按上节编好目标架构的 debug APK，保留 Rust 库。下面的 [Gradle 初始化脚本](../scripts/widget-emulator.gradle) 只为这次 debug 构建加上独立包名后缀。运行前令 `ANDROID_SERIAL` 指向该模拟器，确保未连接个人仓库，不使用 root。
+
+```bash
+set -e
+serial="${ANDROID_SERIAL:?select a fresh SDK emulator}"
+adb="$ANDROID_HOME/platform-tools/adb"
+test "$("$adb" -s "$serial" shell getprop ro.kernel.qemu)" = 1
+npm run android:prepare
+(
+  cd src-tauri/gen/android
+  ./gradlew --no-configuration-cache --init-script ../../../scripts/widget-emulator.gradle \
+    :app:assembleUniversalDebug :app:assembleUniversalDebugAndroidTest \
+    -x :app:rustBuildUniversalDebug
+)
+out=src-tauri/gen/android/app/build/outputs/apk
+"$adb" -s "$serial" install -t "$out/universal/debug/app-universal-debug.apk"
+"$adb" -s "$serial" install -t "$out/androidTest/universal/debug/app-universal-debug-androidTest.apk"
+runner=app.timeflow.mobile.habitwidgetqa65.test/androidx.test.runner.AndroidJUnitRunner
+fixture=scripts/check-android-habit-widgets.mjs
+```
+
+两套用例各自从未写入数据的专用包开始。脚本会核对模拟器和包名，拒绝覆盖已存在的工作区。运行前不要先打开应用。只分享测试结果，保留设备输出和截图在本机。
+
+**多计时和模板**用合成数据验证置顶、定向停止、过期按钮、并行启动和短计时。仪器测试报告应以 `OK` 结尾。
+
+```bash
+node --experimental-strip-types "$fixture" "$serial" seed-timers
+"$adb" -s "$serial" shell am instrument -w -e class \
+  app.timeflow.mobile.NativeWidgetTest,app.timeflow.mobile.TimerCardTest,app.timeflow.mobile.TimerBackgroundTest "$runner"
+```
+
+**习惯和快捷操作**在另一个干净的模拟器上完成上面的安装。`ready` 等到主应用发布三个习惯和完整操作后再退出。两个冷启动探针会分别等候一分钟以上，验证结束时刻、重复点击和旧操作。启动时应没有进行中的计时。
+
+```bash
+node --experimental-strip-types "$fixture" "$serial" seed
+node --experimental-strip-types "$fixture" "$serial" ready
+"$adb" -s "$serial" shell am instrument -w -e class app.timeflow.mobile.WidgetBackgroundTest "$runner"
+node --experimental-strip-types "$fixture" "$serial"
+node --experimental-strip-types scripts/check-android-widget.mjs "$serial"
 ```
 
 ### 用 CDP 驱动 WebView（推荐）

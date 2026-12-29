@@ -1,3 +1,4 @@
+import { timerBridge } from '../../lib/widget-recording.ts';
 import { AppError } from '../../lib/errors.ts';
 import { runBackgroundWidget } from '../../lib/widget-background.ts';
 import { createI18n, provideEnglishCatalog } from '../../lib/i18n/index.ts';
@@ -24,6 +25,17 @@ void (async () => {
     locale: Locale;
     systemZone: string;
   }>('input');
+  if (input.request.kind === 'start' || input.request.kind === 'stop') {
+    LifeLogWidget.finish(
+      timerBridge(
+        (raw) => LifeLogWidget.call(raw),
+        JSON.stringify(input.request),
+        input.locale,
+        input.systemZone,
+      ),
+    );
+    return;
+  }
   let retryable = false;
   const storage = <T>(operation: string, args: object = {}): T => {
     try {
@@ -49,6 +61,9 @@ void (async () => {
     LifeLogWidget.finish(
       JSON.stringify({
         error: createI18n(input.locale).message(error),
+        review:
+          error instanceof AppError &&
+          (error.code === 'timer.short' || error.code === 'timer.reversed'),
         retryable:
           retryable ||
           (error instanceof AppError && error.code === 'storage.busy'),

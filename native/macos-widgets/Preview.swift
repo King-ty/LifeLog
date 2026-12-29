@@ -65,7 +65,24 @@
       let snapshot = try JSONDecoder().decode(
         Snapshot.self, from: JSONSerialization.data(withJSONObject: payload))
       let entry = CardEntry(date: Date(), snapshot: snapshot)
+      let now = Date()
+      let timerRows: [[String: Any]] = ["阅读与笔记", "项目复盘", "散步", "学习"].enumerated().map { index, title in
+        ["command": index, "title": title, "pinned": index == 0, "blocked": index == 3,
+         "device": index == 0 ? "平板" : "本机", "color": "#22A699",
+         "startedAt": ISO8601DateFormatter().string(from: now.addingTimeInterval(Double(-4200 + index * 1200)))]
+      }
+      data["timers"] = [
+        "rows": timerRows, "remaining": (0...4).map { "另有 \(6 - $0) 项计时" },
+        "start": ["command": 4, "title": "运动"],
+      ]
+      payload["timerTokens"] = ["one", "two", "three", "four", "start"]
+      payload["view"] = data
+      let timerEntry = CardEntry(date: now, snapshot: try JSONDecoder().decode(
+        Snapshot.self, from: JSONSerialization.data(withJSONObject: payload)))
       let cards: [(String, AnyView, CGFloat)] = [
+        ("timers", AnyView(TimersCard(entry: timerEntry, previewSize: .systemMedium)), 330),
+        ("timers-small", AnyView(TimersCard(entry: timerEntry, previewSize: .systemSmall)), 150),
+        ("timers-large", AnyView(TimersCard(entry: timerEntry, previewSize: .systemLarge)), 330),
         ("combined", AnyView(CombinedCard(entry: entry)), 344),
         (
           "habits",
@@ -92,7 +109,7 @@
       ]
       for (name, view, width) in cards {
         let renderer = ImageRenderer(
-          content: view.frame(width: width, height: 164)
+          content: view.frame(width: width, height: name == "timers-large" ? 340 : 150)
             .environment(\.colorScheme, .light).background(Color(red: 0.98, green: 0.98, blue: 1)))
         renderer.scale = 2
         guard let image = renderer.cgImage,

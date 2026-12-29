@@ -335,22 +335,34 @@ export function TemplateManager({
     action: Parameters<typeof templateShortcut>[2],
   ) =>
     void run(() =>
-      change((ws, s) => {
-        if (ws.manifest.workspaceId !== w.manifest.workspaceId)
-          throw new AppError('template.changed');
-        currentTemplate(ws, t, s.conflicts);
-        templateShortcut(s, t, action);
-      }),
+      change(
+        (ws, s) => {
+          if (ws.manifest.workspaceId !== w.manifest.workspaceId)
+            throw new AppError('template.changed');
+          currentTemplate(ws, t, s.conflicts);
+          templateShortcut(s, t, action);
+        },
+        undefined,
+        false,
+        false,
+        {},
+      ),
     );
   const hide = (item?: Suggestion) =>
     void run(() =>
-      change((_, s) => {
-        updateShortcuts(s, w.manifest.workspaceId, (local) => ({
-          hiddenSuggestions: item
-            ? [...new Set([...local.hiddenSuggestions, item.key])]
-            : [],
-        }));
-      }),
+      change(
+        (_, s) => {
+          updateShortcuts(s, w.manifest.workspaceId, (local) => ({
+            hiddenSuggestions: item
+              ? [...new Set([...local.hiddenSuggestions, item.key])]
+              : [],
+          }));
+        },
+        undefined,
+        false,
+        false,
+        {},
+      ),
     );
   function row(option: Option) {
     const t = 'template' in option ? option.template : undefined;

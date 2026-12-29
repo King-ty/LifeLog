@@ -29,8 +29,20 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
         kSecAttrAccount as String: "primary"
     ]
 
+    // On a cold scene WKWebView can consume the first tap solely to gain
+    // focus. Acquire it once when the window becomes active, never on resume
+    // over a keyboard, document picker or another presentation.
+    private var initializedFocus = false
+    private func focusOnLaunch() {
+        guard !initializedFocus, let webview, let window = webview.window,
+              window.windowScene?.activationState == .foregroundActive,
+              window.isKeyWindow, window.rootViewController?.presentedViewController == nil else { return }
+        initializedFocus = webview.becomeFirstResponder()
+    }
+
     override func load(webview: WKWebView) {
         self.webview = webview
+        DispatchQueue.main.async { [weak self] in self?.focusOnLaunch() }
         center.delegate = self
         monitor.pathUpdateHandler = { [weak self] path in
             self?.emit("timeflow-network", path.status == .satisfied ? "true" : "false")
@@ -44,6 +56,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
         })
         observers.append(NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, let scene = note.object as? UIScene, scene === self.webview?.window?.windowScene else { return }
+            self.focusOnLaunch()
             self.emit("pageshow")
             self.emit("timeflow-changed")
         })
