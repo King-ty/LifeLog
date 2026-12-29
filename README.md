@@ -4,7 +4,7 @@
 
 LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具，原名 TimeFlow。支持简体中文和英文；可以离线计时、补记、安排日程、写随手记和习惯打卡，再通过自己的 Git 仓库同步。项目采用 [MIT 许可证](LICENSE)。
 
-**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；iOS／鸿蒙暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
+**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；鸿蒙版已在[华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)上架；iOS 暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
 
 ## 功能
 
@@ -21,15 +21,15 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 
 ## 平台
 
-| 平台              | 当前工程与验证                                                                                                                         | 分发说明                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Web               | 浏览器与离线保存；桌面／移动布局                                                                                                       | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)） |
-| macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                                                                                                 | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                         |
-| Android 8+，arm64 | realme Android 16 真机与模拟器全功能验收（见[测试记录](docs/ANDROID-TESTING.zh-CN.md)）                                                | realme 上勿从最近任务划掉 App，否则系统清空提醒；公开 APK 使用独立发布密钥                |
-| Windows x64       | 云端安装／凭据／CLI 检查通过；Windows 11 虚拟机完成核心流程、通知、托盘与睡眠后计时验收（见[测试手册](docs/WINDOWS-TESTING.zh-CN.md)） | 实体 x64 机器仍待用户反馈；未签名包可能触发 SmartScreen                                   |
-| HarmonyOS NEXT    | P70 实测，支持系统卡片与代理提醒                                                                                                       | 通用分发需华为发布签名；设备绑定调试 HAP 不公开                                           |
-| iOS 16.4+         | iOS 27.3 模拟器三阶段自动化冒烟通过；iOS 17+ 系统小组件已编译，真机未验收（见[测试手册](docs/IOS-TESTING.zh-CN.md)）                   | TestFlight／App Store 需 Apple 付费会员及签名审核                                         |
-| Linux             | CLI 优先                                                                                                                               | 桌面图形包尚未作为重点维护和验收                                                          |
+| 平台              | 当前工程与验证                                                                                                                         | 分发说明                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Web               | 浏览器与离线保存；桌面／移动布局                                                                                                       | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)）                        |
+| macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                                                                                                 | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                                                |
+| Android 8+，arm64 | realme Android 16 真机与模拟器全功能验收（见[测试记录](docs/ANDROID-TESTING.zh-CN.md)）                                                | realme 上勿从最近任务划掉 App，否则系统清空提醒；公开 APK 使用独立发布密钥                                       |
+| Windows x64       | 云端安装／凭据／CLI 检查通过；Windows 11 虚拟机完成核心流程、通知、托盘与睡眠后计时验收（见[测试手册](docs/WINDOWS-TESTING.zh-CN.md)） | 实体 x64 机器仍待用户反馈；未签名包可能触发 SmartScreen                                                          |
+| HarmonyOS NEXT    | P70 实测，支持系统卡片与代理提醒                                                                                                       | 已在[华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)上架（0.4.1）；设备绑定调试 HAP 不公开 |
+| iOS 16.4+         | iOS 27.3 模拟器三阶段自动化冒烟通过；iOS 17+ 系统小组件已编译，真机未验收（见[测试手册](docs/IOS-TESTING.zh-CN.md)）                   | TestFlight／App Store 需 Apple 付费会员及签名审核                                                                |
+| Linux             | CLI 优先                                                                                                                               | 桌面图形包尚未作为重点维护和验收                                                                                 |
 
 “编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)、[Windows 虚拟机测试手册](docs/WINDOWS-TESTING.zh-CN.md)及 [iOS 模拟器测试手册](docs/IOS-TESTING.zh-CN.md)。
 

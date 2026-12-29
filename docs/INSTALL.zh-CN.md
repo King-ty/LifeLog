@@ -63,7 +63,7 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 
 ## HarmonyOS NEXT
 
-鸿蒙原生工程面向 HarmonyOS NEXT／5／6，Android APK 不能替代它。公开安装需要匹配的华为发布签名及相应分发渠道；以 Release 中的 AppGallery／开放式测试链接为准。
+鸿蒙原生工程面向 HarmonyOS NEXT／5／6，Android APK 不能替代它。正式版已在华为应用市场上架：在鸿蒙设备的「应用市场」中搜索 **LifeLog** 即可安装，或打开 [AppGallery 页面](https://appgallery.huawei.com/app/C6917616652333600505)（桌面浏览器不渲染鸿蒙应用详情，请在鸿蒙设备上打开）。后续版本随应用市场审核更新。
 
 绑定开发设备的调试 HAP 不能作为任意手机都可安装的公开包。源码构建者需自行配置开发签名及提醒等能力。
 
