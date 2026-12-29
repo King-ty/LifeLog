@@ -310,7 +310,7 @@ export type TaskView =
   | 'completed'
   | 'deleted';
 export function taskList(
-  w: Workspace,
+  w: Pick<Workspace, 'tasks' | 'plans' | 'categories'>,
   view: TaskView,
   today: string,
   filters: {
@@ -405,7 +405,11 @@ export function taskStats(
       );
   return entryEffort(entries, now);
 }
-export function completedToday(w: Workspace, today: string, zone: string) {
+export function completedToday(
+  w: Pick<Workspace, 'tasks'>,
+  today: string,
+  zone: string,
+) {
   return w.tasks.filter(
     (t) =>
       !t.deletedAt && t.completedAt && dateKey(t.completedAt, zone) === today,
