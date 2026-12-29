@@ -49,10 +49,7 @@ const downloadRange = (scope: string) =>
   IDBKeyRange.bound(['download', scope], ['download', scope, []]);
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
-export function budgetedBodies(
-  blobs: [string, string][],
-  limit = SYNC_CACHE_BYTES,
-) {
+function selectBodies(blobs: StagedBlob[], limit = SYNC_CACHE_BYTES) {
   const result: [string, string][] = [];
   let bytes = 0;
   for (const pair of blobs) {
@@ -68,17 +65,49 @@ export function budgetedBodies(
     result.push(pair);
     bytes += cost;
   }
-  return result;
+  return { blobs: result, bytes };
 }
+
+export function budgetedBodies(blobs: StagedBlob[], limit = SYNC_CACHE_BYTES) {
+  return selectBodies(blobs, limit).blobs;
+}
+
+// Keep the estimate next to the disposable payload, never inside it.
+// The settings page must not clone megabytes just to display a number.
+const usageKey = 'snapshot-bytes';
 
 export const syncCache = {
   async bodyBytes(): Promise<number | null> {
     try {
-      const value: SyncCache | undefined = await access('readonly', (store) =>
-        store.get('snapshot'),
+      const bytes: unknown = await access('readonly', (store) =>
+        store.get(usageKey),
       );
-      if (!value) return 0;
-      return byteLength(JSON.stringify(value.blobs));
+      if (
+        typeof bytes === 'number' &&
+        Number.isSafeInteger(bytes) &&
+        bytes >= 0 &&
+        bytes <= SYNC_CACHE_BYTES
+      )
+        return bytes;
+      // Older installs have no summary. Read and account for the current
+      // version under one transaction so a concurrent replacement wins.
+      let estimate = 0;
+      await access('readwrite', (store) => {
+        const request: IDBRequest<SyncCache | undefined> =
+          store.get('snapshot');
+        request.onsuccess = () => {
+          const value = request.result;
+          if (!value || !Array.isArray(value.blobs)) return;
+          const result = selectBodies(value.blobs);
+          estimate = result.bytes;
+          if (result.blobs.length !== value.blobs.length) {
+            store.put({ key: value.key, blobs: result.blobs }, 'snapshot');
+          }
+          store.put(estimate, usageKey);
+        };
+        return request;
+      });
+      return estimate;
     } catch {
       return null;
     }
@@ -142,20 +171,30 @@ export const syncCache = {
   },
   async clearBodies(): Promise<void> {
     try {
-      await access('readwrite', (store) => store.delete('snapshot'));
+      await access('readwrite', (store) => {
+        store.delete(usageKey);
+        return store.delete('snapshot');
+      });
     } catch {
       // As with eviction, the optional cache cannot fail a completed sync.
     }
   },
-  async write(value: SyncCache): Promise<void> {
+  async write(value: SyncCache): Promise<StagedBlob[]> {
+    const { blobs, bytes } = selectBodies(value.blobs);
+    if (!blobs.length) {
+      await this.clearBodies();
+      return [];
+    }
     try {
-      const blobs = budgetedBodies(value.blobs);
-      if (!blobs.length) return await this.clearBodies();
-      await access('readwrite', (store) =>
-        store.put({ key: value.key, blobs }, 'snapshot'),
-      );
+      await access('readwrite', (store) => {
+        store.put(bytes, usageKey);
+        return store.put({ key: value.key, blobs }, 'snapshot');
+      });
     } catch {
       /* A missing/full/evicted cache must never fail a sync. */
     }
+    // Memory and persisted content share a single budget decision, even
+    // when persistent storage is unavailable.
+    return blobs;
   },
 };
