@@ -8,7 +8,11 @@ import {
   toFiles,
   uid,
 } from '../../lib/core.ts';
-import { blobOid, readSnapshot } from '../../lib/github-snapshot.ts';
+import {
+  blobOid,
+  readSnapshot,
+  releaseSnapshotBodies,
+} from '../../lib/github-snapshot.ts';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { listDataTree } from '../../lib/git-tree.ts';
 
@@ -172,4 +176,42 @@ void test('truncated listings recover through directory reads or fail closed, ne
     await assert.rejects(
       listDataTree('k', 'h', 'root', async () => ({ tree }), null),
     );
+});
+
+void test('clearing bodies during a pending cache publication cannot repopulate the in-memory slot', async (t) => {
+  const w = createWorkspace();
+  const fixture = await makeTree(w);
+  const cfg = {
+    provider: 'github',
+    owner: 'example',
+    repo: 'concurrent',
+    branch: 'main',
+  };
+  let loads = 0;
+  async function request(path) {
+    if (path.includes('/git/commits/')) return { tree: { sha: fixture.root } };
+    if (path.includes('/git/trees/')) return { tree: fixture.recursive };
+    loads++;
+    return {
+      encoding: 'base64',
+      content: Buffer.from(fixture.blobs.get(path.split('/').at(-1))).toString(
+        'base64',
+      ),
+    };
+  }
+  const cache = getPlatform().syncCache;
+  const write = cache.write.bind(cache);
+  const pending = t.mock.method(cache, 'write', async (value) => {
+    const retained = await write(value);
+    await releaseSnapshotBodies();
+    return retained;
+  });
+  await readSnapshot(cfg, request, 'first', async () => {});
+  assert.equal(loads, fixture.blobs.size);
+  assert.equal(await cache.bodyBytes(), 0);
+  pending.mock.restore();
+  loads = 0;
+  await readSnapshot(cfg, request, 'second', async () => {});
+  assert.equal(loads, fixture.blobs.size);
+  await releaseSnapshotBodies();
 });
