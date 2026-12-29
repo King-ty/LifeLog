@@ -9,7 +9,7 @@ import {
   type TreeVersions,
 } from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
-import { SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
+import { budgetedBodies, SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
 
@@ -46,10 +46,12 @@ export function syncCapacityFromFiles(files: Record<string, string>) {
       bytes >= MAX_BYTES * SYNC_CAPACITY_WARN_RATIO,
   };
 }
+let cacheGeneration = 0;
 let snapshotCache: { key: string; blobs: Map<string, string> } | null = null;
 // A confirmed workspace now supplies all reusable bodies locally. Keep the
 // much smaller tree inventory across syncs and explicit cache maintenance.
 export async function releaseSnapshotBodies() {
+  cacheGeneration++;
   snapshotCache = null;
   await getPlatform().syncCache.clearBodies();
 }
@@ -92,18 +94,8 @@ async function cachedBlobs(key: string) {
   const stored = await getPlatform().syncCache.read();
   const blobs = new Map<string, string>();
   if (stored?.key === key && Array.isArray(stored.blobs)) {
-    let bytes = 0;
-    for (const item of stored.blobs) {
-      if (!Array.isArray(item) || item.length !== 2) continue;
-      const [sha, text] = item;
-      if (
-        typeof sha !== 'string' ||
-        !/^[a-f0-9]{40}$/.test(sha) ||
-        typeof text !== 'string'
-      )
-        continue;
-      bytes += text.length * 2;
-      if (bytes > CACHE_BYTES) break;
+    for (const [sha, text] of budgetedBodies(stored.blobs)) {
+      if (!/^[a-f0-9]{40}$/.test(sha)) continue;
       if ((await blobOid(text)) === sha) blobs.set(sha, text);
     }
   }
@@ -300,28 +292,20 @@ export async function readSnapshot(
   )
     throw new SyncError('sync.capacity', 'blocked');
   const workspace = fromFiles(files);
-  const next = new Map<string, string>();
-  let retained = 0;
-  if (workspace && !download)
-    for (const p of paths) {
-      const text = files[p.path];
-      if (
-        !next.has(p.sha) &&
-        /^[a-f0-9]{40}$/.test(p.sha) &&
-        retained + text.length * 2 <= CACHE_BYTES
-      ) {
-        next.set(p.sha, text);
-        retained += text.length * 2;
-      }
-    }
   // Only complete, validated snapshots replace the last cache; no credentials.
   const body = JSON.stringify(versions);
   await getPlatform().syncCache.saveVersions({
     body,
     checksum: await digest(body),
   });
-  snapshotCache = { key, blobs: next };
-  await getPlatform().syncCache.write({ key, blobs: [...next] });
+  const generation = cacheGeneration;
+  const retained = await getPlatform().syncCache.write({
+    key,
+    blobs: workspace && !download ? [...contents] : [],
+  });
+  // A clear that finished during the await also invalidated this copy.
+  if (generation === cacheGeneration)
+    snapshotCache = { key, blobs: new Map(retained) };
   await check();
   return workspace;
 }
