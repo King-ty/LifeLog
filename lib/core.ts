@@ -1440,27 +1440,29 @@ export function categoryBreakdown(r: ReturnType<typeof report>) {
   ];
 }
 
+// Keep portable JSON stable across JavaScript insertion order and Rust's
+// sorted object maps. Preserve array order and all fields, including audits.
+export const encodeDataFile = (v: unknown) =>
+  JSON.stringify(
+    v,
+    (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+    2,
+  ) + '\n';
+
 export function toFiles(
   w: Workspace,
   locations = locationsOf(w),
 ): Record<string, string> {
   requireComplete(w);
   const files: Record<string, string> = {};
-  // Keep portable JSON stable across JavaScript insertion order and Rust's
-  // sorted object maps. Preserve array order and all fields, including audits.
-  const encode = (v: unknown) =>
-    JSON.stringify(
-      v,
-      (_key, value) =>
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.keys(value)
-                .sort()
-                .map((key) => [key, value[key]]),
-            )
-          : value,
-      2,
-    ) + '\n';
+  const encode = encodeDataFile;
   files['manifest.json'] = encode(w.manifest);
   files['preferences.json'] = encode(w.preferences);
   for (const c of w.categories)

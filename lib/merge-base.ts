@@ -9,6 +9,7 @@ import {
 import { sameContent, sameWorkspaceContent } from './content-equal.ts';
 import type { Flight } from './local-state.ts';
 import { AppError } from './errors.ts';
+import { fileBaseVersion, fileVersion } from './file-base-version.ts';
 
 export const collections = [
   'entries',
@@ -80,7 +81,14 @@ export function originalChanges(
   }
   return changes;
 }
-export function compactBase(current: Workspace, base: Workspace): SparseBase {
+type BaseOrder = 'preserve' | 'by-id';
+
+export function compactBase(
+  current: Workspace,
+  base: Workspace,
+  measure = checksum,
+  order: BaseOrder = 'preserve',
+): SparseBase {
   requireComplete(current);
   requireComplete(base);
   if (current.manifest.workspaceId !== base.manifest.workspaceId) broken();
@@ -88,27 +96,36 @@ export function compactBase(current: Workspace, base: Workspace): SparseBase {
   const delta: SparseBase = {
     kind: 'timeflow-base-v1',
     id: base.manifest.workspaceId,
-    checksum: checksum(base),
+    checksum: measure(base),
     originals,
   };
-  // Keep positional hints only for a genuine reorder or physically missing id.
+  // A recent-first download and a directory scan can enumerate the same
+  // Git files in different orders. Their local merge base is keyed by ID,
+  // so do not keep a full positional index for a permutation. Preserve
+  // missing IDs and the exact order of backup and in-flight snapshots.
   for (const name of collections) {
     const previous = base[name] ?? [];
     let i = 0,
       changed = false;
     for (const row of current[name] ?? []) {
       if (originals[name + '/' + row.id] === null) continue;
-      if (previous[i++]?.id !== row.id) {
+      if (order === 'preserve' && previous[i]?.id !== row.id) {
         changed = true;
         break;
       }
+      i++;
     }
     if (changed || i !== previous.length)
       (delta.order ??= {})[name] = previous.map((row) => row.id);
   }
   return delta;
 }
-export function expandBase(current: Workspace, stored: unknown): Workspace {
+type LocalCheck = (base: Workspace, expected: string) => string | undefined;
+export function expandBase(
+  current: Workspace,
+  stored: unknown,
+  localCheck?: LocalCheck,
+): Workspace {
   if (!sparse(stored)) return validateWorkspace(stored);
   requireComplete(current);
   if (
@@ -164,7 +181,10 @@ export function expandBase(current: Workspace, stored: unknown): Workspace {
   }
   if (
     base.manifest.workspaceId !== stored.id ||
-    checksum(base) !== stored.checksum
+    (fileVersion(stored.checksum)
+      ? fileBaseVersion(base)
+      : (localCheck?.(base, stored.checksum) ?? checksum(base))) !==
+      stored.checksum
   )
     broken();
   return validateWorkspace(base);
@@ -190,12 +210,13 @@ export function compactFlight(
 export function expandFlight(
   stored: Flight | PackedFlight,
   base: Workspace | null,
+  localCheck?: LocalCheck,
 ): Flight {
   const sent = sparse(stored.sent)
-    ? expandBase(base ?? broken(), stored.sent)
+    ? expandBase(base ?? broken(), stored.sent, localCheck)
     : stored.sent;
   const captured = sparse(stored.captured)
-    ? expandBase(sent, stored.captured)
+    ? expandBase(sent, stored.captured, localCheck)
     : stored.captured;
   return { ...stored, captured, sent };
 }
@@ -216,11 +237,13 @@ export function expandRecovery(
 export function compactRecovery(
   current: Workspace,
   meta: Record<string, unknown>,
+  measure = checksum,
+  order: BaseOrder = 'preserve',
 ) {
   const base = meta.baseline as Workspace | null;
   if (base && !sparse(base)) {
     meta.dirty = !sameWorkspaceContent(current, base);
-    meta.baseline = compactBase(current, base);
+    meta.baseline = compactBase(current, base, measure, order);
     const originals = (meta.baseline as SparseBase).originals;
     const entries = Object.keys(originals).filter((key) =>
       key.startsWith('entries/'),
