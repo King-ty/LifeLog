@@ -41,7 +41,8 @@ import {
   type Change,
 } from './github-upload.ts';
 import type { Flight, LocalState } from './local-state.ts';
-import { getPlatform, type EntryUploadStore } from './platform/index.ts';
+import { getPlatform } from './platform/index.ts';
+import type { EntryUploadStore } from './entry-upload.ts';
 import { AppError, errorDescriptor, storedError } from './errors.ts';
 const withSyncLock = <T>(work: (lock: object | null) => Promise<T>) =>
   getPlatform().syncLock.run(work);
@@ -225,12 +226,20 @@ export type SyncOptions = {
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
-    // An untouched Web workspace can be checked without loading historical
-    // records, the merge baseline or the journal. Native readers also check
-    // the on-disk workspace for edits made outside the app.
-    const before =
-      getPlatform().kind === 'web'
+    // A native clean check still verifies files edited outside the app.
+    // Pending native uploads can prove the selected months independently.
+    const platform = getPlatform();
+    const preview =
+      platform.kind === 'web' ||
+      (options.automatic && platform.workspace.entryUploads)
         ? await readRecordingView()
+        : undefined;
+    const before =
+      preview &&
+      (platform.kind === 'web' ||
+        !preview.workspace.entryWindow ||
+        (preview.remote?.provider === 'github' && workspaceDirty(preview)))
+        ? preview
         : await readState();
     if (options.automatic) {
       if (before.autoSync === false) return before;
@@ -264,8 +273,9 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       options.automatic &&
       before.remote?.provider === 'github' &&
       before.linkedRemoteKey === selectedKey &&
-      before.baselineLocations
-        ? getPlatform().workspace.entryUploads
+      (before.baselineLocations ||
+        (platform.kind !== 'web' && before.workspace.entryWindow))
+        ? platform.workspace.entryUploads
         : undefined;
     try {
       if (
@@ -424,7 +434,7 @@ async function publishPending({
     fits: (changes: Change[], files: number, bytes: number) =>
       files <= MAX_FILES && bytes <= MAX_BYTES && !needsStaging(changes),
   };
-  const batch = await store.begin(claim);
+  const batch = await store.begin(claim, current);
   if (!batch) return;
   ownership(true);
   options.onCaptured?.(current.workspace);
@@ -467,7 +477,7 @@ async function publishPending({
     return { stale: true };
   }
   const saved =
-    (await store.confirm(claim, batch, result.oid)) ??
+    (await batch.confirm(result.oid)) ??
     (await transact((s) => {
       const flight = validatedFlight(s);
       integrate(

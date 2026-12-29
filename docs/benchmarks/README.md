@@ -42,6 +42,40 @@ node_modules/.bin/vite build --config scripts/performance-browser/vite.config.mj
 node scripts/benchmark-auto-sync.mjs 1000,10000,50000 5
 ```
 
+## 文件端开启自动同步时的额外开销
+
+用独立 Node 进程驱动打包应用共用的 Rust 文件存储和 TypeScript GitHub 客户端，每档创建新的临时目录。只使用合成记录和内存中的 GitHub 应答。先初始化索引，再按同一 ID 开始、结束，最后通过独立的完整读取逐一比对本机文件、已确认的共同版本和模拟仓库内容。原始测量后在脚本中增加了 CLI 互读断言，另以 1 千条验证同一目录可打开刚保存的记录。
+
+只有分支、仓库、工作区、已确认版本和权限均未变，且待传内容仅含不超过 100 个计时记录 ID 时，GitHub 自动上传才尝试按变更提交。文件端在锁内重新读取涉及的近期月份和关联资料，校验之前的版本，保留待确认内容，释放文件锁再请求提交。回执落地前重新比较目录版本和选中的文件。期间有写入时交给原有三方合并。Web 端按 IndexedDB 的待传 ID 校验，确认时只清除对应版本。首次同步、旧版本信息不足、远端已变、混合变更和回执不明时，仍会完整核对。手动同步、文件端无待传内容时对外部编辑的检查，以及 Gitee 多文件提交也保留原有完整核对流程。月度校验信息仅存在本机，Git 存储的 JSON 格式不变。
+
+[调整前](native-auto-old.jsonl)每档 1 对，[调整后](native-auto-delta.jsonl)每档 5 对。两组均在本机模拟每次一个远端文件、两次请求。对照组 5 万条运行期间本机曾有明显的内存和磁盘竞争，耗时保留在原始数据中，不据此计算加速倍数。1 万条调整后的一次本地停止耗时 1,580 毫秒，保留该次原始值。表中只在同组内统计中位数。
+
+| 历史条数 | 每次要求完整工作区的调用次数 | 首对启停每次累计返回正文数 | 调整后开始 / 结束的后台同步中位数 | 第一次开始含到期保护 | 后四次开始中位数 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 16 → 0 | 13,016 → 6 | 354 / 319 | 239 | 144.5 |
+| 10,000 | 16 → 0 | 130,016 → 6 | 268 / 321 | 977 | 135 |
+| 50,000 | 16 → 0 | 650,016 → 6 | 249 / 294 | 4,565 | 106.5 |
+
+耗时单位为毫秒。localMs 从调用计时动作起到本地提交返回，syncMs 从随后调用自动同步到拿到已确认状态，refreshMs 为额外再读一次近期视图。full 计同步和额外刷新期间的整库读、整库提交、需要完整快照的目录读取和索引重建调用。entries 累计计算在本机进程间重复返回的记录正文。replies 是这些本机 JSON 应答的 UTF-16 代码单元数。计数不包含建库和最后的全量核对。每对启停新增一条近期记录，第五对每次累计返回 30 条。定时保护副本到期时文件端仍需要完整读取。这里没有屏幕渲染或真实网络耗时，不能直接与浏览器点击数据比较。
+
+先跑一千条，后续按需改为 `1000,10000,50000`。生成几万个独立文件并落盘可能耗时较长。建议让对照与新版本分开运行。
+
+```sh
+export CARGO_TARGET_DIR="$PWD/work/recording-sync-target"
+cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --release --example recording_sync
+node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-native-sync.mjs 1000 5 --require-delta
+```
+
+对照组使用启用文件端增量上传前的应用代码。沿用上面的存储驱动程序，旧客户端只调用原有接口。
+
+```sh
+mkdir -p work/lifelog-goal/pre-native/work/recording-sync-target/release/examples
+git archive 3891fa3 | tar -x -C work/lifelog-goal/pre-native
+cp scripts/benchmark-native-sync.mjs work/lifelog-goal/pre-native/scripts/
+cp "$CARGO_TARGET_DIR/release/examples/recording_sync" work/lifelog-goal/pre-native/work/recording-sync-target/release/examples/
+(cd work/lifelog-goal/pre-native && node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-native-sync.mjs 1000 1)
+```
+
 ## 月份索引与增量写入
 
 原始结果见 [改动前](clicks-c9dd341.jsonl)、[改动后](clicks-incremental.jsonl) 与 [CLI 独立进程](cli-recording.jsonl)。同机离线样本，单位为毫秒。点击列按中位数 / P95 列出，不含到期保护组。下面的读写量仅指计时正文，浏览器仍会读取本地版本和关联资料等元数据。

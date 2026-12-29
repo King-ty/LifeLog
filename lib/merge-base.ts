@@ -9,6 +9,7 @@ import {
 import { sameContent, sameWorkspaceContent } from './content-equal.ts';
 import type { Flight } from './local-state.ts';
 import { AppError } from './errors.ts';
+import { fileBaseVersion, fileVersion } from './file-base-version.ts';
 
 export const collections = [
   'entries',
@@ -170,7 +171,10 @@ export function expandBase(
   }
   if (
     base.manifest.workspaceId !== stored.id ||
-    (localCheck?.(base, stored.checksum) ?? checksum(base)) !== stored.checksum
+    (fileVersion(stored.checksum)
+      ? fileBaseVersion(base)
+      : (localCheck?.(base, stored.checksum) ?? checksum(base))) !==
+      stored.checksum
   )
     broken();
   return validateWorkspace(base);
@@ -223,11 +227,12 @@ export function expandRecovery(
 export function compactRecovery(
   current: Workspace,
   meta: Record<string, unknown>,
+  measure = checksum,
 ) {
   const base = meta.baseline as Workspace | null;
   if (base && !sparse(base)) {
     meta.dirty = !sameWorkspaceContent(current, base);
-    meta.baseline = compactBase(current, base);
+    meta.baseline = compactBase(current, base, measure);
     const originals = (meta.baseline as SparseBase).originals;
     const entries = Object.keys(originals).filter((key) =>
       key.startsWith('entries/'),

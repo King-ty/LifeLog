@@ -1,13 +1,14 @@
+import { encodeDataFile, type Entry } from '../core.ts';
 import {
-  encodeDataFile,
-  uid,
-  validateStoredEntry,
-  type Entry,
-} from '../core.ts';
+  entryUploadLimit,
+  planEntries,
+  type EntryChange,
+  type EntryUploadStore,
+  type UploadClaim as Request,
+} from '../entry-upload.ts';
 import { AppError } from '../errors.ts';
-import { entryPath, type EntryLocations } from '../entry-path.ts';
+import { type EntryLocations } from '../entry-path.ts';
 import type { Change } from '../github-upload.ts';
-import type { LocalState } from '../local-state.ts';
 import { sparse, type SparseBase } from '../merge-base.ts';
 import { originalKey, originalRange } from './web-base.ts';
 import {
@@ -21,14 +22,7 @@ import { canAdvanceHead } from './web-checkpoints.ts';
 import { readView, request, STORES, type Header } from './web-entries.ts';
 import { announceWorkspace, broadcastWorkspace } from './workspace-events.ts';
 
-const limit = 100;
-type Request = {
-  owner: string;
-  key: string;
-  head: string;
-  check: (current: LocalState) => void;
-  fits: (changes: Change[], files: number, bytes: number) => boolean;
-};
+const limit = entryUploadLimit;
 type Batch = {
   changes: Change[];
   batchId: string;
@@ -143,10 +137,8 @@ async function prepare(
     ),
   ]);
   if (n !== ids.length) return null;
-  const changes: Change[] = [];
-  const locations = { ...header.baselineLocations };
+  const edits: EntryChange[] = [];
   const stamps = new Map<string, string>();
-  const sent: SparseBase = { ...base, originals: {} };
   for (const { id, name, prior, entry, pointer } of rows) {
     if (!entry || !prior || !pointer?.stamp || prior.mark === undefined)
       return null;
@@ -158,55 +150,29 @@ async function prepare(
       originalMark(name, entry) !== pointer.mark
     )
       throw new AppError('sync.baseInvalid');
-    validateStoredEntry(entry, current.workspace);
-    const path = entryPath(entry, locations);
-    const content = encodeDataFile(entry);
-    let unchanged = false;
-    if (prior.original) {
-      validateStoredEntry(prior.original, current.workspace);
-      const before = encodeDataFile(prior.original);
-      adjustEntry(metrics, before, -1);
-      const oldPath = entryPath(prior.original, locations);
-      // Moving to the legacy folder can make the physical path stay
-      // unchanged. Drop its override once the new path is canonical.
-      if (Object.hasOwn(locations, id) && path === entryPath(entry))
-        delete locations[id];
-      if (oldPath !== path) {
-        changes.push({
-          path: oldPath,
-          mode: '100644',
-          type: 'blob',
-          sha: null,
-        });
-      } else unchanged = before === content;
-    }
-    if (!unchanged)
-      changes.push({ path, mode: '100644', type: 'blob', content });
-    adjustEntry(metrics, content, 1);
+    if (prior.original)
+      adjustEntry(metrics, encodeDataFile(prior.original), -1);
+    adjustEntry(metrics, encodeDataFile(entry), 1);
+    edits.push({ entry, original: prior.original });
     stamps.set(id, pointer.stamp);
-    sent.originals[name] = entry;
   }
   if (
     metrics.bytes < 0 ||
     metrics.files < metrics.entries ||
-    metrics.entries !== header.storage.count ||
-    !changes.length ||
-    !options.fits(changes, metrics.files, metrics.bytes)
+    metrics.entries !== header.storage.count
   )
     return null;
-  sent.checksum = baseVersion(metrics);
-  // The remote and the confirmed baseline are identical here. Captured and
-  // sent are therefore identical too. Use the existing recoverable journal.
-  const batchId = uid();
-  const confirmed: SparseBase = { ...sent, originals: {} };
-  const journal = JSON.stringify({
-    batchId,
-    expectedHead: options.head,
-    remoteKey: options.key,
-    sentLocations: locations,
-    sent,
-    captured: confirmed,
-  });
+  const plan = planEntries(
+    options,
+    current.workspace,
+    base,
+    header.baselineLocations,
+    edits,
+    { ...metrics, checksum: baseVersion(metrics) },
+  );
+  if (!plan) return null;
+  const { batchId, confirmed, locations, changes, flight } = plan;
+  const journal = JSON.stringify(flight);
   header.syncOwner = options.owner;
   header.hasFlight = true;
   options.check(current);
@@ -288,19 +254,27 @@ async function confirm(
   return after;
 }
 
-export function entryUploads(open: () => Promise<IDBDatabase>) {
+export function entryUploads(
+  open: () => Promise<IDBDatabase>,
+): EntryUploadStore {
   return {
-    begin: (options: Request) =>
-      transaction(open, (tx) => prepare(tx, options)),
-    async confirm(options: Request, batch: Batch, head: string) {
-      const result = await transaction(open, (tx) =>
-        confirm(tx, options, batch, head),
-      );
-      if (result) {
-        announceWorkspace(result);
-        broadcastWorkspace();
-      }
-      return result;
+    async begin(options) {
+      const batch = await transaction(open, (tx) => prepare(tx, options));
+      if (!batch) return null;
+      return {
+        batchId: batch.batchId,
+        changes: batch.changes,
+        async confirm(head) {
+          const result = await transaction(open, (tx) =>
+            confirm(tx, options, batch, head),
+          );
+          if (result) {
+            announceWorkspace(result);
+            broadcastWorkspace();
+          }
+          return result;
+        },
+      };
     },
   };
 }

@@ -152,6 +152,13 @@ async fn workspace_select(
     store.select_entries(&stamp, &selection)
 }
 #[tauri::command]
+async fn workspace_entry_sync(
+    store: tauri::State<'_, Store>,
+    step: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    store.entry_sync(step)
+}
+#[tauri::command]
 async fn workspace_record(
     store: tauri::State<'_, Store>,
     patch: storage::EntryPatch,
@@ -573,6 +580,7 @@ pub fn run() {
             workspace_index,
             workspace_select,
             workspace_record,
+            workspace_entry_sync,
             backups_list,
             backups_read,
             backups_create,

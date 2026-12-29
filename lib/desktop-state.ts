@@ -1,4 +1,5 @@
 import { compactRecovery, expandRecovery } from './merge-base.ts';
+import { fileBaseVersion } from './file-base-version.ts';
 import { locationsOf, retainedLocations } from './entry-path.ts';
 import type { Workspace } from './core.ts';
 const localTrees = new WeakMap<LocalState, Workspace>();
@@ -186,7 +187,14 @@ export function encodeDesktopState(
         })
       : null;
   }
-  compactRecovery(state.workspace, meta);
+  compactRecovery(
+    state.workspace,
+    meta,
+    state.remote?.provider === 'github' &&
+      state.linkedRemoteKey === key(state.remote)
+      ? fileBaseVersion
+      : undefined,
+  );
   const previousTree = localTrees.get(state);
   return {
     files: toFiles(
