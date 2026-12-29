@@ -1,3 +1,4 @@
+import { originalMark } from './web-base-version.ts';
 import { preserveBase } from './web-base.ts';
 import type { Originals } from '../merge-base.ts';
 import {
@@ -88,8 +89,24 @@ export async function rangeRows(store: IDBObjectStore, range: EntryQuery) {
 }
 const ordered = (rows: Row[]) =>
   rows.sort((a, b) => a.position - b.position).map((r) => r.entry);
-export type StorageVersion = { stamp: string; count: number; index: number };
-type Header = Omit<
+export type StorageVersion = {
+  stamp: string;
+  count: number;
+  index: number;
+  receiptRevision?: number;
+};
+// Only a receipt can advance the workspace revision without changing the
+// data stamp. Such an acknowledgement must not cancel an already queued
+// keystroke or history page. Any content write invalidates the old stamp.
+function matches(header: Header | undefined, stamp: string, revision: number) {
+  return (
+    header?.storage?.stamp === stamp &&
+    (header.revision === revision ||
+      (header.storage.receiptRevision === header.revision &&
+        header.revision === revision + 1))
+  );
+}
+export type Header = Omit<
   LocalState,
   'workspace' | 'baseline' | 'flight' | 'joinBackups'
 > & {
@@ -228,10 +245,7 @@ export async function readViewEntry(
     request<Header>(tx.objectStore('state').get('active')),
     request<Row | undefined>(tx.objectStore('entries').get(id)),
   ]);
-  if (
-    header?.storage?.stamp !== cached.stamp ||
-    header.revision !== prior.revision
-  )
+  if (!matches(header, cached.stamp, prior.revision))
     throw new AppError('entryEdit.changed');
   if (row) validateStoredEntry(row.entry, prior.workspace);
   return row?.entry;
@@ -265,10 +279,7 @@ export async function* historyPages(
       ),
     ]);
     if (signal.aborted) return;
-    if (
-      header?.storage?.stamp !== current.stamp ||
-      header.revision !== prior.revision
-    )
+    if (!matches(header, current.stamp, prior.revision))
       throw new AppError('entryEdit.changed');
     const entries: Entry[] = [];
     for (const row of rows) {
@@ -302,10 +313,7 @@ export async function writeRecording(
   if (!cached || !prior.workspace.entryWindow) return null;
   const store = tx.objectStore('state');
   const header = await request<Header>(store.get('active'));
-  if (
-    header?.storage?.stamp !== cached.stamp ||
-    header.revision !== prior.revision
-  )
+  if (!matches(header, cached.stamp, prior.revision))
     throw new AppError('entryEdit.changed');
   const bodies = tx.objectStore('entries');
   const ids = [...new Set(scope.ids || [])];
@@ -410,7 +418,10 @@ export async function writeRecording(
     const row = byId.get(entry.id);
     if (row) bodies.put(indexed(entry, row.position));
     else bodies.add(indexed(entry, header.storage.count++));
-    pending.put(stamp, ['entries', entry.id]);
+    pending.put({ stamp, mark: originalMark('entries/' + entry.id, entry) }, [
+      'entries',
+      entry.id,
+    ]);
   }
   let catalog = original;
   if (
