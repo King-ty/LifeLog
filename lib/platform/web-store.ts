@@ -39,6 +39,7 @@ import {
   writeRecording,
   historyPages,
   readViewEntry,
+  readViewRange,
   rangeRows,
   rebuildEntries,
   intersects,
@@ -674,13 +675,17 @@ export async function readState(
   return transact(() => {});
 }
 
-export async function readRecordingView() {
+export async function readRecordingView(todayFirst = false) {
   const db = await database();
-  return (await readView(db.transaction(STORES), Date.now())) ?? readState();
+  return (
+    (await readView(db.transaction(STORES), Date.now(), todayFirst)) ??
+    readState()
+  );
 }
-export async function entriesInRange(range: EntryQuery) {
+export async function entriesInRange(range: EntryQuery, prior?: LocalState) {
   const db = await database();
   const tx = db.transaction(STORES);
+  if (prior) return readViewRange(tx, prior, range);
   const header = await request(tx.objectStore('state').get(ACTIVE));
   if (header?.storage?.index === 1)
     return rangeRows(tx.objectStore('entries'), range);

@@ -31,7 +31,9 @@ import {
   type InsightReport,
 } from '@/lib/insights';
 
+import type { LocalState } from '@/lib/local-state';
 export function InsightCharts({
+  source,
   workspace,
   view,
   basis,
@@ -47,6 +49,7 @@ export function InsightCharts({
   openDay,
   exportFile,
 }: {
+  source: LocalState | null;
   workspace: Workspace;
   view: string;
   basis: TimeBasis;
@@ -342,6 +345,7 @@ export function InsightCharts({
       )}
       {view === 'year' && (
         <AnnualInsights
+          source={source}
           workspace={workspace}
           now={now}
           zone={current.timeZone}

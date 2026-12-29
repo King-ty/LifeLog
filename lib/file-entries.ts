@@ -148,15 +148,19 @@ export function selectFiles(
   return { folders: folders.sort(), ids: [...ids].sort() };
 }
 
-export function recentEntryRange(now: number) {
+export function recentEntryRange(now: number, todayFirst = false) {
   const d = new Date(now);
   return {
     // A short February plus the first day of March can be shorter than
     // the rolling 30 days used by local activity suggestions.
-    start: Math.min(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - 36 * 3600000,
-      now - 30 * 86400000,
-    ),
+    // Before the catalog reveals the display zone, bound the first paint
+    // to one local day with room for DST, skew and an adjacent record.
+    start: todayFirst
+      ? now - 36 * 3600000
+      : Math.min(
+          Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - 36 * 3600000,
+          now - 30 * 86400000,
+        ),
     end: Date.UTC(9999, 11, 31, 23, 59, 59, 999),
   };
 }

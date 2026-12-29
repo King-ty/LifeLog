@@ -161,6 +161,15 @@ void test('native UI requests only active rows for stop and uses guarded, cancel
     [active.id],
   );
   assert.throws(() => toFiles(view.workspace), { code: 'storage.incomplete' });
+  const earlier = {
+    start: Date.parse('2010-02-05T08:00:00Z'),
+    end: Date.parse('2010-02-05T10:00:00Z'),
+  };
+  assert.deepEqual(
+    (await client.range(earlier, view)).map((e) => e.id),
+    [cold.id],
+  );
+  assert.deepEqual(selections.at(-1), ['entries/2010/02/' + cold.id + '.json']);
   const persisted = await client.record(
     view,
     (s) => {
@@ -182,6 +191,9 @@ void test('native UI requests only active rows for stop and uses guarded, cancel
     client.record(view, () => {}, false),
     { code: 'entryEdit.changed' },
   );
+  await assert.rejects(client.range(earlier, view), {
+    code: 'entryEdit.changed',
+  });
   assert.equal((await client.entry(persisted, cold.id)).id, cold.id);
   const signal = new AbortController(),
     hits = [];

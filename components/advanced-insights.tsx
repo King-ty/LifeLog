@@ -1,6 +1,8 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import type { LocalState } from '@/lib/local-state';
+import { useLocalRange } from '@/hooks/use-local-range';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -446,7 +448,8 @@ export function AdvancedRangeChart({
 }
 
 export function AnnualInsights({
-  workspace,
+  source,
+  workspace: current,
   now,
   zone,
   category,
@@ -455,6 +458,7 @@ export function AnnualInsights({
   openDay,
   exportFile,
 }: {
+  source: LocalState | null;
   workspace: Workspace;
   now: number;
   zone: string;
@@ -470,6 +474,8 @@ export function AnnualInsights({
     [quarter, setQuarter] = useState(
       Math.floor((Number(dateKey(now, zone).slice(5, 7)) - 1) / 3),
     );
+  const local = useLocalRange(source, year + '-01-01', year + '-12-31', zone);
+  const workspace = local.workspace ?? current;
   const data = useMemo(() => {
     const from = `${year}-01-01`,
       to = `${year}-12-31`;
@@ -488,6 +494,9 @@ export function AnnualInsights({
       summary: annualSummary(selected, all, workspace.notes),
     };
   }, [workspace, now, zone, category, tag, excludedIds, year]);
+  if (local.loading)
+    return <p aria-live="polite">{tr('正在打开本机工作区…')}</p>;
+  if (local.error) return <p role="alert">{local.error}</p>;
   const r = data.report,
     summary = data.summary;
   const max = Math.max(1, ...r.daily.map((d) => d.totalMs));

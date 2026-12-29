@@ -753,3 +753,33 @@ void test('local pin and privacy updates only write metadata, never dirty histor
   assert.equal(full.dirty, false);
   assert.deepEqual(full.workspace, full.baseline);
 });
+
+void test('day-first boot, older month and stale view failures use only the indexed storage revision', async (t) => {
+  const store = await fresh(t, 'day-first');
+  const rows = [-20 * 86400000, -4 * 3600000];
+  await store.transact((s) => {
+    for (const delta of rows)
+      addEntry(
+        s.workspace,
+        {
+          startedAt: at(delta),
+          endedAt: at(delta + 3600000),
+          timeZone: 'UTC',
+          description: 'sample',
+        },
+        s.deviceId,
+      );
+  });
+  const view = await store.readRecordingView(true);
+  assert.equal(view.workspace.entries.length, 1);
+  assert.equal((await store.readRecordingView()).workspace.entries.length, 2);
+  const query = { start: now + rows[0], end: now + rows[0] + 5000 };
+  assert.equal(
+    (await store.entriesInRange(query, view))[0].startedAt,
+    at(rows[0]),
+  );
+  await store.transact(start());
+  await assert.rejects(store.entriesInRange(query, view), {
+    code: 'entryEdit.changed',
+  });
+});

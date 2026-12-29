@@ -82,11 +82,11 @@ export function createFileEntries(
     throw stale();
   }
 
-  async function readView(): Promise<LocalState> {
+  async function readView(todayFirst = false): Promise<LocalState> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = await index(attempt > 0);
       if (!current) return readState();
-      const range = recentEntryRange(Date.now());
+      const range = recentEntryRange(Date.now(), todayFirst);
       const selection = selectFiles(current.catalog, { range, running: true });
       const { state } = await select(current, selection);
       if (!selectionAgrees(current.catalog, selection, state.workspace))
@@ -224,6 +224,23 @@ export function createFileEntries(
     return result;
   }
 
+  async function range(
+    query: { start: number; end: number },
+    prior?: LocalState,
+  ) {
+    const current = prior ? bound.get(prior) : await index();
+    if (!current) throw stale();
+    const selection = selectFiles(current.catalog, { range: query });
+    const { state } = await select(current, selection);
+    if (!selectionAgrees(current.catalog, selection, state.workspace))
+      throw stale();
+    return state.workspace.entries.filter(
+      (e) =>
+        !e.deletedAt &&
+        Date.parse(e.startedAt) < query.end &&
+        after(e, query.start),
+    );
+  }
   async function entry(prior: LocalState, id: string) {
     const current = bound.get(prior);
     if (!current) throw stale();
@@ -252,6 +269,7 @@ export function createFileEntries(
   return {
     readView,
     record,
+    range,
     entry,
     history,
     async entryUploads() {
