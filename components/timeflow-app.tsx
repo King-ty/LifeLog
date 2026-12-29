@@ -616,6 +616,14 @@ export default function TimeFlowApp() {
     [state?.conflicts],
   );
   const w = state?.workspace;
+  const tasksById = useMemo(
+    () => new Map(w?.tasks.map((task) => [task.id, task])),
+    [w?.tasks],
+  );
+  const plansById = useMemo(
+    () => new Map(w?.plans.map((plan) => [plan.id, plan])),
+    [w?.plans],
+  );
   const zone =
     w?.preferences.timezoneMode === 'fixed'
       ? w.preferences.fixedTimeZone
@@ -800,8 +808,8 @@ export default function TimeFlowApp() {
     setPage('tasks');
   }
   function taskLink(entry: Entry) {
-    const task = w?.tasks.find((t) => t.id === entry.taskId);
-    const plan = w?.plans.find((p) => p.id === entry.planId);
+    const task = entry.taskId && tasksById.get(entry.taskId);
+    const plan = entry.planId && plansById.get(entry.planId);
     return (
       <>
         {task ? (
