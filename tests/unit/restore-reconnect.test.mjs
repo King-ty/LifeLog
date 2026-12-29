@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { addEntry, clone, updateEntry } from '../../lib/core.ts';
 import {
   initialState,
+  mutateWorkspace,
   readState,
   transact,
   backup,
@@ -118,6 +119,7 @@ void test('restored connection suggestion survives Web/native metadata reload wi
   const reopened = decodeDesktopState(
     { ...disk, version: '1', path: '/synthetic' },
     initialState,
+    mutateWorkspace,
   );
   assert.deepEqual(reconnectRemote(reopened), config);
   assert.equal(reopened.remote, null);
@@ -321,4 +323,166 @@ void test('reconnection merges an old snapshot with remote edits, preserves both
   );
   assert.equal(api.current().entries.length, 2);
   assert.equal((await readState()).autoSync, false);
+});
+
+async function linkedFixture() {
+  await reset();
+  await remember();
+  const initial = await transact((s) => {
+    addEntry(
+      s.workspace,
+      {
+        startedAt: '2026-01-02T09:00:00Z',
+        endedAt: '2026-01-02T10:00:00Z',
+        timeZone: 'UTC',
+        description: 'baseline',
+      },
+      s.deviceId,
+    );
+    s.remote = config;
+    s.autoSync = false;
+  });
+  const api = syntheticRepository(initial.workspace);
+  await syncGithub('synthetic-token');
+  const state = await readState();
+  assert.equal(state.baselineHead, 'h0');
+  return { api, state, id: initial.workspace.entries[0].id };
+}
+
+void test('restored progress stays offline across a second export and reload, then merges independent fields against the verified older commit', async () => {
+  const { api, state, id } = await linkedFixture();
+  const exported = backup(state);
+  updateEntry(exported.workspace, id, { description: 'offline change' });
+  await mutateWorkspace((workspace) =>
+    updateEntry(workspace, id, { endedAt: '2026-01-02T11:00:00.000Z' }),
+  );
+  await syncGithub('synthetic-token');
+  const reads = api.requests;
+  await transact((s) => restoreBackupState(s, exported), { forceBackup: true });
+  const restored = await readState();
+  assert.equal(restored.remote, null);
+  assert.equal(restored.lastSyncedAt, null);
+  assert.equal(restored.recoveryPending, true);
+  const disk = encodeDesktopState(restored, null);
+  const reopened = decodeDesktopState(
+    { ...disk, version: '1', path: '/synthetic' },
+    initialState,
+    mutateWorkspace,
+  );
+  assert.equal(reopened.recoveryPending, true);
+  await transact((s) => restoreBackupState(s, backup(reopened)));
+  await saveGithubConnection(config, '', true);
+  assert.equal(api.requests, reads);
+  await syncGithub('synthetic-token');
+  const final = await readState();
+  assert.ok(!final.recoveryPending);
+  assert.deepEqual(final.conflicts, []);
+  assert.equal(api.current().entries[0].description, 'offline change');
+  assert.equal(
+    Date.parse(api.current().entries[0].endedAt),
+    Date.parse('2026-01-02T11:00:00Z'),
+  );
+  assert.equal(api.commits, 2);
+});
+
+void test('an unverified backup cannot supply the response for the live commit or replay a staged upload', async () => {
+  const { api, state, id } = await linkedFixture();
+  const exported = backup(state);
+  updateEntry(exported.recovery.baseline, id, {
+    description: 'wrong common version',
+  });
+  await transact((s) => restoreBackupState(s, exported));
+  await saveGithubConnection(config, '', true);
+  await assert.rejects(
+    syncGithub('synthetic-token'),
+    (e) => e.code === 'backup.unverified',
+  );
+  assert.equal(api.commits, 0);
+  assert.equal((await readState()).recoveryPending, true);
+  await saveGithubConnection(other, 'new-branch-token', false);
+  const moved = await readState();
+  assert.equal(moved.baseline, null);
+  assert.equal(moved.baselineHead, null);
+  assert.ok(!moved.recoveryPending);
+  await assert.rejects(syncGithub('new-branch-token'), /已更换数据仓库/);
+  assert.equal(api.commits, 0);
+});
+
+void test('a restored lost receipt is found on Git and the saved upload plan is never executed', async () => {
+  const { api, id } = await linkedFixture();
+  await mutateWorkspace((workspace) =>
+    updateEntry(workspace, id, { description: 'sent once' }),
+  );
+  api.afterCommit = () => {
+    throw new TypeError('synthetic lost response');
+  };
+  await assert.rejects(syncGithub('synthetic-token'));
+  assert.equal(api.commits, 1);
+  const state = await readState();
+  assert.ok(state.flight);
+  state.flight.upload = { token: 'marker-private' };
+  const file = backup(state);
+  assert.ok(!JSON.stringify(file).includes('marker-private'));
+  file.recovery.flight.upload = { commit: 'not-a-trusted-plan' };
+  await transact((s) => restoreBackupState(s, file));
+  assert.ok(!(await readState()).flight.upload);
+  await saveGithubConnection(config, '', true);
+  await syncGithub('synthetic-token');
+  assert.equal(api.commits, 1);
+  assert.equal((await readState()).flight, null);
+  assert.equal(api.current().entries[0].description, 'sent once');
+});
+
+void test('private Git origins are excluded and workspace or branch changes cannot carry receipt state', async () => {
+  const { state } = await linkedFixture();
+  state.linkedRemoteKey = 'git:private-checkout';
+  assert.ok(!JSON.stringify(backup(state)).includes('private-checkout'));
+  const file = backup({ ...state, linkedRemoteKey: key });
+  file.recovery.linkedWorkspaceId = 'not-this-workspace';
+  await transact((s) => restoreBackupState(s, file));
+  const restored = await readState();
+  assert.equal(restored.baseline, null);
+  assert.ok(!restored.recoveryPending);
+  assert.equal(restored.remote, null);
+});
+
+void test('full transactions that modify a restored entry keep the first local change visible to sync', async () => {
+  const { api, id } = await linkedFixture();
+  await transact((s) => {
+    updateEntry(s.workspace, id, { description: 'full transaction' });
+    s.revision++;
+  });
+  await syncGithub('synthetic-token');
+  assert.equal(api.current().entries[0].description, 'full transaction');
+});
+
+void test('conflict candidates survive offline restore without incidental connection metadata', async () => {
+  const { state, id } = await linkedFixture();
+  const file = backup(state);
+  const base = state.workspace.entries[0];
+  const c = {
+    id: 'conflict',
+    collection: 'entries',
+    entityId: id,
+    base,
+    local: { ...base, description: 'local edit' },
+    remote: { ...base, description: 'remote edit' },
+    previousLocal: [base],
+  };
+  file.recovery.conflicts = [{ ...c, token: 'private-credential-marker' }];
+  file.recovery.joinBackups = [
+    {
+      id: 'saved',
+      createdAt: base.createdAt,
+      workspace: state.workspace,
+      baseline: null,
+      targetWorkspaceId: state.workspace.manifest.workspaceId,
+      token: 'private-credential-marker',
+    },
+  ];
+  file.recovery.extraCredential = 'private-credential-marker';
+  await transact((s) => restoreBackupState(s, file));
+  const reopened = backup(await readState());
+  assert.deepEqual(reopened.recovery.conflicts, [c]);
+  assert.ok(!JSON.stringify(reopened).includes('private-credential-marker'));
 });

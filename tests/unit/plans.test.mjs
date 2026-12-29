@@ -171,16 +171,15 @@ void test('starting and recording a plan links effort, while rescheduling and ca
     device,
   );
   assert.equal(planStats(w, p.id).entries.length, 2);
-  assert.throws(
-    () =>
-      recordPlan(
-        w,
-        p.id,
-        { startedAt: new Date().toISOString(), endedAt: null, timeZone: 'UTC' },
-        device,
-      ),
-    /已有正在计时/,
+  const parallel = recordPlan(
+    w,
+    p.id,
+    { startedAt: new Date().toISOString(), endedAt: null, timeZone: 'UTC' },
+    device,
   );
+  assert.notEqual(parallel.id, running.id);
+  assert.equal(planStats(w, p.id).entries.length, 3);
+  updateEntry(w, parallel.id, { planId: null });
   updateEntry(w, running.id, { planId: null });
   assert.equal(planStats(w, p.id).entries.length, 1);
 });

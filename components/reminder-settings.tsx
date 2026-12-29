@@ -10,13 +10,32 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/components/i18n-provider';
 import { ReminderSetupGuide } from '@/components/reminder-setup-guide';
 import { getPlatform } from '@/lib/platform';
+import { OvertimeSettings } from './overtime-settings';
+import type { OvertimeSettings as Rule } from '@/lib/overtime';
+import type { Workspace } from '@/lib/core';
 import { localInput } from '@/lib/core';
+import {
+  channels as availableChannels,
+  channelEnabled,
+  type ReminderChannel,
+  type ReminderChannels,
+} from '@/lib/reminder-policy';
+import { privacyLevels, type DisplayPrivacy } from '@/lib/display-privacy';
 import type { ScheduleStatus } from '@/lib/reminder-scheduler';
 
 export type ReminderSettingsProps = {
   demo: boolean;
   busy: boolean;
   enabled: boolean;
+  notificationPrivacy: DisplayPrivacy;
+  widgetPrivacy: DisplayPrivacy;
+  setNotificationPrivacy: (level: DisplayPrivacy) => Promise<void>;
+  setWidgetPrivacy: (level: DisplayPrivacy) => Promise<void>;
+  channels?: ReminderChannels;
+  overtime?: Rule;
+  workspace: Workspace;
+  setOvertime: (settings: Rule) => Promise<void>;
+  setChannel: (channel: ReminderChannel, value: boolean) => Promise<void>;
   enhanced?: boolean;
   precision?: 'standard' | 'precise';
   scheduleStatus?: ScheduleStatus;
@@ -31,6 +50,15 @@ export function ReminderSettings({
   demo,
   busy,
   enabled,
+  channels,
+  notificationPrivacy,
+  widgetPrivacy,
+  setNotificationPrivacy,
+  setWidgetPrivacy,
+  workspace,
+  overtime,
+  setOvertime,
+  setChannel,
   enhanced,
   precision,
   scheduleStatus,
@@ -42,6 +70,15 @@ export function ReminderSettings({
   setMessage,
 }: ReminderSettingsProps) {
   const { tr } = useI18n();
+  const levels = { full: tr('完整'), compact: tr('简洁'), private: tr('隐私') };
+  const labels = {
+    schedule: tr('日程'),
+    task: tr('待办'),
+    habit: tr('习惯'),
+    goal: tr('时间目标'),
+    review: tr('待确认日程'),
+    overtime: tr('超时提醒'),
+  };
   const notifications = getPlatform().notifications;
   return (
     <div className="reminder-settings">
@@ -73,6 +110,88 @@ export function ReminderSettings({
           </Button>
         )}
       </section>
+      <section className="reminder-setting-card privacy-options">
+        <strong>{tr('锁屏与桌面隐私')}</strong>
+        {(
+          [
+            [tr('系统通知'), notificationPrivacy, setNotificationPrivacy],
+            [tr('小组件'), widgetPrivacy, setWidgetPrivacy],
+          ] as const
+        ).map(([name, value, save]) => (
+          <fieldset key={name} disabled={demo || busy}>
+            <legend>{name}</legend>
+            <div>
+              {privacyLevels.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={value === level}
+                  onClick={() => {
+                    if (value !== level) void run(() => save(level));
+                  }}
+                >
+                  {levels[level]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <p className="muted">
+          {tr(
+            '简洁隐藏活动和随记正文。隐私仅显示通用提示或计时状态与时长。系统刷新可能有延迟。',
+          )}
+        </p>
+      </section>
+      <section className="reminder-setting-card">
+        <strong>{tr('本机通知类型')}</strong>
+        <p className="muted">
+          {tr(
+            '系统通知需要打开本机总开关。日程、待办、习惯和目标仍可在提醒中心查看。',
+          )}
+        </p>
+        <div className="reminder-channels">
+          {availableChannels.map((channel) => {
+            const checked = channelEnabled(channels, channel);
+            return (
+              <label key={channel}>
+                <span>{labels[channel]}</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-checked={checked}
+                  disabled={busy || demo}
+                  checked={checked}
+                  onChange={(event) => {
+                    const value = event.currentTarget.checked;
+                    void run(() => setChannel(channel, value));
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+        <p className="muted">
+          {tr(
+            '待确认日程默认关闭。开启后，日程结束时若没有关联记录，可从提醒进入每日回顾。',
+          )}
+        </p>
+      </section>
+      {channelEnabled(channels, 'overtime') && (
+        <section className="reminder-setting-card">
+          <OvertimeSettings
+            key={JSON.stringify(overtime)}
+            workspace={workspace}
+            settings={overtime}
+            disabled={busy || demo}
+            save={(next) =>
+              void run(async () => {
+                await setOvertime(next);
+                setMessage(tr('超时设置已保存到本机'));
+              })
+            }
+          />
+        </section>
+      )}
       {notifications.precision && !demo && (
         <section className="reminder-setting-card">
           <div className="reminder-setting-row">

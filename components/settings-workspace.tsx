@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -20,24 +20,35 @@ import { Switch } from '@/components/ui/switch';
 import { Field, Picker } from '@/components/timeflow-controls';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
+import { StorageUsage } from '@/components/storage-usage';
+import { RestoreDialog } from './restore-dialog';
+import {
+  previewRestore,
+  applyRestore,
+  type RestorePreview,
+} from '@/lib/restore-workspace';
 import { LocalBackups } from '@/components/local-backups';
-import { LanguageSettings } from '@/components/language-settings';
-import { ThemeSettings } from '@/components/theme-settings';
+import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
 import {
   backup,
+  exportBackup,
   parseBackup,
   readState,
-  restoreBackupState,
   transact,
   type LocalState,
 } from '@/lib/browser-store';
 import { csv, toFiles, type Workspace } from '@/lib/core';
+import { snapshotResult } from '@/lib/snapshot-result';
 import { syncCapacityFromFiles } from '@/lib/github-snapshot';
-import { readBackupImport } from '@/lib/backup-import';
+import { MAX_IMPORT_BYTES, readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
+
+const capacityOf = snapshotResult((workspace: Workspace) =>
+  syncCapacityFromFiles(toFiles(workspace)),
+);
 
 async function download(name: string, contents: string, type?: string) {
   return getPlatform().exportFile(name, contents, type);
@@ -85,7 +96,7 @@ export function SettingsWorkspace({
 }) {
   const { tr, number, message: localizeMessage } = useI18n();
   const w = state.workspace;
-  const capacity = useMemo(() => syncCapacityFromFiles(toFiles(w)), [w]);
+  const capacity = capacityOf(w);
   const {
     token,
     setToken,
@@ -120,96 +131,51 @@ export function SettingsWorkspace({
   }, []);
   const importInput = useRef<HTMLInputElement>(null);
 
+  const [preview, setPreview] = useState<RestorePreview>();
+  async function compare(
+    parsed: ReturnType<typeof parseBackup>,
+    fromFile: boolean,
+  ) {
+    if (demo)
+      throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
+    await beforeReplace();
+    setPreview(await previewRestore(parsed, fromFile));
+  }
   async function importFile(file: Pick<File, 'size' | 'text'>) {
     try {
-      if (demo)
-        throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
-      const parsed = await readBackupImport(file);
-      setConfirm({
-        title: tr('导入这个工作区？'),
-        text: tr(
-          '将载入 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。先保存当前数据备份，再替换本机工作区；仓库连接会断开。',
-          {
-            entries: parsed.workspace.entries.length,
-            tasks: parsed.workspace.tasks.length,
-            plans: parsed.workspace.plans.length,
-            notes: parsed.workspace.notes.length,
-            habits: parsed.workspace.habits.length,
-            habitLogs: parsed.workspace.habitLogs.length,
-          },
-        ),
-        run: async () => {
-          await beforeReplace();
-          const original = await readState();
-          await download(
-            'lifelog-real-before-import.json',
-            JSON.stringify(backup(original), null, 2),
-          );
-          const next = await transact(
-            (s) => {
-              if (s.syncOwner || s.revision !== original.revision)
-                throw new Error(tr('本机数据在导入期间变化，请重新备份后重试'));
-              restoreBackupState(s, {
-                format: 'timeflow-backup',
-                version: 1,
-                workspace: parsed.workspace,
-                recovery: parsed.recovery,
-              });
-            },
-            { forceBackup: true, withBaseline: true, withJoinBackups: true },
-          );
-          onReplaced(next, { exitDemo: true });
-          notify(tr('导入完成；请重新连接对应仓库'));
-        },
-      });
+      await compare(await readBackupImport(file), true);
     } catch (e) {
       notify(localizeMessage(e), true);
     }
   }
-
   async function restoreLocalSnapshot(raw: string) {
-    if (demo) throw new Error(tr('请先返回我的数据'));
-    const parsed = parseBackup(JSON.parse(raw));
-    setConfirm({
-      title: tr('恢复这个历史版本？'),
-      text: tr(
-        '将恢复 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。当前数据会先保存为新的本机快照，恢复后需重新连接数据仓库。',
-        {
-          entries: parsed.workspace.entries.length,
-          tasks: parsed.workspace.tasks.length,
-          plans: parsed.workspace.plans.length,
-          notes: parsed.workspace.notes.length,
-          habits: parsed.workspace.habits.length,
-          habitLogs: parsed.workspace.habitLogs.length,
-        },
-      ),
-      run: async () => {
-        if (demo) throw new Error(tr('请先返回我的数据'));
-        await beforeReplace();
-        const original = await readState();
-        const next = await transact(
-          (s) => {
-            if (s.syncOwner || s.revision !== original.revision)
-              throw new Error(tr('本机记录在恢复期间变化，请重试'));
-            restoreBackupState(s, {
-              format: 'timeflow-backup',
-              version: 1,
-              workspace: parsed.workspace,
-              recovery: parsed.recovery,
-            });
-          },
-          { forceBackup: true, withBaseline: true, withJoinBackups: true },
-        );
-        onReplaced(next);
-        notify(
-          tr('已恢复历史版本；恢复前的数据也已保留为快照，请重新连接仓库'),
-        );
-      },
-    });
+    await compare(parseBackup(JSON.parse(raw)), false);
   }
-
   return (
     <div className="settings-grid">
+      {preview && (
+        <RestoreDialog
+          preview={preview}
+          zone={zone}
+          busy={busy}
+          onClose={() => setPreview(undefined)}
+          onRefresh={() => compare(preview.parsed, preview.fromFile)}
+          onApply={async () => {
+            if (demo) throw new Error(tr('请先返回我的数据'));
+            await beforeReplace();
+            const next = await applyRestore(preview, (data) =>
+              download('lifelog-real-before-import.json', data),
+            );
+            setPreview(undefined);
+            onReplaced(next, { exitDemo: true });
+            notify(
+              tr(
+                '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。',
+              ),
+            );
+          }}
+        />
+      )}
       <div className="analysis-stack">
         <section className="panel">
           <div className="panel-title">
@@ -504,6 +470,7 @@ export function SettingsWorkspace({
           {!!state.joinBackups?.length && (
             <Button
               variant="link"
+              className="h-auto min-h-8 max-w-full whitespace-normal"
               onClick={() => {
                 const snapshot = state.joinBackups!.at(-1)!;
                 exportFile(
@@ -525,6 +492,7 @@ export function SettingsWorkspace({
           )}
           <Button
             variant="link"
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             disabled={demo || !state.remote || syncing}
             onClick={() =>
               setConfirm({
@@ -579,21 +547,33 @@ export function SettingsWorkspace({
           </div>
           <p className="muted">
             {tr(
-              '完整备份包含日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
+              '完整备份包含活动模板、日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
             )}
           </p>
           <div className="button-row">
             <Button
               variant="outline"
+              disabled={busy || !!state.historyRemaining}
               onClick={() =>
-                exportFile(
-                  'lifelog-backup-' + today + '.json',
-                  JSON.stringify(backup(state), null, 2),
-                )
+                void action(async () => {
+                  if (!demo) await beforeReplace();
+                  const contents = JSON.stringify(
+                    await exportBackup(demo ? state : undefined),
+                  );
+                  await download('lifelog-backup-' + today + '.json', contents);
+                  if (new Blob([contents]).size > MAX_IMPORT_BYTES)
+                    notify(
+                      tr(
+                        '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。',
+                      ),
+                      true,
+                    );
+                  else notify(tr('备份已导出，可在本机离线恢复。'));
+                })
               }
             >
               <Download size={16} />
-              {tr('完整 JSON 备份')}
+              {tr('导出备份')}
             </Button>
             <Button
               variant="outline"
@@ -628,7 +608,7 @@ export function SettingsWorkspace({
               }}
             >
               <Upload size={16} />
-              {tr('导入备份')}
+              {tr('恢复备份')}
             </Button>
             <input
               ref={importInput}
@@ -645,8 +625,7 @@ export function SettingsWorkspace({
         </section>
       </div>
       <aside className="analysis-stack">
-        <LanguageSettings />
-        <ThemeSettings />
+        <AppearanceSettings />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('时区与旅行')}</h2>
@@ -740,6 +719,13 @@ export function SettingsWorkspace({
             <h2>{tr('本地存储')}</h2>
             <CircleCheck size={19} />
           </div>
+          {!demo && (
+            <StorageUsage
+              workspaceBytes={capacity.bytes}
+              revision={state.revision}
+              disabled={syncing || busy}
+            />
+          )}
           <p className="muted leading-7">
             {getPlatform().navigation
               ? tr(

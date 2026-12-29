@@ -34,8 +34,11 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
+import { useDevicePreference } from '@/hooks/use-device-preference';
+import { useGoalProgress } from '@/hooks/use-goal-progress';
+import { goalResult } from '@/lib/time-goals';
+import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
-import { readDeviceName } from '@/lib/device-settings';
 import {
   canonical,
   clone,
@@ -284,7 +287,6 @@ export function HabitsWorkspace({
   initialId,
   schedule,
   guardStart,
-  displayStart,
 }: {
   state: LocalState;
   zone: string;
@@ -292,7 +294,7 @@ export function HabitsWorkspace({
   displayStart?: string;
   change: HabitChange;
   schedule: (id: string) => void;
-  guardStart?: (run: () => Promise<unknown>) => Promise<unknown>;
+  guardStart: import('@/hooks/use-running-timer').RunningTimer['begin'];
   stop: (entry: Entry) => Promise<unknown>;
   openEntry: (entry: Entry) => void;
   showConflicts: (id?: string) => void;
@@ -304,6 +306,27 @@ export function HabitsWorkspace({
     { groups, states, unit } = useHabitLabels();
   const today = dateKey(now, zone),
     w = state.workspace;
+  const [appearance, setAppearance] = useDevicePreference(
+    'goal-appearance',
+    'color',
+    oneOf('color', 'focus'),
+  );
+  const [grouping, setGrouping] = useDevicePreference(
+    'goal-grouping',
+    'split',
+    oneOf('split', 'all'),
+  );
+  const [goalTab, setGoalTab] = useDevicePreference<'time' | 'checks'>(
+    'goal-tab',
+    w.habits.some((h) => !h.deletedAt && h.kind !== 'duration') &&
+      !w.habits.some((h) => !h.deletedAt && h.kind === 'duration')
+      ? 'checks'
+      : 'time',
+    oneOf('time', 'checks'),
+  );
+  const split = !compact && grouping === 'split';
+  const timeGoal = split && goalTab === 'time';
+  const createLabel = timeGoal ? tr('新建时间目标') : tr('新建习惯');
   const [date, setDate] = useState(today),
     [group, setGroup] = useState('all'),
     [status, setStatus] = useState('active');
@@ -326,6 +349,14 @@ export function HabitsWorkspace({
     () => habitIndex(w, indexFrom, indexTo, state.conflicts),
     [w, indexFrom, indexTo, state.conflicts],
   );
+  const progress = useGoalProgress(
+    w,
+    state.conflicts,
+    index,
+    indexFrom,
+    indexTo,
+    now,
+  );
   const visible = useMemo(
     () =>
       (w.habits || [])
@@ -339,8 +370,8 @@ export function HabitsWorkspace({
     [w.habits, status, group],
   );
   const selectedHabit = w.habits?.find((h) => h.id === selected);
-  const active = w.entries.find(
-    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
+  const runningHabits = w.entries.filter(
+    (e) => !e.deletedAt && !e.endedAt && e.habitId,
   );
   const details = useMemo(
     () =>
@@ -353,6 +384,12 @@ export function HabitsWorkspace({
     h.kind === 'duration'
       ? duration(value * 60000)
       : `${number(value, { maximumFractionDigits: 2 })} ${unit(h)}`;
+  const goalLabel = (h: Habit, g: Habit['goals'][number]) => {
+    const value = displayAmount(h, g.target);
+    if (g.bound === 'max') return tr('最多 {{value}}', { value });
+    if (g.bound === 'range') return value + ' – ' + displayAmount(h, g.upper!);
+    return value;
+  };
   async function run(action: () => Promise<unknown>) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -369,18 +406,13 @@ export function HabitsWorkspace({
   }
   async function quick(h: Habit) {
     if (h.kind === 'duration') {
-      if (active?.habitId === h.id) await stop(active);
-      else {
-        const begin = () =>
-          change((ws, s) => {
-            assertHabitEditable(ws, h.id, s.conflicts);
-            const entry = startHabit(ws, h.id, s.deviceId, zone);
-            const device = readDeviceName();
-            if (device)
-              entry.extensions = { ...entry.extensions, deviceName: device };
-          }, tr('已开始计时，记录已保存到本机'));
-        await (guardStart ? guardStart(begin) : begin());
-      }
+      const active = runningHabits.find((e) => e.habitId === h.id);
+      if (active) await stop(active);
+      else
+        await guardStart((ws, s, at) => {
+          assertHabitEditable(ws, h.id, s.conflicts);
+          return startHabit(ws, h.id, s.deviceId, zone, at);
+        });
       return;
     }
     let result: HabitUndo = [];
@@ -503,12 +535,63 @@ export function HabitsWorkspace({
   }
   const limited = compact
     ? visible.filter((h) => habitDay(h, today, index).due).slice(0, 3)
-    : visible;
+    : split
+      ? visible.filter((h) => (h.kind === 'duration') === timeGoal)
+      : visible;
   return (
     <section
       className={'habits-workspace' + (compact ? ' habits-compact panel' : '')}
     >
+      {!compact && (
+        <div className="goal-tabs">
+          {split ? (
+            <fieldset className="goal-appearance" aria-label={tr('目标与习惯')}>
+              <button
+                type="button"
+                aria-pressed={timeGoal}
+                onClick={() => setGoalTab('time')}
+              >
+                {tr('时间目标')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={!timeGoal}
+                onClick={() => setGoalTab('checks')}
+              >
+                {tr('习惯打卡')}
+              </button>
+            </fieldset>
+          ) : (
+            <strong>{tr('统一列表')}</strong>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setGrouping(split ? 'all' : 'split')}
+          >
+            {split ? tr('合并显示') : tr('分开显示')}
+          </Button>
+        </div>
+      )}
       <div className="habit-toolbar">
+        {!compact && (
+          <fieldset className="goal-appearance" aria-label={tr('目标样式')}>
+            <button
+              type="button"
+              aria-pressed={appearance === 'color'}
+              onClick={() => setAppearance('color')}
+            >
+              {tr('彩色卡片')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={appearance === 'focus'}
+              onClick={() => setAppearance('focus')}
+            >
+              {tr('聚焦清单')}
+            </button>
+          </fieldset>
+        )}
         {compact && (
           <div>
             <h2>{tr('今日习惯')}</h2>
@@ -522,7 +605,7 @@ export function HabitsWorkspace({
         ) : (
           <Button onClick={() => setEditing(null)}>
             <Plus size={17} />
-            {tr('新建习惯')}
+            {createLabel}
           </Button>
         )}
       </div>
@@ -619,26 +702,39 @@ export function HabitsWorkspace({
           <strong>
             {status === 'archived'
               ? tr('暂无归档习惯')
-              : tr('给生活留下一点规律')}
+              : timeGoal
+                ? tr('想把时间花在哪里？')
+                : tr('给生活留下一点规律')}
           </strong>
-          <p className="muted">{tr('阅读、运动或写日记，从一项习惯开始。')}</p>
+          <p className="muted">
+            {timeGoal
+              ? tr('为阅读设一个下限，或给娱乐设一个上限。')
+              : tr('阅读、运动或写日记，从一项习惯开始。')}
+          </p>
           {status !== 'archived' && (
             <Button variant="outline" onClick={() => setEditing(null)}>
               <Plus size={16} />
-              {tr('新建习惯')}
+              {createLabel}
             </Button>
           )}
         </div>
       )}
-      <div className="habit-list">
+      <div className="habit-list" data-style={appearance}>
         {limited.map((h) => {
-          const d = habitDay(h, selectedDate, index),
-            period = habitPeriod(h, selectedDate, index),
+          const d = habitDay(h, selectedDate, progress),
+            period = habitPeriod(h, selectedDate, progress),
             locked = index.blocked.has(h.id);
-          const running = active?.habitId === h.id;
+          const active = runningHabits.find((e) => e.habitId === h.id);
+          const running = !!active;
+          const range =
+            d.goal?.bound && !d.goal.daysPerWeek ? d.goal : undefined;
+          const scale = range?.upper ?? period.target;
+          const inRange = range && goalResult(range, period.value);
           return (
             <article
               key={h.id}
+              data-kind={h.kind}
+              data-bound={inRange}
               className={'habit-card' + (period.complete ? ' is-complete' : '')}
               style={{ '--habit-color': h.color } as CSSProperties}
             >
@@ -654,7 +750,20 @@ export function HabitsWorkspace({
                   <span>
                     <strong>{h.name}</strong>
                     <small>
-                      {groups[h.timeOfDay]}
+                      {h.kind === 'duration'
+                        ? d.goal?.match?.by === 'category'
+                          ? tr('分类 · {{name}}', {
+                              name:
+                                w.categories.find(
+                                  (c) => c.id === d.goal?.match?.id,
+                                )?.name || '–',
+                            })
+                          : d.goal?.match?.by === 'tag'
+                            ? '#' +
+                              (w.tags.find((t) => t.id === d.goal?.match?.id)
+                                ?.name || '–')
+                            : tr('直接关联')
+                        : groups[h.timeOfDay]}
                       {habitPaused(h, selectedDate) && <> · {tr('已暂停')}</>}
                     </small>
                   </span>
@@ -667,8 +776,7 @@ export function HabitsWorkspace({
                       locked ||
                       selectedDate > today ||
                       selectedDate < h.startDate ||
-                      (h.kind === 'duration' &&
-                        ((!!active && !running) || selectedDate !== today))
+                      (h.kind === 'duration' && selectedDate !== today)
                     }
                     variant={
                       d.complete && h.kind === 'check' ? 'outline' : 'default'
@@ -712,21 +820,37 @@ export function HabitsWorkspace({
                         done: period.value,
                         target: period.target,
                       })
-                    : `${displayAmount(h, period.value)} / ${displayAmount(h, period.target)}`}
+                    : displayAmount(h, period.value) +
+                      ' / ' +
+                      (range
+                        ? goalLabel(h, range)
+                        : displayAmount(h, period.target))}
                 </strong>
               </div>
               <progress
                 aria-label={tr('习惯进度')}
-                max={period.target}
-                value={Math.min(period.value, period.target)}
+                max={scale}
+                value={Math.min(period.value, scale)}
               />
-              {running && (
-                <p className="habit-running">
-                  <Clock3 size={14} />
-                  <LiveDuration starts={[displayStart || active.startedAt]} />
-                  <span>{tr('结束计时后计入进度')}</span>
+              {range && d.due && !d.skipped && (
+                <p className="goal-bound">
+                  {inRange === 'over'
+                    ? tr('已超出上限')
+                    : inRange === 'below'
+                      ? tr('尚未达到下限')
+                      : range.bound === 'max'
+                        ? tr('未超出上限')
+                        : tr('在目标区间内')}
                 </p>
               )}
+              {selectedDate === today &&
+                (running || d.entries.some((e) => !e.endedAt)) && (
+                  <p className="habit-running">
+                    <Clock3 size={14} />
+                    {active && <LiveDuration starts={[active.startedAt]} />}
+                    <span>{tr('含进行中的计时，结束后计入统计')}</span>
+                  </p>
+                )}
               {locked ? (
                 <Button
                   size="sm"
@@ -768,6 +892,14 @@ export function HabitsWorkspace({
       {editing !== undefined && (
         <HabitEditor
           habit={editing}
+          timeGoal={timeGoal}
+          onSaved={(kind) => {
+            if (!editing) {
+              if (split) setGoalTab(kind === 'duration' ? 'time' : 'checks');
+              setStatus('active');
+              setGroup('all');
+            }
+          }}
           state={state}
           today={today}
           zone={zone}
@@ -1107,7 +1239,7 @@ export function HabitsWorkspace({
                     <p key={goal.effectiveFrom}>
                       {goal.effectiveFrom} ·{' '}
                       {goal.period === 'week' ? tr('每周') : tr('每天')} ·{' '}
-                      {displayAmount(selectedHabit, goal.target)}
+                      {goalLabel(selectedHabit, goal)}
                       {goal.daysPerWeek && (
                         <>
                           {' '}

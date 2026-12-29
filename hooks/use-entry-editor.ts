@@ -4,10 +4,12 @@ import { useI18n } from '@/components/i18n-provider';
 import {
   addEntry,
   canonical,
+  clone,
   ensureTags,
   localInput,
   updateEntry,
   type Entry,
+  type Plan,
   type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
@@ -17,6 +19,9 @@ import {
   resolveEntryInput,
   type TimeInterval,
 } from '@/lib/entry-intervals';
+import { savedSegment, type SavedSegment } from '@/lib/plan-completion';
+import { checkPendingPlan } from '@/lib/pending-plans';
+import { confirmPlan } from '@/lib/plan-links';
 import { getPlan, materializePlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
 
@@ -59,6 +64,7 @@ export function useEntryEditor({
   action,
   notify,
   clearRunningDraft,
+  saved: onSaved,
 }: {
   workspace: Workspace | undefined;
   zone: string;
@@ -68,16 +74,17 @@ export function useEntryEditor({
   selectedDate: string;
   busy: boolean;
   setBusy: (value: boolean) => void;
-  change: (
-    fn: (workspace: Workspace, state: LocalState) => void,
-    message?: string,
-  ) => Promise<LocalState>;
+  change: import('@/lib/entry-transaction').WorkspaceChange;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  clearRunningDraft: () => void;
+  saved: (undo: LocalState['entryUndo'], segment?: SavedSegment | null) => void;
+  clearRunningDraft: (entryId: string) => void;
 }) {
   const { tr, locale, message: localizeMessage } = useI18n();
   const [editing, setEditing] = useState<Entry | null | undefined>(undefined);
+  const [correctionAt, setCorrectionAt] = useState<number | null>(null);
+  const [reviewPlan, setReviewPlan] = useState<Plan | null>(null);
+  const [suggestion, setSuggestion] = useState<Plan | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyForm);
   const [entryDetails, setEntryDetails] = useState(false);
   const [editorZone, setEditorZone] = useState('UTC');
@@ -89,28 +96,39 @@ export function useEntryEditor({
 
   function openEntry(
     entry?: Entry,
-    start?: string,
-    end?: string,
-    interval?: TimeInterval,
-    taskId?: string,
-    planId?: string,
-    projectId?: string,
-    recordDate?: string,
+    {
+      interval,
+      taskId,
+      planId,
+      projectId,
+      recordDate,
+      correction,
+      pending,
+    }: {
+      interval?: TimeInterval;
+      taskId?: string;
+      planId?: string;
+      projectId?: string;
+      recordDate?: string;
+      correction?: number;
+      pending?: Plan;
+    } = {},
   ) {
+    setReviewPlan(pending || null);
+    setSuggestion(null);
+    setCorrectionAt(correction ?? null);
     setEntryDetails(false);
     const selectedPlan = w ? getPlan(w, planId) : undefined;
     let selectedInterval = interval || null;
-    if (!entry && !start && !end && w) {
+    if (!entry && !interval && w) {
       const date =
         recordDate || (page === 'today' ? selectedDate || today : today);
-      const suggested = defaultEntryInterval(w.entries, date, zone, now);
+      const suggested = defaultEntryInterval(w.entries, date, zone, Date.now());
       if (!suggested) {
         notify(tr('请选择已经发生的日期和时间'), true);
         return;
       }
       selectedInterval = suggested;
-      start = localInput(suggested.start, zone);
-      end = localInput(suggested.end, zone);
     }
     setEditorZone(zone);
     setEditorInterval(selectedInterval);
@@ -141,8 +159,14 @@ export function useEntryEditor({
           ? selectedPlan?.habitId
           : undefined) ||
         'none',
-      start: start || localInput(entry?.startedAt || now - 3600000, zone),
-      end: end || localInput(entry?.endedAt || now, zone),
+      start: localInput(
+        selectedInterval?.start ?? entry?.startedAt ?? now - 3600000,
+        zone,
+      ),
+      end: localInput(
+        selectedInterval?.end ?? entry?.endedAt ?? correction ?? now,
+        zone,
+      ),
       categoryId:
         entry?.categoryId ||
         selectedPlan?.categoryId ||
@@ -170,6 +194,7 @@ export function useEntryEditor({
         !editing || entryForm.start !== localInput(editing.startedAt, formZone);
       const endChanged =
         !editing ||
+        (!editing.endedAt && correctionAt !== null) ||
         (!!editing.endedAt &&
           entryForm.end !== localInput(editing.endedAt, formZone));
       const from = resolveEntryInput(
@@ -178,15 +203,15 @@ export function useEntryEditor({
         editing?.startedAt ?? editorInterval?.start,
       );
       const to =
-        editing && !editing.endedAt
+        editing && !editing.endedAt && correctionAt === null
           ? null
           : resolveEntryInput(
               entryForm.end,
               formZone,
-              editing?.endedAt ?? editorInterval?.end,
+              editing?.endedAt ?? correctionAt ?? editorInterval?.end,
             );
-      if (to && Date.parse(from) === Date.parse(to))
-        throw new Error(tr('记录时间太短，结束时间至少要比开始时间晚 1 分钟'));
+      if (to && Date.parse(from) >= Date.parse(to))
+        throw new Error(tr('结束时间必须晚于开始时间'));
       // Validate overlap before change() so the message stays inline in the
       // dialog instead of also floating over its Save button. change() still
       // re-checks against the latest workspace to guard against races.
@@ -205,52 +230,44 @@ export function useEntryEditor({
         throw new Error(
           tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
         );
-      await change((ws, s) => {
-        const overlap = overlapDetails(
-          ws.entries,
-          Date.parse(from),
-          to ? Date.parse(to) : Date.now(),
-          Date.now(),
-          editing?.id,
-        );
-        if (
-          overlap.totalMs &&
-          (!editing || startChanged || endChanged) &&
-          !allowOverlap
-        )
-          throw new Error(
-            tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
+      const result = await change(
+        (ws, s) => {
+          const overlap = overlapDetails(
+            ws.entries,
+            Date.parse(from),
+            to ? Date.parse(to) : Date.now(),
+            Date.now(),
+            editing?.id,
           );
-        if (entryForm.planId !== 'none') materializePlan(ws, entryForm.planId);
-        if (editing) {
-          const current = ws.entries.find((e) => e.id === editing.id);
-          if (canonical(current) !== canonical(editing))
+          if (
+            overlap.totalMs &&
+            (!editing || startChanged || endChanged) &&
+            !allowOverlap
+          )
             throw new Error(
-              tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
             );
-          updateEntry(ws, editing.id, {
-            projectId:
-              entryForm.projectId === 'none' ? null : entryForm.projectId,
-            description: entryForm.description,
-            taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-            planId: entryForm.planId === 'none' ? null : entryForm.planId,
-            habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
-            startedAt: from,
-            endedAt: to,
-            startTimeZone: startChanged ? formZone : editing.startTimeZone,
-            endTimeZone: to
-              ? endChanged
-                ? formZone
-                : editing.endTimeZone
-              : null,
-            categoryId:
-              entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-            tagIds: ensureTags(ws, tagNames(entryForm.tags)),
-          });
-        } else
-          addEntry(
-            ws,
-            {
+          if (reviewPlan?.id === entryForm.planId)
+            checkPendingPlan(ws, reviewPlan, editorZone, s.conflicts);
+          if (suggestion?.id === entryForm.planId)
+            confirmPlan(ws, suggestion, s.conflicts);
+          else if (entryForm.planId !== 'none')
+            materializePlan(ws, entryForm.planId);
+          let saved: Entry;
+          if (editing) {
+            const current = ws.entries.find((e) => e.id === editing.id);
+            if (
+              canonical(current) !== canonical(editing) ||
+              (correctionAt !== null &&
+                s.conflicts.some(
+                  (c) =>
+                    c.collection === 'entries' && c.entityId === editing.id,
+                ))
+            )
+              throw new Error(
+                tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              );
+            saved = updateEntry(ws, editing.id, {
               projectId:
                 entryForm.projectId === 'none' ? null : entryForm.projectId,
               description: entryForm.description,
@@ -259,15 +276,67 @@ export function useEntryEditor({
               habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
               startedAt: from,
               endedAt: to,
-              timeZone: formZone,
+              startTimeZone: startChanged ? formZone : editing.startTimeZone,
+              endTimeZone: to
+                ? endChanged
+                  ? formZone
+                  : editing.endTimeZone
+                : null,
               categoryId:
                 entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-              tags: tagNames(entryForm.tags),
+              tagIds: ensureTags(ws, tagNames(entryForm.tags)),
+            });
+          } else
+            saved = addEntry(
+              ws,
+              {
+                projectId:
+                  entryForm.projectId === 'none' ? null : entryForm.projectId,
+                description: entryForm.description,
+                taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
+                planId: entryForm.planId === 'none' ? null : entryForm.planId,
+                habitId:
+                  entryForm.habitId === 'none' ? null : entryForm.habitId,
+                startedAt: from,
+                endedAt: to,
+                timeZone: formZone,
+                categoryId:
+                  entryForm.categoryId === 'none' ? null : entryForm.categoryId,
+                tags: tagNames(entryForm.tags),
+              },
+              s.deviceId,
+            );
+          s.entryUndo = {
+            workspaceId: ws.manifest.workspaceId,
+            kind: editing ? 'edit' : 'manual',
+            at: new Date().toISOString(),
+            before: editing ? [clone(editing)] : [],
+            after: [clone(saved)],
+          };
+        },
+        undefined,
+        false,
+        false,
+        reviewPlan
+          ? false
+          : {
+              ids: editing ? [editing.id] : [],
+              range:
+                (!editing || startChanged || endChanged) && !allowOverlap
+                  ? {
+                      start: Date.parse(from),
+                      end: to ? Date.parse(to) : Date.now(),
+                    }
+                  : undefined,
             },
-            s.deviceId,
-          );
-      }, tr('记录已保存'));
-      clearRunningDraft();
+      );
+      const ended =
+        correctionAt !== null ? result.entryUndo?.after[0] : undefined;
+      onSaved(
+        result.entryUndo,
+        ended ? savedSegment(result.workspace, ended, result.conflicts) : null,
+      );
+      if (editing) clearRunningDraft(editing.id);
       setEditing(undefined);
     } catch (e) {
       setFormError(localizeMessage(e));
@@ -280,14 +349,20 @@ export function useEntryEditor({
     return action(async () => {
       if (!editing) return;
       try {
-        await change((ws) => {
-          const current = ws.entries.find((e) => e.id === editing.id);
-          if (canonical(current) !== canonical(editing))
-            throw new Error(
-              tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
-            );
-          updateEntry(ws, editing.id, { deletedAt: null });
-        }, tr('记录已恢复'));
+        await change(
+          (ws) => {
+            const current = ws.entries.find((e) => e.id === editing.id);
+            if (canonical(current) !== canonical(editing))
+              throw new Error(
+                tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
+              );
+            updateEntry(ws, editing.id, { deletedAt: null });
+          },
+          tr('记录已恢复'),
+          false,
+          false,
+          { ids: [editing.id] },
+        );
         setEditing(undefined);
       } catch (e) {
         setFormError(localizeMessage(e));
@@ -296,11 +371,15 @@ export function useEntryEditor({
   }
 
   let editorOverlap = { count: 0, totalMs: 0 };
+  let editorStart = NaN,
+    editorEnd = NaN;
+  let editorDuration: number | null = null;
   const editorTimeChanged =
     !editing ||
     entryForm.start !== localInput(editing.startedAt, editorZone) ||
-    (!!editing.endedAt &&
-      entryForm.end !== localInput(editing.endedAt, editorZone));
+    ((!!editing.endedAt || correctionAt !== null) &&
+      entryForm.end !==
+        localInput(editing.endedAt ?? correctionAt!, editorZone));
   if (editing !== undefined && w) {
     try {
       const from = resolveEntryInput(
@@ -309,15 +388,18 @@ export function useEntryEditor({
           editing?.startedAt ?? editorInterval?.start,
         ),
         to =
-          editing && !editing.endedAt
+          editing && !editing.endedAt && correctionAt === null
             ? now
             : Date.parse(
                 resolveEntryInput(
                   entryForm.end,
                   editorZone,
-                  editing?.endedAt ?? editorInterval?.end,
+                  editing?.endedAt ?? correctionAt ?? editorInterval?.end,
                 ),
               );
+      editorStart = Date.parse(from);
+      editorEnd = to;
+      editorDuration = to - editorStart;
       editorOverlap = overlapDetails(
         w.entries,
         Date.parse(from),
@@ -357,6 +439,9 @@ export function useEntryEditor({
 
   return {
     editing,
+    correctionAt,
+    correctTime: (entry: Entry, atMs: number) =>
+      openEntry(entry, { correction: atMs }),
     closeEntry: () => setEditing(undefined),
     entryForm,
     setEntryForm,
@@ -366,9 +451,16 @@ export function useEntryEditor({
     allowOverlap,
     setAllowOverlap,
     formError,
+    editorDuration,
     editorOverlap,
     editorTimeChanged,
     editorOffsetNote,
+    editorStart,
+    editorEnd,
+    suggestPlan: (plan: Plan | null) => {
+      setSuggestion(plan);
+      setEntryForm((prev) => ({ ...prev, planId: plan?.id || 'none' }));
+    },
     selectedEntryPlan,
     openEntry,
     saveEntry,

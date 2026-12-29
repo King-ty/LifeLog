@@ -1,8 +1,10 @@
+import { gitObjects } from '../fixtures/git-objects.mjs';
 import assert from 'node:assert/strict';
 import { clone, fromFiles, toFiles } from '../../lib/core.ts';
 // In-memory HTTP fixture. No real credentials or network are used.
 export function syntheticRepository(workspace) {
   let head = 'h0';
+  const objects = gitObjects();
   const history = new Map([
     [head, { files: toFiles(workspace), message: 'initial', parent: null }],
   ]);
@@ -45,23 +47,10 @@ export function syntheticRepository(workspace) {
     }
     if (path.includes('/git/trees/')) {
       const oid = path.split('/').at(-1);
-      return response({
-        tree: Object.keys(history.get(oid).files).map((path, index) => ({
-          type: 'blob',
-          path,
-          sha: oid + '_' + index,
-        })),
-      });
+      return response({ tree: objects.tree(history.get(oid).files) });
     }
-    if (path.includes('/git/blobs/')) {
-      const [oid, index] = path.split('/').at(-1).split('_');
-      return response({
-        encoding: 'base64',
-        content: Buffer.from(
-          Object.values(history.get(oid).files)[index],
-        ).toString('base64'),
-      });
-    }
+    if (path.includes('/git/blobs/'))
+      return response(objects.blob(path.split('/').at(-1)));
     assert.equal(path, '/graphql');
     const input = JSON.parse(init.body).variables.input;
     assert.equal(input.expectedHeadOid, head);

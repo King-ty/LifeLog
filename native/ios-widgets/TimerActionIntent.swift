@@ -7,7 +7,7 @@ struct TimerActionIntent: AppIntent {
     static var openAppWhenRun = false
     @Parameter(title: "Authorization") var token: String
     init() {}
-    init(snapshot: Snapshot) { token = snapshot.token }
+    init(snapshot: Snapshot, token: String? = nil) { self.token = token ?? snapshot.token }
     func perform() async throws -> some IntentResult {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

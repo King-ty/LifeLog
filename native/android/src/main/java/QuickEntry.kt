@@ -27,21 +27,47 @@ class QuickEntryStore(context: Context, name: String = "lifelog-widget") {
     private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     companion object {
         private val lock = Any()
-        private val navigation = mapOf("app.timeflow.QUICK" to "quick", "app.timeflow.NOTE" to "note",
+        private val navigation = mapOf("app.timeflow.QUICK" to "quick", "app.timeflow.TIMERS" to "timers", "app.timeflow.NOTE" to "note",
             "app.timeflow.STATISTICS" to "statistics", "app.timeflow.MANUAL" to "manual",
             "app.timeflow.CALENDAR" to "calendar", "app.timeflow.NEW_PLAN" to "new-plan",
             "app.timeflow.NEW_TASK" to "new-task", "app.timeflow.NOTES" to "notes", "app.timeflow.HABITS" to "habits")
     }
     fun view(): JSONObject? = synchronized(lock) { prefs.getString("view", null)?.let { JSONObject(it) } }
+    private fun actions() = JSONObject(prefs.getString("timerActions", "{}")!!)
+    private fun lookup(map: JSONObject, command: JSONObject): String? =
+        map.keys().asSequence().firstOrNull { map.getJSONObject(it).toString() == command.toString() }
+
+    // Match a displayed command, not a row index that may now refer to another
+    // timer. A concurrent publish either preserves its UUID or revokes it.
+    fun timerToken(command: JSONObject): String? = synchronized(lock) { lookup(actions(), command) }
+    fun primary(display: JSONObject?): String? = synchronized(lock) {
+        if (display?.toString() == view()?.toString()) token() else null
+    }
     fun publish(view: JSONObject) = synchronized(lock) {
         val previous = this.view()
         if (previous != null && previous.optString("workspaceId") == view.optString("workspaceId") &&
             previous.has("revision") && view.has("revision") && previous.optLong("revision") > view.optLong("revision")) return@synchronized
         if (previous?.toString() == view.toString()) return@synchronized
         val sameTarget = previous?.optString("workspaceId") == view.getString("workspaceId") &&
-            previous?.optString("entryId") == view.optString("entryId")
-        val token = if (sameTarget) prefs.getString("token", null) else null
+            previous?.optString("entryId") == view.optString("entryId") &&
+            previous?.optString("startedAt") == view.optString("startedAt") && previous?.has("timers") == false
+        val old = actions()
+        val next = JSONObject()
+        val commands = view.optJSONObject("timers")?.optJSONArray("commands")
+        var token = if (sameTarget) prefs.getString("token", null) else null
+        if (commands != null) {
+            token = null
+            for (i in 0 until commands.length()) {
+                val command = commands.getJSONObject(i)
+                if (command.optString("workspaceId") != view.getString("workspaceId") ||
+                    command.optString("kind") !in listOf("start", "stop")) continue
+                val key = lookup(old, command) ?: UUID.randomUUID().toString()
+                if (i == 0) token = key
+                next.put(key, command)
+            }
+        }
         check(prefs.edit().putString("view", view.toString())
+            .putString("timerActions", next.toString())
             .putString("habitActions", HabitCards.commands(view, JSONObject(prefs.getString("habitActions", "{}")!!)).toString())
             .putString("token", token ?: UUID.randomUUID().toString()).commit())
     }
@@ -78,13 +104,21 @@ class QuickEntryStore(context: Context, name: String = "lifelog-widget") {
                 JSONObject(command.toString()).put("id", token)
             }
             "app.timeflow.WIDGET" -> {
-                val token = token() ?: return@synchronized false
-                if (intent.data?.toString() != "lifelog-widget://action/$token") return@synchronized false
+                val key = intent.data?.lastPathSegment ?: return@synchronized false
+                if (intent.data?.toString() != "lifelog-widget://action/$key") return@synchronized false
                 val view = view() ?: return@synchronized false
-                val entry = view.optString("entryId").takeIf { it.isNotEmpty() && it != "null" }
-                JSONObject().put("id", token).put("workspaceId", view.getString("workspaceId"))
-                    .put("kind", if (entry == null) "start" else "stop")
-                    .put("entryId", entry ?: JSONObject.NULL)
+                if (view.has("timers")) {
+                    val command = actions().optJSONObject(key) ?: return@synchronized false
+                    if (command.getString("workspaceId") != view.getString("workspaceId")) return@synchronized false
+                    command.put("id", key)
+                } else {
+                    if (key != token()) return@synchronized false
+                    val entry = view.optString("entryId").takeIf { it.isNotEmpty() && it != "null" }
+                    JSONObject().put("id", key).put("workspaceId", view.getString("workspaceId"))
+                        .put("kind", if (entry == null) "start" else "stop")
+                        .put("entryId", entry ?: JSONObject.NULL)
+                        .put("expectedStart", view.opt("startedAt"))
+                }
             }
             else -> return@synchronized false
         }
@@ -104,6 +138,14 @@ class QuickEntryStore(context: Context, name: String = "lifelog-widget") {
         (0 until queue.length()).map { queue.getJSONObject(it) }.firstOrNull {
             background == null || it.optBoolean("background") == background
         }
+    }
+    fun review(id: String) = synchronized(lock) {
+        val queue = JSONArray(prefs.getString("pending", "[]"))
+        for (i in 0 until queue.length()) {
+            val row = queue.getJSONObject(i)
+            if (row.getString("id") == id) row.remove("background")
+        }
+        check(prefs.edit().putString("pending", queue.toString()).commit())
     }
     fun acknowledge(id: String) = synchronized(lock) {
         val queue = JSONArray(prefs.getString("pending", "[]"))
@@ -149,13 +191,30 @@ class QuickEntry(private val context: Context) {
         }
     }
     private fun cards(): ThreeCards {
-        val token=store.token()
-        return ThreeCards(context,store.view(),if(token==null) pending("app.timeflow.QUICK") else pending("app.timeflow.WIDGET",token)) { pending(it) }
+        val view = store.view()
+        val token = store.primary(view)
+        return ThreeCards(context,view,if(token==null) pending("app.timeflow.QUICK") else pending("app.timeflow.WIDGET",token)) { pending(it) }
     }
     fun responsiveViews(kind: String, options: Bundle = Bundle(), widgetId: Int = 0): RemoteViews {
         if(kind=="habits" || kind=="habit") return habitViews(kind=="habit",widgetId)
         if(kind=="agenda") return cards().agenda()
         if(kind=="note") return cards().note()
+        val view = store.view()
+        if (view != null && (view.optJSONObject("timers")?.optJSONArray("rows")?.length() ?: 0) > 0) {
+            val timers = timerCards(view)
+            if (Build.VERSION.SDK_INT >= 31) return RemoteViews(mapOf(
+                SizeF(175f, 145f) to timers.render(1),
+                SizeF(280f, 145f) to timers.render(2),
+                SizeF(280f, 248f) to timers.render(4)))
+            fun size(width: String, height: String) = when {
+                options.getInt(width, 300) < 280 -> 1
+                options.getInt(height, 150) < 248 -> 2
+                else -> 4
+            }
+            return RemoteViews(
+                timers.render(size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)),
+                timers.render(size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)))
+        }
         // A four-column realme card has about 312dp of content width. Use its
         // actual available width, not the 330dp threshold that hid the legend.
         if(Build.VERSION.SDK_INT>=31) return RemoteViews(mapOf(SizeF(200f,150f) to remoteViews(true),SizeF(300f,150f) to remoteViews(false)))
@@ -163,8 +222,16 @@ class QuickEntry(private val context: Context) {
         return RemoteViews(remoteViews(compact(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)),remoteViews(compact(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)))
     }
     fun responsiveViews(statistics: Boolean, options: Bundle = Bundle()): RemoteViews = responsiveViews(if(statistics) "statistics" else "timer",options)
-    fun remoteViews(compact: Boolean = false): RemoteViews = cards().combined(compact)
-    fun statisticsViews(compact: Boolean = false): RemoteViews = cards().combined(compact)
+    private fun timerCards(view: JSONObject) = TimerCards(context, view, store,
+        { key -> pending("app.timeflow.WIDGET", key) }, { name -> pending(name) })
+    fun timerViews(limit: Int): RemoteViews {
+        val view = store.view()
+        return if (view != null && (view.optJSONObject("timers")?.optJSONArray("rows")?.length() ?: 0) > 0)
+            timerCards(view).render(limit)
+        else cards().combined(limit == 1)
+    }
+    fun remoteViews(compact: Boolean = false): RemoteViews = timerViews(if (compact) 1 else 2)
+    fun statisticsViews(compact: Boolean = false): RemoteViews = remoteViews(compact)
     fun agendaViews(): RemoteViews = cards().agenda()
     fun noteViews(): RemoteViews = cards().note()
     fun habitViews(single: Boolean, widgetId: Int = 0): RemoteViews = HabitCards(context, store).render(single, widgetId,

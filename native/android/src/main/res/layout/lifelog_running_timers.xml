@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <LinearLayout android:id="@+id/widget_surface" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical" android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp" android:background="@drawable/card_background">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="30dp"
+            android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+            <TextView android:id="@+id/timer_overflow" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="match_parent" android:gravity="center_vertical"
+                android:textSize="12sp" android:textColor="@color/card_accent" android:textStyle="bold"
+                android:ellipsize="end" android:maxLines="1" android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="12sp" />
+            <TextView android:id="@+id/timer_add" android:layout_width="wrap_content" android:maxWidth="80dp"
+                android:layout_height="match_parent" android:background="@drawable/card_secondary"
+                android:paddingHorizontal="7dp" android:gravity="center" android:textSize="12sp"
+                android:ellipsize="end" android:maxLines="1" android:textColor="@color/card_accent" />
+            <TextView android:id="@+id/timer_stats" android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:text="@string/widget_timer_stats" android:gravity="center" android:paddingHorizontal="6dp"
+                android:textColor="@color/card_text" android:textSize="12sp" />
+            <TextView android:id="@+id/timer_manual" android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:text="@string/widget_manual" android:gravity="center" android:paddingHorizontal="4dp"
+                android:textColor="@color/card_text" android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/timer_rows" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical" />
+    </LinearLayout>
+    <TextView android:id="@+id/widget_caption" style="@style/LifeLogWidgetCaption"
+        android:layout_width="match_parent" android:layout_height="20dp" android:layout_marginTop="4dp" />
+</LinearLayout>

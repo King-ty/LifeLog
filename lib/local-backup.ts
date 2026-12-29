@@ -1,3 +1,5 @@
+import { portableKey } from './remote-identity.ts';
+import { expandRecovery } from './merge-base.ts';
 import { clone, validateWorkspace, type Workspace } from './core.ts';
 import type { LocalState } from './local-state.ts';
 import { AppError } from './errors.ts';
@@ -102,6 +104,18 @@ export function expiredBackupIds(backups: Pick<BackupInfo, 'id'>[]) {
   return sorted.filter((id) => !keep.has(id));
 }
 
+// An imported upload plan must never be resumed verbatim. The batch marker
+// and both snapshots suffice to verify the receipt, then replan any unsent work.
+export function portableFlight(f: LocalState['flight'] | undefined) {
+  return f
+    ? {
+        batchId: f.batchId,
+        expectedHead: f.expectedHead,
+        captured: f.captured,
+        sent: f.sent,
+      }
+    : null;
+}
 export function localBackup(
   workspace: Workspace,
   metadata: Partial<
@@ -119,7 +133,16 @@ export function localBackup(
   exportedAt = new Date().toISOString(),
 ) {
   validateWorkspace(workspace);
-  const meta = metadata || {};
+  const meta = {
+    baseline: metadata?.baseline,
+    baselineHead: metadata?.baselineHead,
+    flight: metadata?.flight,
+    conflicts: metadata?.conflicts,
+    joinBackups: metadata?.joinBackups,
+    linkedWorkspaceId: metadata?.linkedWorkspaceId,
+    linkedRemoteKey: metadata?.linkedRemoteKey,
+  };
+  expandRecovery(workspace, meta);
   // Deliberate allowlist: no device IDs, credentials, remote URLs or sync locks.
   return clone({
     format: 'timeflow-backup',
@@ -130,11 +153,13 @@ export function localBackup(
       baseline: meta.baseline || null,
       baselineHead: meta.baselineHead || null,
       conflicts: meta.conflicts || [],
-      flight: meta.flight || null,
+      flight: portableFlight(meta.flight),
       joinBackups: meta.joinBackups || [],
       linkedWorkspaceId:
         meta.linkedWorkspaceId || meta.baseline?.manifest.workspaceId || null,
-      linkedRemoteKey: meta.linkedRemoteKey || null,
+      linkedRemoteKey: portableKey(
+        meta.flight?.remoteKey || meta.linkedRemoteKey,
+      ),
     },
   });
 }

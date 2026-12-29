@@ -21,6 +21,7 @@ export type NotificationPort = {
     acknowledge(ids: string[]): Promise<void>;
   };
   authorize(): Promise<void>;
+  clearDelivered?(): Promise<void>;
   openSettings?: () => Promise<void>;
   send(title: string, body: string, onOpen?: () => void): Promise<void>;
   testScheduled?(title: string, body: string): Promise<void>;
@@ -32,6 +33,7 @@ export type NotificationPort = {
   ): Promise<SystemReminderResult>;
   onOpen(open: () => void, onError: (error: unknown) => void): () => void;
 };
+let lastReminder: Notification | undefined;
 export const webNotifications: NotificationPort = {
   scheduling: false,
   async authorize() {
@@ -39,6 +41,15 @@ export const webNotifications: NotificationPort = {
       throw new AppError('notification.unsupported');
     if ((await Notification.requestPermission()) !== 'granted')
       throw new AppError('notification.denied');
+  },
+  async clearDelivered() {
+    lastReminder?.close?.();
+    lastReminder = undefined;
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const reminders = await registration?.getNotifications?.({
+      tag: 'timeflow-reminder',
+    });
+    for (const notification of reminders || []) notification.close();
   },
   async send(title, body, onOpen) {
     if (!('Notification' in window) || Notification.permission !== 'granted')
@@ -57,6 +68,7 @@ export const webNotifications: NotificationPort = {
         body,
         tag: 'timeflow-reminder',
       });
+      lastReminder = notification;
       notification.onclick = () => {
         window.focus();
         onOpen?.();

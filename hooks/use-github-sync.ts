@@ -1,10 +1,17 @@
 'use client';
+import type { DownloadProgress } from '@/lib/local-state';
 import { useI18n } from '@/components/i18n-provider';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AutoSyncQueue, type SyncPhase } from '@/lib/auto-sync';
+import {
+  AutoSyncQueue,
+  queueEdits,
+  syncActivity,
+  type SyncPhase,
+} from '@/lib/auto-sync';
 import { countOverlappingEntries } from '@/lib/entry-intervals';
 import {
   readState,
+  readRecordingView,
   transact,
   remoteKey,
   workspaceDirty,
@@ -44,6 +51,7 @@ export function useGithubSync(
     );
   });
 
+  const [download, setDownload] = useState<DownloadProgress>();
   const [online, setOnline] = useState(true);
   const [phase, setPhase] = useState<SyncPhase>({ phase: 'idle' });
   const [credentialError, setCredentialError] = useState(getCredentialError);
@@ -83,7 +91,7 @@ export function useGithubSync(
     };
     const q = new AutoSyncQueue(
       async (automatic, requestedAt, forceJoin) => {
-        const before = await readState();
+        const before = await readRecordingView();
         const c = credentialRef.current;
         if (latest.current.demo) throw new SyncError('sync.demo', 'blocked');
         // Manual retry must reach the server even if a platform's network
@@ -95,7 +103,13 @@ export function useGithubSync(
         const revision = c.generation;
         const signal = credentialController.current?.signal;
         const { syncGithub } = await import('@/lib/github');
-        await syncGithub(c.token, {
+        let captured = before.workspace;
+        setDownload(undefined);
+        const after = await syncGithub(c.token, {
+          onDownload: setDownload,
+          onCaptured: (workspace) => {
+            captured = workspace;
+          },
           automatic,
           requestedAt,
           forceJoin,
@@ -108,10 +122,13 @@ export function useGithubSync(
             credentialRef.current.token === c.token &&
             credentialRef.current.key === c.key,
         });
-        const after = await readState();
-        if (after.revision !== before.revision) {
+        if (
+          !after.workspace.entryWindow &&
+          !captured.entryWindow &&
+          after.revision !== before.revision
+        ) {
           const previous = new Map(
-            before.workspace.entries.map((e) => [e.id, e.updatedAt]),
+            captured.entries.map((e) => [e.id, e.updatedAt]),
           );
           const touched = after.workspace.entries
             .filter((e) => previous.get(e.id) !== e.updatedAt)
@@ -135,9 +152,7 @@ export function useGithubSync(
     });
     const wake = () => {
       setOnline(getPlatform().lifecycle.online());
-      if (getPlatform().lifecycle.online() && getPlatform().lifecycle.active())
-        q.request();
-      else q.pause();
+      q.watch(undefined, true);
     };
     const storageChanged = () => {
       resetLease();
@@ -145,22 +160,18 @@ export function useGithubSync(
       credentialRef.current = c;
       setCredentialState(c);
       q.reset();
-      q.request();
+      q.watch(undefined, true);
     };
     const stopCredential = getPlatform().credentials.observe(storageChanged);
     const stopLifecycle = getPlatform().lifecycle.subscribe(wake, (error) =>
       setCredentialError(String(error)),
     );
-    // The desktop host also wakes its hidden WebView. On the Web only visible
-    // tabs schedule these inexpensive head checks.
-    const interval = setInterval(wake, 60000);
     return () => {
       disposed = true;
       credentialController.current?.abort();
       stopCredential();
       q.dispose();
       queue.current = null;
-      clearInterval(interval);
       stopLifecycle();
     };
   }, []);
@@ -191,7 +202,7 @@ export function useGithubSync(
     // with the current configuration even when the credential is unchanged.
     resetLease();
     queue.current?.reset();
-    queue.current?.request();
+    queue.current?.request(true);
   }, [
     key,
     credential.token,
@@ -200,9 +211,17 @@ export function useGithubSync(
     state?.conflicts.length,
     state?.connectionRevision,
   ]);
+  const previousActivity = useRef<ReturnType<typeof syncActivity> | null>(null);
   useEffect(() => {
-    queue.current?.request();
-  }, [state?.localRevision]);
+    const next =
+      state?.remote && state.autoSync !== false && !demo
+        ? syncActivity(state)
+        : null;
+    if (next && queue.current)
+      queueEdits(queue.current, previousActivity.current, next);
+    previousActivity.current = next;
+    queue.current?.watch(next?.active ?? false);
+  }, [state, demo, credential.token]);
   async function setCredential(token: string, remembered: boolean) {
     const s = await readState();
     const key = remoteKey(s.remote);
@@ -349,6 +368,13 @@ export function useGithubSync(
                           : tr('自动同步已开启'));
   return {
     phase,
+    download:
+      phase.phase === 'running' &&
+      state?.historyProgress &&
+      download?.key === key &&
+      download.head === state.historyProgress.head
+        ? download
+        : state?.historyProgress,
     status,
     credential,
     credentialError,

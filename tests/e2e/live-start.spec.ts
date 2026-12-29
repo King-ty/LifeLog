@@ -1,0 +1,20 @@
+import { test, expect } from '@playwright/test';
+import { button } from './helpers';
+test('计时起点是按下那一秒，重开和前台恢复后继续走秒', async ({ page }) => {
+  const instant = Date.parse('2026-09-21T10:15:37+08:00');
+  await page.clock.setFixedTime(instant);
+  await page.goto('/');
+  await button(page, '开始计时').first().click();
+  const clock = page.locator('.timer-clock').first();
+  await expect(clock).toHaveText('00:00:00');
+  await page.clock.setFixedTime(instant + 5000);
+  await expect(clock).toHaveText('00:00:05');
+  await page.clock.setFixedTime(instant + 89000);
+  await page.reload();
+  await expect(clock).toHaveText('00:01:29');
+  await page.clock.setFixedTime(instant + 119000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(clock).toHaveText('00:01:59');
+  await button(page, '结束计时').first().click();
+  await expect(clock).toHaveText('00:00:00');
+});

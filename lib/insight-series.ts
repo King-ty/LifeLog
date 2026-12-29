@@ -1,5 +1,4 @@
 import {
-  dateKey,
   validDate,
   rangeBounds,
   shiftDate,
@@ -211,7 +210,7 @@ export function onThisDay(
     suffix = date.slice(4);
   const buckets = new Map<string, { entries: Entry[]; notes: number }>();
   const excluded = new Set(excludedIds);
-  const bounds = new Map<string, { start: number; end: number }>();
+  const bounds = new Map<string, { start: number; end: number } | null>();
   const bucket = (day: string) => {
     if (!buckets.has(day)) buckets.set(day, { entries: [], notes: 0 });
     return buckets.get(day)!;
@@ -221,16 +220,17 @@ export function onThisDay(
     const start = Date.parse(e.startedAt),
       end = Math.min(now, Date.parse(e.endedAt));
     if (end <= start) continue;
-    const first = Number(dateKey(start, zone).slice(0, 4)),
-      last = Math.min(
-        targetYear - 1,
-        Number(dateKey(end - 1, zone).slice(0, 4)),
-      );
+    // UTC gives a conservative year range. Only the candidate civil day
+    // needs the exact zone/DST conversion, once for each distinct year.
+    const margin = 36 * 3600_000;
+    const first = new Date(start - margin).getUTCFullYear(),
+      last = Math.min(targetYear - 1, new Date(end + margin).getUTCFullYear());
     for (let year = Math.max(1900, first); year <= last; year++) {
       const day = year + suffix;
-      if (!validDate(day)) continue;
-      if (!bounds.has(day)) bounds.set(day, rangeBounds(day, day, zone));
-      const b = bounds.get(day)!;
+      if (!bounds.has(day))
+        bounds.set(day, validDate(day) ? rangeBounds(day, day, zone) : null);
+      const b = bounds.get(day);
+      if (!b) continue;
       if (start < b.end && end > b.start) bucket(day).entries.push(e);
     }
   }

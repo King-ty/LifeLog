@@ -21,7 +21,7 @@ export function useAnalytics({
   clockKey: string;
 }) {
   const { message } = useI18n();
-  const [view, setView] = useState('stack');
+  const [view, setView] = useState('overview');
   const [category, setCategory] = useState('all');
   const [tag, setTag] = useState('all');
   const [period, setPeriod] = useState('week');

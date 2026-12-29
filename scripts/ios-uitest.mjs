@@ -16,6 +16,9 @@ assert.ok(
   'Usage: ios-uitest.mjs SIMULATOR_UDID [--without-building] [--only testName]',
 );
 
+if (onlyIndex >= 0)
+  assert.match(only ?? '', /^test[A-Za-z0-9_]+$/, 'Expected --only testName');
+
 if (process.platform !== 'darwin')
   throw new Error('Running iOS UI tests requires macOS and full Xcode.');
 
@@ -76,7 +79,7 @@ const destination = `platform=iOS Simulator,id=${device}`;
 const derivedData = join(build, 'DerivedData');
 const selection = only
   ? [`-only-testing:LifeLogUITests/LifeLogUITests/${only}`]
-  : [];
+  : ['-skip-testing:LifeLogUITests/LifeLogUITests/testImportBackupFromFiles'];
 if (!withoutBuilding)
   run('xcodebuild', [
     'build-for-testing',

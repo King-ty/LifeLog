@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspace, addEntry, clone, uid, toFiles } from '../../lib/core.ts';
+import {
+  createWorkspace,
+  addEntry,
+  clone,
+  uid,
+  toFiles,
+} from '../../lib/core.ts';
 import { addTask } from '../../lib/tasks.ts';
 import { addNote } from '../../lib/notes.ts';
 import { addPlan } from '../../lib/plans.ts';
 import { createSeries, editOccurrence, getPlan } from '../../lib/recurrence.ts';
 import {
   buildSearchIndex,
+  progressiveIndex,
   searchWorkspace,
   searchSnippet,
 } from '../../lib/workspace-search.ts';
@@ -192,4 +199,94 @@ void test('10,000 entries are indexed once and queries remain paginated', (t) =>
   t.diagnostic(
     `10k entries: index ${(built - start).toFixed(1)}ms, query mean ${((performance.now() - built) / 20).toFixed(1)}ms`,
   );
+});
+
+void test('query pages show recent matches first, cancel old work, and reuse unaffected entries after reference changes', async () => {
+  const { w, entry, note } = fixture();
+  const past = {
+    ...entry,
+    id: uid(),
+    startedAt: '2024-02-01T09:00:00.000Z',
+    endedAt: '2024-02-01T10:00:00.000Z',
+    description: '优化历史',
+  };
+  w.entries.unshift(past);
+  const cache = new Map();
+  const now = Date.parse('2026-09-22T10:00Z');
+  const controller = new AbortController();
+  const cancelled = progressiveIndex(w, [], now, {
+    cache,
+    signal: controller.signal,
+    batchSize: 1,
+  });
+  const first = (await cancelled.next()).value;
+  assert.equal(first.complete, false);
+  assert.deepEqual(
+    searchWorkspace(first.index, '优化').items.map((i) => i.id),
+    [entry.id],
+  );
+  controller.abort();
+  assert.equal((await cancelled.next()).done, true);
+  async function run(conflicts = []) {
+    let last;
+    for await (const page of progressiveIndex(w, conflicts, now, {
+      cache,
+      signal: new AbortController().signal,
+      batchSize: 1,
+    }))
+      last = page;
+    assert.ok(last.complete);
+    for (const q of ['优化', '重要', '新标签', '新分类', 'TIMEFLOW']) {
+      const options = { includeDeleted: true };
+      assert.deepEqual(
+        searchWorkspace(last.index, q, options),
+        searchWorkspace(buildSearchIndex(w, conflicts, now), q, options),
+      );
+    }
+    return last.index;
+  }
+  await run();
+  const unchanged = cache.get('note:' + note.id);
+  const before = cache.get('entry:' + entry.id);
+  await run();
+  assert.equal(cache.get('entry:' + entry.id), before);
+  w.categories[0].name = '新分类';
+  w.tags[0].name = '新标签';
+  past.deletedAt = atNow();
+  function atNow() {
+    return new Date(now).toISOString();
+  }
+  const changed = await run([{ collection: 'entries', entityId: entry.id }]);
+  assert.notEqual(cache.get('entry:' + entry.id), before);
+  assert.equal(cache.get('note:' + note.id), unchanged);
+  assert.equal(searchWorkspace(changed, '新分类 优化').total, 1);
+  assert.ok(searchWorkspace(changed, '新标签 优化').items[0].conflict);
+  past.deletedAt = null;
+  assert.equal(searchWorkspace(await run(), '优化').total, 2);
+  cache.clear();
+  assert.equal(searchWorkspace(await run(), '优化').total, 2);
+  w.entries.shift();
+  await run();
+  assert.equal(cache.has('entry:' + past.id), false);
+});
+
+void test('duplicate history pages never create duplicate rows, incomplete pages are distinct from a miss', async () => {
+  const { w, entry } = fixture();
+  const old = { ...entry, id: uid(), description: 'needle' };
+  w.entryWindow = { from: Date.now(), total: 3 };
+  async function* history() {
+    yield [entry, old];
+    yield [old];
+  }
+  const pages = [];
+  for await (const p of progressiveIndex(w, [], Date.now(), {
+    cache: new Map(),
+    signal: new AbortController().signal,
+    history: history(),
+  }))
+    pages.push(p);
+  const tail = pages.at(-1);
+  assert.equal(tail.incomplete, true);
+  assert.equal(tail.complete, false);
+  assert.equal(searchWorkspace(tail.index, 'needle').total, 1);
 });

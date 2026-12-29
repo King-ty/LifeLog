@@ -107,7 +107,6 @@ export function TasksWorkspace({
   state,
   zone,
   now,
-  displayStart,
   compact = false,
   change,
   startTask,
@@ -182,23 +181,35 @@ export function TasksWorkspace({
   );
   const locked = (id: string) =>
     state.conflicts.some((c) => c.collection === 'tasks' && c.entityId === id);
-  const tasks = taskList(
-    w,
-    effectiveView,
-    today,
-    compact
-      ? { zone }
-      : {
-          zone,
-          search,
-          categoryId: category === 'all' ? undefined : category,
-          tagId: tag === 'all' ? undefined : tag,
-        },
+  const catalog = useMemo(
+    () => ({ tasks: w.tasks, plans: w.plans, categories: w.categories }),
+    [w.tasks, w.plans, w.categories],
+  );
+  const tasks = useMemo(
+    () =>
+      taskList(
+        catalog,
+        effectiveView,
+        today,
+        compact
+          ? { zone }
+          : {
+              zone,
+              search,
+              categoryId: category === 'all' ? undefined : category,
+              tagId: tag === 'all' ? undefined : tag,
+            },
+      ),
+    [catalog, effectiveView, today, compact, zone, search, category, tag],
   );
   const active = w.entries.find(
     (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
   );
-  const done = completedToday(w, today, zone).length;
+  const done = useMemo(
+    () =>
+      compact ? completedToday({ tasks: w.tasks }, today, zone).length : 0,
+    [compact, w.tasks, today, zone],
+  );
   const detail = w.tasks.find((t) => t.id === detailId);
   const detailStats = detail
     ? taskStats(w, detail.id, now, excluded, byTask)
@@ -565,8 +576,8 @@ export function TasksWorkspace({
             !task.completedAt && (
               <Button
                 variant="outline"
-                disabled={busy || !!active || locked(task.id)}
-                title={active ? tr('请先结束当前计时') : tr('开始一次任务计时')}
+                disabled={busy || locked(task.id)}
+                title={tr('开始一次任务计时')}
                 onClick={() => void run(() => startTask(task.id))}
               >
                 <Play size={15} />
@@ -711,8 +722,7 @@ export function TasksWorkspace({
           <div>
             <strong>{active.description || tr('未填写内容')}</strong>
             <span>
-              <LiveDuration starts={[displayStart || active.startedAt]} />{' '}
-              {tr(' · 正在计时')}
+              <LiveDuration starts={[active.startedAt]} /> {tr(' · 正在计时')}
             </span>
           </div>
           <Button

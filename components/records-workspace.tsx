@@ -30,7 +30,6 @@ import {
   timeLabel,
   type Category,
   type Entry,
-  type Workspace,
 } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import type { OrganizerRequest } from '@/components/entry-organizer';
@@ -64,11 +63,7 @@ export function RecordsWorkspace({
   now: number;
   view: RecordsView;
   categoryFilterOptions: { value: string; label: string; icon?: ReactNode }[];
-  change: (
-    fn: (workspace: Workspace, state: LocalState) => void,
-    message?: string,
-    forceBackup?: boolean,
-  ) => Promise<LocalState>;
+  change: import('@/lib/entry-transaction').WorkspaceChange;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   openEntry: EntryEditor['openEntry'];
   openRecords: (
@@ -185,16 +180,33 @@ export function RecordsWorkspace({
                 const { undoEntryEdit } = await import('@/lib/entry-organizer');
                 await change(
                   (ws, s) => {
+                    if (
+                      !s.entryUndo ||
+                      s.entryUndo.at !== state.entryUndo?.at ||
+                      s.entryUndo.after[0]?.id !== state.entryUndo?.after[0]?.id
+                    )
+                      throw new Error(
+                        tr(
+                          '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
+                        ),
+                      );
                     undoEntryEdit(ws, s);
                   },
                   tr('已撤销上次整理'),
                   true,
+                  false,
+                  { ids: state.entryUndo?.after.map((e) => e.id) },
                 );
               })
             }
           >
             <RotateCcw size={15} />
-            {tr('撤销上次整理')}
+            {state.entryUndo?.kind === 'switch'
+              ? tr('撤销切换')
+              : state.entryUndo?.kind === 'edit' ||
+                  state.entryUndo?.kind === 'manual'
+                ? tr('撤销上次保存')
+                : tr('撤销上次整理')}
           </Button>
         )}
       </div>

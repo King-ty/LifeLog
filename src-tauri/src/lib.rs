@@ -124,6 +124,49 @@ async fn workspace_read(store: tauri::State<'_, Store>) -> Result<Snapshot, Stri
 }
 
 #[tauri::command]
+fn workspace_path(store: tauri::State<'_, Store>) -> String {
+    store.data_path()
+}
+#[tauri::command]
+async fn workspace_catalog(
+    store: tauri::State<'_, Store>,
+    rebuild: bool,
+) -> Result<Option<storage::CatalogRead>, String> {
+    store.catalog(rebuild)
+}
+#[tauri::command]
+async fn workspace_index(
+    store: tauri::State<'_, Store>,
+    stamp: String,
+    version: String,
+    body: String,
+) -> Result<bool, String> {
+    store.cache_catalog(&stamp, &version, &body)
+}
+#[tauri::command]
+async fn workspace_select(
+    store: tauri::State<'_, Store>,
+    stamp: String,
+    selection: storage::FileSelection,
+) -> Result<Option<Snapshot>, String> {
+    store.select_entries(&stamp, &selection)
+}
+#[tauri::command]
+async fn workspace_entry_sync(
+    store: tauri::State<'_, Store>,
+    step: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    store.entry_sync(step)
+}
+#[tauri::command]
+async fn workspace_record(
+    store: tauri::State<'_, Store>,
+    patch: storage::EntryPatch,
+) -> Result<Option<String>, String> {
+    store.record(patch)
+}
+
+#[tauri::command]
 async fn workspace_commit(
     store: tauri::State<'_, Store>,
     expected: String,
@@ -532,6 +575,12 @@ pub fn run() {
             widgets::widget_operation,
             workspace_read,
             workspace_commit,
+            workspace_path,
+            workspace_catalog,
+            workspace_index,
+            workspace_select,
+            workspace_record,
+            workspace_entry_sync,
             backups_list,
             backups_read,
             backups_create,

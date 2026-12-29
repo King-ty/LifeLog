@@ -23,6 +23,20 @@ import {
   assertHabitEditable,
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
+import {
+  cacheThreshold,
+  compactGitCache,
+  maintainGitCache,
+  recoverGitCache,
+  storageBytes,
+} from './repository-cache.mjs';
+import { fileStore, commandScope } from './file-store.mjs';
+import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
+import { createHash } from 'node:crypto';
+import { migratePaths } from './migrate-paths.mjs';
+import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
+import { conflictDifferences } from '../lib/conflict-list.ts';
+import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
 import { HELP_EN } from './help.en.mjs';
 import {
   repeatEntry,
@@ -31,7 +45,8 @@ import {
   entryEditPreview,
 } from '../lib/entry-organizer.ts';
 import { resolveEntryGroup } from '../lib/entry-edit-conflicts.ts';
-import { planTimerStop } from '../lib/entry-time.ts';
+import { planTimerStop, runningTimers } from '../lib/entry-time.ts';
+import { applyQuickAction } from '../lib/quick-actions.ts';
 import {
   buildSearchIndex,
   searchWorkspace,
@@ -39,6 +54,16 @@ import {
 } from '../lib/workspace-search.ts';
 import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
 import { en as englishCatalog } from '../locales/en.ts';
+import {
+  localRepositoryKey,
+  verifyRestoredRepository,
+} from './backup-recovery.mjs';
+import {
+  parseBackup,
+  restoredProgress,
+  MAX_IMPORT_BYTES,
+} from '../lib/backup-format.ts';
+import { locationsOf, retainedLocations } from '../lib/entry-path.ts';
 import { AppError } from '../lib/errors.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import {
@@ -50,6 +75,7 @@ import {
   readdir,
   access,
   lstat,
+  link,
   open,
 } from 'node:fs/promises';
 import { resolve, join, dirname, relative, sep, isAbsolute } from 'node:path';
@@ -65,6 +91,7 @@ import {
   ensureTags,
   report,
   periodRange,
+  rangeBounds,
   shiftDate,
   dateKey,
   systemZone,
@@ -151,6 +178,8 @@ Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en
 
 init                                  创建本地数据工作区
 habit add 名称 [--kind check|quantity|duration --target 数量 --unit 单位]
+  时长来源可选 --match direct|category|tag [--match-id 分类或标签ID]
+  目标范围 --bound min|max|range [--upper 上限分钟数] [--goal-alert on|off]
   [--frequency daily|weekdays|weekly-days|weekly-total --days 3 --weekdays 1,3,5]
   [--date 开始日期 --remind HH:mm --group any|morning|daytime|evening]
 habit list|show ID|edit ID|pause ID|resume ID|archive ID|unarchive ID
@@ -163,8 +192,8 @@ project list|show ID|edit ID|done ID|reopen ID|archive ID|unarchive ID|delete ID
 project budget ID --week YYYY-MM-DD --minutes 分钟|none（none 恢复默认）
 project report [ID] [--week|--month|--from 日期 --to 日期] [--format csv]
   task/plan add/edit、start/add/edit 可加 --project ID|none
-start [--text 内容] [--category 分类]    开始计时，可先填写内容
-stop [--id ID] [--text 内容] [--round-up|--discard]  结束本机计时（不足 1 分钟需补足或放弃）
+start [--text 内容] [--category 分类] [--parallel | --switch ID]    开始、并行或切换计时
+stop [--id ID] [--text 内容] [--keep|--discard]  不足 1 分钟需保留实际时长或放弃，多项计时需指定 ID
 add --from ISO --to ISO [--text 内容]    补记时间，可用 --timezone 指定时区
 edit ID [--text 内容] [--from ISO]       编辑现有或进行中记录
 repeat ID                            再做一次，开启新计时
@@ -216,9 +245,14 @@ start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv]
 import FILE [--replace]                导入同格式 JSON；替换前自动备份
+migrate-paths [--git] [--rollback ID] 预览本地或已连接的 Git 分支路径调整
+  加 --apply --expect-review 版本值，先验证保护副本，再执行同一计划
+cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
+backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工作区
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
 backup restore ID                     恢复快照；先保存当前数据并断开远端
+  整体恢复支持 --preview [--details] 预览，确认时带 --expect-review 版本值
 remote set URL [--branch main]         配置 GitHub、Gitee 或本地 Git 远端
 sync                                  通过标准 Git 同步；首次连接自动合并
      [--merge-workspace]               确认迁入另一个已有工作区，自动留副本
@@ -331,7 +365,7 @@ async function atomicWorkspace(path, text) {
   await atomic(path, text);
 }
 function dataDirectory(path) {
-  return /^(?:entries(?:\/\d{4}(?:\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)$/.test(
+  return /^(?:entries(?:\/\d{4}(?:\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)$/.test(
     path,
   );
 }
@@ -341,7 +375,7 @@ function dataPath(path) {
   return (
     path === 'manifest.json' ||
     path === 'preferences.json' ||
-    /^(?:entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^./][^/]*\.json$/.test(
+    /^(?:entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)\/[^./][^/]*\.json$/.test(
       path,
     )
   );
@@ -427,35 +461,72 @@ async function createLocalBackup(workspace, meta, force = false) {
   }
   return info;
 }
-async function scan(root = dir, prefix = '') {
+async function scan(root = dir, prefix = '', profile = 'full') {
   await checkWorkspacePath(join(root, prefix), true);
   const files = {};
+  const targets = [];
   for (const entry of await readdir(join(root, prefix), {
     withFileTypes: true,
   })) {
     const path = prefix ? prefix + '/' + entry.name : entry.name;
     if (entry.name.startsWith('.')) continue;
+    if (
+      profile !== 'full' &&
+      ['entries', 'notes', 'habit-logs', 'project-budgets'].includes(path)
+    )
+      continue;
+    if (profile === 'basic' && ['plans', 'tasks', 'plan-series'].includes(path))
+      continue;
     const directory = dataDirectory(path);
-    const file = dataPath(path);
-    if (!directory && !file) continue;
+    if (!directory && !dataPath(path)) continue;
     if (
       entry.isSymbolicLink() ||
       (directory ? !entry.isDirectory() : !entry.isFile())
     )
       throw new AppError('storage.path', { path });
-    if (directory) Object.assign(files, await scan(root, path));
-    else files[path] = await readWorkspaceText(join(root, path));
+    if (directory) Object.assign(files, await scan(root, path, profile));
+    else targets.push(path);
+  }
+  // Keep file order deterministic, and limit simultaneous descriptors on
+  // large imports or a cold rebuild. All reads retain the component checks.
+  for (let i = 0; i < targets.length; i += 16) {
+    const names = targets.slice(i, i + 16);
+    const values = await Promise.all(
+      names.map((name) => readWorkspaceText(join(root, name))),
+    );
+    names.forEach((name, j) => {
+      if (values[j] === null) throw new AppError('entryEdit.changed');
+      files[name] = values[j];
+    });
   }
   return files;
+}
+const incremental = fileStore({
+  dir,
+  local,
+  statePath,
+  scan,
+  readWorkspaceText,
+  atomicWorkspace,
+  dataPath,
+  backupDirectory,
+  createLocalBackup,
+  recover,
+  tr,
+  localizeMessage,
+});
+async function selected(scope) {
+  return (scope && (await incremental.read(scope))) || load();
 }
 async function load() {
   const metadata = await readWorkspaceText(statePath);
   if (metadata === null)
     throw new Error('工作区未初始化，请先运行 timeflow init');
-  return {
-    meta: JSON.parse(metadata),
-    workspace: fromFiles(await scan()),
-  };
+  const meta = JSON.parse(metadata),
+    workspace = fromFiles(await scan());
+  if (!workspace) throw new AppError('storage.journal');
+  expandRecovery(workspace, meta);
+  return { meta, workspace };
 }
 async function recover() {
   const p = join(local, 'transaction.json');
@@ -494,6 +565,38 @@ async function recover() {
     await checkWorkspacePath(statePath);
     for (const name of [...Object.keys(tx.files), ...tx.removed])
       await checkWorkspacePath(join(dir, name));
+    if (tx.migration !== undefined) {
+      const moves = tx.migration;
+      if (
+        !moves ||
+        typeof moves !== 'object' ||
+        Array.isArray(moves) ||
+        Object.keys(moves).length !== tx.removed.length ||
+        new Set(Object.values(moves)).size !== tx.removed.length
+      )
+        throw new AppError('storage.journal');
+      async function verifyExisting(path, expected) {
+        const body = await readWorkspaceText(join(dir, path));
+        if (body !== null && body !== expected)
+          throw new AppError('migration.interrupted');
+      }
+      // A writer outside this lock may have edited either location after a
+      // crash. Protect both sides before the first write or removal.
+      for (const from of tx.removed) {
+        const to = moves[from];
+        if (
+          typeof to !== 'string' ||
+          !from.startsWith('entries/') ||
+          !to.startsWith('entries/') ||
+          from.split('/').at(-1) !== to.split('/').at(-1) ||
+          !Object.hasOwn(tx.files, to)
+        )
+          throw new AppError('storage.journal');
+        await verifyExisting(from, tx.files[to]);
+      }
+      for (const [name, text] of Object.entries(tx.files))
+        await verifyExisting(name, text);
+    }
     for (const [name, text] of Object.entries(tx.files)) {
       const path = join(dir, name);
       if ((await readWorkspaceText(path)) !== text)
@@ -613,12 +716,15 @@ async function lock(fn) {
 }
 async function save(workspace, meta, { forceBackup = false } = {}) {
   validateWorkspace(workspace);
-  const files = toFiles(workspace);
   const previous = (await exists(join(dir, 'manifest.json')))
     ? await scan()
     : {};
-  if (previous['manifest.json']) {
-    const previousWorkspace = fromFiles(previous);
+  const previousWorkspace = fromFiles(previous);
+  const files = toFiles(
+    workspace,
+    retainedLocations(previousWorkspace, workspace),
+  );
+  if (previousWorkspace) {
     if (
       forceBackup ||
       workspaceFingerprint(previousWorkspace) !==
@@ -654,8 +760,9 @@ async function save(workspace, meta, { forceBackup = false } = {}) {
       ),
     ),
     removed: Object.keys(previous).filter((p) => !(p in files)),
-    meta,
+    meta: clone(meta),
   };
+  compactRecovery(workspace, tx.meta);
   await atomicWorkspace(join(local, 'transaction.json'), JSON.stringify(tx));
   await recover();
 }
@@ -725,7 +832,29 @@ function habitGoalInput(h) {
         : 'daily');
   if (!['daily', 'weekdays', 'weekly-days', 'weekly-total'].includes(frequency))
     throw new Error(tr('习惯目标或频率无效'));
+  const bound = flags.bound ?? g?.bound ?? 'min';
+  if (
+    !['min', 'max', 'range'].includes(bound) ||
+    (bound !== 'range' && flags.upper !== undefined)
+  )
+    throw new Error(tr('习惯目标或频率无效'));
+  const rule = flags.match ?? g?.match?.by ?? 'direct';
+  if (
+    !['direct', 'category', 'tag'].includes(rule) ||
+    (rule === 'direct' && flags['match-id'] !== undefined)
+  )
+    throw new Error(tr('习惯目标或频率无效'));
   return {
+    ...(rule !== 'direct'
+      ? {
+          match: {
+            by: rule,
+            id: flags['match-id'] ?? (g?.match?.by === rule ? g.match.id : ''),
+          },
+        }
+      : {}),
+    ...(bound !== 'min' ? { bound } : {}),
+    ...(bound === 'range' ? { upper: Number(flags.upper ?? g?.upper) } : {}),
     target: Number(flags.target ?? g?.target ?? 1),
     period: frequency.startsWith('weekly') ? 'week' : 'day',
     daysPerWeek:
@@ -741,7 +870,15 @@ function habitGoalInput(h) {
   };
 }
 function habitInput(w) {
+  if (
+    flags['goal-alert'] !== undefined &&
+    !['on', 'off'].includes(flags['goal-alert'])
+  )
+    throw new Error(tr('习惯目标或频率无效'));
   return {
+    ...(flags['goal-alert'] !== undefined
+      ? { progressReminder: flags['goal-alert'] === 'on' }
+      : {}),
     ...(flags.name !== undefined ? { name: String(flags.name) } : {}),
     ...(flags.notes !== undefined ? { notes: String(flags.notes) } : {}),
     ...(flags.color !== undefined ? { color: String(flags.color) } : {}),
@@ -948,6 +1085,48 @@ function record(w, input, deviceId, taskId = flags.task, planId = flags.plan) {
     ? recordTask(w, taskBy(w, taskId).id, fields, deviceId)
     : addEntry(w, fields, deviceId);
 }
+function shortChoice(entry, at) {
+  if (flags.keep && flags.discard)
+    throw new Error(tr('只能选择保留或放弃其中一项'));
+  const plan = planTimerStop(entry, Date.parse(at));
+  if (plan.kind === 'invalid') throw new AppError('timer.reversed');
+  if (plan.kind === 'short' && !flags.keep && !flags.discard)
+    throw new Error(
+      tr(
+        '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。',
+      ),
+    );
+  if (plan.kind !== 'short') return;
+  return flags.discard ? 'discard' : flags.keep ? 'keep' : undefined;
+}
+function beginTimer(w, m, create) {
+  const at = now(),
+    running = runningTimers(w.entries, m.deviceId).all;
+  if (flags.switch && flags.parallel)
+    throw new Error(tr('只能选择 --parallel 或 --switch ID'));
+  if (running.length && !flags.switch && !flags.parallel)
+    throw new Error(
+      tr('已有计时，请使用 --parallel 并行或 --switch ID 切换。'),
+    );
+  const target = flags.switch ? entryBy(w, flags.switch) : undefined;
+  if (target && (target.deletedAt || target.endedAt))
+    throw new AppError('timer.stale');
+  const id = uid();
+  applyQuickAction(
+    w,
+    m,
+    {
+      id,
+      workspaceId: w.manifest.workspaceId,
+      kind: target ? 'switch' : 'start',
+      stopId: target?.id,
+      shortChoice: target ? shortChoice(target, at) : undefined,
+      input: { startedAt: at, endedAt: null, timeZone: zone },
+    },
+    create,
+  );
+  return w.entries.find((e) => e.id === id);
+}
 function categoryId(w) {
   if (!flags.category || flags.category === 'none') return null;
   const c = w.categories.filter(
@@ -960,9 +1139,7 @@ function inputTime(value) {
   return zonedInputToISO(String(value), zone);
 }
 async function mutate(fn, options = {}) {
-  return lock(async () => {
-    const { workspace: w, meta } = await load();
-    const before = clone(w);
+  const apply = (w, meta, before) => {
     const result = fn(w, meta);
     if (pos[0] !== 'conflicts')
       for (const c of meta.conflicts || []) {
@@ -973,6 +1150,17 @@ async function mutate(fn, options = {}) {
         )
           throw new Error('该记录存在冲突，请先使用 conflicts resolve 处理');
       }
+    return result;
+  };
+  return lock(async () => {
+    const scope = commandScope(pos, flags);
+    if (scope) {
+      const saved = await incremental.mutate(scope, apply, options);
+      if (saved) return saved.result;
+    }
+    const { workspace: w, meta } = await load();
+    const before = clone(w);
+    const result = apply(w, meta, before);
     meta.revision++;
     if (workspaceFingerprint(before) !== workspaceFingerprint(w))
       meta.localRevision = (meta.localRevision || 0) + 1;
@@ -991,45 +1179,67 @@ function git(cache, args, options = {}) {
     throw new Error((r.stderr || r.stdout || 'Git 命令失败').trim());
   return r.stdout.trimEnd();
 }
-function remoteSnapshot(cache, head) {
-  if (!head) return null;
-  const files = {};
-  const lines = git(cache, ['ls-tree', '-r', '-z', head])
-    .split('\0')
-    .filter(Boolean);
-  for (const line of lines) {
-    const split = line.indexOf('\t'),
-      name = line.slice(split + 1),
-      sha = line.slice(0, split).split(' ')[2];
-    if (/^(conflicts|resolutions)\//.test(name))
-      throw new Error('远端使用了当前预览版不支持的冲突协议');
-    if (
-      name === 'manifest.json' ||
-      name === 'preferences.json' ||
-      /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^/]+\.json$/.test(
-        name,
-      )
-    )
-      files[name] = git(cache, ['cat-file', 'blob', sha]) + '\n';
-  }
-  return fromFiles(files);
-}
 function remoteKey(remote) {
   const github = githubRemote(remote);
   return github
     ? `${github.provider}:${github.owner.toLowerCase()}/${github.repo.toLowerCase()}:${github.branch}`
-    : null;
+    : localRepositoryKey(remote);
 }
 function requireConfirmedFlight(meta) {
-  if (meta.flight)
+  if (meta.flight && !meta.recoveryPending)
     throw new Error(
       '桌面端有尚未确认的仓库提交，请先打开桌面 App 完成同步确认，再使用 CLI 同步或更换仓库',
     );
 }
+async function inspectCache(command) {
+  if (command !== 'status' && command !== 'clear')
+    throw new AppError('cache.usage');
+  const release = await acquireLock('sync.lock', 200);
+  try {
+    await recoverGitCache(local, git);
+    const cache = join(local, 'repository.git');
+    await checkWorkspacePath(cache, true);
+    return await lock(async () => {
+      const { workspace, meta } = await load();
+      const businessBytes = Object.values(toFiles(workspace)).reduce(
+        (sum, body) => sum + Buffer.byteLength(body),
+        0,
+      );
+      const backupBytes = await storageBytes(join(local, 'backups'));
+      let result;
+      if (command === 'clear') {
+        if (meta.flight || meta.historyRemaining || meta.syncOwner)
+          throw new AppError('cache.unconfirmed');
+        result = await compactGitCache(local, meta.baselineHead, git);
+      }
+      return {
+        businessBytes,
+        backupBytes,
+        gitCacheBytes: await storageBytes(cache),
+        budgetBytes: await cacheThreshold(cache),
+        ...(result
+          ? { reclaimedBytes: result.reclaimed, verified: result.verified }
+          : {}),
+      };
+    });
+  } finally {
+    await release();
+  }
+}
 async function sync() {
   const release = await acquireLock('sync.lock', 200);
   try {
-    return await syncLocked();
+    await recoverGitCache(local, git);
+    await checkWorkspacePath(join(local, 'repository.git'), true);
+    const result = await syncLocked();
+    try {
+      if (result.commit) await maintainGitCache(local, result.commit, git);
+    } catch {
+      // Maintenance cannot turn a confirmed commit into an unknown result.
+      await recoverGitCache(local, git).catch(() => {});
+      result.cacheMaintenance = 'deferred';
+    }
+    return result;
   } finally {
     await release();
   }
@@ -1038,11 +1248,17 @@ async function syncLocked() {
   let captured = await lock(load),
     meta = captured.meta;
   requireConfirmedFlight(meta);
+  if (
+    meta.historyProgress &&
+    meta.historyProgress.key !== remoteKey(meta.remote)
+  )
+    throw new AppError('storage.incomplete');
   if (!meta.remote) throw new Error('请先配置 remote set');
   const selectedRemote = JSON.stringify(meta.remote);
   const connectionRevision = meta.connectionRevision || 0;
-  const movingRepository =
-    !!meta.linkedRemote && meta.linkedRemote !== selectedRemote;
+  const movingRepository = meta.linkedRemoteKey
+    ? meta.linkedRemoteKey !== remoteKey(meta.remote)
+    : !!meta.linkedRemote && meta.linkedRemote !== selectedRemote;
   if (movingRepository && !flags['merge-workspace'])
     throw new Error(
       '已更换数据仓库，请确认后运行 sync --merge-workspace，合并前副本会自动保留',
@@ -1082,11 +1298,71 @@ async function syncLocked() {
         'refs/heads/' + branch,
       ]);
       let head = advertised.split(/\s/)[0] || null;
-      if (head) {
-        git(cache, ['fetch', '--no-tags', 'origin', 'refs/heads/' + branch]);
+      if (head && !hasTree(cache, head)) {
+        git(cache, [
+          'fetch',
+          '--depth=1',
+          '--no-tags',
+          'origin',
+          'refs/heads/' + branch,
+        ]);
         head = git(cache, ['rev-parse', 'FETCH_HEAD']);
       }
-      const remote = remoteSnapshot(cache, head);
+      const remote = remoteSnapshot(
+        cache,
+        head,
+        git,
+        movingRepository || meta.recoveryPending ? null : meta,
+      );
+      if (
+        meta.recoveryPending &&
+        remote &&
+        remote.manifest.workspaceId !== captured.workspace.manifest.workspaceId
+      ) {
+        if (!flags['merge-workspace']) throw new AppError('backup.unverified');
+        captured = await lock(async () => {
+          const current = await load();
+          guard(current);
+          current.meta.baseline = null;
+          current.meta.baselineHead = null;
+          current.meta.flight = null;
+          delete current.meta.baselineLocations;
+          delete current.meta.recoveryPending;
+          current.meta.revision++;
+          await save(current.workspace, current.meta, { forceBackup: true });
+          return current;
+        });
+        meta = captured.meta;
+      }
+      if (meta.recoveryPending) {
+        const apply = verifyRestoredRepository(
+          cache,
+          git,
+          remoteKey(meta.remote),
+          head,
+          remote,
+          captured,
+        );
+        captured = await lock(async () => {
+          const current = await load();
+          guard(current);
+          const verified = apply(current);
+          await save(verified.workspace, verified.meta);
+          return verified;
+        });
+        meta = captured.meta;
+        if (meta.conflicts.length)
+          throw new AppError('sync.conflicts', {
+            count: meta.conflicts.length,
+          });
+      }
+      if (
+        meta.historyRemaining &&
+        (!remote ||
+          (meta.historyProgress?.ready &&
+            remote.manifest.workspaceId !== meta.linkedWorkspaceId))
+      )
+        throw new AppError('storage.incomplete');
       if (!remote && meta.baseline)
         throw new Error('远端清单被删除，请恢复文件后再同步');
       if (
@@ -1117,7 +1393,10 @@ async function syncLocked() {
             },
           ];
           current.meta.baseline = clone(remote);
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
           current.meta.baselineHead = head;
+          current.meta.baselineLocations = locationsOf(remote);
           current.meta.linkedWorkspaceId = remote.manifest.workspaceId;
           current.meta.linkedRemote = selectedRemote;
           current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -1154,7 +1433,10 @@ async function syncLocked() {
             additional.conflicts,
           );
           current.meta.baseline = remote;
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
           current.meta.baselineHead = head;
+          current.meta.baselineLocations = locationsOf(remote);
           current.meta.revision++;
           await save(additional.workspace, current.meta);
         });
@@ -1164,7 +1446,8 @@ async function syncLocked() {
         );
       }
       const previous = remote ? toFiles(remote) : {},
-        files = toFiles(merged.workspace);
+        locations = retainedLocations(remote, merged.workspace),
+        files = toFiles(merged.workspace, locations);
       let commit = head;
       if (canonical(previous) !== canonical(files)) {
         const index = join(local, 'sync-index-' + uid());
@@ -1180,23 +1463,24 @@ async function syncLocked() {
           git(cache, head ? ['read-tree', head] : ['read-tree', '--empty'], {
             env,
           });
+          // This index belongs to a bare cache. --index-info accepts both
+          // additions and removals without consulting a working directory.
+          const changes = [];
           for (const [path, text] of Object.entries(files)) {
+            if (previous[path] === text) continue;
             const sha = git(cache, ['hash-object', '-w', '--stdin'], {
               input: text,
             });
-            git(
-              cache,
-              [
-                'update-index',
-                '--add',
-                '--cacheinfo',
-                '100644,' + sha + ',' + path,
-              ],
-              { env },
-            );
+            changes.push('100644 ' + sha + '\t' + path + '\0');
           }
-          for (const p of Object.keys(previous).filter((p) => !(p in files)))
-            git(cache, ['update-index', '--force-remove', p], { env });
+          for (const path of Object.keys(previous))
+            if (!Object.hasOwn(files, path))
+              changes.push('0 ' + '0'.repeat(head.length) + '\t' + path + '\0');
+          if (changes.length)
+            git(cache, ['update-index', '-z', '--index-info'], {
+              env,
+              input: changes.join(''),
+            });
           const tree = git(cache, ['write-tree'], { env });
           commit = git(
             cache,
@@ -1232,7 +1516,10 @@ async function syncLocked() {
           merged.workspace,
         );
         current.meta.baseline = clone(merged.workspace);
+        delete current.meta.historyRemaining;
+        delete current.meta.historyProgress;
         current.meta.baselineHead = commit;
+        current.meta.baselineLocations = locations;
         current.meta.linkedWorkspaceId = merged.workspace.manifest.workspaceId;
         current.meta.linkedRemote = selectedRemote;
         current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -1261,7 +1548,23 @@ try {
     out(cliLocale === 'en' ? HELP_EN : HELP);
     process.exit(0);
   }
-  if (cmd === 'init') {
+  if (cmd === 'migrate-paths') {
+    out(
+      await migratePaths(flags, {
+        git,
+        local,
+        statePath,
+        dir,
+        remoteKey,
+        scan,
+        lock,
+        acquireLock,
+        recover,
+        atomicWorkspace,
+        readWorkspaceText,
+      }),
+    );
+  } else if (cmd === 'init') {
     await lock(async () => {
       if (await exists(join(dir, 'manifest.json')))
         throw new Error('目录已有工作区，不会覆盖');
@@ -1366,15 +1669,25 @@ try {
         await mutate((w, m) => {
           const h = habitBy(w, arg);
           assertHabitEditable(w, h.id, m.conflicts || []);
-          if (sub === 'start') return startHabit(w, h.id, m.deviceId, zone);
+          if (sub === 'start')
+            return beginTimer(w, m, (ws, at) =>
+              startHabit(ws, h.id, m.deviceId, zone, at),
+            );
           if (sub === 'edit')
             return updateHabit(
               w,
               h.id,
               habitInput(w),
-              ['target', 'frequency', 'days', 'weekdays'].some(
-                (k) => flags[k] !== undefined,
-              )
+              [
+                'target',
+                'frequency',
+                'days',
+                'weekdays',
+                'match',
+                'match-id',
+                'bound',
+                'upper',
+              ].some((k) => flags[k] !== undefined)
                 ? habitGoalInput(h)
                 : undefined,
               date,
@@ -1681,17 +1994,14 @@ try {
     } else if (sub === 'start') {
       out(
         await mutate((w, m) =>
-          record(
-            w,
-            {
-              startedAt: now(),
-              endedAt: null,
-              timeZone: zone,
-              source: 'timer',
-            },
-            m.deviceId,
-            flags.task,
-            arg,
+          beginTimer(w, m, (ws, at) =>
+            record(
+              ws,
+              { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+              m.deviceId,
+              flags.task,
+              arg,
+            ),
           ),
         ),
       );
@@ -1820,16 +2130,13 @@ try {
       if (!arg) throw new Error('请指定任务 ID');
       out(
         await mutate((w, m) =>
-          record(
-            w,
-            {
-              startedAt: now(),
-              endedAt: null,
-              timeZone: zone,
-              source: 'timer',
-            },
-            m.deviceId,
-            arg,
+          beginTimer(w, m, (ws, at) =>
+            record(
+              ws,
+              { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+              m.deviceId,
+              arg,
+            ),
           ),
         ),
       );
@@ -1871,14 +2178,17 @@ try {
   } else if (cmd === 'repeat')
     out(
       await mutate((w, m) =>
-        repeatEntry(
-          w,
-          entryBy(w, sub).id,
-          m.deviceId,
-          zone,
-          now(),
-          m.conflicts,
-        ),
+        beginTimer(w, m, (ws, at) => {
+          const source = entryBy(w, sub);
+          return repeatEntry(
+            { ...ws, entries: [source] },
+            source.id,
+            m.deviceId,
+            zone,
+            at,
+            m.conflicts,
+          );
+        }),
       ),
     );
   else if (['split', 'merge', 'bulk-edit'].includes(cmd)) {
@@ -1923,7 +2233,9 @@ try {
     };
     if (flags.apply) out(await mutate(run, { forceBackup: true }));
     else {
-      const { workspace, meta } = await lock(load);
+      const { workspace, meta } = await lock(() =>
+        selected(commandScope(pos, flags)),
+      );
       out(run(workspace, meta));
     }
   } else if (cmd === 'undo-entry-edit')
@@ -1939,47 +2251,40 @@ try {
   else if (cmd === 'start')
     out(
       await mutate((w, m) =>
-        record(
-          w,
-          { startedAt: now(), endedAt: null, timeZone: zone, source: 'timer' },
-          m.deviceId,
+        beginTimer(w, m, (ws, at) =>
+          record(
+            ws,
+            { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
+            m.deviceId,
+          ),
         ),
       ),
     );
   else if (cmd === 'stop')
     out(
       await mutate((w, m) => {
-        const e = flags.id
-          ? entryBy(w, flags.id)
-          : w.entries.find(
-              (e) =>
-                !e.deletedAt &&
-                !e.endedAt &&
-                e.createdOnDeviceId === m.deviceId,
-            );
+        const running = runningTimers(w.entries, m.deviceId).all;
+        if (!flags.id && running.length > 1)
+          throw new Error(tr('正在进行多项计时，请用 --id 选择要结束的记录。'));
+        const e = flags.id ? entryBy(w, flags.id) : running[0];
         if (!e) throw new Error('本机没有正在计时的记录，请用 --id 指定');
         if (e.endedAt || e.deletedAt) throw new Error('记录已结束或已删除');
-        if (flags.discard) return updateEntry(w, e.id, { deletedAt: now() });
         const at = now(),
-          plan = planTimerStop(e, Date.parse(at));
-        if (plan.kind === 'short' && (!flags['round-up'] || !plan.roundUpAt))
-          throw new Error(
-            tr(
-              '这段计时不足 1 分钟，未结束；可加 --round-up 补足到 1 分钟，或用 --discard 放弃这条记录',
-            ),
-          );
-        return updateEntry(w, e.id, {
-          endedAt:
-            plan.kind === 'stop'
-              ? plan.endedAt
-              : plan.kind === 'short' && plan.roundUpAt
-                ? plan.roundUpAt
-                : at,
-          endTimeZone: zone,
-          ...(flags.text !== undefined
-            ? { description: String(flags.text) }
-            : {}),
+          choice = shortChoice(e, at);
+        if (choice === 'discard')
+          return updateEntry(w, e.id, { deletedAt: at });
+        applyQuickAction(w, m, {
+          id: uid(),
+          workspaceId: w.manifest.workspaceId,
+          kind: 'stop',
+          entryId: e.id,
+          at,
+          timeZone: zone,
+          shortChoice: choice,
         });
+        return flags.text !== undefined
+          ? updateEntry(w, e.id, { description: String(flags.text) })
+          : entryBy(w, e.id);
       }),
     );
   else if (cmd === 'add')
@@ -2047,7 +2352,15 @@ try {
       }),
     );
   else if (cmd === 'list') {
-    const { workspace: w } = await lock(load);
+    const { workspace: w } = await lock(() =>
+      selected(
+        flags.date
+          ? {
+              range: rangeBounds(String(flags.date), String(flags.date), zone),
+            }
+          : null,
+      ),
+    );
     const taskId = flags.task ? taskBy(w, flags.task).id : null;
     const planId = flags.plan ? planBy(w, flags.plan).id : null;
     // Resolve each filter once. Running a full report for every entry made a
@@ -2069,7 +2382,6 @@ try {
       ),
     );
   } else if (cmd === 'report') {
-    const { workspace: w, meta } = await lock(load);
     const range =
       flags.from && flags.to
         ? { from: String(flags.from), to: String(flags.to) }
@@ -2079,6 +2391,11 @@ try {
               flags.month ? 'month' : flags.week ? 'week' : 'day',
               zone,
             );
+    const { workspace: w, meta } = await lock(() =>
+      selected({
+        range: rangeBounds(range.from, range.to, zone),
+      }),
+    );
     const r = report(w, range.from, range.to, zone, {
       categoryId: flags.category ? categoryId(w) : undefined,
       excludedIds: (meta.conflicts || [])
@@ -2122,30 +2439,23 @@ try {
     );
   else if (cmd === 'export') {
     const { workspace, meta } = await lock(load);
+    if (meta.historyRemaining) throw new AppError('storage.incomplete');
     const content =
       flags.format === 'csv'
         ? csv(workspace, undefined, zone)
         : JSON.stringify(
-            {
-              format: 'timeflow-backup',
-              version: 1,
-              exportedAt: now(),
+            localBackup(
               workspace,
-              recovery: {
-                baseline: meta.baseline,
-                baselineHead: meta.baselineHead,
-                conflicts: meta.conflicts,
-                flight: meta.flight || null,
+              {
+                ...meta,
                 linkedRemoteKey:
                   meta.linkedRemoteKey ||
-                  (meta.baseline ? remoteKey(meta.remote) : null),
-                joinBackups: meta.joinBackups || [],
-                linkedWorkspaceId:
-                  meta.linkedWorkspaceId ||
-                  meta.baseline?.manifest.workspaceId ||
-                  null,
+                  (meta.baseline || meta.flight
+                    ? remoteKey(meta.remote)
+                    : null),
               },
-            },
+              now(),
+            ),
             null,
             2,
           );
@@ -2153,12 +2463,45 @@ try {
       await atomic(resolve(String(flags.output)), content);
       out({ exported: String(flags.output) });
     } else console.log(content);
+  } else if (cmd === 'cache') out(await inspectCache(sub));
+  else if (cmd === 'backup' && sub === 'compact') {
+    // Large legacy exports contain indentation for the workspace, baseline
+    // and snapshots. Validate on desktop before emitting a new offline file.
+    if (!arg || typeof flags.output !== 'string')
+      throw new AppError('file.compactUsage');
+    const target = resolve(flags.output);
+    if (await statIfPresent(target)) throw new AppError('file.compactExists');
+    const raw = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        await readFile(resolve(arg)),
+      ),
+    );
+    const { workspace, recovery } = parseBackup(raw);
+    const compact = JSON.stringify(
+      localBackup(workspace, recovery, raw.exportedAt),
+    );
+    const bytes = Buffer.byteLength(compact);
+    const staged = target + '.tmp-' + uid();
+    await atomic(staged, compact);
+    try {
+      // Exclusive publication keeps even a concurrent destination intact.
+      await link(staged, target);
+      await syncDirectory(dirname(target));
+    } finally {
+      await rm(staged, { force: true });
+    }
+    out({
+      bytes,
+      entries: workspace.entries.length,
+      fitsImportLimit: bytes <= MAX_IMPORT_BYTES,
+    });
   } else if (cmd === 'backup' && sub !== 'restore') {
     if (sub === 'list') out(await lock(listLocalBackups));
     else if (sub === 'create')
       out(
         await lock(async () => {
           const { workspace, meta } = await load();
+          if (meta.historyRemaining) throw new AppError('storage.incomplete');
           return createLocalBackup(workspace, meta, true);
         }),
       );
@@ -2180,38 +2523,76 @@ try {
         ? (await lock(() => readLocalBackup(arg))).text
         : await readFile(resolve(sub), 'utf8'),
     );
-    const incoming = validateWorkspace(raw.workspace || raw);
+    const { workspace: incoming, recovery } = parseBackup(raw);
     out(
       await lock(async () => {
         const current = await load();
+        if (flags.preview || flags['expect-review'] !== undefined) {
+          if (!flags.replace && !restoringSnapshot)
+            throw new AppError('backup.reviewUsage');
+          const version = createHash('sha256')
+            .update(
+              JSON.stringify([
+                current.workspace,
+                current.meta.revision,
+                current.meta.connectionRevision,
+                current.meta.conflicts,
+                incoming,
+                recovery,
+              ]),
+            )
+            .digest('hex');
+          if (flags.preview) {
+            const { changes, counts, otherWorkspace } = restoreDifferences(
+              current.workspace,
+              incoming,
+            );
+            return {
+              preview: true,
+              version,
+              counts,
+              otherWorkspace,
+              changes: changes.map((c) => ({
+                collection: c.collection,
+                id: c.entityId,
+                action: restoreKind(c),
+                fields: conflictDifferences(c),
+                ...(flags.details
+                  ? { current: c.local, backup: c.remote }
+                  : {}),
+              })),
+            };
+          }
+          if (flags['expect-review'] !== version)
+            throw new AppError('backup.staleReview');
+        }
         if (flags.replace || restoringSnapshot) {
-          current.meta.baseline = null;
-          current.meta.baselineHead = null;
+          if (current.meta.historyRemaining)
+            throw new AppError('storage.incomplete');
+          if (current.meta.syncOwner) throw new AppError('sync.busy');
+          Object.assign(current.meta, restoredProgress(incoming, recovery));
+          delete current.meta.historyRemaining;
+          delete current.meta.historyProgress;
+          delete current.meta.baselineLocations;
           current.meta.remote = null;
-          current.meta.flight = null;
           current.meta.entryUndo = null;
           current.meta.syncOwner = null;
           current.meta.autoBlocked = null;
           current.meta.autoBlockedError = null;
           current.meta.autoFailures = 0;
           current.meta.nextAutoAttemptAt = 0;
-          current.meta.linkedWorkspaceId =
-            raw.recovery?.linkedWorkspaceId ||
-            raw.recovery?.baseline?.manifest.workspaceId ||
-            null;
           current.meta.joinBackups = [
             ...new Map(
               [
                 ...(current.meta.joinBackups || []),
-                ...(raw.recovery?.joinBackups || []),
+                ...(recovery?.joinBackups || []),
               ].map((snapshot) => [snapshot.id, snapshot]),
             ).values(),
           ];
           current.meta.linkedRemote = null;
-          current.meta.linkedRemoteKey = raw.recovery?.linkedRemoteKey || null;
           current.meta.connectionRevision =
             (current.meta.connectionRevision || 0) + 1;
-          current.meta.conflicts = raw.recovery?.conflicts || [];
+          current.meta.conflicts = recovery?.conflicts || [];
           current.meta.revision++;
           current.meta.localRevision = (current.meta.localRevision || 0) + 1;
           await save(incoming, current.meta, { forceBackup: true });
@@ -2237,18 +2618,29 @@ try {
       throw new Error(
         '不要将令牌或密码放在仓库 URL 中，请使用 Git 凭证助手或 SSH',
       );
+    const options = {};
     out(
       await mutate((w, m) => {
         const next = { url: arg, branch: String(flags.branch || 'main') };
         if (JSON.stringify(next) !== JSON.stringify(m.remote)) {
           requireConfirmedFlight(m);
-          if (m.baseline) {
-            m.linkedWorkspaceId ||= m.baseline.manifest.workspaceId;
-            m.linkedRemote ||= JSON.stringify(m.remote);
-            m.linkedRemoteKey ||= remoteKey(m.remote);
+          if (m.historyProgress && m.historyProgress.key !== remoteKey(next))
+            throw new AppError('storage.incomplete');
+          if (!m.recoveryPending || m.linkedRemoteKey !== remoteKey(next)) {
+            if (m.baseline) {
+              m.linkedWorkspaceId ||= m.baseline.manifest.workspaceId;
+              if (m.remote) m.linkedRemote ||= JSON.stringify(m.remote);
+              m.linkedRemoteKey ||= remoteKey(m.remote);
+            }
+            if (m.recoveryPending) {
+              options.forceBackup = true;
+              delete m.recoveryPending;
+              m.flight = null;
+            }
+            m.baseline = null;
+            m.baselineHead = null;
+            delete m.baselineLocations;
           }
-          m.baseline = null;
-          m.baselineHead = null;
           m.connectionRevision = (m.connectionRevision || 0) + 1;
           m.autoBlocked = null;
           m.autoBlockedError = null;
@@ -2257,7 +2649,7 @@ try {
         }
         m.remote = next;
         return { remote: m.remote };
-      }),
+      }, options),
     );
   } else if (cmd === 'sync') out(await sync());
   else if (cmd === 'conflicts' && sub === 'list') {

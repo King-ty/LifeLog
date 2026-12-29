@@ -34,6 +34,7 @@ const icons = {
   preferences: Settings2,
   habits: Target,
   habitLogs: Check,
+  templates: Shapes,
 };
 
 export function ConflictList({
@@ -41,8 +42,10 @@ export function ConflictList({
   focusedEntity,
   disabled,
   onReview,
+  comparison,
 }: {
   conflicts: Conflict[];
+  comparison?: (item: Conflict) => string;
   focusedEntity?: string;
   disabled: boolean;
   onReview: (id: string) => void;
@@ -55,16 +58,23 @@ export function ConflictList({
   const [limit, setLimit] = useState(50);
   const labels = conflictFieldLabels(tr);
   return (
-    <section className="panel conflict-list" aria-label={tr('冲突列表')}>
+    <section
+      className="panel conflict-list"
+      aria-label={comparison ? tr('恢复差异') : tr('冲突列表')}
+    >
       <div className="panel-title">
-        <h2>{tr('待处理')}</h2>
+        <h2>{comparison ? tr('恢复差异') : tr('待处理')}</h2>
         <span className="conflict-count">{items.length}</span>
       </div>
       {items.length ? (
         <>
-          <p className="muted conflict-list-help">
-            {tr('双方内容已保存在本机，可以稍后处理。全部解决后才能继续同步。')}
-          </p>
+          {!comparison && (
+            <p className="muted conflict-list-help">
+              {tr(
+                '双方内容已保存在本机，可以稍后处理。全部解决后才能继续同步。',
+              )}
+            </p>
+          )}
           <ul className="conflict-list-items">
             {items.slice(0, limit).map(({ conflict, members }) => {
               const Icon = icons[conflict.collection] || AlertCircle;
@@ -87,20 +97,22 @@ export function ConflictList({
                         <ConflictName conflict={conflict} />
                       </strong>
                       <small>
-                        {conflict.groupId
-                          ? tr('关联的拆分或合并记录，需一起处理')
-                          : !conflict.local || !conflict.remote
-                            ? tr('一方已移除，另一方仍有内容')
-                            : fields.length
-                              ? tr('差异：{{fields}}', {
-                                  fields:
-                                    fields
-                                      .slice(0, 4)
-                                      .map((field) => labels[field] || field)
-                                      .join(' · ') +
-                                    (fields.length > 4 ? ' …' : ''),
-                                })
-                              : tr('双方版本需要确认')}
+                        {comparison
+                          ? comparison(conflict)
+                          : conflict.groupId
+                            ? tr('关联的拆分或合并记录，需一起处理')
+                            : !conflict.local || !conflict.remote
+                              ? tr('一方已移除，另一方仍有内容')
+                              : fields.length
+                                ? tr('差异：{{fields}}', {
+                                    fields:
+                                      fields
+                                        .slice(0, 4)
+                                        .map((field) => labels[field] || field)
+                                        .join(' · ') +
+                                      (fields.length > 4 ? ' …' : ''),
+                                  })
+                                : tr('双方版本需要确认')}
                       </small>
                       {focused && (
                         <small className="conflict-list-origin">
@@ -109,7 +121,9 @@ export function ConflictList({
                       )}
                     </span>
                     <span className="conflict-list-action">
-                      <span>{tr('比较并解决')}</span>
+                      <span>
+                        {comparison ? tr('查看差异') : tr('比较并解决')}
+                      </span>
                       <ChevronRight size={18} />
                     </span>
                   </button>
@@ -127,6 +141,8 @@ export function ConflictList({
             </Button>
           )}
         </>
+      ) : comparison ? (
+        <p className="muted">{tr('没有内容差异')}</p>
       ) : (
         <div className="empty-state">
           <GitCompareArrows size={32} />

@@ -60,8 +60,9 @@ class ThreeCards(private val context: Context, private val view: JSONObject?,
             }
             setImageViewBitmap(R.id.card_ring,ring(rows))
             setContentDescription(R.id.card_stats, listOfNotNull(stats?.optString("totalText"),stats?.optString("updated"),stats?.optString("timeZone")).joinToString(" · "))
-            val actionLabel = label(labels, if (running) "stop" else "start", if (running) R.string.widget_stop else R.string.widget_start)
-            text(R.id.card_action, if (compact) label(labels, if (running) "shortStop" else "shortStart",if(running) R.string.widget_stop_short else R.string.widget_start_short) else actionLabel)
+            val bound = view?.optJSONObject("timers")?.optJSONObject("start")?.optString("title")
+            val actionLabel = bound ?: label(labels, if (running) "stop" else "start", if (running) R.string.widget_stop else R.string.widget_start)
+            text(R.id.card_action, if (compact && bound == null) label(labels, if (running) "shortStop" else "shortStart",if(running) R.string.widget_stop_short else R.string.widget_start_short) else actionLabel)
             setContentDescription(R.id.card_action,actionLabel)
             setImageViewResource(R.id.card_action_icon, if (running) R.drawable.card_stop else R.drawable.card_play)
             text(R.id.card_manual,label(labels,"manual",R.string.widget_manual))

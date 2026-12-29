@@ -2,6 +2,11 @@ export type HabitGoal = {
   effectiveFrom: string;
   period: 'day' | 'week';
   target: number;
+  /** Omitted for minimums. A maximum uses target, a range also has an upper bound. */
+  bound?: 'max' | 'range';
+  upper?: number;
+  /** Missing on legacy and directly linked goals. Stable IDs survive renames. */
+  match?: { by: 'category' | 'tag'; id: string };
   weekdays: number[]; // ISO Monday = 1, Sunday = 7.
   daysPerWeek: number | null; // Weekly distinct days reaching the daily target.
 };
@@ -23,6 +28,7 @@ export type Habit = {
   startDate: string;
   goals: HabitGoal[];
   pauses: { from: string; to: string | null }[]; // Inclusive local dates.
+  progressReminder?: boolean;
   reminder: { time: string; mode: 'local' | 'fixed'; timeZone: string } | null;
   archivedAt: string | null;
   deletedAt: string | null;

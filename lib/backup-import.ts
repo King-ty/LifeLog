@@ -1,8 +1,6 @@
-import { parseBackup } from './browser-store.ts';
+import { MAX_IMPORT_BYTES, parseBackup } from './backup-format.ts';
 import { AppError } from './errors.ts';
-
-// Keep the same ceiling as the Android, iOS and Harmony document readers.
-export const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+export { MAX_IMPORT_BYTES };
 
 /** Validate before any storage mutation or restore confirmation. */
 export async function readBackupImport(file: {

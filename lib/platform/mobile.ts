@@ -55,7 +55,7 @@ export function createMobilePlatform(
   const platform: Platform = {
     kind,
     quickEntry: createQuickEntry(operation),
-    workspace: createNativeStore(invoke),
+    workspace: createNativeStore(invoke, true),
     credentials: createNativeCredentials(invoke, true),
     navigation: createNativeNavigation(() => operation<void>('background')),
     observeWorkspace,

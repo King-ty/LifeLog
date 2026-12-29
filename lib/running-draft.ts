@@ -3,9 +3,11 @@ import {
   clone,
   ensureTags,
   updateEntry,
+  uid,
   type Entry,
   type Workspace,
 } from './core.ts';
+import { stoppedExtensions } from './timer-origin.ts';
 import { tagNames } from './tag-names.ts';
 
 export type RunningDraftFields = {
@@ -85,6 +87,12 @@ export function stopRunningEntry(
   const patch: Partial<Entry> = {
     endedAt: options.endedAt,
     endTimeZone: options.endTimeZone,
+    extensions: stoppedExtensions(
+      current,
+      uid(),
+      options.endedAt,
+      options.endTimeZone,
+    ),
   };
   const draft = options.draft?.id === id ? options.draft : null;
   if (draft) {

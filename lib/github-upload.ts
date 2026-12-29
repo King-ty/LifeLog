@@ -1,3 +1,4 @@
+import { retainedLocations } from './entry-path.ts';
 import { toFiles, type Workspace } from './core.ts';
 import type { Flight, RemoteConfig } from './local-state.ts';
 import {
@@ -20,7 +21,7 @@ export type UploadProgress = {
   commit: string | null;
   repositoryId: string | null;
 };
-type Change = { path: string; mode: '100644'; type: 'blob' } & (
+export type Change = { path: string; mode: '100644'; type: 'blob' } & (
   | { content: string }
   | { sha: null }
 );
@@ -33,8 +34,9 @@ export function fileChanges(
 // Retain existence only for changed paths; providers can build one upload plan
 // without re-encoding the entire workspace for each preflight/publish step.
 export function fileChangePlan(previous: Workspace | null, next: Workspace) {
+  const locations = retainedLocations(previous, next);
   const before = previous ? toFiles(previous) : {},
-    after = toFiles(next);
+    after = toFiles(next, locations);
   if (syncCapacityFromFiles(after).exceeded)
     throw new SyncError('sync.capacity', 'blocked');
   const changes: Change[] = [
@@ -56,6 +58,7 @@ export function fileChangePlan(previous: Workspace | null, next: Workspace) {
       })),
   ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
+    locations,
     changes,
     existing: new Set(
       changes
@@ -214,4 +217,76 @@ export async function uploadSnapshot(
   if (data.data?.updateRefs?.clientMutationId !== flight.batchId)
     throw new SyncError('sync.publishUncertain', 'retry');
   return progress.commit;
+}
+
+// Small and staged publications both pin the expected branch head.
+function encode(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+export async function commitFiles(
+  config: RemoteConfig,
+  request: GithubRequest,
+  head: string,
+  batchId: string,
+  changes: Change[],
+) {
+  const additions = changes.flatMap((change) =>
+    'content' in change
+      ? [{ path: change.path, contents: encode(change.content) }]
+      : [],
+  );
+  const deletions = changes
+    .filter((change) => 'sha' in change)
+    .map(({ path }) => ({ path }));
+  let data: GraphResult<{
+    createCommitOnBranch?: { commit?: { oid: string } };
+  }>;
+  try {
+    data = await request('/graphql', {
+      method: 'POST',
+      body: JSON.stringify({
+        query:
+          'mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}',
+        variables: {
+          input: {
+            branch: {
+              repositoryNameWithOwner: config.owner + '/' + config.repo,
+              branchName: config.branch,
+            },
+            expectedHeadOid: head,
+            fileChanges: { additions, deletions },
+            message: {
+              headline: 'LifeLog · 更新时间记录',
+              body: 'TimeFlow-Batch: ' + batchId,
+            },
+          },
+        },
+      }),
+    });
+  } catch (error) {
+    const failure =
+      error instanceof SyncError ? error : new SyncError('请求中断', 'retry');
+    throw new SyncError(
+      '提交结果待确认，本地数据已保留。下次同步会先核对远端。' +
+        failure.message,
+      failure.kind,
+      failure.retryAfterMs,
+    );
+  }
+
+  if (data.errors?.length)
+    return { rejected: data.errors.map((e) => e.message).join('; ') };
+  const oid = data.data?.createCommitOnBranch?.commit?.oid;
+  if (!oid) throw new Error('提交响应缺少确认信息；下次同步将核对远端');
+  return { oid };
+}
+export function commitRejection(message: string) {
+  return new SyncError(
+    'GitHub 未接受提交：' + message,
+    /rate.?limit|timeout|temporarily/i.test(message) ? 'retry' : 'blocked',
+    /rate.?limit/i.test(message) ? 60000 : 0,
+  );
 }

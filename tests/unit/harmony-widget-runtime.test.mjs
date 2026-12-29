@@ -112,7 +112,12 @@ void test('Harmony native bundle shares mutations without WebView globals and pr
       .habits.rows[0].value,
     0,
   );
-  apply({ ...request, id: uid(), kind: 'start' });
+  apply({
+    ...request,
+    id: uid(),
+    kind: 'start',
+    at: new Date(Date.now() - 90000).toISOString(),
+  });
   const timer = decodeDesktopState(
     snapshot,
     initialState,

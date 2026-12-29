@@ -99,7 +99,8 @@ export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
   };
 }
 
-// Cache the framework separately across releases; feature panels remain lazy.
+// Keep the framework cacheable. Let the bundler split controls by consumer:
+// a single shared UI chunk loads all form pickers before the timer can render.
 export const nativeChunks = {
   codeSplitting: {
     groups: [
@@ -107,13 +108,6 @@ export const nativeChunks = {
         name: 'react-runtime',
         test: /node_modules\/(?:react|react-dom|scheduler)\//,
         priority: 20,
-      },
-      {
-        name: 'ui-controls',
-        test: /node_modules\/@base-ui\//,
-        // Leave controls with fewer shared consumers in their feature chunks.
-        minShareCount: 3,
-        priority: 10,
       },
     ],
   },

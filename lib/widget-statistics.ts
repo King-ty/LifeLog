@@ -6,6 +6,7 @@ import {
   type Conflict,
   type Workspace,
 } from './core.ts';
+import { displayPrefix } from './display-text.ts';
 export type WidgetStatistics = {
   date: string;
   timeZone: string;
@@ -40,8 +41,8 @@ export function widgetDuration(
   shortDuration?: (ms: number) => string,
 ) {
   if (ms <= 0) return '0:00';
-  if (ms < 60000) return shortDuration?.(ms) ?? '<1 min';
-  const m = Math.floor(ms / 60000);
+  if (ms < 30000) return shortDuration?.(ms) ?? '<1 min';
+  const m = Math.round(ms / 60000);
   return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
 }
 /** A bounded, read-only projection. Never contains note text or sync credentials.
@@ -65,7 +66,7 @@ export function widgetStatistics(
   const all = categoryBreakdown(r).sort((a, b) => b.totalMs - a.totalMs);
   const rows = all.slice(0, all.length > 4 ? 3 : 4).map((c) => ({
     id: c.id,
-    name: c.id === 'none' ? names.none : c.name,
+    name: c.id === 'none' ? names.none : displayPrefix(c.name, 50),
     color: c.color,
     totalMs: c.totalMs,
   }));

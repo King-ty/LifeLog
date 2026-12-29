@@ -7,7 +7,6 @@ import {
   openApp,
   pickOption,
   TEST_TODAY,
-  waitForMidMinute,
 } from './helpers';
 
 function todayAt(hhmm: string) {
@@ -52,6 +51,14 @@ test.describe('随手记与全局搜索', () => {
     await nav(page, '今天');
     await nav(page, '每日随手记');
     await expect(page.getByLabel('随手记内容')).toHaveValue('还没保存的草稿');
+    // A full-history destination must keep the hidden editor mounted too.
+    await nav(page, '今天');
+    await nav(page, '时间分析');
+    await expect(
+      page.getByRole('tab', { name: '今天', exact: true }),
+    ).toBeVisible();
+    await nav(page, '每日随手记');
+    await expect(compose).toHaveValue('还没保存的草稿');
     let beforeUnload = 0;
     page.on('dialog', (dialog) => {
       if (dialog.type() === 'beforeunload') beforeUnload++;
@@ -332,12 +339,11 @@ test.describe('分类标签、提醒与设置', () => {
     await pickOption(page, '时区模式', '自动跟随当前设备');
 
     await nav(page, '今天');
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('设备名称计时');
     await button(page, '开始计时').click();
     await button(page, '结束计时').click();
     const shortStop = page.getByRole('alertdialog');
-    await shortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await shortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(shortStop).toBeHidden();
     await addManualEntry(page, {
       text: '备份前的记录',
@@ -347,7 +353,7 @@ test.describe('分类标签、提醒与设置', () => {
     await nav(page, '数据与设置');
     const [backupJson] = await Promise.all([
       page.waitForEvent('download'),
-      button(page, '完整 JSON 备份').click(),
+      button(page, '导出备份').click(),
     ]);
     const exported = JSON.parse(
       await readFile(await backupJson.path(), 'utf8'),
@@ -402,7 +408,7 @@ test.describe('分类标签、提醒与设置', () => {
   }) => {
     const remote = new FakeRemote();
     const context = await browser.newContext({
-      baseURL: 'http://127.0.0.1:4173',
+      baseURL: test.info().project.use.baseURL,
       locale: 'zh-CN',
       timezoneId: 'Asia/Shanghai',
       serviceWorkers: 'block',

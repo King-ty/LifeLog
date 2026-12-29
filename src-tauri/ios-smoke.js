@@ -55,8 +55,8 @@ void (async () => {
   try {
     await wait(
       () =>
-        document.body.innerText.includes('LifeLog') &&
-        document.querySelector('button'),
+        document.querySelector('nav.mobile-nav button[aria-current="page"]') &&
+        document.querySelector('.timer-card .timer-clock'),
       'WebView UI',
     );
     await wait(
@@ -96,7 +96,7 @@ void (async () => {
           throw new Error('Keychain did not survive relaunch');
         checks.push('running-timer-and-keychain-survive-relaunch');
         await click(['结束计时', 'Stop timer']);
-        const roundUp = await wait(
+        const keepElapsed = await wait(
           async () =>
             entries(await snapshot()).some(
               (item) => item.id === id && item.endedAt,
@@ -104,13 +104,13 @@ void (async () => {
             [...document.querySelectorAll('button')].find(
               (button) =>
                 !button.disabled &&
-                ['补足到 1 分钟', 'Round up to 1 min'].includes(
+                ['保留实际时长', 'Save elapsed time'].includes(
                   button.textContent?.trim() ?? '',
                 ),
             ),
           'short timer prompt or saved stop',
         );
-        if (typeof roundUp !== 'boolean') roundUp.click();
+        if (typeof keepElapsed !== 'boolean') keepElapsed.click();
         await wait(
           async () =>
             entries(await snapshot()).find(
@@ -129,7 +129,7 @@ void (async () => {
           throw new Error('Saved state did not survive final relaunch');
         checks.push('finished-record-and-cleared-keychain-survive-relaunch');
         const date = document.querySelector('.today-analysis .date-nav input');
-        const next = date?.nextElementSibling;
+        const next = date?.closest('.home-date')?.nextElementSibling;
         if (
           !date ||
           !next ||
@@ -141,7 +141,7 @@ void (async () => {
           throw new Error('iOS homepage overflows the viewport');
         checks.push('homepage-date-controls-and-horizontal-bounds');
         const tabs = [
-          ['计划', 'Planned'],
+          ['计划', 'Plan'],
           ['随记', 'Notes'],
           ['统计', 'Insights'],
           ['更多', 'More'],

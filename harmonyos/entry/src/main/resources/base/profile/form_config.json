@@ -14,7 +14,9 @@
       "isDefault": true,
       "isDynamic": true,
       "supportDimensions": [
-        "2*4"
+        "2*2",
+        "2*4",
+        "4*4"
       ],
       "defaultDimension": "2*4",
       "updateEnabled": false,

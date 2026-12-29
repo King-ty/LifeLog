@@ -1,5 +1,347 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '不足 1 秒': 'Under 1 second',
+  开始活动: 'Start activity',
+  '在小组件置顶「{{title}}」': 'Pin “{{title}}” on widgets',
+  '取消小组件置顶「{{title}}」': 'Unpin “{{title}}” on widgets',
+  已在小组件置顶: 'Pinned on widgets',
+  已取消小组件置顶: 'Unpinned on widgets',
+  '小组件上的计时已变化，请重新选择。':
+    'This timer changed. Choose it again on the widget.',
+  '开始活动「{{title}}」': 'Start “{{title}}”',
+  常用活动: 'Frequent activities',
+  管理活动模板: 'Manage activity templates',
+  本机推荐: 'Suggested on this device',
+  不关联: 'No link',
+  编辑模板: 'Edit template',
+  保存为模板: 'Save as template',
+  固定为模板: 'Pin as template',
+  新建模板: 'New template',
+  '每次开始都会创建一条新计时，保留有效关联，忽略原时段和具体日程。':
+    'Each start creates a new timer with current links. Times and scheduled events are left out.',
+  已保存活动模板: 'Activity template saved',
+  模板名称: 'Template name',
+  '例如，晨间阅读': 'Morning reading',
+  计时描述: 'Timer description',
+  留空使用模板名称: 'Leave blank to use the template name',
+  可留空: 'Optional',
+  时长习惯: 'Timed habit',
+  在本机置顶: 'Pin on this device',
+  '首次保存模板后，其他设备需要更新到支持模板的版本才能继续同步。':
+    'After the first template is saved, other devices will need a version that supports templates to keep syncing.',
+  保存模板: 'Save template',
+  '近 30 天记录了 {{count}} 次': 'Logged {{count}} times in the past 30 days',
+  请先处理同步冲突: 'Resolve sync conflicts first',
+  已置顶: 'Pinned',
+  置顶: 'Pin',
+  取消绑定: 'Unbind widget',
+  绑定小组件: 'Bind to widget',
+  删除模板: 'Delete template',
+  不再推荐: 'Hide suggestion',
+  '删除「{{title}}」会同步至其他设备，已记录的时间不受影响。':
+    '“{{title}}” will be removed from all synced devices. Existing time entries will stay intact.',
+  已删除模板: 'Template deleted',
+  确认删除: 'Confirm deletion',
+  '模板随工作区同步。推荐、置顶顺序和小组件绑定仅在本机生效。':
+    'Templates sync with the workspace. Suggestions, pin order and widget choices stay on this device.',
+  我的模板: 'My templates',
+  '可以新建模板，也可以从已结束的记录保存。':
+    'Create a template or save one from a finished entry.',
+  恢复已隐藏推荐: 'Restore hidden suggestions',
+  '最近 30 天重复记录至少 3 次的活动会显示在这里。只选分类的记录除外。':
+    'Activities logged at least three times in the past 30 days appear here. Entries with just a category are excluded.',
+  '完整备份包含活动模板、日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。':
+    'Full backups include activity templates, schedules, notes, tasks, entries, projects, habits, check-ins, category styles, tags, deletion markers and conflicts. Use CSV for spreadsheet analysis.',
+  活动模板: 'Activity templates',
+  '活动模板的名称、关联或格式无效，请检查后重试。':
+    'Check the activity template name, links and format, then try again.',
+  '工作区缺少活动模板的能力声明，请检查数据来源。':
+    'This workspace does not declare support for activity templates. Check the data source.',
+  '活动模板已变更、删除或存在冲突，请重新选择。':
+    'This template has changed, was deleted or has a conflict. Select it again.',
+  完整: 'Full',
+  简洁: 'Compact',
+  隐私: 'Private',
+  锁屏与桌面隐私: 'Lock screen and widget privacy',
+  系统通知: 'System notifications',
+  小组件: 'Widgets',
+  '简洁隐藏活动和随记正文。隐私仅显示通用提示或计时状态与时长。系统刷新可能有延迟。':
+    'Compact hides activity and note text. Private shows only a generic message or timer status and duration. System refreshes may take a moment.',
+  '打开 LifeLog 查看': 'Open LifeLog to view',
+  '打开 LifeLog 查看提醒': 'Open LifeLog to view reminders',
+  超时提醒: 'Overtime alerts',
+  '到达设定时长只提醒，不会自动停表。未单独设置的分类使用默认时长。':
+    'The timer keeps running after the alert. Categories without a custom rule use the default duration.',
+  '默认时长（分钟）': 'Default duration (minutes)',
+  '{{name}}时长（分钟）': '{{name}} duration (minutes)',
+  '{{name}}恢复默认时长': 'Reset {{name}} to the default duration',
+  添加分类规则: 'Add a category rule',
+  '请输入至少 1 分钟的整数。': 'Enter a whole number of minutes, at least 1.',
+  保存超时设置: 'Save overtime settings',
+  超时设置已保存到本机: 'Overtime settings saved on this device',
+  修改结束时间: 'Edit end time',
+  本机通知类型: 'Notifications on this device',
+  '系统通知需要打开本机总开关。日程、待办、习惯和目标仍可在提醒中心查看。':
+    'System alerts require notifications to be on for this device. Events, tasks, habits and goals stay visible in the reminder center.',
+  '待确认日程默认关闭。开启后，日程结束时若没有关联记录，可从提醒进入每日回顾。':
+    'Event reviews are off by default. If enabled, the reminder opens Daily Review when an event ends without a linked entry.',
+  按描述查找其他日期的记录: 'Search all dates by description',
+  没有可关联的已结束记录: 'No finished entries available to link',
+  已跳过本次日程: 'This event was skipped',
+  待确认日程: 'Events to review',
+  '这些日程已结束，暂时没有关联记录。可以按实际情况处理，也可以稍后再看。':
+    'These events have ended and have no linked entries. Update them now or come back later.',
+  关联已有记录: 'Link existing entry',
+  '已保存「{{title}}」的投入': 'Time saved for “{{title}}”',
+  '这项日程已变化，请重新确认关联。':
+    'This event has changed. Review the link again.',
+  解除关联: 'Unlink',
+  推荐关联日程: 'Suggested events',
+  忽略这次建议: 'Dismiss these suggestions',
+  忽略: 'Dismiss',
+  关联: 'Link',
+  '显示全部 {{count}} 项': 'Show all {{count}}',
+  已关联日程: 'Event linked',
+  已解除日程关联: 'Event unlinked',
+  '工作区、路径或迁移副本未通过校验，请核对目标与备份。':
+    'Workspace, path or migration backup verification failed. Check your target and backup.',
+  '工作区或远端版本已变化，请重新预览目录迁移。':
+    'The workspace or remote revision changed. Preview path migration again.',
+  '请先完成下载并处理同步冲突或待确认提交，再迁移目录。':
+    'Finish downloads, resolve conflicts and confirm pending commits before migrating paths.',
+  '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。':
+    'Preview with migrate-paths, then add --apply --expect-review and the preview version.',
+  '多份记录使用同一 ID，请先核对重复文件。':
+    'Multiple records have the same ID. Review duplicate files before moving them.',
+  '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。':
+    'A file changed after migration was interrupted. The files and recovery journal were preserved. Check the protective backup first.',
+  '本机数据或备份已变化，请重新比较后再恢复。':
+    'Local data or the backup has changed. Compare again before restoring.',
+  恢复差异: 'Changes on restore',
+  没有内容差异: 'No differences in content',
+  查看差异: 'Compare',
+  将新增: 'Will be added',
+  将更改: 'Will change',
+  将移出当前工作区: 'Will leave this workspace',
+  '这份备份来自另一个工作区。': 'This backup comes from a different workspace.',
+  返回差异列表: 'Back to changes',
+  当前工作区: 'Current workspace',
+  备份中的版本: 'Backup version',
+  重新比较: 'Compare again',
+  返回汇总: 'Back to summary',
+  '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
+    'Backup restored offline. The previous workspace was saved as a local snapshot.',
+  '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
+    'Use import FILE --replace or backup restore ID to compare a full workspace.',
+  '恢复这份备份？': 'Restore this backup?',
+  将移出: 'Will leave',
+  '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。先保存当前工作区副本，恢复后保持离线。':
+    'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your current workspace will be saved first. You’ll stay offline.',
+  '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
+    'An entry changed after the switch. Edit the entries individually to keep those changes.',
+  '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':
+    'Specify the original backup and a new destination with timeflow backup compact FILE --output NEW_FILE',
+  '目标文件已存在，请换一个新文件名':
+    'The output file already exists. Choose a new name.',
+  '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':
+    'Could not verify the repository, branch or workspace for this backup. Sync stopped and local data is unchanged.',
+  导出备份: 'Export backup',
+  恢复备份: 'Restore backup',
+  '无法安全替换本机 Git 缓存，已保留原数据':
+    'Could not safely replace the local Git cache. Existing data was kept.',
+  '请运行 timeflow cache status 或 timeflow cache clear':
+    'Run timeflow cache status or timeflow cache clear.',
+  '本机尚无可核实的最新版本，完成同步后再清理缓存':
+    'Finish syncing before cleaning the cache. The latest local version cannot be verified yet.',
+  业务数据: 'Workspace data',
+  可清缓存: 'Clearable cache',
+  本机备份: 'Local backups',
+  清理缓存: 'Clear cache',
+  暂时无法读取: 'Unavailable',
+  '已清理 {{size}}，离线记录和备份均已保留。':
+    'Cleared {{size}}. Offline records and backups are intact.',
+  '可清缓存为空。': 'No cached content to clear.',
+  '缓存暂时无法清理，请稍后重试。':
+    'Unable to clear cached content. Try again later.',
+  '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。':
+    'Estimates use file contents. The sync cache is limited to {{size}}. Clearing keeps all years, pending edits, merge history and download progress.',
+  '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。':
+    'The CLI Git cache is separate. Use timeflow cache status to inspect it or timeflow cache clear to clean it.',
+  存储空间用量: 'Storage usage',
+  '正在清理…': 'Clearing…',
+  正在下载历史数据: 'Downloading history',
+  历史数据尚未下载完: 'History download incomplete',
+  '已校验 {{count}} / {{total}} 个文件':
+    'Verified {{count}} of {{total}} files',
+  历史数据下载进度: 'History download progress',
+  '近期数据已就绪，可以继续记录。':
+    'Recent records are ready. You can keep recording. ',
+  '本机新增记录会保留，下载完成后再合并。':
+    'New local records are safe and will merge after download. ',
+  '尚待下载的记录月份：{{from}} 至 {{to}}。':
+    'Pending months range from {{from}} to {{to}}. ',
+  '统计和搜索仅含本机数据，补齐后可导出完整备份。':
+    'Reports and search cover local data only. Full backups will be available once history is complete.',
+  '尚待下载的记录月份：{{month}}。': 'Pending month: {{month}}. ',
+  '备份格式或同步恢复信息无效，未替换本机数据':
+    'The backup format or sync recovery data is invalid. Local data has not changed.',
+  '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。':
+    'Sync paused because the common version could not be verified. Make a backup and check the repository.',
+  '历史记录读取中断，当前只显示部分结果。':
+    'History lookup was interrupted. Results are incomplete.',
+  '还有 {{count}} 条历史数据待同步，仅显示本机结果。':
+    '{{count}} historical items are still syncing. Showing local results only.',
+  重新搜索: 'Search again',
+  '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。':
+    'Backup exported. This file exceeds the 64 MiB restore limit here. Restore it with the CLI.',
+  '备份已导出，可在本机离线恢复。':
+    'Backup exported. You can restore it offline on this device.',
+  '记录有变化，请重新搜索': 'The entry changed. Search again.',
+  撤销上次保存: 'Undo last save',
+  计划对照: 'Compare plans',
+  未关联记录: 'No linked entries',
+  已关联: 'Linked',
+  '晚开始 {{duration}}': 'Started {{duration}} late',
+  '提前结束 {{duration}}': 'Finished {{duration}} early',
+  '日程 {{name}}': 'Plan · {{name}}',
+  '{{count}} 项同时进行，查看详情':
+    '{{count}} simultaneous activities. View details',
+  '{{count}} 项同时进行': '{{count}} simultaneous activities',
+  同时进行的活动: 'Simultaneous activities',
+  时间盘: 'Day clock',
+  分类占比: 'Category shares',
+  今日剩余: 'Time left today',
+  '已记录 {{value}}': '{{value}} recorded',
+  '时段密集，时间盘仅显示部分色块。全部记录可在时间轴中查看。':
+    'Only part of this busy day fits on the clock. All entries are on the timeline.',
+  调整首页布局: 'Edit home layout',
+  '这一天没有空白时段。': 'No gaps on this day.',
+  即将开始的日程: 'Upcoming plans',
+  暂无即将开始的日程: 'No upcoming plans today',
+  投入概况: 'Time summary',
+  '时长 {{duration}}': 'Duration {{duration}}',
+  已撤销保存: 'Save undone',
+  撤销保存: 'Undo save',
+  '另有 {{count}} 项计时': 'Show {{count}} more timers',
+  '两台设备从同一活动切换，已保留两项计时。':
+    'Two devices switched from the same activity. Both timers were kept.',
+  查看并处理: 'Review timers',
+  已切换活动: 'Switched activity',
+  选择要结束的计时: 'Choose a timer to stop',
+  '切换哪一项？': 'Which timer should be replaced?',
+  结束该项并切换: 'Stop and switch',
+  新增并行计时: 'Add a parallel timer',
+  其他设备: 'Other device',
+  下一项活动: 'Next activity',
+  '只结束选中的活动，其他计时继续。':
+    'Only the chosen timer will stop. Others keep running.',
+  '结束「{{name}}」，在同一时刻开始下一项。':
+    'End “{{name}}” and start the next activity at that instant.',
+  '其他计时继续运行。': 'Other timers will keep running.',
+  撤销切换: 'Undo switch',
+  已撤销切换: 'Switch undone',
+  同时计时: 'Start in parallel',
+  选择计时器: 'Choose timer',
+  '只能选择 --parallel 或 --switch ID': 'Choose --parallel or --switch ID.',
+  '已有计时，请使用 --parallel 并行或 --switch ID 切换。':
+    'A timer is running. Use --parallel or --switch ID.',
+  '正在进行多项计时，请用 --id 选择要结束的记录。':
+    'Several timers are running. Use --id to choose which to stop.',
+  实际记录的开始时间不能在未来: 'An actual entry cannot start in the future.',
+  '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。':
+    'A record is over a minute ahead of this device. Check your clock or adjust its start and end.',
+  修正时间: 'Correct times',
+  '请核对开始和结束时间。保存后结束计时，取消将继续计时。':
+    'Review both times. Saving ends the timer. Cancel to keep it running.',
+  '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。':
+    'This timer is under one minute. Keep timing, save the elapsed time or discard it.',
+  '正在进行多项计时，请先选择一项。':
+    'Several timers are running. Choose one first.',
+  保留实际时长: 'Save elapsed time',
+  只能选择保留或放弃其中一项: 'Choose either keep or discard.',
+  '不足 1 分钟，计时仍在继续。用 --keep 保留实际时长，或用 --discard 放弃。':
+    'Under one minute. The timer is still running. Use --keep to save the elapsed time or --discard to discard.',
+  '置顶{{title}}': 'Pin {{title}}',
+  '取消置顶{{title}}': 'Unpin {{title}}',
+  '当前分类 {{name}}': 'Selected category · {{name}}',
+  常用分类: 'Frequent categories',
+  全部分类: 'All categories',
+  '历史记录尚未完整载入，请稍后重试':
+    'History is still loading. Please try again shortly.',
+  '为阅读设一个下限，或给娱乐设一个上限。':
+    'Try a reading minimum or a limit on entertainment.',
+  '想把时间花在哪里？': 'Where would you like to spend your time?',
+  保存目标: 'Save goal',
+  新建时间目标: 'New time goal',
+  编辑时间目标: 'Edit time goal',
+  时间目标已保存: 'Time goal saved',
+  分开显示: 'Separate lists',
+  合并显示: 'Combine lists',
+  统一列表: 'All goals and habits',
+  时间目标: 'Time goals',
+  目标与习惯: 'Goals & habits',
+  '含进行中的计时，结束后计入统计':
+    'Includes running timers. Reports count finished entries only.',
+  达标时提醒我: 'Notify me when I reach my goal',
+  超限时提醒我: 'Notify me when I go over the limit',
+  达标和超限时提醒我: 'Notify me when I reach the minimum or go over the limit',
+  时间目标已达标: 'Time goal reached',
+  时间目标已超限: 'Time limit exceeded',
+  '最多 {{value}}': 'Up to {{value}}',
+  已超出上限: 'Over the limit',
+  尚未达到下限: 'Below the minimum',
+  未超出上限: 'Within the limit',
+  在目标区间内: 'Within range',
+  目标范围: 'Target type',
+  至少: 'At least',
+  最多: 'At most',
+  区间: 'Range',
+  '下限（分钟）': 'Minimum (minutes)',
+  '上限（分钟）': 'Maximum (minutes)',
+  上限必须大于下限: 'The maximum must exceed the minimum',
+  目标样式: 'Goal layout',
+  彩色卡片: 'Color cards',
+  聚焦清单: 'Focus list',
+  '分类 · {{name}}': 'Category · {{name}}',
+  '时间目标缺少 time-goals-v1 能力声明':
+    'Time goals require the time-goals-v1 capability',
+  请指定要累计的分类或标签: 'Select a category or tag to track',
+  统计来源: 'Track time by',
+  直接关联: 'Linked entries',
+  按分类累计: 'Category',
+  按标签累计: 'Tag',
+  目标分类: 'Goal category',
+  目标标签: 'Goal tag',
+  选择分类: 'Choose a category',
+  '累计直接关联这个目标的记录。': 'Count entries linked directly to this goal.',
+  '累计该分类和子分类的记录，开始计时时自动使用这个分类。':
+    'Include subcategories. Starting this goal applies the selected category.',
+  '累计带有这个标签的记录，开始计时时自动添加标签。':
+    'Count all entries with this tag. Starting this goal adds the tag.',
+  综合概览: 'Overview',
+  每日投入趋势: 'Daily trend',
+  调整统计布局: 'Edit overview',
+  '所有模块已隐藏，可随时调整布局。':
+    'All sections are hidden. Edit the layout to show them again.',
+  占比基准: 'Percentage basis',
+  分类时长排行: 'Time by category',
+  已过去时间: 'Time elapsed',
+  全天时间: 'Full day',
+  当日剩余: 'Rest of day',
+  本期剩余: 'Rest of period',
+  同时进行: 'Time in parallel',
+  '并行活动各计全时长，分类占比之和可能超过 100%。':
+    'Parallel activities each count in full, so shares can add up to more than 100%.',
+  '按箭头调整顺序，点眼睛显示或隐藏。设置只保存在本机。':
+    'Use the arrows to reorder and the eye to show or hide a section. Saved on this device only.',
+  '上移{{title}}': 'Move {{title}} up',
+  '下移{{title}}': 'Move {{title}} down',
+  '显示{{title}}': 'Show {{title}}',
+  '隐藏{{title}}': 'Hide {{title}}',
+  恢复默认布局: 'Reset layout',
+  '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。':
+    'Review in {{zone}}. Unrecorded time excludes running timers and future time. Conflicted entries are excluded from the report.',
+  '当天 {{day}} · 共 {{total}}': '{{day}} this day · {{total}} total',
   '长按 iPhone 主屏幕空白处，选择编辑与添加小组件，搜索 LifeLog；交互小组件需要 iOS 17 或更新版本。':
     'Touch and hold the iPhone Home Screen, choose Edit and Add Widget, then search for LifeLog. Interactive widgets require iOS 17 or later.',
   仓库服务: 'Repository service',
@@ -1361,8 +1703,7 @@ export const en = {
   '正在体验独立示例，修改不会影响你的真实记录，也不会同步到仓库。':
     'You are exploring an isolated demo. Changes do not affect your data or sync to your repository.',
   正在做什么: 'What are you doing?',
-  '正在做什么？也可以稍后填写':
-    'What are you doing? You can fill this in later.',
+  '正在做什么？也可以稍后填写': 'What are you doing? (optional)',
   '正在同步…': 'Syncing…',
   '正在同步，请完成后再修改连接':
     'Sync is in progress. Wait before changing the connection.',
@@ -1936,7 +2277,7 @@ export const en = {
   明暗: 'Lightness',
   每日投入: 'Daily effort',
   分类分布: 'Category share',
-  周期对比: 'Period comparison',
+  周期对比: 'Compare periods',
   统计图表: 'Analysis charts',
   分类堆叠: 'Effort by category',
   '点色块查看记录，点日期回顾当天。':

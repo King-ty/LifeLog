@@ -1,6 +1,33 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
+  'template.feature': '工作区缺少活动模板的能力声明，请检查数据来源。',
+  'template.changed': '活动模板已变更、删除或存在冲突，请重新选择。',
+  'plan.linkChanged': '这项日程已变化，请重新确认关联。',
+  'migration.interrupted':
+    '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',
+  'migration.invalid': '工作区、路径或迁移副本未通过校验，请核对目标与备份。',
+  'migration.changed': '工作区或远端版本已变化，请重新预览目录迁移。',
+  'migration.pending': '请先完成下载并处理同步冲突或待确认提交，再迁移目录。',
+  'migration.usage':
+    '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。',
+  'migration.duplicates': '多份记录使用同一 ID，请先核对重复文件。',
+
+  'backup.reviewUsage':
+    '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
+  'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
+  'backup.unverified':
+    '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
+  'cache.unsafe': '无法安全替换本机 Git 缓存，已保留原数据',
+  'cache.usage': '请运行 timeflow cache status 或 timeflow cache clear',
+  'cache.unconfirmed': '本机尚无可核实的最新版本，完成同步后再清理缓存',
+
+  'file.compactExists': '目标文件已存在，请换一个新文件名',
+  'file.compactUsage':
+    '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE',
+  'file.backupInvalid': '备份格式或同步恢复信息无效，未替换本机数据',
+  'storage.incomplete': '历史记录尚未完整载入，请稍后重试',
   'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',
   'notification.unconfirmed':
     '系统尚未确认提醒排队，请保持 App 运行并稍后重试；应用内提醒仍保留',
@@ -8,6 +35,12 @@ export const ERROR_MESSAGES = {
     '系统提醒排队失败（错误代码 {{code}}），请保持 App 运行并稍后重试；应用内提醒仍保留',
   'notification.schedule':
     '系统提醒排队失败，请重开 App 后重试；应用内提醒仍保留',
+  'timer.short': '这段计时不足 1 分钟。请继续计时、保留实际时长或放弃记录。',
+  'timer.select': '正在进行多项计时，请先选择一项。',
+  'timer.stale': '当前计时已变化，请重新选择',
+  'timer.reversed': '结束时间必须晚于开始时间',
+  'timer.undoChanged': '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。',
+  'entry.futureStart': '实际记录的开始时间不能在未来',
   'entryEdit.selection': '请选择 1 至 100 条不同的记录',
   'entryEdit.finished': '只能整理未删除且已结束的记录',
   'entryEdit.conflict': '所选记录有同步冲突，请先处理',
@@ -60,6 +93,8 @@ export const ERROR_MESSAGES = {
   'sync.lockUnsupported': '此浏览器不支持安全同步锁，请使用其他浏览器或 CLI',
   'sync.concurrent': '仓库持续发生并发修改，稍后重试',
   'sync.treeTruncated': '仓库目录读取不完整，已停止同步，本机记录已保留',
+  'sync.baseInvalid':
+    '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。',
   'sync.invalidSnapshot': '仓库返回的数据不完整，已停止同步，本机记录已保留',
   'sync.capacity':
     '同步数据超过本机安全处理范围，本机记录已保留，可使用 CLI 同步',

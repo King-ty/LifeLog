@@ -143,6 +143,22 @@
     {
       "name": "card_habit_retry",
       "value": "Unable to save. Please retry."
+    },
+    {
+      "name": "card_timer_title",
+      "value": "Timers"
+    },
+    {
+      "name": "card_timer_stop",
+      "value": "Stop"
+    },
+    {
+      "name": "card_timer_open",
+      "value": "Open"
+    },
+    {
+      "name": "card_timer_stats",
+      "value": "Stats"
     }
   ]
 }

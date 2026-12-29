@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore, IDBKeyRange } from 'fake-indexeddb';
 import { addEntry, clone, createWorkspace } from '../../lib/core.ts';
 import { workspaceDirty } from '../../lib/browser-store.ts';
 
+globalThis.IDBKeyRange = IDBKeyRange;
 globalThis.window = new EventTarget();
 globalThis.BroadcastChannel = undefined;
 
@@ -79,7 +80,7 @@ void test('legacy inline record splits into hot and cold keys on the next write'
   });
 
   const check = await new Promise((resolve, reject) => {
-    const r = factory.open(DB_NAME, 1);
+    const r = factory.open(DB_NAME, 2);
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
@@ -94,8 +95,13 @@ void test('legacy inline record splits into hot and cold keys on the next write'
   assert.equal(active.hasBaseline, true);
   assert.equal(active.hasJoinBackups, true);
   const baseline = await req(ro.get('baseline'));
-  assert.equal(baseline.entries.length, 5);
-  assert.equal(baseline.entries[0].description, '记录 0');
+  assert.equal(baseline.kind, 'timeflow-base-v1');
+  assert.deepEqual(baseline.originals, {});
+  const originals = await req(
+    ro.getAll(IDBKeyRange.bound(['merge-base'], ['merge-base', []])),
+  );
+  assert.equal(originals.length, 1);
+  assert.equal(originals[0].original.description, '记录 0');
   const joins = JSON.parse(await req(ro.get('joinBackups')));
   assert.equal(joins.length, 1);
   check.close();

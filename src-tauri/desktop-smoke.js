@@ -82,25 +82,24 @@ void (async () => {
       async () => entries(await snapshot()).find((e) => !e.endedAt),
       'hidden menu start',
     );
-    // Right after a round-up, the next timer starts at that whole-minute end.
     await wait(
       () => Date.now() > Date.parse(hiddenTimer.startedAt),
-      'hidden timer start minute',
-      70000,
+      'hidden timer has elapsed time',
+      5000,
     );
     await emit('desktop-smoke-control', 'stop');
-    const roundUp = await wait(
+    const saveShort = await wait(
       () =>
         [...document.querySelectorAll('button')].find(
           (button) =>
             !button.disabled &&
-            ['补足到 1 分钟', 'Round up to 1 min'].includes(
+            ['保留实际时长', 'Save elapsed time'].includes(
               button.textContent?.trim() ?? '',
             ),
         ),
-      'short timer round-up action',
+      'short timer save action',
     );
-    roundUp.click();
+    saveShort.click();
     await wait(
       async () =>
         entries(await snapshot()).length === 2 &&

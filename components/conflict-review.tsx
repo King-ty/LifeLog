@@ -127,7 +127,7 @@ function Value({
         : '';
   return <>{conflictScalarLabel(field, scalar, tr)}</>;
 }
-function Candidate({
+export function ConflictCandidate({
   value,
   conflict,
   workspace,
@@ -256,7 +256,7 @@ export function ConflictReview({
                   zone={zone}
                 />
               ) : (
-                <Candidate
+                <ConflictCandidate
                   conflict={original}
                   value={original[side]}
                   workspace={w}
@@ -273,7 +273,7 @@ export function ConflictReview({
               {original.previousLocal.length}）
             </summary>
             {original.previousLocal.map((v, i) => (
-              <Candidate
+              <ConflictCandidate
                 key={i}
                 value={v}
                 conflict={original}
@@ -425,7 +425,7 @@ export function ConflictReview({
                 zone={zone}
               />
             ) : (
-              <Candidate
+              <ConflictCandidate
                 conflict={original}
                 value={
                   original.collection === 'preferences'

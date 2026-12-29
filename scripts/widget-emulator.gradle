@@ -1,0 +1,10 @@
+// Apply explicitly to the QA build only. Keep existing installation data separate.
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.androidComponents.finalizeDsl { android ->
+                android.buildTypes.getByName("debug").applicationIdSuffix = ".habitwidgetqa65"
+            }
+        }
+    }
+}

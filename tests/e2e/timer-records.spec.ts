@@ -6,15 +6,13 @@ import {
   openApp,
   readClockSeconds,
   setRecordMode,
-  waitForMidMinute,
 } from './helpers';
 
 test.describe('计时与记录', () => {
-  test('计时从 0 起跳、短计时弹窗定格，继续后可补足到 1 分钟', async ({
+  test('计时从 0 起跳、短计时弹窗定格，继续后可保留实际时长', async ({
     page,
   }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('晨间专注');
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
@@ -37,18 +35,17 @@ test.describe('计时与记录', () => {
       .toBeGreaterThan(clockSeconds(frozen));
 
     await button(page, '结束计时').click();
-    await dialog.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await dialog.getByRole('button', { name: '保留实际时长' }).click();
     await expect(button(page, '开始计时')).toBeVisible();
 
     await button(page, '所有记录').click();
     const row = page.getByRole('row', { name: /晨间专注/ });
-    await expect(row).toContainText('1 分钟');
+    await expect(row).toContainText('不足 1 分钟');
     await expect(row).not.toContainText('秒');
   });
 
   test('放弃短计时后不计入记录，再次计时重新从 0 起跳', async ({ page }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await page.waitForTimeout(1500);
     await button(page, '结束计时').click();
@@ -58,7 +55,6 @@ test.describe('计时与记录', () => {
       .click();
     await expect(page.getByText('已放弃这段不足 1 分钟的计时')).toBeVisible();
 
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
     expect(await readClockSeconds(page)).toBeLessThanOrEqual(2);
@@ -75,7 +71,6 @@ test.describe('计时与记录', () => {
 
   test('模态弹窗打开时浮动提示仍在可访问树中且可关闭', async ({ page }) => {
     await openApp(page);
-    await waitForMidMinute(page);
     await button(page, '开始计时').click();
     await page.waitForTimeout(1200);
     await button(page, '结束计时').click();
@@ -100,7 +95,7 @@ test.describe('计时与记录', () => {
     await expect(notice).toBeHidden();
   });
 
-  test('补记拒绝同分钟、重叠需确认后才保存', async ({ page }) => {
+  test('补记拒绝零时长、重叠需确认后才保存', async ({ page }) => {
     await openApp(page);
     await button(page, '补记').first().click();
     const dialog = page.getByRole('dialog');
@@ -112,7 +107,9 @@ test.describe('计时与记录', () => {
       .getByLabel('结束时间', { exact: true })
       .fill('2026-09-18T09:00');
     await dialog.getByRole('button', { name: '保存记录' }).click();
-    await expect(dialog.locator('.form-error')).toContainText('记录时间太短');
+    await expect(dialog.locator('.form-error')).toContainText(
+      '结束时间必须晚于开始时间',
+    );
 
     await dialog
       .getByLabel('结束时间', { exact: true })

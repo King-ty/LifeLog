@@ -4,6 +4,10 @@
 //! replay the same journal. A hash of the complete snapshot makes a frontend
 //! transaction retry when the CLI changed any data or local sync metadata.
 
+#[path = "recording.rs"]
+mod recording;
+pub use recording::{CatalogRead, EntryPatch, FileSelection};
+
 use crate::backups::{self, BackupInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,6 +38,8 @@ pub struct Snapshot {
 
 #[derive(Deserialize, Serialize)]
 struct Transaction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    migration: Option<BTreeMap<String, String>>,
     files: BTreeMap<String, String>,
     removed: Vec<String>,
     meta: Value,
@@ -54,8 +60,7 @@ impl Store {
 
     pub fn read(&self) -> Result<Snapshot, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.snapshot()
     }
@@ -80,8 +85,7 @@ impl Store {
     ) -> Result<Option<Snapshot>, String> {
         validate_files(&files, &meta)?;
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let before = self.snapshot()?;
         if before.version != expected {
@@ -105,6 +109,7 @@ impl Store {
             .cloned()
             .collect();
         let tx = Transaction {
+            migration: None,
             // A journal is a set of writes plus explicit removals, not a second
             // complete workspace. Keep the two root files for compatibility
             // with older desktop validators; unchanged entities need no replay.
@@ -132,8 +137,7 @@ impl Store {
 
     pub fn list_backups(&self) -> Result<Vec<BackupInfo>, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.list_backups_locked()
     }
@@ -143,8 +147,7 @@ impl Store {
             return Err("备份 ID 无效".into());
         }
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         let raw = self
             .read_text(&self.local().join("backups").join(id))?
@@ -155,8 +158,7 @@ impl Store {
 
     pub fn create_backup(&self) -> Result<BackupInfo, String> {
         self.prepare()?;
-        let _guard =
-            DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
         self.backup_locked(&self.snapshot()?, true)?
             .ok_or("工作区尚未初始化".into())
@@ -313,7 +315,7 @@ impl Store {
 
     fn snapshot(&self) -> Result<Snapshot, String> {
         let mut files = BTreeMap::new();
-        self.scan(&self.root, "", &mut files)?;
+        self.scan(&self.root, "", &mut files, true)?;
         let state_path = self.local().join("state.json");
         let meta = match self.read_text(&state_path)? {
             Some(text) => {
@@ -346,6 +348,7 @@ impl Store {
         directory: &Path,
         prefix: &str,
         files: &mut BTreeMap<String, String>,
+        include_entries: bool,
     ) -> Result<(), String> {
         require_directory(directory)?;
         for item in fs::read_dir(directory).map_err(display)? {
@@ -362,6 +365,9 @@ impl Store {
             } else {
                 format!("{prefix}/{name}")
             };
+            if !include_entries && relative == "entries" {
+                continue;
+            }
             let is_directory = data_directory(&relative);
             let is_file = data_path(&relative);
             if !is_directory && !is_file {
@@ -372,7 +378,7 @@ impl Store {
                 return Err(format!("数据路径不能是符号链接：{relative}"));
             }
             if is_directory && kind.is_dir() {
-                self.scan(&item.path(), &relative, files)?;
+                self.scan(&item.path(), &relative, files, include_entries)?;
             } else if is_file && kind.is_file() {
                 files.insert(
                     relative,
@@ -404,6 +410,40 @@ impl Store {
         }
         if tx.removed.iter().any(|name| tx.files.contains_key(name)) {
             return Err("恢复事务同时写入和删除同一文件".into());
+        }
+        if let Some(moves) = &tx.migration {
+            let interrupted = "迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。";
+            if moves.len() != tx.removed.len()
+                || moves
+                    .values()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != tx.removed.len()
+            {
+                return Err(interrupted.into());
+            }
+            let check = |name: &str, expected: &str| -> Result<(), String> {
+                if self
+                    .read_text(&self.root.join(name))?
+                    .is_some_and(|text| text != expected)
+                {
+                    return Err(interrupted.into());
+                }
+                Ok(())
+            };
+            for from in &tx.removed {
+                let to = moves.get(from).ok_or(interrupted)?;
+                if !from.starts_with("entries/")
+                    || !to.starts_with("entries/")
+                    || Path::new(from).file_name() != Path::new(to).file_name()
+                {
+                    return Err(interrupted.into());
+                }
+                check(from, tx.files.get(to).ok_or(interrupted)?)?;
+            }
+            for (name, text) in &tx.files {
+                check(name, text)?;
+            }
         }
         for (name, text) in &tx.files {
             let target = self.root.join(name);
@@ -531,7 +571,7 @@ fn data_directory(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     match parts.as_slice() {
         ["categories" | "tags" | "tasks" | "notes" | "plans" | "plan-series" | "projects"
-        | "project-budgets" | "habits" | "habit-logs" | "entries"] => true,
+        | "project-budgets" | "habits" | "habit-logs" | "templates" | "entries"] => true,
         ["entries", year] => digits(year, 4),
         ["entries", year, month] => digits(year, 4) && digits(month, 2),
         _ => false,
@@ -548,7 +588,7 @@ fn data_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     let filename = match parts.as_slice() {
         ["categories" | "tags" | "tasks" | "notes" | "plans" | "plan-series" | "projects"
-        | "project-budgets" | "habits" | "habit-logs", filename] => *filename,
+        | "project-budgets" | "habits" | "habit-logs" | "templates", filename] => *filename,
         ["entries", year, month, filename] if digits(year, 4) && digits(month, 2) => *filename,
         _ => return false,
     };
@@ -836,6 +876,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    include!("recording_tests.rs");
     struct TestRoot(PathBuf);
     impl TestRoot {
         fn new() -> Self {
@@ -884,9 +925,13 @@ mod tests {
     }
 
     #[test]
-    fn habit_files_survive_native_restart() {
+    fn habit_and_template_files_survive_native_restart() {
         let root = TestRoot::new();
         let mut snapshot = files();
+        snapshot.insert(
+            "templates/test-template.json".into(),
+            "{\"id\":\"test-template\",\"name\":\"Read\"}".into(),
+        );
         snapshot.insert(
             "habits/test-habit.json".into(),
             "{\"id\":\"test-habit\"}".into(),
@@ -1020,6 +1065,40 @@ mod tests {
         assert_eq!(recovered.meta["source"], "cli");
         assert!(!root.0.join("entries/2026/09/test-record.json").exists());
         assert!(!root.0.join(".timeflow-local/transaction.json").exists());
+    }
+
+    #[test]
+    fn interrupted_migration_preserves_a_later_edit_at_either_location() {
+        let root = TestRoot::new();
+        let store = root.store();
+        let initial = store.read().unwrap();
+        store
+            .commit(&initial.version, files(), json!({"revision":1}))
+            .unwrap()
+            .unwrap();
+        let from = "entries/2026/09/test-record.json";
+        let to = "entries/2026/08/test-record.json";
+        let mut target = files();
+        let body = target.remove(from).unwrap();
+        target.insert(to.into(), body.clone());
+        let tx =
+            json!({"files":target,"removed":[from],"migration":{(from):to},"meta":{"revision":2}});
+        let journal = root.0.join(".timeflow-local/transaction.json");
+        fs::write(&journal, tx.to_string()).unwrap();
+        fs::write(root.0.join(from), "{}").unwrap();
+        assert!(store.read().is_err());
+        assert!(journal.exists());
+        assert!(!root.0.join(to).exists());
+        fs::write(root.0.join(from), &body).unwrap();
+        fs::create_dir_all(root.0.join("entries/2026/08")).unwrap();
+        fs::write(root.0.join(to), "{}").unwrap();
+        assert!(store.read().is_err());
+        assert!(root.0.join(from).exists());
+        fs::write(root.0.join(to), &body).unwrap();
+        let recovered = store.read().unwrap();
+        assert_eq!(recovered.files[to], body);
+        assert!(!root.0.join(from).exists());
+        assert!(!journal.exists());
     }
 
     #[test]

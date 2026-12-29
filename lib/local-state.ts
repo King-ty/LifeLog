@@ -9,22 +9,40 @@ export type RemoteConfig = {
 export type Flight = {
   batchId: string;
   expectedHead: string;
+  remoteKey?: string;
   captured: Workspace;
   sent: Workspace;
+  sentLocations?: import('./entry-path.ts').EntryLocations;
   upload?: import('./github-upload.ts').UploadProgress;
+};
+export type DownloadProgress = {
+  key: string;
+  head: string;
+  total: number;
+  downloaded: number;
+  oldest?: string;
+  newest?: string;
+  ready?: boolean;
 };
 export type LocalState = {
   version: 1;
   revision: number;
+  /** Count of known remote bodies still unavailable on this device. */
+  historyRemaining?: number;
+  historyProgress?: DownloadProgress;
   syncOwner?: string | null;
   workspace: Workspace;
   deviceId: string;
   entryUndo?: import('./entry-organizer.ts').EntryUndo | null;
+  widgetSettings?: import('./display-privacy.ts').WidgetSettings;
   habitWidgetReceipts?: import('./widget-habits.ts').HabitWidgetReceipt[];
   remote: RemoteConfig | null;
   nativeRemoteUrl?: string;
   baseline: Workspace | null;
   baselineHead: string | null;
+  /** Restored progress cannot authorize a write until a fresh repository read. */
+  recoveryPending?: boolean;
+  baselineLocations?: import('./entry-path.ts').EntryLocations;
   conflicts: Conflict[];
   lastSyncedAt: string | null;
   flight: Flight | null;

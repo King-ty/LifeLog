@@ -2,6 +2,7 @@ import {
   prepareBackgroundWidget,
   backgroundWidgetView,
 } from './widget-background.ts';
+import { AppError } from './errors.ts';
 import { configure } from './harmony-widget-shims.ts';
 import { provideEnglishCatalog } from './i18n/index.ts';
 import { en } from '../locales/en.ts';
@@ -19,12 +20,21 @@ export function initialize(
   configure(uuid, parseUrl);
 }
 export function prepare(snapshot: string, request: string): string {
-  return JSON.stringify(
-    prepareBackgroundWidget(
-      JSON.parse(snapshot) as DesktopSnapshot,
-      JSON.parse(request) as WidgetRequest,
-    ),
-  );
+  try {
+    return JSON.stringify(
+      prepareBackgroundWidget(
+        JSON.parse(snapshot) as DesktopSnapshot,
+        JSON.parse(request) as WidgetRequest,
+      ),
+    );
+  } catch (error) {
+    if (
+      error instanceof AppError &&
+      (error.code === 'timer.short' || error.code === 'timer.reversed')
+    )
+      return JSON.stringify({ review: true });
+    throw error;
+  }
 }
 export function view(snapshot: string, locale: string, zone: string): string {
   return JSON.stringify(
@@ -35,3 +45,5 @@ export function view(snapshot: string, locale: string, zone: string): string {
     ),
   );
 }
+
+export { timerBridge } from './widget-recording.ts';

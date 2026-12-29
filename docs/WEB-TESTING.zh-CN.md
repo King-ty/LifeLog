@@ -31,7 +31,7 @@ CI 中每个 PR 在 Chromium 跑全部 E2E（独立 `e2e` 任务）；WebKit 与
 复用 `tests/e2e/helpers.ts`，不要各自造轮子：
 
 - **固定时钟**：`openApp(page)` 用 `page.clock.install` 把“今天”固定为 `TEST_TODAY`（2026-09-21，周一上午 10:00，Asia/Shanghai），时钟自然走动。这样用例不受真实运行时刻影响（例如半夜跨日），每日重复日程也能铺满整周。
-- **跨分钟边界**：`start` 会把开始时间向下取整到整分钟。涉及“不足 1 分钟”的用例，开始前调用 `waitForMidMinute(page)` 等到第 5–45 秒，避免在 `:59` 秒启动导致跨分钟竞态。`tests/unit` 中用真实时钟的 CLI 用例同理。
+- **跨分钟边界**使用真实经过时长。用 `page.clock.setFixedTime` 固定起止，例如 10:15:58 到 10:16:03 只过了 5 秒，需要短计时确认。见 `parallel-timers.spec.ts`。
 - **按可访问名称定位**：用 `getByRole('button' | 'combobox' | 'row', { name })`，名称写**界面实际显示文案**（`locales/zh-CN.ts` 的值），不是源码里的消息键——例如源码键 `记录关联任务` 在界面上是 `记录关联待办`。下拉选择器统一用 `pickOption(page, 触发名, 选项名)`。
 - **可访问名优先于 CSS 类**：只在确无语义节点时（如 `.timer-clock`、`.project-card`）才用类名。
 - **模拟远端同步**：用 `tests/e2e/fake-remote.ts` 的 `FakeRemote`，在内存中实现 GitHub／Gitee 接口（含真实 blob SHA-1 校验），通过 `remote.install(context)` 注入浏览器上下文；一个 `FakeRemote` 可挂多个隔离 context 模拟多台设备。需要阻断 Service Worker 时创建 context 传 `serviceWorkers: 'block'`。
@@ -43,9 +43,9 @@ CI 中每个 PR 在 Chromium 跑全部 E2E（独立 `e2e` 任务）；WebKit 与
 
 | 现象                                                   | 原因                                                                    | 处理                                                                |
 | ------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 本地 `npm run test:e2e` 全部停在启动页                 | 上次残留的 `vite preview` 占用 4173，`reuseExistingServer` 复用了旧构建 | `lsof -ti :4173 \| xargs kill` 后重跑                               |
+| 本地 `npm run test:e2e` 提示端口已占用 | 独立构建不会复用其他预览服务器 | 指定空闲端口，例如 `LIFELOG_E2E_PORT=4174 npm run test:e2e` |
 | `getByRole('combobox', { name: '<源码键>' })` 一直等待 | 界面显示文案与源码消息键不同                                            | 以失败产物 `error-context.md` 中的可访问树为准                      |
-| 时间相关用例偶发失败                                   | 在 `:59` 秒启动，整分钟取整后被判定已满 1 分钟                          | 用 `waitForMidMinute` 或等到分钟前 40 秒                            |
+| 计时跨分钟后仍弹出确认 | 真实时长不足 60 秒 | 单测固定起止，分别覆盖边界前后，避免依赖运行时速度 |
 | 弹窗里的按钮点不到                                     | 目标在滚动容器折叠区或弹窗未完全展开                                    | 先 `scrollIntoViewIfNeeded`，必要时先点展开按钮（如「标签与关联」） |
 | 用例通过但其实没测到修复                               | 断言写松或前置状态没构造出来                                            | 在改动前代码上跑一次确认失败                                        |
 

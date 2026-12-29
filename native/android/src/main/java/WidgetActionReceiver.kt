@@ -37,7 +37,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         handler.postDelayed({ finish() }, 9000)
         try {
             if (!QuickEntryStore(context).accept(intent, background = true)) {
-                Toast.makeText(context, R.string.widget_habit_stale, Toast.LENGTH_LONG).show()
+                Toast.makeText(context, if (intent.action == "app.timeflow.WIDGET") R.string.widget_timer_stale else R.string.widget_habit_stale, Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -102,7 +102,7 @@ object WidgetActionRunner {
                     return try {
                         val op = JSONObject(raw).getString("operation")
                         if (op == "input") JSONObject().put("value", input).toString()
-                        else if (op in listOf("read", "commit")) WidgetStorage.perform(root, raw)
+                        else if (op in listOf("read", "commit", "catalog", "index", "select", "record")) WidgetStorage.perform(root, raw)
                         else JSONObject().put("error", "Invalid widget operation").toString()
                     } catch (_: Throwable) { JSONObject().put("error", context.getString(R.string.widget_background_failed)).toString() }
                 }
@@ -115,6 +115,12 @@ object WidgetActionRunner {
                             quick.publish(result.getJSONObject("view"))
                             quick.store.acknowledge(request.getString("id"))
                             context.sendBroadcast(Intent(context.packageName+".WIDGET_SAVED").setPackage(context.packageName))
+                        } else if (result.optBoolean("review")) {
+                            quick.store.review(request.getString("id"))
+                            context.sendBroadcast(Intent(context.packageName+".WIDGET_SAVED").setPackage(context.packageName).putExtra("review", true))
+                            main.removeCallbacks(deadline)
+                            close(context.getString(R.string.widget_timer_review))
+                            return
                         } else if (!result.optBoolean("retryable")) quick.store.acknowledge(request.getString("id"))
                         main.removeCallbacks(deadline)
                         close(error, error == null || !result.optBoolean("retryable"))

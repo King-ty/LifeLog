@@ -1,3 +1,6 @@
+import { AppError } from './errors.ts';
+import { localShortcuts } from './display-privacy.ts';
+import { startTemplate } from './reusable-activity.ts';
 import { applyQuickAction } from './quick-actions.ts';
 import type { LocalState } from './local-state.ts';
 
@@ -7,6 +10,7 @@ export type WidgetRequest = {
     | 'start'
     | 'stop'
     | 'quick'
+    | 'timers'
     | 'note'
     | 'statistics'
     | 'manual'
@@ -25,6 +29,12 @@ export type WidgetRequest = {
   undoId?: string;
   workspaceId?: string;
   entryId?: string;
+  shortChoice?: import('./entry-time.ts').ShortChoice;
+  expectedStart?: string;
+  expectedIdle?: boolean;
+  templateId?: string;
+  templateUpdatedAt?: string;
+  expectedRevision?: number;
   at: string;
   timeZone: string;
 };
@@ -37,35 +47,81 @@ export function applyWidgetRequest(state: LocalState, request: WidgetRequest) {
   if (request.workspaceId !== w.manifest.workspaceId)
     throw new Error('工作区已变化，请重新打开快捷记录');
   if (request.kind === 'start') {
-    // An old idle card must not start a second timer after an in-app start.
+    // A replay is safe even if the template has since been edited or unbound.
+    if (w.entries.some((e) => e.id === request.id)) return;
+    const active = w.entries.filter((e) => !e.deletedAt && !e.endedAt);
+    if (request.expectedIdle && active.length) return;
     if (
-      w.entries.some(
-        (e) =>
-          !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
-      )
+      request.expectedIdle === undefined &&
+      active.some((e) => e.createdOnDeviceId === state.deviceId)
     )
       return;
-    return applyQuickAction(w, state, {
-      id: request.id,
-      workspaceId: request.workspaceId,
-      kind: 'start',
-      input: {
-        startedAt: request.at,
-        endedAt: null,
-        timeZone: request.timeZone,
-        description: '',
+    const settings = localShortcuts(state.widgetSettings, request.workspaceId);
+    const template = request.templateId
+      ? w.templates.find((t) => t.id === request.templateId && !t.deletedAt)
+      : undefined;
+    if (
+      request.templateId &&
+      (!template ||
+        settings.boundTemplateId !== template.id ||
+        template.updatedAt !== request.templateUpdatedAt ||
+        state.revision !== request.expectedRevision)
+    )
+      throw new AppError('template.changed');
+    if (
+      (request.expectedIdle === false && !template) ||
+      (request.expectedIdle === true &&
+        !template &&
+        settings.boundTemplateId &&
+        w.templates.some(
+          (t) =>
+            t.id === settings.boundTemplateId &&
+            !t.deletedAt &&
+            !state.conflicts.some(
+              (c) => c.collection === 'templates' && c.entityId === t.id,
+            ),
+        ))
+    )
+      throw new AppError('timer.stale');
+    return applyQuickAction(
+      w,
+      state,
+      {
+        id: request.id,
+        workspaceId: request.workspaceId,
+        kind: 'start',
+        input: {
+          startedAt: request.at,
+          endedAt: null,
+          timeZone: request.timeZone,
+          description: '',
+        },
       },
-    });
+      template
+        ? (next, at) =>
+            startTemplate(
+              next,
+              template,
+              state.deviceId,
+              request.timeZone,
+              at,
+              state.conflicts,
+            )
+        : undefined,
+    );
   }
   const entry = w.entries.find((e) => e.id === request.entryId);
   if (!entry || entry.deletedAt || entry.endedAt) return;
-  if (entry.createdOnDeviceId !== state.deviceId)
-    throw new Error('当前计时已变化，请重新选择');
+  // Old single-timer shortcuts cannot authorize a cross-device stop.
+  if (entry.createdOnDeviceId !== state.deviceId && !request.expectedStart)
+    throw new AppError('timer.stale');
   return applyQuickAction(w, state, {
     id: request.id,
     workspaceId: request.workspaceId,
     kind: 'stop',
     entryId: entry.id,
+    expectedStart: request.expectedStart,
+    shortChoice: request.shortChoice,
     at: request.at,
     timeZone: request.timeZone,
   });

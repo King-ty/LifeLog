@@ -14,11 +14,23 @@ interface AgendaLabels { title: string; empty: string; calendar: string; newPlan
 export interface WidgetAgenda { date: string; dateText: string; rows: AgendaRow[]; remaining: string; labels: AgendaLabels; }
 interface NoteLabels { title: string; empty: string; write: string; }
 export interface WidgetNote { text: string; timestamp: string; labels: NoteLabels; }
-export interface WidgetView { revision?: number; locale?: string; habits?: HabitSnapshot; agenda?: WidgetAgenda; latestNote?: WidgetNote; statistics?: WidgetStatistics; workspaceId: string; entryId: string | null; startedAt: string | null; title: string; subtitle: string; color: string; labels: WidgetLabels; }
-interface FormRegistration { id: string; kind?: string; workspaceId?: string; selected?: string[]; }
-interface CardState { token: string; view: WidgetView; commands?: HabitCommand[]; }
-export interface CardRequest extends HabitRequest {}
-export interface CardData { error: string; formId: string; habitCard?: HabitCardData | null; agenda?: WidgetAgenda | null; latestNote?: WidgetNote | null; manual: string; statistics?: WidgetStatistics | null; token: string; title: string; subtitle: string; color: string; startedAt: number; primary: string; note: string; hint: string; }
+interface TimerAction {
+  kind: string; workspaceId: string; entryId?: string; expectedStart?: string; expectedIdle?: boolean;
+  templateId?: string; templateUpdatedAt?: string; expectedRevision?: number;
+}
+interface TimerRow { startedAt: string; command: number; pinned: boolean; blocked: boolean; title: string; device: string; color: string; }
+interface TimerStart { title: string; command: number; }
+interface TimerSnapshot { rows: TimerRow[]; commands: TimerAction[]; remaining: string[]; start: TimerStart | null; }
+export interface TimerDisplay { token: string; title: string; device: string; color: string; startedAt: number; pinned: boolean; }
+export interface TimerCardData { rows: TimerDisplay[]; remaining: string; startToken: string; startLabel: string; compact: boolean; }
+export interface WidgetView { timers?: TimerSnapshot; revision?: number; locale?: string; habits?: HabitSnapshot; agenda?: WidgetAgenda; latestNote?: WidgetNote; statistics?: WidgetStatistics; workspaceId: string; entryId: string | null; startedAt: string | null; title: string; subtitle: string; color: string; labels: WidgetLabels; }
+interface FormRegistration { timerLimit?: number; id: string; kind?: string; workspaceId?: string; selected?: string[]; }
+interface CardState { timerTokens?: string[]; token: string; view: WidgetView; commands?: HabitCommand[]; }
+export interface CardRequest extends HabitRequest {
+  review?: boolean; expectedIdle?: boolean;
+  templateId?: string; templateUpdatedAt?: string; expectedRevision?: number;
+}
+export interface CardData { timerCard?: TimerCardData | null; error: string; formId: string; habitCard?: HabitCardData | null; agenda?: WidgetAgenda | null; latestNote?: WidgetNote | null; manual: string; statistics?: WidgetStatistics | null; token: string; title: string; subtitle: string; color: string; startedAt: number; primary: string; note: string; hint: string; }
 
 // UI and form processes share a locked mailbox. Operation receipts live in
 // the atomic workspace transaction; a crash before acknowledgement is replay-safe.
@@ -56,11 +68,24 @@ export class QuickCards {
   private state(): CardState | null { const raw = this.read('view.json'); return raw ? JSON.parse(raw) as CardState : null; }
   data(formId: string = ''): CardData {
     const state = this.state();
-    if (!state) return { error: '', formId, habitCard: null, agenda: null, latestNote: null, manual: '', statistics: null, token: '', title: 'LifeLog', subtitle: '', color: '#5B5FEF', startedAt: 0, primary: '', note: '', hint: '' };
+    if (!state) return { error: '', formId, timerCard: null, habitCard: null, agenda: null, latestNote: null, manual: '', statistics: null, token: '', title: 'LifeLog', subtitle: '', color: '#5B5FEF', startedAt: 0, primary: '', note: '', hint: '' };
     const view = state.view;
-    return { error: this.read('error.txt') ? JSON.parse(this.read('error.txt')!) as string : '', formId, habitCard: this.habitData(formId, state), agenda: view.agenda || null, latestNote: view.latestNote || null, manual: view.labels.manual || '', statistics: view.statistics || null, token: state.token, title: view.title, subtitle: view.subtitle, color: view.color,
+    return { error: this.read('error.txt') ? JSON.parse(this.read('error.txt')!) as string : '', formId, timerCard: this.timerData(formId, state), habitCard: this.habitData(formId, state), agenda: view.agenda || null, latestNote: view.latestNote || null, manual: view.labels.manual || '', statistics: view.statistics || null, token: state.token, title: view.title, subtitle: view.subtitle, color: view.color,
       startedAt: view.startedAt ? Date.parse(view.startedAt) : 0,
-      primary: view.entryId ? view.labels.stop : view.labels.start, note: view.labels.note, hint: view.labels.hint };
+      primary: view.entryId ? view.labels.stop : (view.timers?.start?.title || view.labels.start), note: view.labels.note, hint: view.labels.hint };
+  }
+  private timerData(id: string, state: CardState): TimerCardData | null {
+    const timers = state.view.timers;
+    if (!timers) return null;
+    const tokens = state.timerTokens || [];
+    const limit = this.registration(id)?.timerLimit || 2;
+    const rows = timers.rows.slice(0, limit).map((row: TimerRow) => ({
+      title: row.title, device: row.device, pinned: row.pinned, color: row.color,
+      startedAt: Date.parse(row.startedAt), token: row.blocked ? '' : tokens[row.command] || ''
+    } as TimerDisplay));
+    const start = timers.start;
+    return { rows, compact: limit === 1, remaining: timers.remaining[rows.length] || '',
+      startToken: start ? tokens[start.command] || '' : '', startLabel: start?.title || '' };
   }
   private habitData(id: string, state: CardState): HabitCardData | null {
     const habits = state.view.habits;
@@ -103,8 +128,17 @@ export class QuickCards {
     this.locked((): void => {
     const previous = this.state();
     if (previous?.view.workspaceId === view.workspaceId && (previous.view.revision || 0) > (view.revision || 0)) return;
-    const same = previous && previous.view.workspaceId === view.workspaceId && previous.view.entryId === view.entryId;
-    this.write('view.json', { view, token: same ? previous!.token : util.generateRandomUUID(true), commands: habitCommands(view.workspaceId, view.habits, previous?.commands || []) } as CardState);
+    const same = previous && !previous.view.timers && previous.view.workspaceId === view.workspaceId &&
+      previous.view.entryId === view.entryId && previous.view.startedAt === view.startedAt;
+    const old = previous?.view.timers?.commands || [];
+    const timerTokens: string[] = [];
+    for (const command of view.timers?.commands || []) {
+      const index = old.findIndex((item: TimerAction) => JSON.stringify(item) === JSON.stringify(command));
+      timerTokens.push(previous?.timerTokens?.[index] || util.generateRandomUUID(true));
+    }
+    const token = timerTokens[0] || (same ? previous!.token : util.generateRandomUUID(true));
+    this.write('view.json', { view, token, timerTokens,
+      commands: habitCommands(view.workspaceId, view.habits, previous?.commands || []) } as CardState);
     });
     await this.refresh();
   }
@@ -115,7 +149,14 @@ export class QuickCards {
       try { await formProvider.updateForm(name.slice(5, -5), formBindingData.createFormBindingData(this.data(name.slice(5, -5)))); } catch (_) {}
     }
   }
-  register(id: string, kind: string = 'timer'): void { this.locked((): void => { if (/^\d+$/.test(id) && !this.registration(id)) this.write('form-' + id + '.json', { id, kind } as FormRegistration); }); }
+  register(id: string, kind: string = 'timer', timerLimit: number = 2): void {
+    this.locked((): void => {
+      if (!/^\d+$/.test(id)) return;
+      const existing = this.registration(id);
+      if (!existing || (existing.kind === 'timer' && kind === 'timer'))
+        this.write('form-' + id + '.json', { id, kind, timerLimit } as FormRegistration);
+    });
+  }
   kind(id: string): string { if (!/^\d+$/.test(id)) return 'timer'; const raw = this.read('form-' + id + '.json'); const kind = raw ? (JSON.parse(raw) as FormRegistration).kind : ''; return kind === 'statistics' || kind === 'schedule' || kind === 'note' || kind === 'habits' || kind === 'habit' ? kind : 'timer'; }
   remove(id: string): void { this.locked((): void => { if (/^\d+$/.test(id)) { try { fs.unlinkSync(this.root + '/form-' + id + '.json'); } catch (_) {} } }); }
   private queue(): CardRequest[] { return JSON.parse(this.read('pending.json') || '[]') as CardRequest[]; }
@@ -123,7 +164,7 @@ export class QuickCards {
   private acceptLocked(value: string): boolean {
     const state = this.state();
     let request: CardRequest;
-    if (value === 'quick' || value === 'note' || value === 'statistics' || value === 'manual' || value === 'calendar' || value === 'new-plan' || value === 'new-task' || value === 'notes' || value === 'habits') {
+    if (value === 'timers' || value === 'quick' || value === 'note' || value === 'statistics' || value === 'manual' || value === 'calendar' || value === 'new-plan' || value === 'new-task' || value === 'notes' || value === 'habits') {
       request = { id: util.generateRandomUUID(true), kind: value, workspaceId: '', entryId: '', at: '', timeZone: '' };
     } else if (value.startsWith('habit:')) {
       const command = state?.commands?.find((c: HabitCommand) => c.token === value.slice(6));
@@ -133,9 +174,17 @@ export class QuickCards {
       const day = String(calendar.get('year')).padStart(4, '0') + '-' + String(calendar.get('month') + 1).padStart(2, '0') + '-' + String(calendar.get('date')).padStart(2, '0');
       if (day !== command.date) return false;
       request = JSON.parse(JSON.stringify(command.request)) as CardRequest; request.id = command.token;
+    } else if (state?.view.timers) {
+      const slot = state.timerTokens?.indexOf(value) ?? -1;
+      const command = state.view.timers.commands[slot];
+      if (!command || command.workspaceId !== state.view.workspaceId ||
+        (command.kind !== 'stop' && command.kind !== 'start')) return false;
+      request = JSON.parse(JSON.stringify(command)) as CardRequest;
+      request.id = value;
     } else {
       if (!state || value !== state.token) return false;
-      request = { id: state.token, kind: state.view.entryId ? 'stop' : 'start', workspaceId: state.view.workspaceId, entryId: state.view.entryId || '', at: '', timeZone: '' };
+      request = { id: state.token, kind: state.view.entryId ? 'stop' : 'start', workspaceId: state.view.workspaceId,
+        entryId: state.view.entryId || '', expectedStart: state.view.startedAt || undefined, at: '', timeZone: '' };
     }
     const queue = this.queue();
     if (queue.some((item: CardRequest) => item.id === request.id)) return true;
@@ -145,8 +194,27 @@ export class QuickCards {
     return true;
   }
   peek(): CardRequest | null { return this.queue()[0] || null; }
-  mutation(): CardRequest | null { return this.queue().find((r: CardRequest) => r.kind === 'start' || r.kind === 'stop' || r.kind.startsWith('habit-')) || null; }
-  acknowledge(id: string): void { this.locked((): void => this.write('pending.json', this.queue().filter((item: CardRequest) => item.id !== id))); }
+  mutation(): CardRequest | null { return this.queue().find((r: CardRequest) => !r.review && (r.kind === 'start' || r.kind === 'stop' || r.kind.startsWith('habit-'))) || null; }
+  review(id: string): void {
+    this.locked((): void => {
+      const queue = this.queue();
+      const request = queue.find((item: CardRequest) => item.id === id);
+      if (request) { request.review = true; this.write('pending.json', queue); }
+    });
+  }
+  awaitingReview(): boolean { return this.queue().some((item: CardRequest) => item.review === true); }
+  acknowledge(id: string): void {
+    const reviewed = this.locked((): boolean => {
+      const queue = this.queue();
+      const cleared = queue.some((item: CardRequest) => item.id === id && item.review === true);
+      const remaining = queue.filter((item: CardRequest) => item.id !== id);
+      this.write('pending.json', remaining);
+      if (!cleared || remaining.some((item: CardRequest) => item.review === true)) return false;
+      this.write('error.txt', '');
+      return true;
+    });
+    if (reviewed) this.refresh().catch(() => {});
+  }
   setError(message: string): void { this.locked((): void => this.write('error.txt', message)); }
 
 }

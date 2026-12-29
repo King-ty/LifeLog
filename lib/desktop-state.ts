@@ -1,3 +1,8 @@
+import { compactRecovery, expandRecovery } from './merge-base.ts';
+import { fileBaseVersion } from './file-base-version.ts';
+import { locationsOf, retainedLocations } from './entry-path.ts';
+import type { Workspace } from './core.ts';
+const localTrees = new WeakMap<LocalState, Workspace>();
 import { clone, fromFiles, toFiles, validateWorkspace } from './core.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
 
@@ -68,7 +73,11 @@ function linkedKey(meta: Metadata): string | null {
   if (typeof meta.linkedRemote === 'string' && meta.linkedRemote) {
     try {
       const parsed = githubRemote(JSON.parse(meta.linkedRemote));
-      return parsed ? key(parsed) : `git:${meta.linkedRemote}`;
+      return parsed
+        ? key(parsed)
+        : meta.linkedRemoteKey?.startsWith('git-local:')
+          ? meta.linkedRemoteKey
+          : `git:${meta.linkedRemote}`;
     } catch {
       return `git:${meta.linkedRemote}`;
     }
@@ -81,9 +90,14 @@ const SHARED_FIELDS = [
   'revision',
   'deviceId',
   'entryUndo',
+  'historyRemaining',
+  'historyProgress',
+  'widgetSettings',
   'habitWidgetReceipts',
   'baseline',
   'baselineHead',
+  'recoveryPending',
+  'baselineLocations',
   'conflicts',
   'lastSyncedAt',
   'flight',
@@ -108,6 +122,8 @@ export function decodeDesktopState(
   const workspace = fromFiles(snapshot.files);
   if (!workspace) throw new Error('本机工作区清单缺失，未覆盖现有记录');
   state.workspace = workspace;
+  if (Object.keys(locationsOf(workspace) || {}).length)
+    localTrees.set(state, workspace);
   // A cloned data repository intentionally excludes .timeflow-local. Attach
   // a new device identity while retaining all portable records verbatim.
   if (!snapshot.meta) return state;
@@ -122,6 +138,7 @@ export function decodeDesktopState(
   for (const field of SHARED_FIELDS)
     if (meta[field] !== undefined)
       Object.assign(state, { [field]: clone(meta[field]) });
+  expandRecovery(workspace, state);
   if (state.baseline) validateWorkspace(state.baseline);
   state.remote = githubRemote(meta.remote);
   state.nativeRemoteUrl =
@@ -178,5 +195,18 @@ export function encodeDesktopState(
         })
       : null;
   }
-  return { files: toFiles(state.workspace), meta };
+  if (
+    state.remote?.provider === 'github' &&
+    state.linkedRemoteKey === key(state.remote)
+  )
+    compactRecovery(state.workspace, meta, fileBaseVersion, 'by-id');
+  else compactRecovery(state.workspace, meta);
+  const previousTree = localTrees.get(state);
+  return {
+    files: toFiles(
+      state.workspace,
+      previousTree ? retainedLocations(previousTree, state.workspace) : {},
+    ),
+    meta,
+  };
 }

@@ -28,6 +28,7 @@ class HabitCards(private val context: Context, private val store: QuickEntryStor
                     val request = JSONObject().put("workspaceId", view.getString("workspaceId"))
                         .put("habitId", row.getString("id")).put("habitUpdatedAt", row.getString("updatedAt"))
                         .put("kind", if (undo) "habit-undo" else row.getString("action"))
+                        .put("expectedStart", row.opt("expectedStart"))
                         .put("entryId", row.opt("entryId")).put("undoId", if (undo) row.opt("undoId") else JSONObject.NULL)
                         .put("timeZone", habits.getString("timeZone")).put("date", habits.getString("date"))
                         .put("value", row.optDouble("value"))

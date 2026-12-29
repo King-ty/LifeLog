@@ -82,6 +82,7 @@ void test('Web ↔ desktop: record, restart-read, sync, offline recovery, confli
   };
   desktop.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'workspace_catalog') return null;
       if (command === 'workspace_read') return snapshot();
       if (command === 'workspace_commit') {
         if (args.expected !== String(version)) return null;

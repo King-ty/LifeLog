@@ -47,7 +47,7 @@ void test('CLI small edits preserve untouched files and recover an interrupted s
       c = add('unaffected');
     const path = (id) => {
       const entry = [a, b, c].find((item) => item.id === id);
-      return `entries/${entry.createdAt.slice(0, 4)}/${entry.createdAt.slice(5, 7)}/${id}.json`;
+      return `entries/${entry.startedAt.slice(0, 4)}/${entry.startedAt.slice(5, 7)}/${id}.json`;
     };
     const untouched = await stat(join(root, path(a.id)));
     run(root, ['edit', b.id, '--text', 'only this file changes']);
@@ -378,7 +378,7 @@ void test('CLI tasks retain estimates, linked sessions, deletion history and por
     run(a, ['task', 'start', task.id]);
     run(a, ['task', 'done', task.id]);
     assert.equal(report().running.length, 1);
-    run(a, ['stop', '--round-up']);
+    run(a, ['stop', '--keep']);
     assert.equal(report().task.completedAt !== null, true);
     assert.equal(run(a, ['task', 'start', task.id], false).status, 2);
     run(a, ['task', 'delete', task.id]);
@@ -603,7 +603,7 @@ void test('CLI plans support future dates, overlaps, actual links and two-client
     run(a, ['plan', 'restore', p.id]);
     const running = JSON.parse(run(a, ['plan', 'start', p.id]).stdout);
     assert.equal(running.planId, p.id);
-    run(a, ['stop', '--round-up']);
+    run(a, ['stop', '--keep']);
     const file = join(root, 'backup.json');
     run(a, ['export', '--output', file]);
     const c = join(root, 'c');

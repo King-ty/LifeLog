@@ -17,8 +17,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Picker, CategoryIcon } from '@/components/timeflow-controls';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { LiveClock } from '@/components/live-duration';
-import { dateKey, report, uid } from '@/lib/core';
-import { timerDisplayStart } from '@/lib/entry-time';
+import { dateKey, report, timeLabel, uid } from '@/lib/core';
+import { entryDeviceName } from '@/lib/device-settings';
+import { planTimerStop, runningTimers } from '@/lib/entry-time';
+import { ShortTimerDialog } from '@/components/short-timer-dialog';
+import type { ShortStopRequest } from '@/hooks/use-running-timer';
 import type { LocalState } from '@/lib/local-state';
 import type { QuickAction } from '@/lib/quick-actions';
 import { getPlatform } from '@/lib/platform';
@@ -66,10 +69,8 @@ export function QuickRecord({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<QuickAction | null>(null);
   const [error, setError] = useState('');
-  const [localStart, setLocalStart] = useState<{
-    id: string;
-    atMs: number;
-  } | null>(null);
+  const [target, setTarget] = useState<string>('');
+  const [short, setShort] = useState<ShortStopRequest | null>(null);
   const [widgetRequested, setWidgetRequested] = useState(false);
   const focusedNoteRequest = useRef(0);
   useEffect(() => {
@@ -100,10 +101,11 @@ export function QuickRecord({
     return () => onDirty(false);
   }, [dirty, onDirty]);
   const running = useMemo(
-    () => state.workspace.entries.filter((e) => !e.deletedAt && !e.endedAt),
-    [state.workspace.entries],
+    () => runningTimers(state.workspace.entries, state.deviceId).all,
+    [state.workspace.entries, state.deviceId],
   );
-  const active = running.find((e) => e.createdOnDeviceId === state.deviceId);
+  const active =
+    running.length === 1 ? running[0] : running.find((e) => e.id === target);
   const today = dateKey(now, zone);
   const todayReport = useMemo(
     () =>
@@ -124,6 +126,36 @@ export function QuickRecord({
   const locked = busy || !!pending;
   async function run(action: QuickAction) {
     if (lock.current) return;
+    if (
+      (action.kind === 'switch' || action.kind === 'stop') &&
+      !action.shortChoice
+    ) {
+      const id = action.kind === 'stop' ? action.entryId : action.stopId;
+      const item = running.find((e) => e.id === id);
+      const atMs = Date.parse(
+        action.kind === 'stop' ? action.at : action.input.startedAt,
+      );
+      if (item) {
+        const plan = planTimerStop(item, atMs);
+        if (plan.kind === 'short') {
+          setShort({
+            entry: item,
+            atMs,
+            canSave: !!plan.endedAt,
+            commit: async (choice) => {
+              setShort(null);
+              await run({
+                ...action,
+                shortChoice: choice,
+                expectedStart: item.startedAt,
+              });
+              return undefined;
+            },
+          });
+          return;
+        }
+      }
+    }
     lock.current = true;
     setBusy(true);
     setError('');
@@ -132,12 +164,9 @@ export function QuickRecord({
       await save(action);
       setPending(null);
       if (action.kind === 'note') setText('');
-      if (action.kind === 'stop') setLocalStart(null);
+      if (action.kind === 'stop') setTarget('');
       if (action.kind === 'start' || action.kind === 'switch') {
-        setLocalStart({
-          id: action.id,
-          atMs: Date.parse(action.input.startedAt),
-        });
+        setTarget(action.id);
         setDescription('');
         setCategory('none');
       }
@@ -153,6 +182,8 @@ export function QuickRecord({
       ...identity(),
       kind: switching ? 'switch' : 'start',
       stopId: switching ? active?.id : undefined,
+      expectedStart: switching ? active?.startedAt : undefined,
+      expectedIdle: !running.length,
       input: {
         startedAt: new Date().toISOString(),
         endedAt: null,
@@ -238,16 +269,52 @@ export function QuickRecord({
         </section>
       )}
       <div hidden={view !== 'record'}>
+        <ShortTimerDialog
+          request={short}
+          title={short?.entry.description?.trim() || tr('待补充内容')}
+          deviceId={state.deviceId}
+          zone={zone}
+          busy={busy}
+          onKeep={() => setShort(null)}
+          onSave={(r) => void r.commit('keep')}
+          onDiscard={(r) => void r.commit('discard')}
+        />
+        {running.length > 1 && (
+          <Picker
+            label={tr('选择计时器')}
+            value={active?.id ?? 'none'}
+            onChange={setTarget}
+            options={[
+              { value: 'none', label: tr('选择计时器') },
+              ...running.map((e) => ({
+                value: e.id,
+                label: [
+                  e.description || tr('待补充内容'),
+                  timeLabel(e.startedAt, zone),
+                  e.createdOnDeviceId === state.deviceId
+                    ? tr('本机')
+                    : entryDeviceName(e) || tr('其他设备'),
+                ].join(' · '),
+              })),
+            ]}
+          />
+        )}
         <div className="quick-record-timer">
           <span>{active ? tr('正在计时') : tr('准备记录')}</span>
           <strong className="quick-record-clock">
             {active && visible ? (
-              <LiveClock start={timerDisplayStart(active, localStart)} />
+              <LiveClock start={active.startedAt} />
             ) : (
               '00:00:00'
             )}
           </strong>
-          {active && <p>{active.description || tr('待补充内容')}</p>}
+          {active && (
+            <p>
+              {active.description || tr('待补充内容')}
+              {active.createdOnDeviceId !== state.deviceId &&
+                ' · ' + (entryDeviceName(active) || tr('其他设备'))}
+            </p>
+          )}
           {active && (
             <Button
               className="primary"
@@ -257,6 +324,7 @@ export function QuickRecord({
                   ...identity(),
                   kind: 'stop',
                   entryId: active.id,
+                  expectedStart: active.startedAt,
                   at: new Date().toISOString(),
                   timeZone: zone,
                 })
@@ -296,10 +364,19 @@ export function QuickRecord({
                 })),
             ]}
           />
-          <Button className="primary" onClick={() => begin(!!active)}>
+          <Button
+            className="primary"
+            disabled={running.length > 1 && !active}
+            onClick={() => begin(!!active)}
+          >
             {active ? <ArrowRightLeft size={16} /> : <Play size={16} />}{' '}
             {active ? tr('切换活动') : tr('开始计时')}
           </Button>
+          {!!running.length && (
+            <Button variant="outline" onClick={() => begin(false)}>
+              ＋ {tr('同时计时')}
+            </Button>
+          )}
           {active && (
             <p className="microcopy">
               {tr('结束当前一段，并在同一时刻开始下一段。')}

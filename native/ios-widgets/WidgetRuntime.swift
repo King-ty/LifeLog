@@ -46,7 +46,7 @@ enum IOSWidgetRuntime {
         guard context.exception == nil else { throw failure("Widget runtime unavailable") }
         return context
     }
-    private static func call(_ context: JSContext, _ method: String, _ arguments: [String]) throws -> String {
+    private static func call(_ context: JSContext, _ method: String, _ arguments: [Any]) throws -> String {
         context.exception = nil
         let result = context.objectForKeyedSubscript("LifeLogWidgetRuntime")?.invokeMethod(method, withArguments: arguments)
         guard context.exception == nil, let text = result?.toString(), !text.isEmpty else {
@@ -60,12 +60,35 @@ enum IOSWidgetRuntime {
         let text = try call(context, "view", [json(snapshot), locale, TimeZone.current.identifier])
         guard let view = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw failure("Widget snapshot unavailable") }
         if IOSWidgetFiles.containsView(previous, view) { return }
-        var result: [String: Any] = ["view": view, "scheme": "lifelog", "token": UUID().uuidString.lowercased(), "workspaceToken": UUID().uuidString.lowercased()]
-        if oldView["workspaceId"] as? String == view["workspaceId"] as? String {
-            result["workspaceToken"] = previous["workspaceToken"] ?? result["workspaceToken"]
-            if oldView["entryId"] as? String == view["entryId"] as? String { result["token"] = previous["token"] ?? result["token"] }
+        try IOSWidgetFiles.write(IOSWidgetFiles.snapshot(view, previous: previous), root.appendingPathComponent("lifelog-widget-snapshot.json"))
+    }
+
+    private static func timers(_ root: URL, _ request: [String: Any]?, _ previous: [String: Any], _ context: JSContext) throws {
+        let file: @convention(block) (String) -> String = { input in
+            do {
+                guard let op = try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any],
+                      let name = op["operation"] as? String, ["catalog","index","select","record"].contains(name)
+                else { return "{}" }
+                return try json(["value": storage(root, op)])
+            } catch { return "{}" }
         }
-        try IOSWidgetFiles.write(result, root.appendingPathComponent("lifelog-widget-snapshot.json"))
+        context.setObject(file, forKeyedSubscript: "timerFiles" as NSString)
+        let old = previous["view"] as? [String: Any] ?? [:]
+        let locale = old["locale"] as? String ?? (zh ? "zh-CN" : "en")
+        let input = try request.map { try json($0) } ?? "null"
+        let raw = try call(context, "timerBridge", [context.objectForKeyedSubscript("timerFiles")!, input, locale, TimeZone.current.identifier])
+        guard let result = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { throw failure("Widget snapshot unavailable") }
+        if let view = result["view"] as? [String: Any] {
+            if !IOSWidgetFiles.containsView(previous, view) {
+                try IOSWidgetFiles.write(IOSWidgetFiles.snapshot(view, previous: previous), root.appendingPathComponent("lifelog-widget-snapshot.json"))
+            }
+            return
+        }
+        if let request, result["review"] as? Bool == true {
+            // Keep the exact tap and original start for the app's confirmation.
+            try IOSWidgetFiles.enqueueReview(request, in: root)
+        }
+        throw failure(copy("请打开 LifeLog 确认计时", "Open LifeLog to review the timer"))
     }
     // Called for a system timeline refresh, including at the next local day.
     // It reads the actual CAS store, so UI snapshots cannot hide an extension save.
@@ -74,7 +97,13 @@ enum IOSWidgetRuntime {
             guard FileManager.default.fileExists(atPath: root.appendingPathComponent("workspace/manifest.json").path) else { return }
             let previous = try IOSWidgetFiles.dictionary(root.appendingPathComponent("lifelog-widget-snapshot.json"))
             let context = try context()
-            try publish(root, storage(root, ["operation": "read"]), previous, context)
+            try timers(root, nil, previous, context)
+        }
+    }
+    private static func requireAvailable(_ request: [String: Any], in root: URL, workspace: String) throws {
+        guard let entry = request["entryId"] as? String, let start = request["expectedStart"] as? String else { return }
+        if try IOSWidgetFiles.pendingStops(root, workspace: workspace)[entry] == start {
+            throw failure(copy("请打开 LifeLog 确认计时", "Open LifeLog to review the timer"))
         }
     }
     static func perform(request input: [String: Any]) async throws {
@@ -85,21 +114,34 @@ enum IOSWidgetRuntime {
                 let view = previous["view"] as? [String: Any] ?? [:]
                 var request = input
                 let isTimer = request["kind"] as? String == "toggle"
-                let expected = previous[isTimer ? "token" : "workspaceToken"] as? String
-                guard let token = request.removeValue(forKey: "token") as? String, !token.isEmpty, token == expected,
+                let tokens = previous["timerTokens"] as? [String] ?? []
+                let commands = IOSWidgetFiles.commands(view)
+                guard let token = request.removeValue(forKey: "token") as? String, !token.isEmpty,
                       let workspace = view["workspaceId"] as? String else { throw failure(copy("卡片已过期，请刷新后再操作", "This card is outdated. Refresh it first")) }
-                if isTimer {
-                    request["kind"] = view["entryId"] is String ? "stop" : "start"
-                    request["entryId"] = view["entryId"]
-                    request["workspaceId"] = workspace
-                    request["id"] = token // the same rendered button cannot start/stop twice
-                } else if request["workspaceId"] as? String != workspace { throw failure("Workspace changed") }
                 let context = try context()
+                if isTimer {
+                    guard let slot = tokens.firstIndex(of: token), commands.indices.contains(slot),
+                          commands[slot]["workspaceId"] as? String == workspace else { throw failure(copy("卡片已过期，请刷新后再操作", "This card is outdated. Refresh it first")) }
+                    request = commands[slot]
+                    request["at"] = input["at"]
+                    request["timeZone"] = input["timeZone"]
+                    request["id"] = token
+                    try requireAvailable(request, in: root, workspace: workspace)
+                    try timers(root, request, previous, context)
+                    return
+                }
+                guard token == previous["workspaceToken"] as? String, request["workspaceId"] as? String == workspace,
+                      (request["kind"] as? String)?.hasPrefix("habit-") == true else { throw failure(copy("卡片已过期，请刷新后再操作", "This card is outdated. Refresh it first")) }
+                try requireAvailable(request, in: root, workspace: workspace)
                 for _ in 0..<8 {
                     let snapshot = try storage(root, ["operation": "read"])
                     guard let current = snapshot as? [String: Any], let version = current["version"] as? String else { throw failure("Workspace unavailable") }
                     let prepared = try call(context, "prepare", [json(snapshot), json(request)])
                     guard var commit = try JSONSerialization.jsonObject(with: Data(prepared.utf8)) as? [String: Any] else { throw failure("Workspace unavailable") }
+                    if commit["review"] as? Bool == true {
+                        try IOSWidgetFiles.enqueueReview(request, in: root)
+                        throw failure(copy("请打开 LifeLog 确认计时", "Open LifeLog to review the timer"))
+                    }
                     commit["operation"] = "commit"; commit["expected"] = version
                     let saved = try storage(root, commit)
                     if saved is NSNull { continue }

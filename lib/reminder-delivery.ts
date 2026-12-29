@@ -1,3 +1,4 @@
+import { displayPrivacy, type DisplayPrivacy } from './display-privacy.ts';
 import {
   claimNotifications,
   ownsNotification,
@@ -17,7 +18,7 @@ export async function deliverReminders(options: {
   transact: ReminderTransaction;
   currentItems: () => ReminderItem[];
   active: () => boolean;
-  send: (items: ReminderItem[]) => Promise<void>;
+  send: (items: ReminderItem[], privacy: DisplayPrivacy) => Promise<void>;
   now?: () => number;
 }) {
   const { transact, currentItems, active, send } = options;
@@ -27,29 +28,32 @@ export async function deliverReminders(options: {
     claimNotifications(currentItems(), l, now()),
   );
   if (!claimed.length) return;
-  const valid = await transact((l) => {
+  const { valid, privacy } = await transact((l) => {
     const items = new Map(currentItems().map((item) => [item.key, item]));
-    return active()
-      ? claimed.filter((r) => items.has(r.key) && ownsNotification(r, l, now()))
+    const accepted = active()
+      ? claimed.filter((r) => {
+          const live = items.get(r.key);
+          return live && ownsNotification({ ...r, ...live }, l, now());
+        })
       : [];
-  });
-  await transact((l) =>
+    const keys = new Set(accepted.map((i) => i.key));
     settleNotifications(
-      claimed.filter((r) => !valid.includes(r)),
+      claimed.filter((r) => !keys.has(r.key)),
       l,
       now(),
       'cancelled',
-    ),
-  );
+    );
+    return { valid: accepted, privacy: displayPrivacy(l.privacy) };
+  });
   if (!valid.length) return;
   try {
-    if (!active()) {
+    const latest = new Map(currentItems().map((i) => [i.key, i]));
+    const rows = valid.flatMap((r) => latest.get(r.key) || []);
+    if (!active() || rows.length !== valid.length) {
       await transact((l) => settleNotifications(valid, l, now(), 'cancelled'));
       return;
     }
-    await send(
-      valid.map((r) => currentItems().find((i) => i.key === r.key) || r),
-    );
+    await send(rows, privacy);
   } catch (error) {
     await transact((l) => settleNotifications(valid, l, now(), 'failed'));
     throw error;

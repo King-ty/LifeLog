@@ -1,14 +1,29 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, NotebookPen, Plus } from 'lucide-react';
+import { dayPortion } from '@/lib/time-coverage';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { shiftDate, timeLabel, validDate, type Entry } from '@/lib/core';
+import { snapshotResult } from '@/lib/snapshot-result';
 import { onThisDay } from '@/lib/insight-series';
 import { dailyReview } from '@/lib/insights';
+import { PendingPlans, type PendingActions } from './pending-plans';
 import { DayClock } from '@/components/advanced-insights';
 import type { LocalState } from '@/lib/browser-store';
+
+const reviewOf = snapshotResult(dailyReview);
+const anniversaries = snapshotResult(
+  (snapshot: LocalState, date: string, zone: string, now: number) =>
+    onThisDay(
+      snapshot.workspace,
+      date,
+      zone,
+      now,
+      snapshot.conflicts.map((c) => c.entityId),
+    ),
+);
 
 export function DailyReview({
   state,
@@ -21,7 +36,9 @@ export function DailyReview({
   openNotes,
   showConflicts,
   logTime,
+  pending,
 }: {
+  pending: PendingActions;
   state: LocalState;
   date: string;
   today: string;
@@ -37,21 +54,11 @@ export function DailyReview({
   const [limit, setLimit] = useState(50);
   const [view, setView] = useState('timeline');
   const [historyLimit, setHistoryLimit] = useState(6);
-  const history = useMemo(
-    () =>
-      onThisDay(
-        state.workspace,
-        date,
-        zone,
-        now,
-        state.conflicts.map((c) => c.entityId),
-      ),
-    [state.workspace, state.conflicts, date, zone, now],
-  );
+  const history = anniversaries(state, date, zone, now);
   const result = useMemo(() => {
     try {
       return {
-        value: dailyReview(state.workspace, date, zone, now, state.conflicts),
+        value: reviewOf(state.workspace, date, zone, now, state.conflicts),
         error: '',
       };
     } catch (error) {
@@ -116,7 +123,7 @@ export function DailyReview({
             </div>
             <p className="microcopy">
               {tr(
-                '按 {{zone}} 回顾。未记录时长只看已过去部分，不含进行中及冲突记录的覆盖。',
+                '按 {{zone}} 回顾。未记录只计算已过去的空档，进行中的时段已扣除。冲突记录暂不参与统计。',
                 { zone },
               )}
             </p>
@@ -127,6 +134,14 @@ export function DailyReview({
               })}
             </p>
           </section>
+          <PendingPlans
+            key={date}
+            {...pending}
+            state={state}
+            date={date}
+            now={now}
+            zone={zone}
+          />
           <section className="panel">
             <fieldset className="insight-mode" aria-label={tr('当天记录视图')}>
               <button
@@ -166,14 +181,12 @@ export function DailyReview({
                 <p className="muted">{tr('这一天还没有时间记录。')}</p>
               )}
               {value.entries.slice(0, limit).map((entry) => {
-                const start = Math.max(
-                  value.report.startAt,
-                  Date.parse(entry.startedAt),
+                const part = dayPortion(
+                  entry,
+                  { start: value.report.startAt, end: value.report.endAt },
+                  now,
                 );
-                const end = Math.min(
-                  value.report.endAt,
-                  entry.endedAt ? Date.parse(entry.endedAt) : now,
-                );
+                const { start, end } = part;
                 const color =
                   state.workspace.categories.find(
                     (c) => c.id === entry.categoryId,
@@ -204,7 +217,14 @@ export function DailyReview({
                             : ''}
                       </small>
                     </span>
-                    <span>{duration(Math.max(0, end - start))}</span>
+                    <span>
+                      {part.crosses
+                        ? tr('当天 {{day}} · 共 {{total}}', {
+                            day: duration(part.dayMs),
+                            total: duration(part.totalMs),
+                          })
+                        : duration(part.dayMs)}
+                    </span>
                   </button>
                 );
               })}

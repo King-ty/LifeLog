@@ -34,4 +34,9 @@
   <string name="widget_habit_save">保存</string>
   <string name="widget_habit_stale">卡片已变化，请在 LifeLog 中查看习惯。</string>
     <string name="widget_background_failed">小组件操作暂未完成，请打开 LifeLog 重试。</string>
+    <string name="widget_timer_title">计时</string>
+    <string name="widget_timer_review">请打开 LifeLog 确认计时</string>
+    <string name="widget_timer_stale">计时已变化，请打开 LifeLog 查看</string>
+    <string name="widget_timer_stats">统计</string>
+    <string name="widget_timer_open">查看</string>
 </resources>
