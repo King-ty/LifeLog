@@ -115,8 +115,10 @@ export function occurrence(s: PlanSeries, date: string): Plan | undefined {
     schedule,
   };
 }
+export type PlanCatalog = Pick<Workspace, 'tasks' | 'plans' | 'planSeries'>;
+
 function effectivePlan(
-  w: Workspace,
+  w: PlanCatalog,
   p: Plan,
   owners?: Map<string, string | null | undefined>,
 ) {
@@ -155,7 +157,7 @@ export function materializePlan(w: Workspace, id: string) {
   return p;
 }
 export function expandedPlans(
-  w: Workspace,
+  w: PlanCatalog,
   from: string,
   to: string,
   _zone = 'UTC',

@@ -3,6 +3,7 @@ import {
   getPlan,
   materializePlan,
   enablePlanFeatures,
+  type PlanCatalog,
 } from './recurrence.ts';
 import {
   addEntry,
@@ -209,7 +210,7 @@ export function occursOn(schedule: PlanSchedule, date: string, zone: string) {
         date <= dateKey(Date.parse(schedule.end) - 1, zone);
 }
 export function planList(
-  w: Workspace,
+  w: PlanCatalog,
   filters: {
     from?: string;
     to?: string;
