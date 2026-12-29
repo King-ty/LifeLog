@@ -5,6 +5,7 @@ import {
   clone,
   uid,
   validateEntry,
+  storedEntryValidator,
   validateStoredEntry,
   validateWorkspace,
   type Entry,
@@ -232,8 +233,8 @@ export async function readView(tx: IDBTransaction, now: number) {
   // catalogs have no template field, but unsupported features must fail closed.
   validateWorkspace({ ...catalog, entries: [] });
   const state = view(header, freezeCatalog(catalog), ordered(rows), from);
-  for (const e of state.workspace.entries)
-    validateStoredEntry(e, state.workspace);
+  const validate = storedEntryValidator(state.workspace);
+  for (const entry of state.workspace.entries) validate(entry);
   return state;
 }
 
@@ -267,6 +268,9 @@ export async function* historyPages(
   const window = prior.workspace.entryWindow;
   if (!current || !window) throw new AppError('entryEdit.changed');
   const seen = new Set(prior.workspace.entries.map((e) => e.id));
+  if (signal.aborted || seen.size === window.total) return;
+  // Every page checks the same content stamp before using this frozen catalog.
+  const validate = storedEntryValidator(prior.workspace);
   const size = Math.min(2048, Math.max(1, Math.floor(pageSize) || 768));
   let after: string | undefined;
   while (!signal.aborted && seen.size < window.total) {
@@ -288,7 +292,7 @@ export async function* historyPages(
     const entries: Entry[] = [];
     for (const row of rows) {
       if (seen.has(row.entry.id)) continue;
-      validateStoredEntry(row.entry, prior.workspace);
+      validate(row.entry);
       entries.push(row.entry);
       seen.add(row.entry.id);
     }

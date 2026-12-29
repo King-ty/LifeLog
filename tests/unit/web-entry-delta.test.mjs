@@ -282,6 +282,69 @@ void test('range index intersects open, multi-month, DST and year boundaries bef
   assert.deepEqual(await readPending(), pending);
 });
 
+void test('history validates every page against one catalog index', async (t) => {
+  const store = await fresh(t, 'history-references');
+  await store.transact((s) => {
+    s.workspace = mixedWorkspace(2200);
+  });
+  const view = await store.readRecordingView();
+  const tasks = view.workspace.tasks;
+  let inspected = 0;
+  view.workspace.tasks = new Proxy(tasks, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) inspected++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  let pages = 0;
+  for await (const rows of store.webStore.history(
+    view,
+    new AbortController().signal,
+  )) {
+    assert.ok(rows.some((entry) => entry.taskId));
+    pages++;
+  }
+  assert.ok(pages >= 3);
+  assert.ok(
+    inspected <= tasks.length,
+    'the task catalog must not be scanned for each entry or each page',
+  );
+});
+
+void test('a broken reference in the last stored page still fails history validation', async (t) => {
+  const store = await fresh(t, 'history-bad-ref');
+  const full = await store.transact((s) => {
+    s.workspace = mixedWorkspace(2200);
+  });
+  const view = await store.readRecordingView();
+  const recent = new Set(view.workspace.entries.map((entry) => entry.id));
+  const last = full.workspace.entries.findLast(
+    (entry) => !recent.has(entry.id),
+  );
+  const db = await request(indexedDB.open(DB));
+  try {
+    const entries = db
+      .transaction('entries', 'readwrite')
+      .objectStore('entries');
+    const row = await request(entries.get(last.id));
+    row.entry.taskId = 'unknown-synthetic-task';
+    await request(entries.put(row));
+  } finally {
+    db.close();
+  }
+  let pages = 0;
+  await assert.rejects(async () => {
+    for await (const rows of store.webStore.history(
+      view,
+      new AbortController().signal,
+    )) {
+      assert.ok(rows.every((entry) => entry.id !== last.id));
+      pages++;
+    }
+  }, /记录引用了不存在的任务/);
+  assert.ok(pages >= 2);
+});
+
 void test('search reads bounded history pages and one selected row, cancels and rejects a mixed-revision sequence', async (t) => {
   const store = await fresh(t, 'paged-search');
   await store.transact((s) => {
