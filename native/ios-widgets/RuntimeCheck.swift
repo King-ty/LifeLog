@@ -19,11 +19,69 @@ func copy(_ cn: String, _ en: String) -> String { en }
         try require(reply["error"] == nil, String(describing: reply["error"]))
         return reply["value"]!
     }
+    /// Times the real JavaScriptCore → native store → next snapshot path.
+    /// The host benchmark is independent of a simulator or App Group.
+    static func measureTimers(root: URL, samples: Int) async throws {
+        let manifest = try IOSWidgetFiles.dictionary(root.appendingPathComponent("workspace/manifest.json"))
+        try require((1...25).contains(samples)
+            && root.lastPathComponent.hasPrefix("lifelog-recording-bench-")
+            && root.resolvingSymlinksInPath().deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+            && manifest["workspaceId"] as? String == "bench-workspace-0001", "Expected isolated benchmark")
+        IOSWidgetFiles.testRoot = root
+        let snapshot = root.appendingPathComponent("lifelog-widget-snapshot.json")
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+        func elapsed(_ start: TimeInterval) -> Int { Int(((now() - start) * 1000).rounded()) }
+        let start = now()
+        IOSWidgetRuntime.refresh()
+        let refresh = elapsed(start)
+        var view = try IOSWidgetFiles.dictionary(snapshot)
+        var starts = [Int](), stops = [Int]()
+        // Disjoint, finished synthetic intervals. Never advance the system clock.
+        for i in 0..<samples {
+            let began = Date().addingTimeInterval(-90 * Double(samples - i))
+            let ends = began.addingTimeInterval(65)
+            var id = ""
+            for starting in [true, false] {
+                guard let token = view["token"] as? String else { throw NSError(domain: "Missing timer", code: 1) }
+                let action: [String: Any] = [
+                    "kind": "toggle", "token": token, "timeZone": "UTC",
+                    "at": formatter.string(from: starting ? began : ends)
+                ]
+                let beganOperation = now()
+                try await IOSWidgetRuntime.perform(request: action)
+                let ms = elapsed(beganOperation)
+                view = try IOSWidgetFiles.dictionary(snapshot)
+                let item = (view["view"] as? [String: Any])?["entryId"]
+                if starting {
+                    id = item as? String ?? ""
+                    try require(!id.isEmpty, "Missing running timer")
+                    starts.append(ms)
+                } else {
+                    try require(item is NSNull, "Timer did not stop")
+                    stops.append(ms)
+                }
+            }
+            let month = formatter.string(from: began).prefix(7).replacingOccurrences(of: "-", with: "/")
+            let saved = try IOSWidgetFiles.dictionary(root.appendingPathComponent("workspace/entries/\(month)/\(id).json"))
+            try require(saved["id"] as? String == id && saved["startedAt"] as? String == formatter.string(from: began)
+                && saved["endedAt"] as? String == formatter.string(from: ends), "Saved timer differs from the intended interval")
+        }
+        let output: [String: Any] = ["refreshMs": refresh, "start": starts, "stop": stops]
+        let data = try JSONSerialization.data(withJSONObject: output)
+        FileHandle.standardOutput.write(data)
+    }
+
     static func main() async throws {
         let args = CommandLine.arguments
         let root = URL(fileURLWithPath: args[1], isDirectory: true)
-        IOSWidgetFiles.testRoot = root.appendingPathComponent("shared")
         IOSWidgetRuntime.testScript = URL(fileURLWithPath: args[2])
+        if args.count == 5, args[3] == "--benchmark", let samples = Int(args[4]) {
+            try await measureTimers(root: root, samples: samples)
+            return
+        }
+        IOSWidgetFiles.testRoot = root.appendingPathComponent("shared")
         let fixture = try IOSWidgetFiles.dictionary(URL(fileURLWithPath: args[3]))
         let old = root.appendingPathComponent("private/workspace")
         let empty = try store(old, ["operation": "read"]) as! [String: Any]
