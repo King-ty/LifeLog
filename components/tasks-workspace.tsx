@@ -181,23 +181,35 @@ export function TasksWorkspace({
   );
   const locked = (id: string) =>
     state.conflicts.some((c) => c.collection === 'tasks' && c.entityId === id);
-  const tasks = taskList(
-    w,
-    effectiveView,
-    today,
-    compact
-      ? { zone }
-      : {
-          zone,
-          search,
-          categoryId: category === 'all' ? undefined : category,
-          tagId: tag === 'all' ? undefined : tag,
-        },
+  const catalog = useMemo(
+    () => ({ tasks: w.tasks, plans: w.plans, categories: w.categories }),
+    [w.tasks, w.plans, w.categories],
+  );
+  const tasks = useMemo(
+    () =>
+      taskList(
+        catalog,
+        effectiveView,
+        today,
+        compact
+          ? { zone }
+          : {
+              zone,
+              search,
+              categoryId: category === 'all' ? undefined : category,
+              tagId: tag === 'all' ? undefined : tag,
+            },
+      ),
+    [catalog, effectiveView, today, compact, zone, search, category, tag],
   );
   const active = w.entries.find(
     (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
   );
-  const done = completedToday(w, today, zone).length;
+  const done = useMemo(
+    () =>
+      compact ? completedToday({ tasks: w.tasks }, today, zone).length : 0,
+    [compact, w.tasks, today, zone],
+  );
   const detail = w.tasks.find((t) => t.id === detailId);
   const detailStats = detail
     ? taskStats(w, detail.id, now, excluded, byTask)
