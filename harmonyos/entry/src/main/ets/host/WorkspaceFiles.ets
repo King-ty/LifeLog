@@ -16,6 +16,34 @@ export interface Commit {
   forceBackup: boolean;
 }
 export interface EntrySelection { folders: string[]; ids: string[]; }
+export interface EntrySyncStep {
+  action: string;
+  selection: EntrySelection;
+  stamp: string;
+  expected: string;
+  owner: string;
+  batchId: string;
+  flight: Record<string, Object>;
+  head: string;
+  at: string;
+}
+interface EntryProjection {
+  snapshot: Snapshot;
+  pending: Object;
+  base: Object;
+  expected: string;
+}
+// Objects are immutable while the header token matches. Recheck the selected
+// contents too, so a damaged object cannot be promoted with a later receipt.
+function projectionVersion(files: Record<string, string>): string {
+  let mark = 2166136261;
+  const keys = Object.keys(files).sort();
+  for (let i = 0; i < keys.length; i++) {
+    const input = keys[i] + '\n' + files[keys[i]];
+    for (let j = 0; j < input.length; j++) mark = Math.imul(mark ^ input.charCodeAt(j), 16777619);
+  }
+  return String(mark >>> 0);
+}
 export interface EntryPatch extends Commit {
   stamp: string;
   selection: EntrySelection;
@@ -208,6 +236,57 @@ export class WorkspaceFiles {
       meta['dirty'] = !meta['baseline'] || !!meta['flight'] || !!meta['dirty'];
       result.meta = without<Object>(meta, ['baseline','joinBackups','flight','baselineLocations','pendingEntries']);
       return result;
+    });
+  }
+  entrySync(step: EntrySyncStep): Object | null {
+    return withFileLock(this.root + '/workspace.lock', (): Object | null => {
+      const header = this.header() as PageHeader;
+      if (header.format !== 2 || !header.meta || header.version !== step.stamp) return null;
+      const meta = header.meta;
+      const base = meta['baseline'] as Record<string, Object>;
+      const locations = meta['baselineLocations'] as Record<string, Object>;
+      const conflicts = meta['conflicts'] as Object[];
+      if (!base || base['kind'] !== 'timeflow-base-v1' || !String(base['checksum']).startsWith('file-months-v1:') ||
+        !locations || Object.keys(locations).length || meta['autoSync'] === false || meta['dirty'] !== true ||
+        meta['recoveryPending'] || meta['historyProgress'] || meta['historyRemaining'] || !conflicts || conflicts.length) return null;
+      // expand materializes selected objects into files. Keep the actual
+      // header isolated; its file map must never acquire entry bodies.
+      const selected = this.expand(this.header(), step.selection);
+      const expected = projectionVersion(selected.files);
+      if (step.action === 'read') {
+        if (meta['flight'] || meta['syncOwner'] || !meta['pendingEntries']) return null;
+        selected.meta = without<Object>(meta, ['baseline','joinBackups','flight','baselineLocations','pendingEntries']);
+        return { snapshot: selected, base, expected, pending: meta['pendingEntries'] } as EntryProjection;
+      }
+      if (!step.owner || !step.batchId || step.expected !== expected) return null;
+      if (step.action === 'claim') {
+        const flight = step.flight;
+        const sent = flight['sent'] as Record<string, Object>;
+        const confirmed = flight['captured'] as Record<string, Object>;
+        if (meta['flight'] || meta['syncOwner'] || flight['batchId'] !== step.batchId ||
+          flight['remoteKey'] !== meta['linkedRemoteKey'] || flight['expectedHead'] !== meta['baselineHead'] ||
+          sent['id'] !== base['id'] || confirmed['id'] !== base['id'] || sent['kind'] !== base['kind'] ||
+          confirmed['kind'] !== base['kind'] || confirmed['checksum'] !== sent['checksum'] ||
+          Object.keys(confirmed['originals']).length || Object.keys(flight['sentLocations']).length) return null;
+        meta['syncOwner'] = step.owner;
+        meta['flight'] = flight;
+      } else if (step.action === 'confirm') {
+        const flight = meta['flight'] as Record<string, Object>;
+        if (!step.head || !flight || meta['syncOwner'] !== step.owner || flight['batchId'] !== step.batchId ||
+          flight['remoteKey'] !== meta['linkedRemoteKey'] || flight['expectedHead'] !== meta['baselineHead']) return null;
+        meta['baseline'] = flight['captured'];
+        meta['baselineHead'] = step.head;
+        meta['lastSyncedAt'] = step.at;
+        meta['dirty'] = false;
+        meta['autoFailures'] = 0;
+        meta['nextAutoAttemptAt'] = 0;
+        header.meta = without<Object>(meta, ['flight','syncOwner','pendingEntries','autoBlocked','autoBlockedError']);
+      } else return null;
+      header.version = util.generateRandomUUID(true);
+      const text = JSON.stringify(header);
+      if (header.entryBytes + new util.TextEncoder().encodeInto(text).byteLength > maxBytes) throw new Error('storage.write');
+      this.atomic(this.file, text);
+      return header.version;
     });
   }
   record(input: EntryPatch): string | null {

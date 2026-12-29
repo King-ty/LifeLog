@@ -9,11 +9,15 @@ import {
 } from '../local-backup.ts';
 import { request } from './web-entries.ts';
 
-type PartialSnapshot = BackupInfo & { originals?: number };
+type PartialSnapshot = BackupInfo & { originals?: number; anchored?: boolean };
 type Original = { position: number; entry: Entry };
 type Catalog = Omit<Workspace, 'entries'>;
 type Checkpoint = {
   kind: 'entry-checkpoint-v1';
+  confirmed?: Pick<
+    LocalState,
+    'baselineHead' | 'linkedWorkspaceId' | 'linkedRemoteKey'
+  >;
   catalog: Catalog;
   workspaceId: string;
   at: string;
@@ -36,12 +40,29 @@ export async function protectRecording(
   catalog: Catalog,
   count: number,
   previous: Original[],
+  prior?: LocalState,
 ) {
   let changed = false;
   if (due) {
     const at = nextBackupTimestamp(items),
       id = String(at).padStart(13, '0') + '-' + uid() + '.json';
+    // With a clean verified base, the pre-edit snapshot is itself that
+    // base. Pin its identity before a later incremental upload advances HEAD.
+    const confirmed =
+      prior &&
+      prior.dirty === false &&
+      !prior.conflicts.length &&
+      prior.baselineHead &&
+      prior.linkedWorkspaceId === catalog.manifest.workspaceId &&
+      prior.linkedRemoteKey
+        ? {
+            baselineHead: prior.baselineHead,
+            linkedWorkspaceId: prior.linkedWorkspaceId,
+            linkedRemoteKey: prior.linkedRemoteKey,
+          }
+        : undefined;
     const checkpoint: Checkpoint = {
+      ...(confirmed ? { confirmed } : {}),
       kind: 'entry-checkpoint-v1',
       catalog,
       workspaceId: catalog.manifest.workspaceId,
@@ -55,6 +76,7 @@ export async function protectRecording(
       entries: count,
       bytes: sizeOf(checkpoint),
       originals: 0,
+      ...(confirmed ? { anchored: true } : {}),
     });
     const expired = new Set(expiredBackupIds(items));
     for (const id of expired) {
@@ -100,6 +122,7 @@ export async function materializeBackup(
     snapshot.count !== info.entries ||
     active.workspace.entries.length < snapshot.count ||
     snapshot.at !== info.createdAt ||
+    !!info.anchored !== !!snapshot.confirmed ||
     rows.length !== info.originals
   )
     throw new AppError('backup.invalid');
@@ -109,10 +132,21 @@ export async function materializeBackup(
       throw new AppError('backup.invalid');
     entries[row.position] = row.entry;
   }
-  return JSON.stringify(
-    localBackup({ ...snapshot.catalog, entries }, active, snapshot.at),
-    null,
-    2,
+  const workspace = { ...snapshot.catalog, entries };
+  const recovery = snapshot.confirmed
+    ? {
+        ...snapshot.confirmed,
+        baseline: workspace,
+        flight: null,
+        conflicts: [],
+        joinBackups: active.joinBackups,
+      }
+    : active;
+  return JSON.stringify(localBackup(workspace, recovery, snapshot.at), null, 2);
+}
+export function canAdvanceHead(items: PartialSnapshot[]) {
+  return items.every(
+    (info) => info.originals === undefined || info.anchored === true,
   );
 }
 export function hasCheckpoints(items: PartialSnapshot[]) {
@@ -129,6 +163,7 @@ export async function sealCheckpoints(
     store.put(text, 'backup:' + info.id);
     store.delete(originals(info.id));
     delete info.originals;
+    delete info.anchored;
     info.bytes = new Blob([text]).size;
   }
   store.put(items, 'backup-index');
