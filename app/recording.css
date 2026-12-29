@@ -1552,3 +1552,20 @@
 body:has(.short-timer-dialog) .notice-floating {
   display: none;
 }
+
+.entry-link-boundary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.entry-link-boundary span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

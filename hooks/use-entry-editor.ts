@@ -24,8 +24,17 @@ import { checkPendingPlan } from '@/lib/pending-plans';
 import { confirmPlan } from '@/lib/plan-links';
 import { getPlan, materializePlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
+import {
+  adjacentEntries,
+  editWithNeighbors,
+  linkedEntries,
+  overlapRows,
+  type Neighbors,
+} from '@/lib/adjacent-entries';
 
 export type EntryForm = {
+  linkPrevious: boolean;
+  linkNext: boolean;
   projectId: string;
   displayZone: string;
   description: string;
@@ -39,6 +48,8 @@ export type EntryForm = {
 };
 
 const emptyForm = (): EntryForm => ({
+  linkPrevious: false,
+  linkNext: false,
   projectId: 'none',
   displayZone: 'UTC',
   description: '',
@@ -86,6 +97,7 @@ export function useEntryEditor({
   const [reviewPlan, setReviewPlan] = useState<Plan | null>(null);
   const [suggestion, setSuggestion] = useState<Plan | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyForm);
+  const [neighbors, setNeighbors] = useState<Neighbors>({});
   const [entryDetails, setEntryDetails] = useState(false);
   const [editorZone, setEditorZone] = useState('UTC');
   const [editorInterval, setEditorInterval] = useState<TimeInterval | null>(
@@ -135,7 +147,14 @@ export function useEntryEditor({
     setFormError('');
     setAllowOverlap(false);
     setEditing(entry || null);
+    setNeighbors(
+      entry && w && !entry.deletedAt && correction == null
+        ? clone(adjacentEntries(w.entries, entry))
+        : {},
+    );
     setEntryForm({
+      linkPrevious: false,
+      linkNext: false,
       projectId:
         (entry
           ? entry.projectId
@@ -185,6 +204,19 @@ export function useEntryEditor({
     });
   }
 
+  const previous =
+    editing && entryForm.start !== localInput(editing.startedAt, editorZone)
+      ? neighbors.previous
+      : undefined;
+  const next =
+    editing?.endedAt &&
+    entryForm.end !== localInput(editing.endedAt, editorZone)
+      ? neighbors.next
+      : undefined;
+  const links: Neighbors = {
+    previous: entryForm.linkPrevious ? previous : undefined,
+    next: entryForm.linkNext ? next : undefined,
+  };
   async function saveEntry() {
     if (busy) return;
     setBusy(true);
@@ -218,10 +250,10 @@ export function useEntryEditor({
       if (
         w &&
         overlapDetails(
-          w.entries,
+          overlapRows(w.entries, links),
           Date.parse(from),
-          to ? Date.parse(to) : Date.now(),
-          Date.now(),
+          to ? Date.parse(to) : now,
+          now,
           editing?.id,
         ).totalMs &&
         (!editing || startChanged || endChanged) &&
@@ -233,7 +265,7 @@ export function useEntryEditor({
       const result = await change(
         (ws, s) => {
           const overlap = overlapDetails(
-            ws.entries,
+            overlapRows(ws.entries, links),
             Date.parse(from),
             to ? Date.parse(to) : Date.now(),
             Date.now(),
@@ -253,7 +285,7 @@ export function useEntryEditor({
             confirmPlan(ws, suggestion, s.conflicts);
           else if (entryForm.planId !== 'none')
             materializePlan(ws, entryForm.planId);
-          let saved: Entry;
+          let saved: Entry[];
           if (editing) {
             const current = ws.entries.find((e) => e.id === editing.id);
             if (
@@ -267,28 +299,9 @@ export function useEntryEditor({
               throw new Error(
                 tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
               );
-            saved = updateEntry(ws, editing.id, {
-              projectId:
-                entryForm.projectId === 'none' ? null : entryForm.projectId,
-              description: entryForm.description,
-              taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-              planId: entryForm.planId === 'none' ? null : entryForm.planId,
-              habitId: entryForm.habitId === 'none' ? null : entryForm.habitId,
-              startedAt: from,
-              endedAt: to,
-              startTimeZone: startChanged ? formZone : editing.startTimeZone,
-              endTimeZone: to
-                ? endChanged
-                  ? formZone
-                  : editing.endTimeZone
-                : null,
-              categoryId:
-                entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-              tagIds: ensureTags(ws, tagNames(entryForm.tags)),
-            });
-          } else
-            saved = addEntry(
+            saved = editWithNeighbors(
               ws,
+              editing,
               {
                 projectId:
                   entryForm.projectId === 'none' ? null : entryForm.projectId,
@@ -299,19 +312,49 @@ export function useEntryEditor({
                   entryForm.habitId === 'none' ? null : entryForm.habitId,
                 startedAt: from,
                 endedAt: to,
-                timeZone: formZone,
+                startTimeZone: startChanged ? formZone : editing.startTimeZone,
+                endTimeZone: to
+                  ? endChanged
+                    ? formZone
+                    : editing.endTimeZone
+                  : null,
                 categoryId:
                   entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-                tags: tagNames(entryForm.tags),
+                tagIds: ensureTags(ws, tagNames(entryForm.tags)),
               },
-              s.deviceId,
+              links,
+              s.conflicts,
             );
+          } else
+            saved = [
+              addEntry(
+                ws,
+                {
+                  projectId:
+                    entryForm.projectId === 'none' ? null : entryForm.projectId,
+                  description: entryForm.description,
+                  taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
+                  planId: entryForm.planId === 'none' ? null : entryForm.planId,
+                  habitId:
+                    entryForm.habitId === 'none' ? null : entryForm.habitId,
+                  startedAt: from,
+                  endedAt: to,
+                  timeZone: formZone,
+                  categoryId:
+                    entryForm.categoryId === 'none'
+                      ? null
+                      : entryForm.categoryId,
+                  tags: tagNames(entryForm.tags),
+                },
+                s.deviceId,
+              ),
+            ];
           s.entryUndo = {
             workspaceId: ws.manifest.workspaceId,
             kind: editing ? 'edit' : 'manual',
             at: new Date().toISOString(),
-            before: editing ? [clone(editing)] : [],
-            after: [clone(saved)],
+            before: editing ? clone([editing, ...linkedEntries(links)]) : [],
+            after: clone(saved),
           };
         },
         undefined,
@@ -320,12 +363,26 @@ export function useEntryEditor({
         reviewPlan
           ? false
           : {
-              ids: editing ? [editing.id] : [],
+              ids: editing
+                ? [editing.id, ...linkedEntries(links).map((e) => e.id)]
+                : [],
               range:
-                (!editing || startChanged || endChanged) && !allowOverlap
+                links.previous ||
+                links.next ||
+                ((!editing || startChanged || endChanged) && !allowOverlap)
                   ? {
-                      start: Date.parse(from),
-                      end: to ? Date.parse(to) : Date.now(),
+                      start: Math.min(
+                        Date.parse(from),
+                        links.previous
+                          ? Date.parse(links.previous.endedAt!) - 1
+                          : Infinity,
+                      ),
+                      end: Math.max(
+                        to ? Date.parse(to) : now,
+                        links.next
+                          ? Date.parse(links.next.startedAt) + 1
+                          : -Infinity,
+                      ),
                     }
                   : undefined,
             },
@@ -401,7 +458,7 @@ export function useEntryEditor({
       editorEnd = to;
       editorDuration = to - editorStart;
       editorOverlap = overlapDetails(
-        w.entries,
+        overlapRows(w.entries, links),
         Date.parse(from),
         to,
         now,
@@ -438,6 +495,8 @@ export function useEntryEditor({
   const selectedEntryPlan = w ? getPlan(w, entryForm.planId) : undefined;
 
   return {
+    previous,
+    next,
     editing,
     correctionAt,
     correctTime: (entry: Entry, atMs: number) =>
