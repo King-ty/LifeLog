@@ -1,5 +1,17 @@
 import { prepareDownload, type ReportDownload } from './history-download.ts';
-import { fromFiles, toFiles, type Workspace } from './core.ts';
+import {
+  encodeDataFile,
+  workspaceFiles,
+  workspaceFromRows,
+  type Workspace,
+} from './core.ts';
+import {
+  runLocal,
+  batches,
+  BATCH_BYTES,
+  MAX_READ_BYTES,
+  initialWindow,
+} from './sync-batches.ts';
 import type { EntryLocations } from './entry-path.ts';
 import {
   listDataTree,
@@ -24,27 +36,25 @@ export type GraphResult<T> = { data?: T; errors?: { message: string }[] };
 export const repoRoot = (c: RemoteConfig) =>
   '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo);
 export const CACHE_BYTES = SYNC_CACHE_BYTES;
-export const MAX_FILES = 60000,
-  MAX_BYTES = 64 * 1024 * 1024,
-  SYNC_CAPACITY_WARN_RATIO = 0.8;
 export function syncCapacityFromFiles(files: Record<string, string>) {
   const encoder = new TextEncoder();
-  let bytes = 0;
-  for (const text of Object.values(files)) bytes += encoder.encode(text).length;
-  const count = Object.keys(files).length;
-  return {
-    files: count,
-    bytes,
-    fileLimit: MAX_FILES,
-    byteLimit: MAX_BYTES,
-    ratio: Math.max(count / MAX_FILES, bytes / MAX_BYTES),
-    exceeded: count > MAX_FILES || bytes > MAX_BYTES,
-    nearLimit:
-      count > MAX_FILES ||
-      bytes > MAX_BYTES ||
-      count >= MAX_FILES * SYNC_CAPACITY_WARN_RATIO ||
-      bytes >= MAX_BYTES * SYNC_CAPACITY_WARN_RATIO,
-  };
+  let bytes = 0,
+    count = 0;
+  for (const text of Object.values(files)) {
+    bytes += encoder.encode(text).length;
+    count++;
+  }
+  return { files: count, bytes };
+}
+export function workspaceSize(w: Workspace) {
+  const encoder = new TextEncoder();
+  let bytes = 0,
+    files = 0;
+  for (const [, entity] of workspaceFiles(w)) {
+    bytes += encoder.encode(encodeDataFile(entity)).length;
+    files++;
+  }
+  return { files, bytes };
 }
 let cacheGeneration = 0;
 let snapshotCache: { key: string; blobs: Map<string, string> } | null = null;
@@ -76,7 +86,6 @@ async function previousVersions(key: string): Promise<TreeVersions | null> {
   if (
     !stored ||
     typeof stored.body !== 'string' ||
-    stored.body.length > 24 * 1024 * 1024 ||
     (await digest(stored.body)) !== stored.checksum
   )
     return null;
@@ -94,10 +103,16 @@ async function cachedBlobs(key: string) {
   const stored = await getPlatform().syncCache.read();
   const blobs = new Map<string, string>();
   if (stored?.key === key && Array.isArray(stored.blobs)) {
-    for (const [sha, text] of budgetedBodies(stored.blobs)) {
-      if (!/^[a-f0-9]{40}$/.test(sha)) continue;
-      if ((await blobOid(text)) === sha) blobs.set(sha, text);
-    }
+    for (const page of batches(
+      budgetedBodies(stored.blobs),
+      (pair) => pair[1].length * 3,
+    ))
+      await Promise.all(
+        page.map(async ([sha, text]) => {
+          if (/^[a-f0-9]{40}$/.test(sha) && (await blobOid(text)) === sha)
+            blobs.set(sha, text);
+        }),
+      );
   }
   return blobs;
 }
@@ -133,22 +148,26 @@ export async function readSnapshot(
     known,
   );
   const paths = versions.files;
-  if (
-    paths.length > MAX_FILES ||
-    paths.reduce((n, p) => n + (p.size || 0), 0) > MAX_BYTES
-  )
+  if (paths.some((p) => (p.size || 0) > MAX_READ_BYTES))
     throw new SyncError('sync.capacity', 'blocked');
   const previous = await cachedBlobs(key);
-  // Clearing raw blob caches keeps the proven local baseline. Only reuse an
-  // encoded body when its Git blob id still agrees with the requested tree.
+  // Encode only candidates for reuse and keep the hash work bounded. Comparing
+  // a tree must never require building a second serialized workspace.
   if (baseline?.workspace && paths.some((p) => !previous.has(p.sha))) {
-    const existing = toFiles(baseline.workspace, baseline.locations);
-    for (let i = 0; i < paths.length; i += 64) {
+    const wanted = new Map(paths.map((p) => [p.path, p.sha]));
+    function* candidates(w: Workspace): Generator<[string, string]> {
+      for (const [path, item] of workspaceFiles(w, baseline?.locations)) {
+        const sha = wanted.get(path);
+        if (sha && !previous.has(sha)) yield [sha, encodeDataFile(item)];
+      }
+    }
+    for (const page of batches(
+      candidates(baseline.workspace),
+      (pair) => pair[1].length * 3,
+    )) {
       await Promise.all(
-        paths.slice(i, i + 64).map(async ({ path, sha }) => {
-          if (previous.has(sha) || !existing[path]) return;
-          if ((await blobOid(existing[path])) === sha)
-            previous.set(sha, existing[path]);
+        page.map(async ([sha, body]) => {
+          if ((await blobOid(body)) === sha) previous.set(sha, body);
         }),
       );
     }
@@ -181,15 +200,12 @@ export async function readSnapshot(
     }
     return true;
   });
-  let bytes = [...contents.values()].reduce(
-    (n, v) => n + new TextEncoder().encode(v).length,
-    0,
-  );
+  const localLimit = Math.min(40, initialWindow());
   const receive = async (p: Path, text: string) => {
     if ((await blobOid(text)) !== p.sha)
       throw new SyncError('sync.invalidSnapshot', 'blocked');
-    bytes += new TextEncoder().encode(text).length;
-    if (bytes > MAX_BYTES) throw new SyncError('sync.capacity', 'blocked');
+    if (new TextEncoder().encode(text).length > MAX_READ_BYTES)
+      throw new SyncError('sync.capacity', 'blocked');
     contents.set(p.sha, text);
     if (download) batch.push([p.sha, text]);
   };
@@ -209,16 +225,17 @@ export async function readSnapshot(
       for (let offset = 0; offset < missing.length;) {
         const group: Path[] = [];
         let estimated = 0;
-        while (offset < missing.length && group.length < 40) {
+        while (offset < missing.length && group.length < localLimit) {
           const p = missing[offset];
-          if (group.length && estimated + (p.size || 0) > 512 * 1024) break;
-          if ((p.size || 0) > 512 * 1024) {
+          if (group.length && estimated + (p.size ?? BATCH_BYTES) > BATCH_BYTES)
+            break;
+          if ((p.size || 0) > BATCH_BYTES) {
             await readBlob(p);
             offset++;
             break;
           }
           group.push(p);
-          estimated += p.size || 0;
+          estimated += p.size ?? BATCH_BYTES;
           offset++;
         }
         if (!group.length) {
@@ -260,10 +277,8 @@ export async function readSnapshot(
         await checkpoint();
       }
     } else {
-      for (let i = 0; i < missing.length; i += 6) {
-        const results = await Promise.allSettled(
-          missing.slice(i, i + 6).map(readBlob),
-        );
+      for (const page of batches(missing, (p) => p.size ?? BATCH_BYTES, 6)) {
+        const results = await Promise.allSettled(page.map(readBlob));
         const rejected = results.find((r) => r.status === 'rejected');
         if (rejected) throw rejected.reason;
         await checkpoint();
@@ -281,17 +296,17 @@ export async function readSnapshot(
     throw error;
   }
   await check();
-  const files = Object.fromEntries(
-    paths.map((p) => [p.path, contents.get(p.sha)!]),
-  );
-  if (
-    Object.values(files).reduce(
-      (n, text) => n + new TextEncoder().encode(text).length,
-      0,
-    ) > MAX_BYTES
-  )
-    throw new SyncError('sync.capacity', 'blocked');
-  const workspace = fromFiles(files);
+  function* rows(): Generator<[string, string]> {
+    for (const p of paths) {
+      const body = contents.get(p.sha);
+      if (body === undefined)
+        throw new SyncError('sync.invalidSnapshot', 'blocked');
+      yield [p.path, body];
+    }
+  }
+  const workspace = paths.some((p) => p.path === 'manifest.json')
+    ? await runLocal(workspaceFromRows(rows()))
+    : null;
   // Only complete, validated snapshots replace the last cache; no credentials.
   const body = JSON.stringify(versions);
   await getPlatform().syncCache.saveVersions({

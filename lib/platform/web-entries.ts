@@ -1,3 +1,4 @@
+import { initialWindow, BATCH_BYTES } from '../sync-batches.ts';
 import { originalMark } from './web-base-version.ts';
 import { preserveBase } from './web-base.ts';
 import type { Originals } from '../merge-base.ts';
@@ -112,6 +113,10 @@ export type Header = Omit<
   'workspace' | 'baseline' | 'flight' | 'joinBackups'
 > & {
   storage: StorageVersion;
+  uploadCheckpoint?: {
+    batchId: string;
+    progress: import('../github-upload.ts').UploadProgress;
+  };
   hasFlight: boolean;
   hasBaseline: boolean;
   sparseBase?: boolean;
@@ -133,11 +138,12 @@ export async function fullWorkspace(
   const entries: Entry[] = [];
   let after: string | undefined;
   let count = 0;
+  const limit = initialWindow();
   while (true) {
     const rows: Row[] = await request<Row[]>(
       tx
         .objectStore('entries')
-        .getAll(after ? IDBKeyRange.lowerBound(after, true) : undefined, 1024),
+        .getAll(after ? IDBKeyRange.lowerBound(after, true) : undefined, limit),
     );
     for (const row of rows) {
       if (
@@ -150,7 +156,7 @@ export async function fullWorkspace(
       entries[row.position] = row.entry;
       count++;
     }
-    if (rows.length < 1024) break;
+    if (rows.length < limit) break;
     after = rows[rows.length - 1].entry.id;
   }
   if (count !== version.count) throw new AppError('storage.journal');
@@ -178,15 +184,20 @@ export async function saveFullWorkspace(
     bodies.clear();
     pending.clear();
   }
-  let outstanding = 0;
+  const limit = initialWindow();
+  let outstanding = 0,
+    bytes = 0;
   for (const [position, e] of entries.entries()) {
     const old = before?.get(e.id);
-    if (!old || old.position !== position || old.body !== JSON.stringify(e)) {
+    const body = JSON.stringify(e);
+    if (!old || old.position !== position || old.body !== body) {
       const saved = bodies.put(indexed(e, position));
-      if (state.dirty && (!old || old.body !== JSON.stringify(e)))
+      if (state.dirty && (!old || old.body !== body))
         pending.put(stamp, ['entries', e.id]);
       // Drain the queue inside this same atomic transaction.
-      if (++outstanding === 512) {
+      bytes += body.length * 3;
+      if (++outstanding >= limit || bytes >= BATCH_BYTES) {
+        bytes = 0;
         await request(saved);
         outstanding = 0;
       }
@@ -197,7 +208,7 @@ export async function saveFullWorkspace(
     for (const id of before.keys()) {
       const removed = bodies.delete(id);
       pending.delete(['entries', id]);
-      if (++outstanding === 512) {
+      if (++outstanding >= limit) {
         await request(removed);
         outstanding = 0;
       }
@@ -230,6 +241,7 @@ function view(
     hasBaseline,
     sparseBase: _sparseBase,
     hasFlight,
+    uploadCheckpoint: _checkpoint,
     hasJoinBackups: _hasJoinBackups,
     ...state
   } = header;

@@ -37,6 +37,11 @@ export type StoreReadOptions = {
 };
 import type { EntryUploadStore } from '../entry-upload.ts';
 export type WorkspaceStore = {
+  saveUploadProgress?(
+    batchId: string,
+    progress: import('../github-upload.ts').UploadProgress,
+    guard: (s: LocalState) => void,
+  ): Promise<boolean>;
   entryUploads?: () => Promise<EntryUploadStore>;
   readView?(todayFirst?: boolean): Promise<LocalState>;
   entry?(

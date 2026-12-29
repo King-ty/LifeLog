@@ -705,6 +705,8 @@ void test('a 2500-record workspace first joins, batches reads and publishes 250 
   await mutateWorkspace((local) => {
     for (let i = 0; i < 250; i++) entry(local, `offline ${i}`);
   });
+  const store = getPlatform().workspace;
+  const checkpoints = t.mock.method(store, 'saveUploadProgress');
   api.beforeStage = () => {
     assert.equal(
       api.current().entries.length,
@@ -715,6 +717,9 @@ void test('a 2500-record workspace first joins, batches reads and publishes 250 
   await syncGithub('test-token');
   assert.equal(api.publications, 1);
   assert.equal(api.stages, 3);
+  assert(checkpoints.mock.callCount() >= 3);
+  for (const call of checkpoints.mock.calls)
+    assert.equal(await call.result, true);
   assert.equal(api.current().entries.length, 2750);
   assert.equal(workspaceDirty(await readState()), false);
   assert.deepEqual(

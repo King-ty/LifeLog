@@ -1,3 +1,4 @@
+import { BATCH_BYTES, initialWindow } from '../sync-batches.ts';
 import { DEVICE_KEYS } from '../device-settings.ts';
 
 export const SYNC_CACHE_BYTES = 32 * 1024 * 1024;
@@ -115,17 +116,50 @@ export const syncCache = {
   // First-download checkpoints are kept apart from the disposable body
   // cache. They are never consulted without re-reading the authenticated
   // branch and checking each object id against the new tree.
-  async download(scope: string): Promise<StagedBlob[]> {
-    try {
-      return await access('readonly', (store) =>
-        store.getAll(downloadRange(scope)),
-      );
-    } catch {
-      return [];
+  async *downloadPages(scope: string): AsyncGenerator<StagedBlob[]> {
+    // Follow the primary key, not the value, even if a stored row is corrupt.
+    const limit = Math.min(initialWindow(), 64);
+    let after: IDBValidKey | undefined;
+    while (true) {
+      const page: StagedBlob[] = [];
+      let bytes = 0,
+        complete = false;
+      try {
+        await access('readonly', (store) => {
+          const range = after
+            ? IDBKeyRange.bound(after, ['download', scope, []], true)
+            : downloadRange(scope);
+          const req = store.openCursor(range);
+          req.onsuccess = () => {
+            const c = req.result;
+            if (!c) {
+              complete = true;
+              return;
+            }
+            const row = c.value;
+            const size = typeof row?.[1] === 'string' ? byteLength(row[1]) : 0;
+            if (page.length && bytes + size > BATCH_BYTES) return;
+            bytes += size;
+            page.push(row);
+            after = c.primaryKey;
+            if (page.length < limit) c.continue();
+          };
+          return req;
+        });
+      } catch {
+        return;
+      }
+      if (page.length) yield page;
+      if (complete || !page.length) return;
     }
   },
-  async stage(scope: string, rows: StagedBlob[]): Promise<void> {
-    if (!rows.length) return;
+  async download(scope: string): Promise<StagedBlob[]> {
+    const rows: StagedBlob[] = [];
+    for await (const page of this.downloadPages(scope)) rows.push(...page);
+    return rows;
+  },
+  async stage(scope: string, rows: StagedBlob[]): Promise<boolean> {
+    if (!rows.length) return true;
     try {
       await access('readwrite', (store) => {
         let last: IDBRequest<IDBValidKey> | undefined;
@@ -133,9 +167,9 @@ export const syncCache = {
           last = store.put(row, ['download', scope, row[0]]);
         return last!;
       });
+      return true;
     } catch {
-      // Private browsing and storage pressure can disable durable resume.
-      // Only already verified rows may be re-fetched. Never skip a body.
+      return false;
     }
   },
   async finishDownload(scope: string): Promise<void> {

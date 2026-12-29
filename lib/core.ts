@@ -1015,7 +1015,18 @@ export function validateProjectBudget(
 export function requireComplete(w: Workspace) {
   if (w?.entryWindow !== undefined) throw new AppError('storage.incomplete');
 }
+// UI sync cooperatively schedules these same steps. Synchronous callers
+// (CLI and already-open IDB transactions) drain them without yielding.
+export function finishSteps<T>(steps: Generator<number, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
 export function validateWorkspace(input: unknown): Workspace {
+  return finishSteps(workspaceChecks(input));
+}
+function* workspaceChecks(input: unknown): Generator<number, Workspace> {
   requireComplete(input as Workspace);
   const w = input as Workspace;
   if (
@@ -1171,14 +1182,17 @@ export function validateWorkspace(input: unknown): Workspace {
     w.habitLogs,
     w.templates,
   ]) {
-    const ids = collection.map((x) => x.id);
-    if (
-      ids.some(
-        (id) => typeof id !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(id),
-      ) ||
-      new Set(ids).size !== ids.length
-    )
-      throw new Error('数据包含无效或重复 ID');
+    const ids = new Set<string>();
+    for (const { id } of collection) {
+      if (
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9-]{8,80}$/.test(id) ||
+        ids.has(id)
+      )
+        throw new Error('数据包含无效或重复 ID');
+      ids.add(id);
+      yield id.length;
+    }
   }
   const refs = referencesFor(w);
   const categoriesById = new Map(w.categories.map((c) => [c.id, c]));
@@ -1233,7 +1247,10 @@ export function validateWorkspace(input: unknown): Workspace {
     .map((p) => p.occurrence!.seriesId + ':' + p.occurrence!.date);
   if (new Set(occurrenceKeys).size !== occurrenceKeys.length)
     throw new Error('重复日程包含同一次安排的多个例外，请先解决同步冲突');
-  for (const e of w.entries) validateStoredEntry(e, w, refs);
+  for (const e of w.entries) {
+    validateStoredEntry(e, w, refs);
+    yield 0;
+  }
   return w;
 }
 export function categoryPath(w: Workspace, id: string | null): string {
@@ -1462,89 +1479,77 @@ export const encodeDataFile = (v: unknown) =>
     2,
   ) + '\n';
 
+const folders = {
+  categories: 'categories',
+  tags: 'tags',
+  notes: 'notes',
+  plans: 'plans',
+  planSeries: 'plan-series',
+  tasks: 'tasks',
+  projects: 'projects',
+  projectBudgets: 'project-budgets',
+  habits: 'habits',
+  templates: 'templates',
+  habitLogs: 'habit-logs',
+} as const satisfies Record<Exclude<Collection, 'entries'>, string>;
+const folderKeys = Object.keys(folders) as (keyof typeof folders)[];
+const byFolder = new Map<string, Collection>(
+  folderKeys.map((k) => [folders[k], k]),
+);
+
+export function* workspaceFiles(
+  w: Workspace,
+  locations = locationsOf(w),
+): Generator<[string, unknown]> {
+  requireComplete(w);
+  yield ['manifest.json', w.manifest];
+  yield ['preferences.json', w.preferences];
+  for (const key of folderKeys)
+    for (const item of w[key] || [])
+      yield [folders[key] + '/' + item.id + '.json', item];
+  for (const e of w.entries) yield [entryPath(e, locations), e];
+}
 export function toFiles(
   w: Workspace,
   locations = locationsOf(w),
 ): Record<string, string> {
-  requireComplete(w);
   const files: Record<string, string> = {};
-  const encode = encodeDataFile;
-  files['manifest.json'] = encode(w.manifest);
-  files['preferences.json'] = encode(w.preferences);
-  for (const c of w.categories)
-    files['categories/' + c.id + '.json'] = encode(c);
-  for (const t of w.tags) files['tags/' + t.id + '.json'] = encode(t);
-  for (const n of w.notes || []) files['notes/' + n.id + '.json'] = encode(n);
-  for (const p of w.plans || []) files['plans/' + p.id + '.json'] = encode(p);
-  for (const s of w.planSeries || [])
-    files['plan-series/' + s.id + '.json'] = encode(s);
-  for (const t of w.tasks || []) files['tasks/' + t.id + '.json'] = encode(t);
-  for (const p of w.projects || [])
-    files['projects/' + p.id + '.json'] = encode(p);
-  for (const b of w.projectBudgets || [])
-    files['project-budgets/' + b.id + '.json'] = encode(b);
-  for (const h of w.habits || []) files['habits/' + h.id + '.json'] = encode(h);
-  for (const t of w.templates || [])
-    files['templates/' + t.id + '.json'] = encode(t);
-  for (const log of w.habitLogs || [])
-    files['habit-logs/' + log.id + '.json'] = encode(log);
-  for (const e of w.entries) files[entryPath(e, locations)] = encode(e);
+  for (const [path, entity] of workspaceFiles(w, locations))
+    files[path] = encodeDataFile(entity);
   return files;
+}
+export function* workspaceFromRows(
+  rows: Iterable<[string, string]>,
+): Generator<number, Workspace | null> {
+  const w = { entries: [] } as unknown as Workspace;
+  for (const key of folderKeys) w[key] = [];
+  const locations: EntryLocations = {};
+  for (const [path, body] of rows) {
+    if (path === 'manifest.json') w.manifest = JSON.parse(body);
+    else if (path === 'preferences.json') w.preferences = JSON.parse(body);
+    else if (/^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(path)) {
+      const e = JSON.parse(body);
+      observeEntryPath(locations, path, e);
+      w.entries.push(e);
+    } else {
+      const match = /^([^/]+)\/[^/]+\.json$/.exec(path);
+      const key = match && byFolder.get(match[1]);
+      if (!key) continue;
+      const item = JSON.parse(body);
+      if (key === 'templates' && path !== 'templates/' + item?.id + '.json')
+        throw new AppError('template.invalid');
+      (w[key] as unknown[]).push(item);
+    }
+    // Three bytes per UTF-16 code unit is a safe upper bound on UTF-8.
+    yield body.length * 3;
+  }
+  if (!w.manifest) return null;
+  yield* workspaceChecks(w);
+  return locateWorkspace(w, locations);
 }
 export function fromFiles(files: Record<string, string>): Workspace | null {
   if (!files['manifest.json']) return null;
-  const parse = (path: string) => JSON.parse(files[path]);
-  const locations: EntryLocations = {};
-  const workspace = validateWorkspace({
-    manifest: parse('manifest.json'),
-    preferences: parse('preferences.json'),
-    habits: Object.keys(files)
-      .filter((p) => /^habits\/[^/]+\.json$/.test(p))
-      .map(parse),
-    templates: Object.keys(files)
-      .filter((p) => /^templates\/[^/]+\.json$/.test(p))
-      .map((path) => {
-        const template = parse(path);
-        if (path !== 'templates/' + template?.id + '.json')
-          throw new AppError('template.invalid');
-        return template;
-      }),
-    habitLogs: Object.keys(files)
-      .filter((p) => /^habit-logs\/[^/]+\.json$/.test(p))
-      .map(parse),
-    projects: Object.keys(files)
-      .filter((p) => /^projects\/[^/]+\.json$/.test(p))
-      .map(parse),
-    projectBudgets: Object.keys(files)
-      .filter((p) => /^project-budgets\/[^/]+\.json$/.test(p))
-      .map(parse),
-    categories: Object.keys(files)
-      .filter((p) => /^categories\/[^/]+\.json$/.test(p))
-      .map(parse),
-    notes: Object.keys(files)
-      .filter((p) => /^notes\/[^/]+\.json$/.test(p))
-      .map(parse),
-    planSeries: Object.keys(files)
-      .filter((p) => /^plan-series\/[^/]+\.json$/.test(p))
-      .map(parse),
-    plans: Object.keys(files)
-      .filter((p) => /^plans\/[^/]+\.json$/.test(p))
-      .map(parse),
-    tasks: Object.keys(files)
-      .filter((p) => /^tasks\/[^/]+\.json$/.test(p))
-      .map(parse),
-    tags: Object.keys(files)
-      .filter((p) => /^tags\/[^/]+\.json$/.test(p))
-      .map(parse),
-    entries: Object.keys(files)
-      .filter((p) => /^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(p))
-      .map((path) => {
-        const entry = parse(path);
-        observeEntryPath(locations, path, entry);
-        return entry;
-      }),
-  });
-  return locateWorkspace(workspace, locations);
+  return finishSteps(workspaceFromRows(Object.entries(files)));
 }
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -1561,6 +1566,13 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 export function mergeWorkspaces(
+  base: Workspace | null,
+  local: Workspace,
+  remote: Workspace,
+) {
+  return finishSteps(mergeWorkspaceSteps(base, local, remote));
+}
+export function* mergeWorkspaceSteps(
   base: Workspace | null,
   local: Workspace,
   remote: Workspace,
@@ -1587,14 +1599,18 @@ export function mergeWorkspaces(
     ] as const) {
       const localIds = new Set((local[name] || []).map((item) => item.id)),
         remoteIds = new Set((remote[name] || []).map((item) => item.id));
-      for (const item of base[name] || [])
+      for (const item of base[name] || []) {
+        yield 0;
         if (!localIds.has(item.id) || !remoteIds.has(item.id))
           throw new Error(
             '检测到手工移除的数据文件。预览版已停止同步，请恢复文件后用应用或 CLI 删除／归档，保留删除标记。',
           );
+      }
     }
   }
-  const result = clone(remote),
+  // Every collection and preferences are rebuilt below. Do not clone all
+  // remote rows twice before merging the first one.
+  const result = { ...remote, manifest: clone(remote.manifest) },
     conflicts: Conflict[] = [];
   function conflict<T>(
     collection: Conflict['collection'],
@@ -1730,9 +1746,12 @@ export function mergeWorkspaces(
     const bm = new Map(base?.[name]?.map((e) => [e.id, e]) || []),
       lm = new Map((local[name] || []).map((e) => [e.id, e])),
       rm = new Map((remote[name] || []).map((e) => [e.id, e]));
-    const entities = [...new Set([...bm.keys(), ...lm.keys(), ...rm.keys()])]
-      .map((id) => merge(name, id, bm.get(id), lm.get(id), rm.get(id)))
-      .filter((entity) => entity !== undefined);
+    const entities = [];
+    for (const id of new Set([...bm.keys(), ...lm.keys(), ...rm.keys()])) {
+      const entity = merge(name, id, bm.get(id), lm.get(id), rm.get(id));
+      if (entity !== undefined) entities.push(entity);
+      yield 0;
+    }
     Object.assign(result, { [name]: entities });
   }
   // A path-only move must not cause a later sync to rewrite an unchanged
@@ -1753,6 +1772,7 @@ export function mergeWorkspaces(
   )!;
   const refs = referencesFor(result);
   for (const e of result.entries) {
+    yield 0;
     try {
       validateStoredEntry(e, result, refs);
     } catch {
@@ -1771,7 +1791,7 @@ export function mergeWorkspaces(
   }
   groupEntryConflicts(base, local, remote, result, conflicts);
   try {
-    validateWorkspace(result);
+    yield* workspaceChecks(result);
   } catch (error) {
     throw new Error(
       '合并后的分类关系或数据无效，已停止同步，双方原始内容仍保留。' +

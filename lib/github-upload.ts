@@ -1,10 +1,20 @@
 import { retainedLocations } from './entry-path.ts';
-import { toFiles, type Workspace } from './core.ts';
+import {
+  encodeDataFile,
+  workspaceFiles,
+  finishSteps,
+  type Workspace,
+} from './core.ts';
+import {
+  runLocal,
+  batches,
+  BATCH_BYTES,
+  MAX_OBJECT_BYTES,
+} from './sync-batches.ts';
 import type { Flight, RemoteConfig } from './local-state.ts';
 import {
   digest,
   repoRoot,
-  syncCapacityFromFiles,
   type GithubRequest,
   type GitCommit,
   type GitRef,
@@ -34,59 +44,67 @@ export function fileChanges(
 // Retain existence only for changed paths; providers can build one upload plan
 // without re-encoding the entire workspace for each preflight/publish step.
 export function fileChangePlan(previous: Workspace | null, next: Workspace) {
+  return finishSteps(planSteps(previous, next));
+}
+export function planChanges(previous: Workspace | null, next: Workspace) {
+  return runLocal(planSteps(previous, next));
+}
+function* planSteps(previous: Workspace | null, next: Workspace) {
   const locations = retainedLocations(previous, next);
-  const before = previous ? toFiles(previous) : {},
-    after = toFiles(next, locations);
-  if (syncCapacityFromFiles(after).exceeded)
-    throw new SyncError('sync.capacity', 'blocked');
-  const changes: Change[] = [
-    ...Object.entries(after)
-      .filter(([p, v]) => before[p] !== v)
-      .map(([path, content]) => ({
-        path,
-        content,
-        mode: '100644' as const,
-        type: 'blob' as const,
-      })),
-    ...Object.keys(before)
-      .filter((p) => !(p in after))
-      .map((path) => ({
-        path,
-        sha: null,
-        mode: '100644' as const,
-        type: 'blob' as const,
-      })),
-  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return {
-    locations,
-    changes,
-    existing: new Set(
-      changes
-        .filter((change) => Object.hasOwn(before, change.path))
-        .map((change) => change.path),
-    ),
-  };
+  const before = new Map<string, unknown>();
+  if (previous)
+    for (const [path, item] of workspaceFiles(previous)) {
+      before.set(path, item);
+      yield 0;
+    }
+  const changes: Change[] = [];
+  const existing = new Set<string>();
+  for (const [path, value] of workspaceFiles(next, locations)) {
+    const prior = before.get(path);
+    before.delete(path);
+    if (prior === value) {
+      yield 0;
+      continue;
+    }
+    const content = encodeDataFile(value);
+    if (prior === undefined || encodeDataFile(prior) !== content) {
+      changes.push({ path, content, mode: '100644', type: 'blob' });
+      if (prior !== undefined) existing.add(path);
+    }
+    yield content.length * 3;
+  }
+  for (const path of before.keys()) {
+    changes.push({ path, sha: null, mode: '100644', type: 'blob' });
+    existing.add(path);
+    yield 0;
+  }
+  changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { locations, changes, existing };
 }
 export function needsStaging(changes: Change[]) {
   return (
     changes.length > 100 ||
-    new TextEncoder().encode(JSON.stringify(changes)).length > 512 * 1024
+    changes.reduce((n, c) => n + encodedSize(c) + 1, 1) > BATCH_BYTES
   );
 }
+const encoder = new TextEncoder();
+const encodedSize = (change: Change) =>
+  encoder.encode(JSON.stringify(change)).length;
+// Hash deterministic, bounded pages. The digest is independent of the device's
+// current batch size. In-flight v1 hashes without a prefix remain readable.
+async function planDigest(changes: Change[]) {
+  const pages: string[] = [];
+  for (const page of batches(changes, encodedSize, 100)) {
+    if (page.length === 1 && encodedSize(page[0]) > MAX_OBJECT_BYTES)
+      throw new SyncError('sync.capacity', 'blocked');
+    pages.push(await digest(JSON.stringify(page)));
+  }
+  return 'pages:' + (await digest(pages.join('')));
+}
 export async function newUpload(changes: Change[]): Promise<UploadProgress> {
-  // Reject before persisting a flight so the user can reduce an oversized note
-  // and retry normally, rather than getting stuck with an unpublishable flight.
-  if (
-    changes.some(
-      (change) =>
-        new TextEncoder().encode(JSON.stringify(change)).length >
-        16 * 1024 * 1024,
-    )
-  )
-    throw new SyncError('sync.capacity', 'blocked');
   return {
     version: 1,
-    changesHash: await digest(JSON.stringify(changes)),
+    changesHash: await planDigest(changes),
     total: changes.length,
     next: 0,
     tree: null,
@@ -104,11 +122,14 @@ export async function uploadSnapshot(
   previous: Workspace | null,
   save: (progress: UploadProgress) => Promise<void>,
 ): Promise<string | null> {
-  const changes = fileChanges(previous, flight.sent);
+  const { changes } = await planChanges(previous, flight.sent);
   let progress = flight.upload!;
   if (
     progress.version !== 1 ||
-    progress.changesHash !== (await digest(JSON.stringify(changes))) ||
+    progress.changesHash !==
+      (progress.changesHash?.startsWith('pages:')
+        ? await planDigest(changes)
+        : await digest(JSON.stringify(changes))) ||
     !Number.isInteger(progress.next) ||
     progress.next < 0 ||
     progress.next > changes.length ||
@@ -138,10 +159,10 @@ export async function uploadSnapshot(
     let bytes = 0;
     for (const change of changes.slice(progress.next, progress.next + 100)) {
       const size = new TextEncoder().encode(JSON.stringify(change)).length;
-      if (chunk.length && bytes + size > 512 * 1024) break;
+      if (chunk.length && bytes + size > BATCH_BYTES) break;
       // A single unusually large note remains one atomic object; explicit bound
       // prevents constructing an unbounded request on a mobile device.
-      if (size > 16 * 1024 * 1024)
+      if (size > MAX_OBJECT_BYTES)
         throw new SyncError('sync.capacity', 'blocked');
       bytes += size;
       chunk.push(change);

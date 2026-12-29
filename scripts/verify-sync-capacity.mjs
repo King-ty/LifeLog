@@ -8,8 +8,6 @@ import {
   blobOid,
   releaseSnapshotBodies,
   CACHE_BYTES,
-  MAX_FILES,
-  MAX_BYTES,
 } from '../lib/github-snapshot.ts';
 import { fileChangePlan } from '../lib/github-upload.ts';
 import { getPlatform } from '../lib/platform/index.ts';
@@ -20,6 +18,9 @@ globalThis.BroadcastChannel = undefined;
 globalThis.fetch = async () => assert.fail('no network');
 const cache = getPlatform().syncCache;
 const now = Date.UTC(2024, 1, 25);
+// Former aggregate limits are now regression samples.
+const MAX_FILES = 60000,
+  MAX_BYTES = 64 * 1024 * 1024;
 let step = 0;
 async function run(mode, delta) {
   const w = createWorkspace();
@@ -60,13 +61,7 @@ async function run(mode, delta) {
     cap = syncCapacityFromFiles(input);
   assert.equal(cap.files, total);
   if (mode === 'bytes') assert.equal(cap.bytes, MAX_BYTES + delta);
-  assert(cap.nearLimit);
-  assert.equal(cap.exceeded, delta > 0);
-  if (delta > 0)
-    assert.throws(
-      () => fileChangePlan(null, w),
-      (e) => e.code === 'sync.capacity',
-    );
+  assert.equal(fileChangePlan(null, w).changes.length, total);
   const key = 'case' + ++step;
   const config = {
     provider: 'github',
@@ -120,17 +115,8 @@ async function run(mode, delta) {
   };
   const read = (prior) =>
     readSnapshot(config, request, key + 'head', async () => {}, prior);
-  if (delta > 0) {
-    await assert.rejects(read(), (err) => err?.code === 'sync.capacity');
-    assert.equal(stats.reads, 0);
-    if (mode === 'bytes') {
-      // Some tree listings omit sizes. Count the bytes again after transport decoding.
-      tree.forEach((n) => delete n.size);
-      await assert.rejects(read(), (err) => err?.code === 'sync.capacity');
-      stats.missingSizeRejected = true;
-    }
-    stats.rejected = true;
-  } else {
+  if (mode === 'bytes' && delta > 0) tree.forEach((n) => delete n.size);
+  {
     const out = await read();
     assert.equal(out.entries.length, w.entries.length);
     assert.equal(stats.reads, table.size);
