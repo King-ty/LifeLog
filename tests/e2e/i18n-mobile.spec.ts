@@ -21,6 +21,31 @@ test.describe('多语言', () => {
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
+    async function checkNarrowSettings(label: string) {
+      const desktop = page.viewportSize()!;
+      const load = button(page, label);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 780 });
+        await expect(load).toBeVisible();
+        await expect
+          .poll(() =>
+            load.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const panel = el.closest('.panel')!.getBoundingClientRect();
+              return (
+                document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+                box.left >= panel.left &&
+                box.right <= panel.right &&
+                el.scrollHeight <= el.clientHeight + 1
+              );
+            }),
+          )
+          .toBe(true);
+      }
+      await page.setViewportSize(desktop);
+    }
+    await checkNarrowSettings('Load an existing workspace from the repository');
+
     const nav = page.locator('.sidebar-nav');
     for (const [label, heading] of [
       ['Today', 'Today, stay focused'],
@@ -45,6 +70,7 @@ test.describe('多语言', () => {
     await expect(
       page.getByRole('heading', { name: '数据与设置' }),
     ).toBeVisible();
+    await checkNarrowSettings('从仓库载入已有工作区');
   });
 });
 

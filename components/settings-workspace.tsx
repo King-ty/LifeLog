@@ -470,6 +470,7 @@ export function SettingsWorkspace({
           {!!state.joinBackups?.length && (
             <Button
               variant="link"
+              className="h-auto min-h-8 max-w-full whitespace-normal"
               onClick={() => {
                 const snapshot = state.joinBackups!.at(-1)!;
                 exportFile(
@@ -491,6 +492,7 @@ export function SettingsWorkspace({
           )}
           <Button
             variant="link"
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             disabled={demo || !state.remote || syncing}
             onClick={() =>
               setConfirm({
