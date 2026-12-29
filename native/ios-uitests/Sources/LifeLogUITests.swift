@@ -151,22 +151,36 @@ final class LifeLogUITests: XCTestCase {
       "设置页未找到可点击的恢复备份"
     )
     importButton.tap()
-    sleep(6)
-    attach("document-picker")
 
     // Cloud providers, folders and the previously exported safety backup
     // can all precede the actual fixture. Never tap an arbitrary first row.
     let fixture = app.cells.matching(
       NSPredicate(format: "label MATCHES %@", "^LifeLog-UI-QA([.]json)?(,.*)?$")
     ).firstMatch
-    if !fixture.waitForExistence(timeout: 2) {
-      let browse = app.buttons["浏览"].firstMatch
-      if browse.exists && browse.isHittable { browse.tap() }
-      let local = app.cells.containing(.staticText, identifier: "我的 iPhone").firstMatch
-      if local.waitForExistence(timeout: 3) && local.isHittable { local.tap() }
+    let browse = app.buttons["浏览"].firstMatch
+    let local = app.cells.containing(.staticText, identifier: "我的 iPhone").firstMatch
+    // The picker can appear long after the tap, initially on empty Recents.
+    // Navigate once per location, allowing the provider to populate each view.
+    var openedBrowse = false
+    let deadline = ProcessInfo.processInfo.systemUptime + 30
+    while ProcessInfo.processInfo.systemUptime < deadline {
+      if fixture.exists && fixture.isHittable { break }
+      if local.exists && local.isHittable {
+        local.tap()
+        break
+      }
+      if !openedBrowse && browse.exists && browse.isHittable {
+        attach("document-picker")
+        browse.tap()
+        openedBrowse = true
+      }
+      Thread.sleep(forTimeInterval: 0.3)
     }
     attach("document-location")
-    XCTAssertTrue(fixture.waitForExistence(timeout: 8), "请选择本机的 LifeLog-UI-QA.json 合成备份")
+    XCTAssertTrue(
+      fixture.waitForExistence(timeout: 8) && fixture.isHittable,
+      "请选择本机的 LifeLog-UI-QA.json 合成备份"
+    )
     fixture.tap()
     attach("preview-import")
 
