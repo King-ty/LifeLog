@@ -1150,7 +1150,7 @@ export function categoryPath(w: Workspace, id: string | null): string {
     : '未分类';
 }
 export function categoryIncludes(
-  w: Workspace,
+  w: Pick<Workspace, 'categories'>,
   parent: string,
   id: string | null,
 ) {

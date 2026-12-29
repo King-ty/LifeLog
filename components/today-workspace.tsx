@@ -240,9 +240,22 @@ export function TodayWorkspace({
     false,
     isFlag,
   );
+  // The dial can revisit an earlier date while the agenda stays on today.
+  // Entry-only commits leave these schedule inputs unchanged.
+  const catalog = useMemo(
+    () => ({ plans: w.plans, planSeries: w.planSeries, tasks: w.tasks }),
+    [w.plans, w.planSeries, w.tasks],
+  );
+  const agendaPlans = useMemo(
+    () => planList(catalog, { from: today, to: today }, zone),
+    [catalog, today, zone],
+  );
   const plans = useMemo(
-    () => planList(w, { from: selectedDate, to: selectedDate }, zone),
-    [w, selectedDate, zone],
+    () =>
+      selectedDate === today
+        ? agendaPlans
+        : planList(catalog, { from: selectedDate, to: selectedDate }, zone),
+    [catalog, today, selectedDate, zone, agendaPlans],
   );
   const validEntries = useMemo(() => {
     const excluded = new Set(
@@ -357,6 +370,7 @@ export function TodayWorkspace({
   );
   const agenda = (
     <TodayAgenda
+      plans={agendaPlans}
       compact={isMobile}
       state={state}
       zone={zone}
