@@ -556,6 +556,12 @@ export function validateEntry(e: Entry, w: Workspace) {
   }
 }
 
+/** Use only for a single pass over an unchanged catalog, including its history pages. */
+export function storedEntryValidator(w: Workspace) {
+  const refs = referencesFor(w);
+  return (entry: Entry) => validateStoredEntry(entry, w, refs);
+}
+
 // Clock drift is not structural corruption. All data read from disk or Git
 // still passes schema, reference, time-zone and positive-duration checks.
 export function validateStoredEntry(
