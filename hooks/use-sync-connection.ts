@@ -72,8 +72,13 @@ export function useSyncConnection({
     }
     try {
       await githubSync.syncNow(token, rememberToken);
-      setState(await readState());
-      notify(tr('已确认同步到仓库'));
+      const saved = await readState();
+      setState(saved);
+      notify(
+        saved.conflicts.length
+          ? tr('其余记录已同步，冲突和关联记录仍待处理')
+          : tr('已确认同步到仓库'),
+      );
     } catch (e) {
       setState(await readState());
       notify(localizeMessage(e), true);

@@ -1,4 +1,5 @@
 'use client';
+import { individualConflicts } from '@/lib/conflict-scope';
 import { useWorkspaceReview } from '@/components/workspace-review';
 import type { DownloadProgress } from '@/lib/local-state';
 import { useI18n } from '@/components/i18n-provider';
@@ -84,7 +85,7 @@ export function useGithubSync(
         !editingConnection.current &&
         !d &&
         s.autoSync !== false &&
-        !s.conflicts.length &&
+        individualConflicts(s.conflicts) &&
         !!credentialRef.current.token &&
         credentialRef.current.key === remoteKey(s.remote) &&
         getPlatform().lifecycle.online() &&
@@ -206,14 +207,16 @@ export function useGithubSync(
     resetLease();
     queue.current?.reset();
     queue.current?.request(true);
-  }, [
-    key,
-    credential.token,
-    demo,
-    state?.autoSync,
-    state?.conflicts.length,
-    state?.connectionRevision,
-  ]);
+  }, [key, credential.token, demo, state?.autoSync, state?.connectionRevision]);
+  // A conflict changes which records may sync, never the credential lease.
+  const conflictCount = state?.conflicts.length ?? 0;
+  const priorConflicts = useRef(conflictCount);
+  useEffect(() => {
+    if (priorConflicts.current === conflictCount) return;
+    priorConflicts.current = conflictCount;
+    queue.current?.reset();
+    queue.current?.request(true);
+  }, [conflictCount]);
   const previousActivity = useRef<ReturnType<typeof syncActivity> | null>(null);
   useEffect(() => {
     const next =
@@ -350,7 +353,9 @@ export function useGithubSync(
           : state.autoSync === false
             ? tr('手动同步模式')
             : state.conflicts.length
-              ? tr('有冲突，自动同步已暂停')
+              ? state.autoBlocked || !individualConflicts(state.conflicts)
+                ? tr('有冲突，自动同步已暂停')
+                : tr('冲突和关联记录待处理，其余记录可继续同步')
               : !credential.token || credential.key !== key
                 ? tr('等待令牌，填写后保存连接')
                 : !online

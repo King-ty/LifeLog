@@ -6,6 +6,7 @@ import {
   type WorkspaceReview,
   type UploadApproval,
 } from './workspace-review.ts';
+import { isolatedCapture, individualConflicts } from './conflict-scope.ts';
 import { runLocal } from './sync-batches.ts';
 import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
@@ -309,7 +310,13 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
         : await readState();
     if (options.automatic) {
       if (before.autoSync === false) return before;
-      if (before.autoBlocked)
+      if (
+        before.autoBlocked &&
+        !(
+          before.autoBlockedError?.code === 'sync.conflicts' &&
+          individualConflicts(before.conflicts)
+        )
+      )
         throw new SyncError(
           storedError(before.autoBlocked, before.autoBlockedError),
           'blocked',
@@ -442,7 +449,8 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
                 (error instanceof Error ? error.message : '同步失败'),
               'blocked',
             );
-      await transact((s) => {
+      let isolated = false;
+      const failed = await transact((s) => {
         if (
           (claimed ? s.syncOwner !== owner : !!s.syncOwner) ||
           (s.workspace.manifest.workspaceId !==
@@ -458,7 +466,17 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           (s.connectionRevision || 0) !== selectedRevision
         )
           return;
-        if (failure.kind === 'blocked') {
+        if (
+          failure.code === 'sync.conflicts' &&
+          s.conflicts.length &&
+          individualConflicts(s.conflicts)
+        ) {
+          isolated = true;
+          s.autoBlocked = null;
+          s.autoBlockedError = null;
+          s.autoFailures = 0;
+          s.nextAutoAttemptAt = 0;
+        } else if (failure.kind === 'blocked') {
           s.autoBlocked = failure.message;
           s.autoBlockedError = errorDescriptor(failure);
         } else if (failure.kind === 'retry') {
@@ -472,6 +490,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           s.nextAutoAttemptAt = Date.now() + failure.retryAfterMs;
         }
       });
+      if (isolated && options.automatic) return failed;
       throw failure;
     } finally {
       if (claimed)
@@ -581,7 +600,14 @@ async function syncUnlocked(
   let original = await readState();
   options.onCaptured?.(original.workspace);
   if (!original.remote) throw new Error('请先保存仓库配置');
-  if (original.conflicts.length) throw new Error('请先处理已保存的同步冲突');
+  if (
+    original.conflicts.length &&
+    (!individualConflicts(original.conflicts) ||
+      options.forceJoin ||
+      !original.baseline ||
+      original.historyRemaining)
+  )
+    throw new SyncError('sync.conflictScope', 'blocked');
   const config = original.remote;
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
     providerRequest<T>(path, auth, init, config.provider);
@@ -794,7 +820,7 @@ async function syncUnlocked(
       });
     original = await readState();
   }
-  let captured = clone(original.workspace),
+  let local = clone(original.workspace),
     base = clone(original.baseline);
   let previewReady = !!original.historyProgress?.ready;
   const report: ReportDownload = async (status, preview, persist) => {
@@ -856,7 +882,7 @@ async function syncUnlocked(
         partial.revision !== original.revision
       ) {
         original = partial;
-        captured = clone(partial.workspace);
+        local = clone(partial.workspace);
       }
       if (partial.historyRemaining) {
         if (!remote) throw new SyncError('sync.invalidSnapshot', 'blocked');
@@ -864,7 +890,7 @@ async function syncUnlocked(
         // branch before treating the complete, immutable tree as current.
         if ((await branchHead(config, auth)) !== head) {
           original = partial;
-          captured = clone(original.workspace);
+          local = clone(original.workspace);
           base = clone(original.baseline);
           continue;
         }
@@ -884,7 +910,7 @@ async function syncUnlocked(
             { withBaseline: true },
           );
           original = await readState();
-          captured = clone(original.workspace);
+          local = clone(original.workspace);
           base = clone(original.baseline);
           await getPlatform().syncCache.finishDownload(connectionKey);
           if (original.conflicts.length)
@@ -899,13 +925,20 @@ async function syncUnlocked(
         }
       }
     }
+    if (
+      original.conflicts.length &&
+      (!remote ||
+        remote.manifest.workspaceId !== local.manifest.workspaceId ||
+        movingRepository)
+    )
+      throw new SyncError('sync.conflictScope', 'blocked');
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
     const needsJoin =
       remote &&
       (!base ||
         movingRepository ||
-        remote.manifest.workspaceId !== captured.manifest.workspaceId);
+        remote.manifest.workspaceId !== local.manifest.workspaceId);
     if (
       needsJoin &&
       !original.historyProgress?.ready &&
@@ -915,7 +948,7 @@ async function syncUnlocked(
       await reviewTarget(original, true);
     if (
       remote &&
-      (remote.manifest.workspaceId !== captured.manifest.workspaceId ||
+      (remote.manifest.workspaceId !== local.manifest.workspaceId ||
         (movingRepository && attempt === 0))
     ) {
       await transact(
@@ -934,7 +967,7 @@ async function syncUnlocked(
       );
       original = await readState();
       workspaceId = original.workspace.manifest.workspaceId;
-      captured = clone(original.workspace);
+      local = clone(original.workspace);
       base = clone(original.baseline);
       if (original.conflicts.length)
         throw new SyncError(
@@ -942,6 +975,7 @@ async function syncUnlocked(
           'blocked',
         );
     }
+    const captured = isolatedCapture(original.conflicts, base, local, remote);
     const merged = remote
       ? await runLocal(mergeWorkspaceSteps(base, captured, remote))
       : { workspace: captured, conflicts: [] };
@@ -965,6 +999,19 @@ async function syncUnlocked(
         delete s.dirty;
         s.revision++;
       });
+      // An urgent local timer may be in the very batch that discovered
+      // an unrelated conflict. Keep its automatic request alive.
+      if (
+        options.automatic &&
+        attempt < 2 &&
+        individualConflicts(merged.conflicts)
+      ) {
+        original = await readState();
+        guard(original);
+        local = clone(original.workspace);
+        base = clone(original.baseline);
+        continue;
+      }
       throw new AppError('sync.conflicts', { count: merged.conflicts.length });
     }
     const plan = await planChanges(remote, merged.workspace);

@@ -292,7 +292,9 @@ void test('a native change outside the selected folders uses the full verifier, 
     const remote = api.current();
     updateEntry(remote, recent.id, { description: 'there' });
     api.advance(remote);
-    await assert.rejects(send(), { code: 'sync.conflicts' });
+    const result = await send();
+    assert.equal(result.conflicts.length, 1);
+    assert(!result.autoBlocked);
     const current = restart();
     assert.equal(current.conflicts.length, 1);
     assert.equal(current.conflicts[0].entityId, recent.id);

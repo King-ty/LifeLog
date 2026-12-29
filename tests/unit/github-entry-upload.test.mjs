@@ -286,7 +286,9 @@ void test('a raced conflicting edit never turns into an unconditional retry', as
     updateEntry(remote, w.entries[0].id, { description: 'remote' });
     api.advance(remote);
   };
-  await assert.rejects(send(), { code: 'sync.conflicts' });
+  const result = await send();
+  assert.equal(result.conflicts.length, 1);
+  assert(!result.autoBlocked);
   const saved = await readState();
   assert.equal(api.commits, 0);
   assert.equal(saved.flight, null);

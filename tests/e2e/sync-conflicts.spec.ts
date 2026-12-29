@@ -117,6 +117,99 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
   // Two isolated devices with several sync rounds need more than the default
   // 45s on slower CI runners (especially WebKit on Linux).
   test.describe.configure({ timeout: 90_000 });
+  test('随记冲突期间自动传递独立计时，重启后保留双方版本，解决后两端一致', async ({
+    browser,
+  }, info) => {
+    test.setTimeout(150_000);
+    const remote = new FakeRemote(),
+      a = await openDevice(browser, remote),
+      b = await openDevice(browser, remote);
+    const nav = async (page: Page, name: string) =>
+      page
+        .locator('.sidebar-nav')
+        .getByRole('button', { name, exact: true })
+        .click();
+    const files = (prefix: string) =>
+      [...remote.files()]
+        .filter(([p]) => p.startsWith(prefix + '/'))
+        .map(([, text]) => JSON.parse(text));
+    try {
+      await connectRepo(a.page, remote);
+      await nav(a.page, '每日随手记');
+      await a.page.getByLabel('随手记内容').fill('同步前的原稿');
+      await button(a.page, '保存一条').click();
+      await expect(a.page.getByText('同步前的原稿')).toBeVisible();
+      await syncNow(a.page);
+      await connectRepo(b.page, remote);
+      await syncNow(b.page);
+      for (const [device, text] of [
+        [a, '本机离线草稿'],
+        [b, '电脑离线草稿'],
+      ] as const) {
+        await nav(device.page, '每日随手记');
+        await device.context.setOffline(true);
+        await button(device.page, '编辑').first().click();
+        await device.page
+          .getByRole('textbox')
+          .filter({ hasText: '同步前的原稿' })
+          .fill(text);
+        await button(device.page, '保存修改').click();
+        await expect(device.page.getByText(text).first()).toBeVisible();
+      }
+      await b.context.setOffline(false);
+      await syncNow(b.page);
+      await a.context.setOffline(false);
+      expect(await syncNow(a.page)).toContain('冲突');
+      const auto = a.page.getByRole('switch', { name: '自动同步' });
+      await auto.click();
+      await expect(auto).toBeChecked();
+      await nav(a.page, '今天');
+      await a.page.getByLabel('正在做什么').fill('跨端计时');
+      await button(a.page, '开始计时').click();
+      await expect
+        .poll(() => files('entries')[0]?.description, { timeout: 20000 })
+        .toBe('跨端计时');
+      expect(files('notes')[0].text).toBe('电脑离线草稿');
+      await syncNow(b.page);
+      await nav(b.page, '今天');
+      const banner = b.page.locator('.remote-running-row');
+      await expect(banner).toContainText('跨端计时');
+      await b.page.clock.fastForward(180000);
+      await banner.getByRole('button', { name: '结束', exact: true }).click();
+      await expect(banner).toHaveCount(0);
+      await expect(button(b.page, '开始计时')).toBeVisible();
+      await syncNow(b.page);
+      expect(files('entries')[0].endedAt).toBeTruthy();
+      await a.page.clock.fastForward(61000);
+      await a.page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(button(a.page, '开始计时')).toBeVisible({ timeout: 20000 });
+      await openSettings(a.page);
+      await auto.click();
+      await expect(auto).not.toBeChecked();
+      await a.page.reload();
+      const dialog = await openFirstConflict(a.page);
+      await expect(dialog).toContainText('本机离线草稿');
+      await expect(dialog).toContainText('电脑离线草稿');
+      await a.page.screenshot({
+        path: info.outputPath('note-conflict-after-handoff.png'),
+      });
+      await dialog.getByRole('button', { name: '保留本机版本' }).click();
+      await dialog.getByRole('button', { name: '确认保存结果' }).click();
+      await expect(dialog).toBeHidden();
+      await openSettings(a.page);
+      await a.page.getByLabel(/访问令牌/).fill(remote.token);
+      expect(await syncNow(a.page)).toContain('已确认同步到仓库');
+      await syncNow(b.page);
+      await nav(b.page, '每日随手记');
+      await expect(b.page.getByText('本机离线草稿')).toBeVisible();
+      expect(files('entries')).toHaveLength(1);
+      expect(files('notes')).toHaveLength(1);
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  });
+
   test('两端分别切换同一活动，重连同时保留两个新计时并只提醒一次', async ({
     browser,
   }) => {

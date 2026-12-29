@@ -1,5 +1,11 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '其余记录已同步，冲突和关联记录仍待处理':
+    '其余记录已同步，冲突和关联记录仍待处理',
+  '冲突和关联记录待处理，其余记录可继续同步':
+    '冲突和关联记录待处理，其余记录可继续同步',
+  '无法确认冲突影响范围，已暂停同步，请先解决冲突':
+    '无法确认冲突影响范围，已暂停同步，请先解决冲突',
   '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。':
     '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。',
   '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留':

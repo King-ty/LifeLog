@@ -1,5 +1,11 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '其余记录已同步，冲突和关联记录仍待处理':
+    'Other records synced. Conflicting and linked records are still on hold.',
+  '冲突和关联记录待处理，其余记录可继续同步':
+    'Conflicting and linked records are on hold. Other records can sync.',
+  '无法确认冲突影响范围，已暂停同步，请先解决冲突':
+    'Sync paused because the affected records could not be verified. Resolve the conflicts first.',
   '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。':
     'About {{files}} files ({{size}} MiB), processed in batches.',
   '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留':
