@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { initialState } from '../../lib/local-state.ts';
 import { addEntry, uid, clone, canonical } from '../../lib/core.ts';
 import { saveTemplate } from '../../lib/activity-templates.ts';
+import { addHabit, ALL_WEEKDAYS } from '../../lib/habits.ts';
 import { updateShortcuts } from '../../lib/activity-suggestions.ts';
 import { encodeDesktopState } from '../../lib/desktop-state.ts';
 import { buildFileCatalog } from '../../lib/file-entries.ts';
@@ -107,6 +108,50 @@ void test('timers display a local pin first, then newest starts, count overflow,
   s.widgetSettings.shortcuts.workspaceId = uid();
   assert.equal(card(s).entryId, timers[0].id);
   assert.equal(card(s).timers.start, null);
+});
+
+void test('native labels clip complete Unicode characters without changing data or stop targets', () => {
+  const s = initialState();
+  const over = (n) => '测'.repeat(n - 1) + '🌅';
+  const remote = running(s, over(120), at(-180000), uid());
+  remote.extensions = { deviceName: over(40) };
+  const fits = '读'.repeat(118) + '📚';
+  running(s, fits, at(-240000));
+  bind(s);
+  s.workspace.templates[0].name = over(80);
+  s.workspace.categories[0].name = over(50);
+  addHabit(
+    s.workspace,
+    {
+      name: over(80),
+      unit: over(20),
+      kind: 'quantity',
+      step: 1,
+      startDate: '2025-01-01',
+      goal: {
+        period: 'day',
+        target: 10,
+        weekdays: ALL_WEEKDAYS,
+        daysPerWeek: null,
+      },
+    },
+    s.deviceId,
+  );
+  const before = clone(s.workspace);
+  const view = card(s);
+  assert.equal(view.title, '测'.repeat(119));
+  assert.equal(view.timers.rows[0].device, '测'.repeat(39));
+  assert.equal(view.timers.rows[1].title, fits);
+  assert.equal(view.timers.start.title, '测'.repeat(79));
+  assert.equal(view.habits.rows[0].name, '测'.repeat(79));
+  assert.equal(view.habits.rows[0].unit, '测'.repeat(19));
+  assert.doesNotMatch(JSON.stringify(view), /\\u[dD][89a-fA-F][0-9a-fA-F]{2}/);
+  s.widgetSettings.privacy = 'compact';
+  const compact = card(s);
+  assert.equal(compact.title, '测'.repeat(49));
+  assert.deepEqual(compact.timers.commands, view.timers.commands);
+  assert.equal(view.timers.commands[0].entryId, remote.id);
+  assert.deepEqual(s.workspace, before);
 });
 
 void test('an edited start rejects an older remote stop and a previous tap never stops a sibling', () => {

@@ -141,9 +141,10 @@ func copy(_ cn: String, _ en: String) -> String { en }
         var row = try JSONSerialization.jsonObject(with: Data(files[name]!.utf8)) as! [String: Any]
         let remoteId = UUID().uuidString.lowercased()
         let group = String(name.dropLast(firstId.count + 5))
+        let remotePrefix = String(repeating: "活", count: 119)
         func timerFile(_ id: String, _ remote: Bool) throws -> String {
             row["id"] = id
-            row["description"] = remote ? "Remote" : "Local"
+            row["description"] = remote ? remotePrefix + "🌅" : "Local"
             if remote { row["createdOnDeviceId"] = "another-device" }
             row["startedAt"] = formatter.string(from: started.addingTimeInterval(remote ? 0 : -30))
             row["endedAt"] = NSNull()
@@ -170,6 +171,7 @@ func copy(_ cn: String, _ en: String) -> String { en }
         let rows = ((multi["view"] as! [String: Any])["timers"] as! [String: Any])["rows"] as! [[String: Any]]
         let tokens = multi["timerTokens"] as! [String]
         try require(rows.count == 2 && tokens.count == 3 && rows[0]["title"] as? String == "Local" && rows[1]["remote"] as? Bool == true, "pin order or template action missing")
+        try require(rows[1]["title"] as? String == remotePrefix, "timer title split a Unicode character")
         try require(tokens[0] != running["token"] as? String, "edited start reused a token")
         // Navigation must never displace either pending stop. A duplicate
         // action and an acknowledgement arriving out of order leave the head intact.

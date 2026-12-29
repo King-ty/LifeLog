@@ -6,6 +6,7 @@ import {
   type Conflict,
   type Workspace,
 } from './core.ts';
+import { displayPrefix } from './display-text.ts';
 export type WidgetStatistics = {
   date: string;
   timeZone: string;
@@ -65,7 +66,7 @@ export function widgetStatistics(
   const all = categoryBreakdown(r).sort((a, b) => b.totalMs - a.totalMs);
   const rows = all.slice(0, all.length > 4 ? 3 : 4).map((c) => ({
     id: c.id,
-    name: c.id === 'none' ? names.none : c.name,
+    name: c.id === 'none' ? names.none : displayPrefix(c.name, 50),
     color: c.color,
     totalMs: c.totalMs,
   }));

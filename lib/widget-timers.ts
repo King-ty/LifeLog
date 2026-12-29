@@ -1,5 +1,6 @@
 import { timeLabel } from './core.ts';
 import { entryDeviceName } from './device-settings.ts';
+import { displayPrefix } from './display-text.ts';
 import { displayPrivacy, localShortcuts } from './display-privacy.ts';
 import { runningTimers } from './entry-time.ts';
 import type { LocalState } from './local-state.ts';
@@ -49,7 +50,8 @@ export function widgetTimers(
         entryId: entry.id,
         expectedStart: entry.startedAt,
       }) - 1;
-    const categoryName = (!hide && category?.name.slice(0, 50)) || tr('未分类');
+    const categoryName =
+      (!hide && category && displayPrefix(category.name, 50)) || tr('未分类');
     return {
       id: entry.id,
       startedAt: entry.startedAt,
@@ -58,7 +60,7 @@ export function widgetTimers(
       pinned: ranks.has(entry.id),
       blocked: blocked.has(entry.id),
       title:
-        (full && entry.description.trim().slice(0, 120)) ||
+        (full && displayPrefix(entry.description.trim(), 120)) ||
         (!hide && categoryName) ||
         tr('正在计时'),
       device: hide
@@ -83,7 +85,7 @@ export function widgetTimers(
       ? {
           title: bound
             ? full
-              ? bound.name.slice(0, 80)
+              ? displayPrefix(bound.name, 80)
               : tr('开始活动')
             : tr('开始计时'),
           command:

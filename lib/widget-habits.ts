@@ -15,6 +15,7 @@ import {
   habitWeek,
 } from './habit-progress.ts';
 import { applyQuickAction } from './quick-actions.ts';
+import { displayPrefix } from './display-text.ts';
 import type { LocalState } from './local-state.ts';
 import type { WidgetRequest } from './widget-actions.ts';
 import type { createI18n } from './i18n/index.ts';
@@ -94,13 +95,13 @@ export function widgetHabits(
       );
       const blocked =
         index.blocked.has(h.id) || (!running && !habitDue(h, date));
+      const quantityUnit =
+        h.unit === 'times' ? tr('次') : displayPrefix(h.unit, 20);
       const unit = goal?.daysPerWeek
         ? tr('天')
         : h.kind === 'duration'
           ? tr('分钟')
-          : h.unit === 'times'
-            ? tr('次')
-            : h.unit.slice(0, 20);
+          : quantityUnit;
       const number = (n: number) => String(Math.round(n * 100) / 100);
       const action: WidgetRequest['kind'] = running
         ? 'habit-stop'
@@ -137,7 +138,7 @@ export function widgetHabits(
                 : '';
       return {
         id: h.id,
-        name: h.name.slice(0, 80),
+        name: displayPrefix(h.name, 80),
         kind: h.kind,
         color: h.color,
         icon: h.icon,
@@ -165,7 +166,7 @@ export function widgetHabits(
               ? day.complete
                 ? tr('已打卡')
                 : tr('打卡')
-              : `+${number(h.step)} ${h.unit === 'times' ? tr('次') : h.unit.slice(0, 20)}`,
+              : `+${number(h.step)} ${quantityUnit}`,
         entryId: running?.id || null,
         expectedStart: running?.startedAt,
         blocked: blocked || (h.kind === 'check' && day.complete),
