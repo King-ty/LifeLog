@@ -126,3 +126,58 @@ void test('a date range keeps overlapping finished entries and drops running or 
     filterRecords(w, { ...base }, conflicts).some((e) => e.id === meeting.id),
   );
 });
+
+void test('archive sorting parses each start at most once and keeps ties in source order', (t) => {
+  const { w, meeting } = sampleWorkspace();
+  const starts = [
+    '2026-09-01T11:00:00+09:00',
+    '2026-09-01T03:00:00Z',
+    '2026-09-01T00:05:00Z',
+    '2026-09-01T02:00:00Z',
+    '2026-09-01T02:00:01Z',
+    '2026-09-01T01:00:00Z',
+  ];
+  w.entries = starts.map((startedAt, i) => ({
+    ...meeting,
+    id: 'archive-' + i,
+    startedAt,
+    endedAt: '2026-09-01T04:00:00Z',
+  }));
+  const original = w.entries.slice();
+  const parse = t.mock.method(Date, 'parse');
+  const rows = filterRecords(w, base);
+  assert.deepEqual(
+    rows,
+    [1, 4, 0, 3, 5, 2].map((i) => original[i]),
+  );
+  assert.deepEqual(w.entries, original);
+  assert.ok(parse.mock.callCount() <= starts.length);
+});
+
+void test('bounded records ignore unrelated conflicts and preserve exclusive endpoints', () => {
+  const { w, meeting } = sampleWorkspace();
+  const start = Date.parse(meeting.startedAt);
+  const end = Date.parse(meeting.endedAt);
+  const adjacent = [
+    {
+      ...meeting,
+      id: 'before',
+      startedAt: '2026-09-01T01:00:00Z',
+      endedAt: meeting.startedAt,
+    },
+    {
+      ...meeting,
+      id: 'after',
+      startedAt: meeting.endedAt,
+      endedAt: '2026-09-01T04:00:00Z',
+    },
+  ];
+  w.entries = [...adjacent, meeting];
+  assert.deepEqual(
+    filterRecords(w, { ...base, bounds: { start, end } }, [
+      { collection: 'tasks', entityId: meeting.id },
+      { collection: 'entries', entityId: 'other' },
+    ]),
+    [meeting],
+  );
+});
