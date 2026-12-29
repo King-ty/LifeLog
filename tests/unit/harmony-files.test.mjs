@@ -299,11 +299,7 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       next.entries[0].endedAt,
     );
     assert.equal(after.workspace.entries.length, 2);
-    assert.equal(store.listBackups().length, 1);
-    assert.equal(
-      store.readBackup(store.listBackups()[0].id).version,
-      saved.version,
-    );
+    assert.equal(store.listBackups().length, 0);
     assert.equal(
       store.commit({
         expected: version,

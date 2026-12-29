@@ -18,7 +18,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Field, Picker } from '@/components/timeflow-controls';
-import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
 import { StorageUsage } from '@/components/storage-usage';
 import { RestoreDialog } from './restore-dialog';
@@ -27,7 +26,6 @@ import {
   applyRestore,
   type RestorePreview,
 } from '@/lib/restore-workspace';
-import { LocalBackups } from '@/components/local-backups';
 import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
 import {
@@ -62,7 +60,6 @@ export function SettingsWorkspace({
   change,
   action,
   notify,
-  setConfirm,
   exportFile,
   openConflicts,
   beforeReplace,
@@ -83,7 +80,6 @@ export function SettingsWorkspace({
   ) => Promise<LocalState>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  setConfirm: (request: ConfirmRequest | null) => void;
   exportFile: (name: string, contents: string, type?: string) => void;
   openConflicts: () => void;
   beforeReplace: () => Promise<void>;
@@ -143,9 +139,6 @@ export function SettingsWorkspace({
       notify(localizeMessage(e), true);
     }
   }
-  async function restoreLocalSnapshot(raw: string) {
-    await compare(parseBackup(JSON.parse(raw)), false);
-  }
   return (
     <div className="settings-grid">
       {preview && (
@@ -194,7 +187,7 @@ export function SettingsWorkspace({
           </div>
           <p className="muted leading-7">
             {tr(
-              '连接已有分支的私有仓库，记录以独立 JSON 文件保存。首次连接会自动合并本机与仓库记录，并在本机保留合并前的恢复副本。',
+              '连接已有分支的仓库，记录以独立 JSON 文件保存。首次上传前会核对目标。建议使用私有仓库。',
             )}
           </p>
           {state.nativeRemoteUrl && (
@@ -452,69 +445,26 @@ export function SettingsWorkspace({
                 variant="outline"
                 disabled={demo || syncing}
                 onClick={() =>
-                  setConfirm({
-                    title: tr('合并本机与这个仓库？'),
-                    text: tr(
-                      '保留两边记录，以仓库身份继续同步。本机会自动保存合并前的恢复副本；同一条记录有冲突时保留两个版本供你选择。',
-                    ),
-                    run: async () => {
-                      await githubSync.syncNow(token, rememberToken, true);
-                      onReplaced(await readState());
-                      notify(tr('已合并并同步到仓库'));
-                    },
+                  void action(async () => {
+                    await beforeReplace();
+                    await githubSync.syncNow(token, rememberToken, true);
+                    onReplaced(await readState());
+                    notify(tr('已合并并同步到仓库'));
                   })
                 }
               >
                 {tr('合并本机与仓库')}
               </Button>
             )}
-          {!!state.joinBackups?.length && (
-            <Button
-              variant="link"
-              className="h-auto min-h-8 max-w-full whitespace-normal"
-              onClick={() => {
-                const snapshot = state.joinBackups!.at(-1)!;
-                exportFile(
-                  'lifelog-before-join.json',
-                  JSON.stringify(
-                    {
-                      format: 'timeflow-backup',
-                      version: 1,
-                      workspace: snapshot.workspace,
-                    },
-                    null,
-                    2,
-                  ),
-                );
-              }}
-            >
-              {tr('导出最近一次合并前的副本')}
-            </Button>
-          )}
           <Button
             variant="link"
             className="h-auto min-h-8 max-w-full whitespace-normal"
             disabled={demo || !state.remote || syncing}
             onClick={() =>
-              setConfirm({
-                title: tr('从仓库载入数据？'),
-                text: tr(
-                  '先下载当前完整备份，然后以仓库内容替换本机工作区。请确认已经保存正确的仓库配置。',
-                ),
-                run: async () => {
-                  onReplaced(
-                    await githubSync.loadRemote(
-                      token,
-                      rememberToken,
-                      (original) =>
-                        saveBackupArchive(
-                          'lifelog-before-remote.zip',
-                          original,
-                        ),
-                    ),
-                  );
-                  notify(tr('已载入远端工作区'));
-                },
+              void action(async () => {
+                await beforeReplace();
+                onReplaced(await githubSync.loadRemote(token, rememberToken));
+                notify(tr('已载入远端工作区'));
               })
             }
           >
@@ -534,15 +484,6 @@ export function SettingsWorkspace({
             <ChevronRight size={18} />
           </button>
         </section>
-        <LocalBackups
-          disabled={demo || busy || syncing}
-          demo={demo}
-          onRestore={restoreLocalSnapshot}
-          onExport={(name, contents) =>
-            getPlatform().exportFile(name, contents)
-          }
-          onError={(message) => notify(message, true)}
-        />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('数据出口')}</h2>

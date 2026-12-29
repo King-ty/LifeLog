@@ -12,7 +12,6 @@ import {
   selectionAgrees,
   stageEntryChanges,
 } from '../lib/file-entries.ts';
-import { shouldCreateBackup, isBackupId } from '../lib/local-backup.ts';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const stale = () => new AppError('entryEdit.changed');
@@ -27,11 +26,7 @@ export function fileStore({
   readWorkspaceText,
   atomicWorkspace,
   dataPath,
-  backupDirectory,
-  createLocalBackup,
   recover,
-  tr,
-  localizeMessage,
 }) {
   const indexPath = join(local, 'entry-catalog.json');
   async function directories() {
@@ -192,27 +187,9 @@ export function fileStore({
     };
   }
 
-  async function save(loaded, workspace, meta, { forceBackup = false } = {}) {
+  async function save(loaded, workspace, meta) {
     const patch = entryPatch(loaded.catalog, loaded.workspace, workspace);
     stageEntryChanges(meta, patch);
-    if (patch.modified || forceBackup) {
-      try {
-        const snapshots = (await readdir(await backupDirectory()))
-          .filter(isBackupId)
-          .map((id) => ({ id }));
-        if (shouldCreateBackup(snapshots, Date.now(), forceBackup)) {
-          const full = loaded.full || selectedWorkspace(await scan());
-          await createLocalBackup(full, loaded.current.meta, forceBackup);
-        }
-      } catch (error) {
-        throw new Error(
-          tr('未能保存恢复备份，本次修改尚未写入：{{value0}}', {
-            value0: localizeMessage(error),
-          }),
-          { cause: error },
-        );
-      }
-    }
     const files = patch.files;
     // Re-read selected preimages and validate additions before journaling.
     // An unrelated in-place edit in a cold month is never overwritten.
@@ -242,13 +219,13 @@ export function fileStore({
 
   return {
     read,
-    async mutate(scope, apply, options) {
+    async mutate(scope, apply) {
       const loaded = await read(scope);
       if (!loaded) return null;
       const workspace = clone(loaded.workspace);
       const meta = clone(loaded.meta);
       const result = apply(workspace, meta, loaded.workspace);
-      await save(loaded, workspace, meta, options);
+      await save(loaded, workspace, meta);
       return { result };
     },
   };

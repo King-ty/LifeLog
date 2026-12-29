@@ -108,6 +108,7 @@ export async function saveGithubConnection(
         s.baselineHead = null;
         s.lastSyncedAt = null;
       }
+      if (beforeKey !== nextKey) delete s.approvedTarget;
       if (beforeKey !== nextKey)
         s.connectionRevision = (s.connectionRevision || 0) + 1;
       s.remote = config;
@@ -120,8 +121,6 @@ export async function saveGithubConnection(
     },
     {
       withBaseline: true,
-      forceBackup:
-        !!original.recoveryPending && nextKey !== original.linkedRemoteKey,
     },
   );
   return { state, credential };

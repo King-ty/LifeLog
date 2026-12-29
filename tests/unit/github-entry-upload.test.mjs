@@ -26,7 +26,7 @@ import {
   listLocalBackups,
   readLocalBackup,
 } from '../../lib/browser-store.ts';
-import { syncGithub } from '../../lib/github.ts';
+import { syncGithub } from '../fixtures/approved-sync.mjs';
 import { installWebLocks, server, config } from '../fixtures/github-server.mjs';
 
 installWebLocks();
@@ -50,6 +50,7 @@ async function seed(count = 1) {
       for (const name of Object.keys(s)) delete s[name];
       Object.assign(s, initialState(), {
         workspace: clone(w),
+        approvedTarget: { key: remoteKey(config), visibility: 'unknown' },
         baseline: clone(w),
         baselineHead: api.head(),
         baselineLocations: {},
@@ -121,7 +122,7 @@ void test('a verified GitHub head uploads and acknowledges only the changed ID, 
   const accepted = await send();
   assert.equal(accepted.workspace.entryWindow.total, 301);
   assert.deepEqual(io, [['get', id]]);
-  assert.equal(api.requests, 2);
+  assert.equal(api.requests, 3);
   assert.equal(api.blobs, 0);
   const prior = JSON.parse(await readLocalBackup(pre[0].id));
   assert.deepEqual(prior.workspace, w);
@@ -393,7 +394,7 @@ void test('real first sync and a reopened tab use the incremental path on subseq
   const before = api.requests;
   const tab = await import('../../lib/github.ts?reload=edits');
   await tab.syncGithub('synthetic', { automatic: true });
-  assert.equal(api.requests - before, 2);
+  assert.equal(api.requests - before, 3);
   assert.deepEqual(io, [['get', id]]);
   await check(api);
 });
@@ -447,7 +448,8 @@ void test('a pending history load or restore cannot be mistaken for a confirmed 
   const { api } = await seed();
   const id = await start();
   const db = await request(indexedDB.open('timeflow-workspaces-v1'));
-  const { entryUploads } = await import('../../lib/platform/web-entry-upload.ts');
+  const { entryUploads } =
+    await import('../../lib/platform/web-entry-upload.ts');
   const store = entryUploads(async () => db);
   const active = () => db.transaction('state').objectStore('state');
   const put = async (value) => {
@@ -512,7 +514,7 @@ void test('a recent-first join and a full local scan may enumerate identical Git
   const io = operations(t);
   await send();
   assert.deepEqual(io, [['get', id]]);
-  assert.equal(api.requests, 2);
+  assert.equal(api.requests, 3);
   await check(api);
 });
 

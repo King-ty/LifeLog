@@ -22,7 +22,6 @@ import {
 } from '../../lib/core.ts';
 import { addTask } from '../../lib/tasks.ts';
 import { entryPath } from '../../lib/entry-path.ts';
-import { parseBackup } from '../../lib/backup-format.ts';
 import { migratePaths } from '../../cli/migrate-paths.mjs';
 import { migrationPlan } from '../../cli/path-migration.mjs';
 import { inRepository } from '../../cli/path-repository.mjs';
@@ -162,10 +161,10 @@ void test('local migration changes only paths, preserves time, links, running ti
   const protectedFile = JSON.parse(
     await read(join(local, 'path-backups', result.backup + '.json')),
   );
-  assert.equal(
-    workspaceFingerprint(parseBackup(protectedFile).workspace),
-    workspaceFingerprint(w),
-  );
+  assert.equal(protectedFile.format, 'lifelog-path-receipt-v1');
+  assert.equal(protectedFile.workspace, undefined);
+  assert.equal(protectedFile.migration.moves.length, 3);
+  assert.ok(!JSON.stringify(protectedFile).includes('synthetic task'));
   const after = cli(['export']).workspace;
   assert.equal(workspaceFingerprint(after), workspaceFingerprint(w));
   assert.deepEqual(

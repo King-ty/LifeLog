@@ -29,13 +29,13 @@ Replace `VERSION` with the `version` from that preview. These examples target Gi
 timeflow --path DATA migrate-paths --git --apply --expect-review VERSION
 ```
 
-工具先在 `.timeflow-local/path-backups/` 保存并重读校验保护副本。输出的 `backup` 是其文件名去掉 `.json` 后的值。副本含完整的个人记录，请妥善保管。Git 在临时浅仓库复用原文件对象，以普通子提交更新原分支。工作区版本或分支已变化时，请重新预览。再次预览应显示零个移动。其他设备正常同步即可读取新路径。
+执行前请核对预览。加上 `--backup BEFORE.zip` 会先导出到一个新文件，保存失败就停止。不加时直接执行。工具会在 `.timeflow-local/path-backups/` 保存校验过的反向路径表和摘要，不复制记录内容。输出的 `backup` 沿用此前的回退标识。Git 在临时浅仓库复用原文件对象，以普通子提交更新原分支。工作区版本或分支已变化时，请重新预览。再次预览应显示零个移动。其他设备正常同步即可读取新路径。
 
 A verified snapshot is stored in `.timeflow-local/path-backups/`. The output field `backup` identifies its filename without the `.json` extension. Keep this private, as it contains full records. Git reuses the original blobs in a temporary shallow repository and adds a normal child commit. Preview again if the workspace or branch changes. A second preview should show zero moves. Other devices pick up the new paths through regular sync.
 
 ## 回退 · Reverse
 
-使用原执行结果的 `backup` 作为 `ID`。先预览反向操作，再用反向预览的版本确认。若业务数据已有变化，工具拒绝回退，以免覆盖新记录。Git 历史保留。若异常中断后另有客户端改动文件，先保留工作区和保护副本并核对变动，避免手动删除事务日志。
+使用原执行结果的 `backup` 作为 `ID`。先预览反向操作，再用反向预览的版本确认。若业务数据已有变化，工具拒绝回退，以免覆盖新记录。Git 历史保留。若异常中断后另有客户端改动文件，先保留工作区和反向路径表并核对变动，避免手动删除事务日志。
 
 Use the original `backup` value as `ID`. Review the reversal and confirm with the new version. Reversal stops if record content has changed. It preserves Git history. If another client edits files during interrupted recovery, preserve both copies and inspect those edits before proceeding. Keep the recovery journal intact.
 

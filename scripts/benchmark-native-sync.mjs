@@ -184,7 +184,10 @@ async function measure(count) {
         );
         const start = performance.now();
         stats = { full: 0, entries: 0, replies: 0 };
-        const saved = await syncGithub('synthetic', { automatic: true });
+        const saved = await syncGithub('synthetic', {
+          automatic: true,
+          review: async () => {},
+        });
         assert.equal(saved.baselineHead, git.head());
         assert.equal(workspaceDirty(saved), false);
         const confirmed = performance.now();

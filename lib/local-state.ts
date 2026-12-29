@@ -47,6 +47,7 @@ export type LocalState = {
   lastSyncedAt: string | null;
   flight: Flight | null;
   autoSync?: boolean;
+  approvedTarget?: import('./workspace-review.ts').UploadApproval;
   localRevision?: number;
   linkedWorkspaceId?: string | null;
   linkedRemoteKey?: string | null;

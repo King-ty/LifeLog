@@ -14,7 +14,6 @@ import {
   listLocalBackups,
   mutateWorkspace,
   parseBackup,
-  readLocalBackup,
   readState,
 } from '../../lib/browser-store.ts';
 import { previewRestore, applyRestore } from '../../lib/restore-workspace.ts';
@@ -130,9 +129,5 @@ void test('preview is read-only, failed exports, interrupted safety copies and n
     workspaceFingerprint(result.workspace),
     workspaceFingerprint(parsed.workspace),
   );
-  const recent = (await listLocalBackups())[0];
-  assert.equal(
-    JSON.parse(await readLocalBackup(recent.id)).workspace.entries.length,
-    4,
-  );
+  assert.deepEqual(await listLocalBackups(), initial);
 });

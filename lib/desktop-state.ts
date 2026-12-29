@@ -102,6 +102,7 @@ const SHARED_FIELDS = [
   'lastSyncedAt',
   'flight',
   'autoSync',
+  'approvedTarget',
   'localRevision',
   'linkedWorkspaceId',
   'connectionRevision',

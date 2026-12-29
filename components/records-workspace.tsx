@@ -193,7 +193,7 @@ export function RecordsWorkspace({
                     undoEntryEdit(ws, s);
                   },
                   tr('已撤销上次整理'),
-                  true,
+                  false,
                   false,
                   { ids: state.entryUndo?.after.map((e) => e.id) },
                 );

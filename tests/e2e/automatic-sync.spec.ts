@@ -27,6 +27,10 @@ test('自动同步先本地记录、断网继续、恢复补传，手动模式�
   await page.getByLabel('分支').fill(remote.branch);
   await page.getByLabel(/访问令牌/).fill(remote.token);
   await button(page, '保存连接').click();
+  const review = page.getByTestId('workspace-review');
+  await expect(review).toContainText('私有');
+  await expect(review.getByText('导出备份并继续')).toHaveCount(0);
+  await button(page, '确认上传').click();
   await expect.poll(() => remote.files().has('manifest.json')).toBe(true);
   await expect(button(page, '立即同步')).toBeEnabled();
   await nav('今天');

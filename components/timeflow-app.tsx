@@ -36,6 +36,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
 import { DownloadNotice } from '@/components/download-notice';
+import { WorkspaceReviewDialog } from './workspace-review';
 import { useGithubSync } from '@/hooks/use-github-sync';
 import { useDesktop } from '@/hooks/use-desktop';
 import { getPlatform } from '@/lib/platform';
@@ -2518,7 +2519,6 @@ export default function TimeFlowApp() {
             change={change}
             action={action}
             notify={notify}
-            setConfirm={setConfirm}
             exportFile={exportFile}
             openConflicts={() => openConflicts()}
             beforeReplace={flushRunningDraft}
@@ -2558,7 +2558,7 @@ export default function TimeFlowApp() {
                 (s) => {
                   resolved = applyConflict(s, id, decision, expected);
                 },
-                { forceBackup: true, withBaseline: true },
+                { withBaseline: true },
               );
               setState(latest);
               if (resolved)
@@ -2613,6 +2613,19 @@ export default function TimeFlowApp() {
             onClose={() => setOrganizer(null)}
             onSave={async (edit, expected) => {
               const { organizeEntries } = await import('@/lib/entry-organizer');
+              if (
+                !demo &&
+                (edit.kind === 'bulk' ||
+                  (edit.kind === 'merge' && edit.ids.length > 2))
+              ) {
+                await timer.flushRunningDraft();
+                const original = await readState();
+                await githubSync.review({
+                  kind: 'organize',
+                  count: edit.ids.length,
+                  original,
+                });
+              }
               await change(
                 (ws, s) => {
                   if (ws.manifest.workspaceId !== organizer.workspaceId)
@@ -2620,7 +2633,7 @@ export default function TimeFlowApp() {
                   organizeEntries(ws, s, edit, expected);
                 },
                 tr('整理已保存，可撤销上次整理'),
-                true,
+                false,
                 false,
                 { ids: edit.ids },
               );
@@ -2634,6 +2647,9 @@ export default function TimeFlowApp() {
             busy={busy}
             editor={categoryEditor}
           />
+        )}
+        {githubSync.pending && (
+          <WorkspaceReviewDialog {...githubSync.pending} />
         )}
         <AlertDialog
           open={!!confirm}
@@ -2655,7 +2671,7 @@ export default function TimeFlowApp() {
                   })
                 }
               >
-                {confirm?.actionLabel || tr('备份并继续')}
+                {confirm?.actionLabel || tr('确认')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

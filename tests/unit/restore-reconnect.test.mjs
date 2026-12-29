@@ -26,7 +26,7 @@ import {
   saveGithubConnection,
   availableCredential,
 } from '../../lib/github-connection.ts';
-import { syncGithub } from '../../lib/github.ts';
+import { syncGithub } from '../fixtures/approved-sync.mjs';
 import { syntheticRepository } from '../fixtures/synthetic-repository.mjs';
 
 globalThis.window = new EventTarget();

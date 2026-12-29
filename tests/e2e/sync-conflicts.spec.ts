@@ -53,6 +53,12 @@ async function syncNow(page: Page) {
     await expect(existing).toHaveCount(0);
   }
   await button(page, '立即同步').click();
+  const review = page.getByTestId('workspace-review');
+  await expect(
+    review.or(page.locator('.notice-floating')).first(),
+  ).toBeVisible();
+  if (await review.isVisible())
+    await review.getByRole('button', { name: /^(确认上传|直接继续)$/ }).click();
   await expect(existing).toBeVisible();
   await expect(button(page, '立即同步')).toBeEnabled();
   return existing.innerText();

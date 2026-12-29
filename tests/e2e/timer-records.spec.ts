@@ -201,6 +201,10 @@ test.describe('计时与记录', () => {
     await dialog.getByRole('combobox', { name: '修改分类' }).click();
     await page.getByRole('option', { name: '学习', exact: true }).click();
     await dialog.getByRole('button', { name: '确认整理' }).click();
+    await page
+      .getByTestId('workspace-review')
+      .getByRole('button', { name: '直接继续' })
+      .click();
     await expect(dialog).toBeHidden();
     await expect(page.locator('table tbody tr')).toHaveCount(2);
     await expect(

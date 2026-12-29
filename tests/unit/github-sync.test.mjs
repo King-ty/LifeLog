@@ -21,7 +21,11 @@ import {
   restoreBackupState,
   remoteKey,
 } from '../../lib/browser-store.ts';
-import { syncGithub, adoptRemote, readRemote } from '../../lib/github.ts';
+import {
+  syncGithub,
+  adoptRemote,
+  readRemote,
+} from '../fixtures/approved-sync.mjs';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { CACHE_BYTES, blobOid } from '../../lib/github-snapshot.ts';
 import { organizeEntries } from '../../lib/entry-organizer.ts';
@@ -63,7 +67,7 @@ void test('one edit in 1000 entries downloads one blob and integrates without an
   ).length;
   assert.equal(
     coldRequests,
-    4 + Math.ceil(coreCount / 40) + Math.ceil((coldBlobs - coreCount) / 40),
+    5 + Math.ceil(coreCount / 40) + Math.ceil((coldBlobs - coreCount) / 40),
   );
   api.blobs = api.requests = 0;
   const remote = clone(w);
@@ -266,14 +270,14 @@ void test('a new device joins a selected repository and retains its own entries 
   assert.equal(s.workspace.categories.length, 4);
   assert.equal(s.workspace.tags.length, 1);
   assert.ok(s.workspace.entries.find((e) => e.id === localEntry.id));
-  assert.deepEqual(s.joinBackups[0].workspace, local);
+  assert.equal(s.joinBackups?.length || 0, 0);
   assert.equal(await getPlatform().syncCache.read(), null);
   const inventory = await getPlatform().syncCache.versions();
   assert.ok(inventory && !inventory.body.includes('远端'));
   assert.equal(api.current().entries.length, 2);
   assert.equal(workspaceDirty(s), false);
   await syncGithub('test-token');
-  assert.equal((await readState()).joinBackups.length, 1);
+  assert.equal((await readState()).joinBackups?.length || 0, 0);
   assert.equal(api.commits, 1);
   assert.ok(!JSON.stringify(backup(s)).includes('test-token'));
 });
@@ -309,7 +313,7 @@ void test('colliding records and remote tombstones are preserved as conflicts wi
   assert.equal(s.conflicts.length, 1);
   assert.ok(s.conflicts[0].remote.deletedAt);
   assert.equal(api.commits, 0);
-  assert.equal(s.joinBackups.length, 1);
+  assert.equal(s.joinBackups?.length || 0, 0);
 });
 void test('an established repository identity cannot be silently replaced', async () => {
   const local = createWorkspace(),
@@ -461,7 +465,19 @@ void test('full backup restores join snapshots and established repository identi
   server(createWorkspace());
   await reset(original);
   await syncGithub('test-token');
-  const saved = backup(await readState());
+  // Existing pre-upgrade snapshots remain portable and are never synthesized by a join.
+  const established = await readState();
+  assert.equal(!!established.joinBackups?.length, false);
+  established.joinBackups = [
+    {
+      id: uid(),
+      workspace: original,
+      baseline: null,
+      targetWorkspaceId: established.workspace.manifest.workspaceId,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  const saved = backup(established);
   await reset();
   await transact((s) => restoreBackupState(s, saved));
   const s = await readState();
@@ -491,7 +507,7 @@ void test('two new devices racing to initialize the repository join after a reje
   const s = await readState();
   assert.equal(s.workspace.manifest.workspaceId, other.manifest.workspaceId);
   assert.equal(api.current().entries.length, 2);
-  assert.equal(s.joinBackups.length, 1);
+  assert.equal(s.joinBackups?.length || 0, 0);
   assert.equal(api.commits, 1);
   assert.equal(workspaceDirty(s), false);
 });
@@ -1104,7 +1120,7 @@ void test('first download checkpoints 60 of 100 files, accepts a local start bef
   api.beforeBlob = null;
   api.blobs = 0;
   const restart = await import('../../lib/github.ts?resume=' + uid());
-  await restart.syncGithub('test-token');
+  await restart.syncGithub('test-token', { review: async () => {} });
   const state = await readState();
   assert.equal(api.blobs, 40);
   assert.equal(api.commits, 1);
@@ -1112,7 +1128,7 @@ void test('first download checkpoints 60 of 100 files, accepts a local start bef
   assert.equal(state.historyProgress, undefined);
   assert.equal(state.baselineHead, api.head());
   assert.equal(state.workspace.entries.length, w.entries.length + 1);
-  assert.equal(state.joinBackups.length, 1);
+  assert.equal(state.joinBackups?.length || 0, 0);
   for (const id of [running.id, localId])
     assert.equal(
       api.current().entries.filter((e) => e.id === id && !e.endedAt).length,

@@ -4,7 +4,6 @@ import { localBackup } from './local-backup.ts';
 import { parseBackup, restoredProgress } from './backup-format.ts';
 export { parseBackup };
 import {
-  uid,
   clone,
   requireComplete,
   mergeWorkspaces,
@@ -161,19 +160,9 @@ export function joinRemoteState(
     throw new Error('请先处理待确认提交或冲突，再连接工作区');
   if (!explicit && (s.linkedWorkspaceId || s.baseline))
     throw new Error(
-      '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”，原始数据会自动保留恢复副本。',
+      '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”。',
     );
   const joined = joinWorkspace(s.workspace, remote);
-  s.joinBackups = [
-    ...(s.joinBackups || []),
-    {
-      id: uid(),
-      createdAt: new Date().toISOString(),
-      workspace: clone(s.workspace),
-      baseline: clone(s.baseline),
-      targetWorkspaceId: remote.manifest.workspaceId,
-    },
-  ];
   s.workspace = joined.workspace;
   s.conflicts = combineConflicts(s.conflicts, joined.conflicts);
   s.baseline = clone(remote);
@@ -206,6 +195,7 @@ export function restoreBackupState(s: LocalState, value: unknown) {
   delete s.baselineLocations;
   s.dirty = true;
   s.remote = null;
+  delete s.approvedTarget;
   s.nativeRemoteUrl = undefined;
   const snapshots = new Map(
     [...(s.joinBackups || []), ...(recovery?.joinBackups || [])].map(

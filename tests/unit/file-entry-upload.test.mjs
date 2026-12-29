@@ -13,7 +13,10 @@ import {
   workspaceDirty,
   remoteKey,
 } from '../../lib/browser-store.ts';
-import { syncGithub, recoverSyncOwnership } from '../../lib/github.ts';
+import {
+  syncGithub,
+  recoverSyncOwnership,
+} from '../fixtures/approved-sync.mjs';
 import {
   encodeDesktopState,
   decodeDesktopState,
@@ -50,6 +53,7 @@ function native(run, { unlinked = false } = {}) {
     state.remote = config;
     if (!unlinked)
       Object.assign(state, {
+        approvedTarget: { key: remoteKey(config), visibility: 'unknown' },
         baseline: clone(w),
         baselineHead: api.head(),
         baselineLocations: {},
@@ -175,7 +179,7 @@ void test('a file upload proves recent months, commits only one change, retags t
     reads.length = 0;
     await send();
     assert.equal(reads.includes(coldPage), false);
-    assert.equal(api.requests, 2);
+    assert.equal(api.requests, 3);
     assert.equal(api.commits, 1);
     await edit(id, 'after receipt', saved);
     await send();

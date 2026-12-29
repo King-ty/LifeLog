@@ -69,19 +69,20 @@ task arrange ID --from TIME --to TIME [--remind MINUTES|none]
 task start ID                             Track a task using its title, category and tags
 start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
-export --output FILE [--format json|csv]
-import FILE [--replace]                    Import compatible JSON; back up before replacing
+export --output FILE [--format json|csv|zip]
+import FILE [--replace]                    Import a ZIP or workspace JSON with optional preview
 migrate-paths [--git] [--rollback ID]     Preview local or connected Git branch path moves
-  Add --apply --expect-review VERSION to verify a backup and apply the same plan.
+  Add --apply --expect-review VERSION to apply the same plan and retain the reverse path map.
 cache status / clear                      Measure storage or verify and keep a shallow Git cache
 backup compact FILE --output NEW_FILE     Validate and save compact JSON without opening a workspace
 backup list / create                      List local snapshots or create one now
 backup export ID --output FILE            Export a snapshot without connection tokens
-backup restore ID                         Back up current data, disconnect, then restore
+backup restore ID                         Restore and disconnect from the remote
   Use --preview [--details] with either full restore. Confirm with --expect-review VERSION.
 remote set URL [--branch main]             Connect GitHub, Gitee or a local Git remote
-sync                                      Sync through Git; automatically merge on first connection
-     [--merge-workspace]                   Confirm joining another workspace, keeping a recovery copy
+sync                                      Sync through Git
+     [--merge-workspace]                   Confirm joining another workspace
+  Add --backup FILE.zip before import, restore, join, batch edits or migration to export first.
 conflicts list                            Show local and remote conflict candidates
 conflicts resolve ID --use local|remote
 doctor                                    Validate files, references and local recovery state

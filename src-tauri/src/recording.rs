@@ -311,29 +311,8 @@ impl Store {
                 return Err("storage.journal".into());
             }
         }
-        if patch.force_backup
-            || patch
-                .files
-                .iter()
-                .any(|(name, body)| previous.files.get(name) != Some(body))
-        {
-            let backups: Vec<_> = self
-                .backup_ids_locked()?
-                .into_iter()
-                .map(|id| BackupInfo {
-                    id,
-                    created_at: String::new(),
-                    entries: 0,
-                    bytes: 0,
-                })
-                .collect();
-            if backups::due(
-                &backups,
-                chrono::Utc::now().timestamp_millis(),
-                patch.force_backup,
-            ) {
-                self.backup_locked(&self.snapshot()?, patch.force_backup)?;
-            }
+        if patch.force_backup {
+            self.backup_locked(&self.snapshot()?)?;
         }
         let mut meta = guard.meta;
         if meta["baseline"]["kind"] == "timeflow-base-v1" {
