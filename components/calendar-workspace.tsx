@@ -37,6 +37,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CategoryIcon, Field, Picker } from '@/components/timeflow-controls';
 import { completeTask, updateTask } from '@/lib/tasks';
+import { calendarMonth, dateOnlyCalendarTasks } from '@/lib/calendar-month';
 import { taskInstant, taskPlan } from '@/lib/task-time';
 import { PlanOutcomeActions } from '@/components/plan-outcome-actions';
 import {
@@ -346,14 +347,27 @@ export function CalendarWorkspace({
         .map((c) => c.entityId),
     [state.conflicts],
   );
+  const dateOnly = useMemo(
+    () => (dateTasks ? dateOnlyCalendarTasks(raw) : []),
+    [raw, dateTasks],
+  );
+  const month = useMemo(
+    () =>
+      view === 'month'
+        ? calendarMonth(w, dates, zone, now, { actual, excluded, dateOnly })
+        : [],
+    [w, dates, zone, now, actual, excluded, dateOnly, view],
+  );
   const items = useMemo(
     () =>
-      calendarItems(w, now, actual, excluded).map((item) =>
-        item.entry && !item.entry.description
-          ? { ...item, title: tr('未填写内容') }
-          : item,
-      ),
-    [w, now, actual, excluded, tr],
+      view === 'month'
+        ? []
+        : calendarItems(w, now, actual, excluded).map((item) =>
+            item.entry && !item.entry.description
+              ? { ...item, title: tr('未填写内容') }
+              : item,
+          ),
+    [w, now, actual, excluded, tr, view],
   );
   const detail = w.plans.find((p) => p.id === detailId);
   const stats = detail ? planStats(w, detail.id, now, excluded) : null;
@@ -706,18 +720,6 @@ export function CalendarWorkspace({
       </button>
     );
   }
-  function dateOnlyTasks(day: string) {
-    return dateTasks
-      ? raw.tasks.filter(
-          (t) =>
-            !t.deletedAt &&
-            !t.completedAt &&
-            !t.plannedAt &&
-            !taskPlan(raw, t) &&
-            t.plannedDate === day,
-        )
-      : [];
-  }
   async function toggleTask(task: Task) {
     await change(
       (ws) => {
@@ -877,24 +879,7 @@ export function CalendarWorkspace({
                       ))}
                     </div>
                     <div className="cal-month-days">
-                      {dates.map((day) => {
-                        const plans = w.plans.filter(
-                          (p) =>
-                            !p.deletedAt && occursOn(p.schedule, day, zone),
-                        );
-                        const points = raw.tasks.filter(
-                          (t) =>
-                            !t.deletedAt &&
-                            t.plannedAt &&
-                            dateKey(t.plannedAt.at, zone) === day,
-                        );
-                        const tasks = [...points, ...dateOnlyTasks(day)];
-                        const records = items.filter(
-                          (i) =>
-                            i.kind === 'entry' &&
-                            dateKey(i.start, zone) <= day &&
-                            dateKey(i.end - 1, zone) >= day,
-                        );
+                      {month.map(({ day, plans, tasks, recordCount }) => {
                         return (
                           <article
                             key={day}
@@ -944,7 +929,7 @@ export function CalendarWorkspace({
                                 })}
                               </button>
                             )}
-                            {records.length > 0 && (
+                            {recordCount > 0 && (
                               <button
                                 className="cal-more"
                                 onClick={() => {
@@ -952,7 +937,7 @@ export function CalendarWorkspace({
                                   setView('day');
                                 }}
                               >
-                                {tr('记录数量', { count: records.length })}
+                                {tr('记录数量', { count: recordCount })}
                               </button>
                             )}
                             {!plans.length && !tasks.length && (
@@ -1009,7 +994,9 @@ export function CalendarWorkspace({
                             {day === today && <small>{tr('今天')}</small>}
                           </button>
                           <div className="cal-all-day">
-                            {dateOnlyTasks(day).map(taskChip)}
+                            {dateOnly
+                              .filter((t) => t.plannedDate === day)
+                              .map(taskChip)}
                             {w.plans
                               .filter(
                                 (p) =>
