@@ -30,7 +30,11 @@ export type StoreReadOptions = {
   withBaseline?: boolean;
   withJoinBackups?: boolean;
 };
+export type EntryUploadStore = Awaited<
+  ReturnType<typeof webStore.entryUploads>
+>;
 export type WorkspaceStore = {
+  entryUploads?: () => Promise<EntryUploadStore>;
   readView?(): Promise<LocalState>;
   entry?(
     prior: LocalState,

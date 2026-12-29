@@ -77,7 +77,11 @@ export function originalChanges(
   }
   return changes;
 }
-export function compactBase(current: Workspace, base: Workspace): SparseBase {
+export function compactBase(
+  current: Workspace,
+  base: Workspace,
+  measure = checksum,
+): SparseBase {
   requireComplete(current);
   requireComplete(base);
   if (current.manifest.workspaceId !== base.manifest.workspaceId) broken();
@@ -85,7 +89,7 @@ export function compactBase(current: Workspace, base: Workspace): SparseBase {
   const delta: SparseBase = {
     kind: 'timeflow-base-v1',
     id: base.manifest.workspaceId,
-    checksum: checksum(base),
+    checksum: measure(base),
     originals,
   };
   // Keep positional hints only for a genuine reorder or physically missing id.
@@ -105,7 +109,12 @@ export function compactBase(current: Workspace, base: Workspace): SparseBase {
   }
   return delta;
 }
-export function expandBase(current: Workspace, stored: unknown): Workspace {
+type LocalCheck = (base: Workspace, expected: string) => string | undefined;
+export function expandBase(
+  current: Workspace,
+  stored: unknown,
+  localCheck?: LocalCheck,
+): Workspace {
   if (!sparse(stored)) return validateWorkspace(stored);
   requireComplete(current);
   if (
@@ -161,7 +170,7 @@ export function expandBase(current: Workspace, stored: unknown): Workspace {
   }
   if (
     base.manifest.workspaceId !== stored.id ||
-    checksum(base) !== stored.checksum
+    (localCheck?.(base, stored.checksum) ?? checksum(base)) !== stored.checksum
   )
     broken();
   return validateWorkspace(base);
@@ -187,12 +196,13 @@ export function compactFlight(
 export function expandFlight(
   stored: Flight | PackedFlight,
   base: Workspace | null,
+  localCheck?: LocalCheck,
 ): Flight {
   const sent = sparse(stored.sent)
-    ? expandBase(base ?? broken(), stored.sent)
+    ? expandBase(base ?? broken(), stored.sent, localCheck)
     : stored.sent;
   const captured = sparse(stored.captured)
-    ? expandBase(sent, stored.captured)
+    ? expandBase(sent, stored.captured, localCheck)
     : stored.captured;
   return { ...stored, captured, sent };
 }

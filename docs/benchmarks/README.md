@@ -1,4 +1,4 @@
-# 离线记录基准
+# 记录性能基准
 
 在项目根目录运行。只测合成记录，Playwright 使用全新上下文，所有页面请求由本地构建产物响应，禁用服务工作线程与仓库网络。两次测试均使用同一版测量脚本。保留原始 JSONL，每行对应一档。
 
@@ -17,6 +17,30 @@ node scripts/benchmark-clicks.mjs
 
 - `summary` 每个数组依次为样本数、中位数和 P95（毫秒，向上取整选序）。普通组排除实测有快照写入的操作，Due 列出快照组，Mixed 保留全部样本。Commit 从调用 DOM 点击至收到本机提交通知，其余从点击至提交后两帧，导航从点击至两帧。冷启动 cold 从模块就绪至首次检测到计时界面。导航不代表异步数据已全部载入。
 - `rows` 按次列出 IndexedDB API 读写次数及直接承载的计时正文数。备份字符串、日志、基线等分别按键计次，不重复计入正文数。heapMiB 采自每次测量结束后的 Chromium JS 堆，最大采样值不代表进程峰值。时间测量不含堆查询。所有比较均须同时检查路径是否仍有隐含扫描。
+
+## Web 开启自动同步时的额外开销
+
+[优化前](web-auto-old.jsonl)和[优化后](web-auto-delta.jsonl)使用相同的浏览器脚本，每档开始、结束各 5 次。模拟的 GitHub 分支在本机，已有完整且已确认的基线，期间没有别的设备提交。每次操作都校验两次请求（读取分支和按预期 HEAD 提交）、单个文件的路径与正文。重载后检查全部记录、已确认的基线和待上传状态。**这里不含真实网络与 GitHub 服务耗时。**
+
+| 历史条数 | 点击至本地确认（优化后） | 点击至同步确认（优化前） | 点击至同步确认（优化后） | 每次全表读取次数 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 4 / 4 | 283 / 276 | 32 / 30 | 5 → 0 |
+| 10,000 | 4 / 4 | 1,870 / 1,858 | 32 / 30 | 5 → 0 |
+| 50,000 | 3 / 4 | 9,042 / 8,927 | 33 / 33 | 5 → 0 |
+
+每格按开始 / 结束列出毫秒中位数。localMs 为首次本机变更通知，ackMs 为已接受提交且清空待传标记的通知。scans 和 byId 分别统计 entries 对象存储的批量读取或游标、按键读取，未计索引的范围查询。maxDelayMs 是 10 毫秒定时器观测到的最大间隔，仅供观察页面停顿。首次接入、远端有变化、混合修改、旧版索引或上次回执待核实时仍走完整校验。
+
+在独立目录重放对照组，再在当前分支运行优化版。需要安装项目依赖和 Playwright Chromium。
+
+```sh
+mkdir -p work/lifelog-goal/pre-auto
+git archive 226f4441b9b315bdbb4f8a4137a3e00bbafa0ce8 | tar -x -C work/lifelog-goal/pre-auto
+cp scripts/performance-browser/main.tsx work/lifelog-goal/pre-auto/scripts/performance-browser/
+cp scripts/benchmark-auto-sync.mjs work/lifelog-goal/pre-auto/scripts/
+(cd work/lifelog-goal/pre-auto && ../../../node_modules/.bin/vite build --config scripts/performance-browser/vite.config.mjs && node scripts/benchmark-auto-sync.mjs 1000,10000,50000 5)
+node_modules/.bin/vite build --config scripts/performance-browser/vite.config.mjs
+node scripts/benchmark-auto-sync.mjs 1000,10000,50000 5
+```
 
 ## 月份索引与增量写入
 
