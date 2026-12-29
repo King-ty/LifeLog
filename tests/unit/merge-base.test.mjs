@@ -157,3 +157,22 @@ void test('legacy collection order, removed rows, new ids, and preferences survi
   assert.deepEqual(expanded, base);
   assert.equal(workspaceFingerprint(expanded), workspaceFingerprint(base));
 });
+
+void test('Git enumeration order is immaterial, while omitted IDs and backup order survive', () => {
+  const base = createWorkspace();
+  for (let i = 0; i < 4; i++) add(base, 'history ' + i);
+  const current = clone(base);
+  current.entries.reverse();
+  current.categories.reverse();
+  const same = compactBase(current, base, undefined, 'by-id');
+  assert.equal(same.order, undefined);
+  assert.deepEqual(same.originals, {});
+  assert.deepEqual(expandBase(current, same), current);
+  assert.deepEqual(expandBase(current, compactBase(current, base)), base);
+  const [missing] = current.entries.splice(1, 1);
+  add(current, 'local only');
+  const changed = compactBase(current, base, undefined, 'by-id');
+  assert.deepEqual(changed.originals['entries/' + missing.id], missing);
+  assert.deepEqual(changed.order.entries, base.entries.map((e) => e.id));
+  assert.deepEqual(expandBase(current, changed).entries, base.entries);
+});
