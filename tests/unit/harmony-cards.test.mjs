@@ -316,6 +316,55 @@ void test('three Harmony forms persist independently; new navigation is queued w
     assert.equal(store.accept('unknown-action'), false);
   }));
 
+void test('Harmony timer and statistics colors refresh together and clear on privacy changes', () =>
+  fixture(async ({ store, reopen }) => {
+    const state = initialState();
+    const category = state.workspace.categories[0];
+    const now = Date.parse('2026-09-20T12:00:00Z');
+    const i18n = createI18n('en');
+    const publish = () =>
+      store.publish(widgetSnapshot(state, 'UTC', now, true, i18n));
+    const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+    for (const [start, end] of [
+      [60, 20],
+      [10, null],
+    ]) {
+      addEntry(
+        state.workspace,
+        {
+          categoryId: category.id,
+          description: 'Synthetic timer',
+          startedAt: ago(start),
+          endedAt: end === null ? null : ago(end),
+          timeZone: 'UTC',
+        },
+        state.deviceId,
+      );
+    }
+    const sizes = [1, 2, 4];
+    for (const size of sizes) store.register(String(size), 'timer', size);
+    for (const color of ['#AB4722', '#388955']) {
+      category.color = color;
+      await publish();
+      for (const size of sizes) {
+        const card = reopen().data(String(size));
+        assert.equal(card.timerCard.rows[0].color, color);
+        assert.equal(card.statistics.rows[0].color, color);
+      }
+    }
+    state.widgetSettings = { privacy: 'private' };
+    await publish();
+    for (const size of sizes) {
+      const card = reopen().data(String(size));
+      const row = card.timerCard.rows[0];
+      assert.equal(row.color, '#5B5FEF');
+      assert.equal(row.title, i18n.tr('正在计时'));
+      assert.equal(row.device, '');
+      assert.equal(card.statistics, null);
+      assert.ok(!JSON.stringify(card).includes(category.color));
+    }
+  }));
+
 void test('Harmony cards issue one opaque key per action across sizes, reordering, edit and review', () =>
   fixture(async ({ store, reopen }) => {
     const state = initialState(),

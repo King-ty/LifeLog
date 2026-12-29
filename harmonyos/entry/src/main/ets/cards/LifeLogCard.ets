@@ -1,5 +1,4 @@
 import { WidgetStatistics, StatisticsRow, TimerCardData, TimerDisplay } from '../host/QuickCards';
-import { mediaquery } from '@kit.ArkUI';
 let storage: LocalStorage = new LocalStorage();
 
 @Entry(storage)
@@ -26,11 +25,13 @@ struct LifeLogCard {
   @LocalStorageProp('startedAt') startedAt: number = 0;
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ready: boolean = false;
+  private readonly ringSize: number = 112;
+  private readonly ringWidth: number = 11;
   private paint(): void {
     if (!this.ready) return;
-    const c = this.context, size = Math.min(c.width, c.height), center = size / 2, radius = center - 6;
+    const c = this.context, size = Math.min(c.width, c.height), center = size / 2, radius = center - (this.ringWidth + 1) / 2;
     c.clearRect(0, 0, c.width, c.height);
-    c.lineWidth = 11; c.strokeStyle = this.trackColor(); c.beginPath(); c.arc(center, center, radius, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = this.ringWidth;
     let start = -Math.PI / 2;
     if (!this.statistics) return;
     this.statistics.rows.forEach((row: StatisticsRow) => {
@@ -39,9 +40,9 @@ struct LifeLogCard {
       c.strokeStyle = row.color; c.beginPath(); c.arc(center, center, radius, start + gap, end - gap); c.stroke(); start = end;
     });
   }
-  private trackColor(): string {
-    // Canvas needs a CSS string; resource lookups are unavailable in form processes.
-    return mediaquery.matchMediaSync('(dark-mode: true)').matches ? '#333C57' : '#EBEDF6';
+  @Builder
+  private colorDot(color: string, size: number) {
+    Row().width(size).height(size).borderRadius(size / 2).backgroundColor(color)
   }
   private open(action: string): void {
     postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { lifelogQuick: action } });
@@ -52,7 +53,7 @@ struct LifeLogCard {
       Column({ space: 2 }) {
         Row({ space: 3 }) {
           if (row.pinned) { Text('★').fontSize(11).fontColor($r('app.color.card_accent')) }
-          else { Circle().width(6).height(6).fill(row.color) }
+          else { this.colorDot(row.color, 6) }
           Text(row.title).fontWeight(FontWeight.Medium).fontSize(14).fontColor($r('app.color.card_text'))
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.width('100%')
@@ -124,17 +125,20 @@ struct LifeLogCard {
     Row({ space: 10 }) {
       Row({ space: 8 }) {
         Stack() {
-          Canvas(this.context).width(112).height(112).onReady(() => { this.ready = true; this.paint(); })
+          // Use the form's theme for the track, inset half a pixel just like the arcs.
+          Row().width(this.ringSize - 1).height(this.ringSize - 1)
+            .border({ width: this.ringWidth, color: $r('app.color.card_track'), radius: this.ringSize / 2 })
+          Canvas(this.context).width(this.ringSize).height(this.ringSize).onReady(() => { this.ready = true; this.paint(); })
           Column({ space: 3 }) {
             Text(this.statistics?.totalText || '—').fontSize(27).minFontSize(12).maxFontSize(27).fontColor($r('app.color.card_accent')).fontWeight(FontWeight.Medium).maxLines(1).width('100%').textAlign(TextAlign.Center)
             Text(this.statistics?.labels.unit || $r('app.string.card_stats_unit')).fontSize(9).fontColor($r('app.color.card_muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.width(86)
-        }.width(112).height(112)
+        }.width(this.ringSize).height(this.ringSize)
         Column({ space: 7 }) {
           if (this.statistics && this.statistics.rows.length > 0) {
             ForEach(this.statistics.rows, (row: StatisticsRow) => {
               Row({ space: 4 }) {
-                Circle().width(5).height(5).fill(row.color)
+                this.colorDot(row.color, 5)
                 Text(row.name).fontSize(12).fontColor($r('app.color.card_text')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }.width('100%').height(20)
             }, (row: StatisticsRow) => JSON.stringify(row))
