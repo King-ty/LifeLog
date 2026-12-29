@@ -1,4 +1,5 @@
 import { originalChanges, compactFlight, expandFlight } from '../merge-base.ts';
+import { checkEntryBase } from './web-base-version.ts';
 import { readBase, writeBase, preserveBase } from './web-base.ts';
 import {
   hasCheckpoints,
@@ -283,7 +284,8 @@ async function loadState(
       : null;
   if (baselineValue && baselineValue.templates === undefined)
     baselineValue.templates = [];
-  if (state.flight) state.flight = expandFlight(state.flight, baselineValue);
+  if (state.flight)
+    state.flight = expandFlight(state.flight, baselineValue, checkEntryBase);
   const joinLoaded = legacy || !hasJoin || (wantJoin && hasJoin);
   const joinValue: LocalState['joinBackups'] = legacy
     ? (raw.joinBackups as LocalState['joinBackups'])
@@ -454,7 +456,15 @@ export async function transact(
           recording.scope,
           recording.prior,
           (catalog, count, previous) =>
-            protectRecording(store, items, due, catalog, count, previous),
+            protectRecording(
+              store,
+              items,
+              due,
+              catalog,
+              count,
+              previous,
+              prior,
+            ),
         );
     }
     if (!projection) {
@@ -698,6 +708,10 @@ export async function rebuildEntryIndex() {
   broadcastWorkspace();
 }
 export const webStore = {
+  async entryUploads() {
+    const { entryUploads } = await import('./web-entry-upload.ts');
+    return entryUploads(database);
+  },
   readView: readRecordingView,
   async entry(prior: LocalState, id: string) {
     return readViewEntry(await database(), prior, id);

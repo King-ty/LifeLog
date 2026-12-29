@@ -1,6 +1,8 @@
 //! File subsets for local recording. The same index envelope, stamp, write
 //! lock, backup policy and recovery journal are used by the standalone CLI.
 use super::*;
+#[path = "entry_upload.rs"]
+mod entry_upload;
 use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
@@ -19,6 +21,8 @@ struct Envelope {
 
 struct Guard {
     stamp: String,
+    manifest: String,
+    directories: String,
     folders: Vec<String>,
     meta: Value,
 }
@@ -126,8 +130,11 @@ impl Store {
         self.directory_stamps("entries", 0, &mut stamps, &mut folders)?;
         stamps.sort();
         folders.sort();
+        let directories = stamps.concat();
         Ok(Some(Guard {
-            stamp: digest(&[&state, &manifest, &stamps.concat()]),
+            stamp: digest(&[&state, &manifest, &directories]),
+            manifest,
+            directories,
             folders,
             meta: serde_json::from_str(&state).map_err(display)?,
         }))
@@ -142,6 +149,14 @@ impl Store {
         self.atomic(&self.local().join("entry-catalog.json"), &raw)
     }
 
+    fn cached_body(&self, stamp: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .read_text(&self.local().join("entry-catalog.json"))?
+            .and_then(|text| serde_json::from_str::<Envelope>(&text).ok())
+            .filter(|e| e.sha == digest(&[stamp, &e.body]))
+            .map(|e| e.body))
+    }
+
     pub fn catalog(&self, rebuild: bool) -> Result<Option<CatalogRead>, String> {
         let _lock = self.catalog_lock()?;
         let Some(guard) = self.file_guard()? else {
@@ -150,10 +165,7 @@ impl Store {
         let body = if rebuild {
             None
         } else {
-            self.read_text(&self.local().join("entry-catalog.json"))?
-                .and_then(|text| serde_json::from_str::<Envelope>(&text).ok())
-                .filter(|e| e.sha == digest(&[&guard.stamp, &e.body]))
-                .map(|e| e.body)
+            self.cached_body(&guard.stamp)?
         };
         let snapshot = if body.is_none() {
             Some(self.snapshot()?)

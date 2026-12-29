@@ -14,6 +14,7 @@ import {
 } from '../../lib/core.ts';
 import { backup, initialState } from '../../lib/browser-store.ts';
 import { applyQuickAction } from '../../lib/quick-actions.ts';
+import { originalMark } from '../../lib/platform/web-base-version.ts';
 import { request } from '../../lib/platform/web-entries.ts';
 import { mixedWorkspace } from '../../scripts/fixtures/mixed-workspace.mjs';
 
@@ -104,7 +105,17 @@ void test('ordinary recording reads only running bodies and updates one row, rev
       ['state', 'get', 'active'],
       ['byEnd', 'getAll', Number.MAX_SAFE_INTEGER],
       ...(op === 'add'
-        ? [['state', 'add', { name: 'entries/' + id, original: null }]]
+        ? [
+            [
+              'state',
+              'add',
+              {
+                name: 'entries/' + id,
+                original: null,
+                mark: originalMark('entries/' + id, null),
+              },
+            ],
+          ]
         : []),
       ['entries', op, id],
       ['pending', 'put', undefined],

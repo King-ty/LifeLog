@@ -124,6 +124,7 @@ export function useGithubSync(
         });
         if (
           !after.workspace.entryWindow &&
+          !captured.entryWindow &&
           after.revision !== before.revision
         ) {
           const previous = new Map(
