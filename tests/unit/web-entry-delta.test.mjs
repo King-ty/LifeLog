@@ -157,6 +157,47 @@ void test('concurrent tabs cannot both use the same revision; an aborted pending
   assert.deepEqual(await readPending(), [['entries', id]]);
 });
 
+void test('asynchronous rollback keeps the running timer and revision and allows a retry', async (t) => {
+  const store = await fresh(t, 'late-abort');
+  const id = uid();
+  const prior = await store.readRecordingView();
+  await store.webStore.record(prior, start(id), false);
+  const running = await store.readRecordingView();
+  const before = await store.readState();
+  const pending = await readPending();
+  const put = Object.getOwnPropertyDescriptor(
+    IDBObjectStore.prototype,
+    'put',
+  ).value;
+  let aborted = false;
+  const injection = t.mock.method(
+    IDBObjectStore.prototype,
+    'put',
+    function (...args) {
+      const write = put.apply(this, args);
+      if (this.name === 'entries')
+        write.onsuccess = () => {
+          aborted = true;
+          this.transaction.abort();
+        };
+      return write;
+    },
+  );
+  await assert.rejects(store.webStore.record(running, stop(id), false), {
+    code: 'storage.write',
+  });
+  injection.mock.restore();
+  assert.ok(aborted);
+  assert.deepEqual(await store.readState(), before);
+  assert.deepEqual(await readPending(), pending);
+  await store.webStore.record(running, stop(id), false);
+  const saved = await store.readState();
+  assert.equal(saved.revision, before.revision + 1);
+  assert.equal(saved.workspace.entries.length, 1);
+  assert.equal(saved.workspace.entries[0].id, id);
+  assert.equal(saved.workspace.entries[0].endedAt, at(0));
+});
+
 void test('mixed v1 hot and cold data remains readable after interrupted conversion; the next write migrates unchanged entries too', async (t) => {
   const store = await fresh(t, 'upgrade');
   const opening = indexedDB.open(DB, 1);
