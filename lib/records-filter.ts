@@ -33,23 +33,39 @@ export function filterRecords(
   filter: RecordFilter,
   conflicts?: Conflict[],
 ): Entry[] {
+  const { bounds, category, mode, tag } = filter;
   const query = filter.search.toLowerCase();
-  return workspace.entries
-    .filter(
-      (entry) =>
-        (filter.mode === 'trash' ? !!entry.deletedAt : !entry.deletedAt) &&
-        (filter.mode !== 'incomplete' || !entry.description.trim()) &&
-        (!query || entry.description.toLowerCase().includes(query)) &&
-        (filter.category === 'all' ||
-          categoryIncludes(workspace, filter.category, entry.categoryId)) &&
-        (filter.tag === 'all' || entry.tagIds.includes(filter.tag)) &&
-        (!filter.bounds ||
-          (entry.endedAt &&
-            Date.parse(entry.startedAt) < filter.bounds.end &&
-            Date.parse(entry.endedAt) > filter.bounds.start &&
-            !conflicts?.some(
-              (c) => c.collection === 'entries' && c.entityId === entry.id,
-            ))),
+  const trash = mode === 'trash';
+  const excluded =
+    bounds && conflicts?.length
+      ? new Set(
+          conflicts
+            .filter((c) => c.collection === 'entries')
+            .map((c) => c.entityId),
+        )
+      : null;
+
+  // An imported archive can be in any order. Parse once per candidate,
+  // including when filtering a date range, and keep the source rows intact.
+  const matches: { entry: Entry; start: number }[] = [];
+  for (const entry of workspace.entries) {
+    if (Boolean(entry.deletedAt) !== trash) continue;
+    if (mode === 'incomplete' && entry.description.trim()) continue;
+    if (query && !entry.description.toLowerCase().includes(query)) continue;
+    if (
+      category !== 'all' &&
+      !categoryIncludes(workspace, category, entry.categoryId)
     )
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+      continue;
+    if (tag !== 'all' && !entry.tagIds.includes(tag)) continue;
+    const start = Date.parse(entry.startedAt);
+    if (bounds) {
+      if (!entry.endedAt || excluded?.has(entry.id)) continue;
+      const overlaps =
+        start < bounds.end && Date.parse(entry.endedAt) > bounds.start;
+      if (!overlaps) continue;
+    }
+    matches.push({ entry, start });
+  }
+  return matches.sort((a, b) => b.start - a.start).map(({ entry }) => entry);
 }
