@@ -1,3 +1,4 @@
+import { createNativeGit } from './native-git.ts';
 import {
   type ArchiveFiles,
   nativeArchives,
@@ -90,6 +91,7 @@ const desktopHost = {
     invokeDesktop<void>('tray_update', state),
 };
 export type Platform = {
+  git?: ReturnType<typeof createNativeGit>;
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
   archives: ArchiveFiles;
@@ -200,6 +202,7 @@ const web: Platform = {
 };
 const native: Platform = {
   kind: 'desktop',
+  git: createNativeGit(invokeDesktop),
   get quickEntry() {
     return typeof navigator !== 'undefined' &&
       /Macintosh|Mac OS X/.test(navigator.userAgent)

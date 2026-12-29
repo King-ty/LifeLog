@@ -139,6 +139,7 @@ pub fn run() {
             crate::archives::archive_append,
             crate::archives::archive_save,
             crate::archives::archive_discard,
+            crate::git_cache::git_cache,
             crate::archives::archive_choose,
             crate::archives::archive_read,
             crate::workspace_read,

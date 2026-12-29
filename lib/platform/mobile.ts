@@ -1,3 +1,4 @@
+import { createNativeGit } from './native-git.ts';
 import { nativeArchives } from './archive-files.ts';
 import type { NativeReminderAction } from '../reminder-actions.ts';
 import { AppError, isErrorCode, errorText } from '../errors.ts';
@@ -55,6 +56,7 @@ export function createMobilePlatform(
   let suspended = false;
   const platform: Platform = {
     kind,
+    git: createNativeGit(invoke),
     quickEntry: createQuickEntry(operation),
     workspace: createNativeStore(invoke, true),
     archives: nativeArchives(invoke, true),

@@ -1,5 +1,6 @@
 mod archives;
 mod backups;
+mod git_cache;
 #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
 mod ios_smoke;
 #[cfg(mobile)]
@@ -578,6 +579,7 @@ pub fn run() {
             archives::archive_append,
             archives::archive_save,
             archives::archive_discard,
+            git_cache::git_cache,
             workspace_read,
             workspace_commit,
             workspace_path,

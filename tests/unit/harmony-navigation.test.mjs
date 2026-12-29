@@ -33,6 +33,23 @@ async function fixture(run) {
   globalThis.window = target;
   const calls = { background: 0, url: 'https://timeflow.local/index.html' };
   const Host = vm.runInNewContext(compiled + '\nMobileHost;', {
+    deviceInfo: { sdkApiVersion: 18 },
+    certificateManager: {
+      CertType: { CA_CERT_SYSTEM: 0 },
+      getCertificateStorePath({ certType }) {
+        assert.equal(certType, 0);
+        return '/synthetic/system';
+      },
+    },
+    require(name) {
+      assert.equal(name, 'liblifelog_git.so');
+      return {
+        async execute(root, roots, request) {
+          calls.git = { root, roots, operation: JSON.parse(request) };
+          return JSON.stringify(321);
+        },
+      };
+    },
     WorkspaceFiles: class {},
     ArchiveIO: class {
       close() {
@@ -69,6 +86,7 @@ async function fixture(run) {
   });
   Host.initialize({
     filesDir: '/synthetic',
+    cacheDir: '/synthetic/cache',
     async moveAbilityToBackground() {
       calls.background++;
     },
@@ -94,6 +112,24 @@ async function fixture(run) {
     else delete globalThis.window;
   }
 }
+
+void test('Git cache root and trust store come from the trusted host', async () =>
+  fixture(async ({ calls }) => {
+    const operation = { target: null, command: { op: 'size' } };
+    assert.equal(
+      await invokeHarmony('git_cache', {
+        operation,
+        root: '/override',
+        roots: '/override',
+      }),
+      321,
+    );
+    assert.deepEqual(calls.git, {
+      root: '/synthetic/cache/lifelog-git',
+      roots: '/synthetic/system',
+      operation,
+    });
+  }));
 
 void test('replacing an app document invalidates its archive handles', async () =>
   fixture(async ({ host, calls }) => {

@@ -53,6 +53,7 @@ export async function invokeHarmony<T>(
         command === 'archive_save' ||
         command === 'import_file' ||
         command === 'export_file' ||
+        command === 'git_cache' ||
         (command === 'reminder_system_status' && args.authorize === true)
         ? 10 * 60_000
         : 30_000,
@@ -67,7 +68,7 @@ export async function invokeHarmony<T>(
   });
 }
 
-// ArkWeb uses the existing GitHub CORS API transport. Reject redirects before
+// The API fallback uses the existing CORS transport. Reject redirects before
 // following them, and never send credentials to an arbitrary URL.
 export async function harmonyFetch(
   url: string,

@@ -16,6 +16,14 @@ export function updateIosProject(source, config) {
     ? marker + source.split(marker)[1]
     : '';
   let project = source.split(marker)[0];
+  // Xcode links Tauri's static Rust archive. It needs the same SDK libraries
+  // as libgit2 for compressed objects and file name conversion.
+  const appArchive = '      - framework: libapp.a';
+  for (const sdk of ['libz.tbd', 'libiconv.tbd']) {
+    const dependency = '      - sdk: ' + sdk;
+    if (!project.includes(dependency))
+      project = project.replace(appArchive, dependency + '\n' + appArchive);
+  }
   for (const [key, value] of Object.entries(values)) {
     if (typeof value !== 'string' || !/^\d+(?:\.\d+){0,2}$/.test(value))
       throw new Error(`Invalid iOS project value: ${key}`);

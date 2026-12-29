@@ -115,6 +115,12 @@ void test('iOS widgets regenerate one signed App Group and extension without los
     prepared,
   );
   assert.equal((prepared.match(/target: LifeLogWidgets/g) || []).length, 1);
+  for (const sdk of ['libz.tbd', 'libiconv.tbd']) {
+    assert.equal(prepared.split('sdk: ' + sdk).length, 2);
+    assert.ok(
+      prepared.indexOf('sdk: ' + sdk) < prepared.indexOf('framework: libapp.a'),
+    );
+  }
   assert.equal(
     (
       prepared.match(

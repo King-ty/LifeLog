@@ -166,6 +166,16 @@ async function branchHead(config: RemoteConfig, auth: Auth) {
     throw new Error('请填写仅用于此仓库的访问令牌');
   if (!config.owner || !config.repo || !config.branch)
     throw new Error('请填写仓库所有者、名称和分支');
+  const git = getPlatform().git;
+  if (git) {
+    if (typeof auth !== 'string') await auth.check();
+    const tip = await git.fetch(
+      config,
+      typeof auth === 'string' ? auth : auth.token,
+    );
+    if (typeof auth !== 'string') await auth.check();
+    if (tip) return tip;
+  }
   const ref = await providerRequest<GitRef>(
     root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
     auth,
@@ -538,13 +548,23 @@ async function publishPending({
         throw new SyncError('sync.connectionChanged', 'blocked');
     },
   };
-  const result = await commitFiles(
+  const git = await getPlatform().git?.commit(
     config,
-    (path, init) => providerRequest(path, auth, init),
+    token,
     head,
     batch.batchId,
     batch.changes,
+    auth.check,
   );
+  const result =
+    git ??
+    (await commitFiles(
+      config,
+      (path, init) => providerRequest(path, auth, init),
+      head,
+      batch.batchId,
+      batch.changes,
+    ));
   const validatedFlight = (s: typeof current) => {
     ensureCurrent(s);
     if (s.syncOwner !== owner || s.flight?.batchId !== batch.batchId)
@@ -790,10 +810,16 @@ async function syncUnlocked(
         known = true;
         break;
       }
-      const c = await request<GitCommit>(
-        root(config) + '/git/commits/' + cursor,
-        auth,
-      );
+      await auth.check();
+      const cachedCommit = await getPlatform()
+        .git?.objects(config)
+        ?.commit(cursor);
+      const c =
+        cachedCommit ??
+        (await request<GitCommit>(
+          root(config) + '/git/commits/' + cursor,
+          auth,
+        ));
       if (
         c.message
           .split(/\r?\n/)
@@ -1081,11 +1107,12 @@ async function syncUnlocked(
     const gitee =
       config.provider === 'gitee' ? await import('./gitee.ts') : null;
     const batchId = uid();
-    const giteeUpload = gitee?.prepareGiteeUpload(config, batchId, plan);
-    const upload =
-      config.provider === 'github' && needsStaging(changes)
-        ? await newUpload(changes)
-        : undefined;
+    const git = getPlatform().git;
+    const native = git?.objects(config)?.tip.head === head;
+    const giteeUpload = native
+      ? undefined
+      : gitee?.prepareGiteeUpload(config, batchId, plan);
+    const staged = config.provider === 'github' && needsStaging(changes);
     const flight: Flight = {
       batchId,
       expectedHead: head,
@@ -1093,13 +1120,52 @@ async function syncUnlocked(
       captured,
       sent: merged.workspace,
       sentLocations: plan.locations,
-      ...(upload ? { upload } : {}),
+      ...(staged && !native ? { upload: await newUpload(changes) } : {}),
     };
     await transact((s) => {
       guard(s);
       s.flight = flight;
     });
-    if (upload) {
+    const pushed = await git?.commit(
+      config,
+      token,
+      head,
+      batchId,
+      changes,
+      auth.check,
+    );
+    if (pushed) {
+      if (pushed.rejected !== undefined) {
+        await transact((s) => {
+          guard(s);
+          if (s.flight?.batchId !== batchId)
+            throw new SyncError('sync.uploadInvalid', 'blocked');
+          s.flight = null;
+        });
+        continue;
+      }
+      return transact((s) => {
+        guard(s);
+        if (s.flight?.batchId !== batchId)
+          throw new SyncError('sync.uploadInvalid', 'blocked');
+        receive(
+          s,
+          captured,
+          merged.workspace,
+          pushed.oid,
+          true,
+          plan.locations,
+        );
+      });
+    }
+    if (staged) {
+      // Create an API checkpoint only after preflight has ruled out a Git
+      // publication. An uncertain native push must never resume via the API.
+      if (!flight.upload) {
+        const progress = await newUpload(changes);
+        await saveUpload(batchId)(progress);
+        flight.upload = progress;
+      }
       const oid = await uploadSnapshot(
         config,
         (path, init) => request(path, auth, init),
@@ -1126,7 +1192,7 @@ async function syncUnlocked(
         config,
         (path, init) => request(path, auth, init),
         flight,
-        giteeUpload!,
+        giteeUpload ?? gitee.prepareGiteeUpload(config, batchId, plan),
       );
       if (!oid) {
         await transact((s) => {

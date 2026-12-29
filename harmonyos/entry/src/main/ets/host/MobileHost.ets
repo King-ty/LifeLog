@@ -1,4 +1,6 @@
 import { common } from '@kit.AbilityKit';
+import { certificateManager } from '@kit.DeviceCertificateKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { webview } from '@kit.ArkWeb';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -12,7 +14,7 @@ import { QuickCards, WidgetView, CardRequest } from './QuickCards';
 
 interface CardResult { value: CardRequest | null; }
 interface BooleanResult { value: boolean; }
-interface Arguments extends Commit { data: string; offset: number; length: number; stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; step: EntrySyncStep; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
+interface Arguments extends Commit { operation: Object; data: string; offset: number; length: number; stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; step: EntrySyncStep; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
 interface Request { id: string; command: string; args: Arguments; }
 interface Response { id: string; ok: boolean; data: Object | null; code: string; }
 const trustedPage = /^https:\/\/timeflow\.local\/index\.html(?:#.*)?$/;
@@ -128,6 +130,7 @@ export class MobileHost {
   private async execute(request: Request): Promise<Object | null> {
     const args = request.args;
     switch (request.command) {
+      case 'git_cache': return await this.gitCache(args.operation);
       case 'widgetPublish': await this.cards.publish(args.view); return null;
       case 'widgetPeek': return { value: this.cards.peek() } as CardResult;
       case 'widgetAck': this.cards.acknowledge(args.id); return null;
@@ -172,6 +175,21 @@ export class MobileHost {
       case 'import_file': return await this.importFile();
       default: throw new Error('mobile.operation');
     }
+  }
+  private async gitCache(operation: Object): Promise<Object> {
+    // Host-only paths. Older systems without the system CA directory keep
+    // using the provider API, with normal certificate validation.
+    const git = await import('liblifelog_git.so');
+    let roots = '';
+    if (deviceInfo.sdkApiVersion >= 18) {
+      try {
+        roots = certificateManager.getCertificateStorePath({
+          certType: certificateManager.CertType.CA_CERT_SYSTEM
+        });
+      } catch (_) {}
+    }
+    const result = await git.execute(this.context.cacheDir + '/lifelog-git', roots, JSON.stringify(operation));
+    return JSON.parse(result) as Object;
   }
   private async exportFile(name: string, contents: string, archive: string = ''): Promise<null> {
     if (this.pickerOpen || !/^[A-Za-z0-9_.-]+\.(json|csv|txt|zip)$/.test(name)) throw new Error('mobile.operation');

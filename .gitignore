@@ -49,6 +49,8 @@ yarn-error.log*
 
 # native desktop build products
 /src-tauri/target/
+/native/git-cache/target/
+/harmonyos/entry/libs/arm64-v8a/liblifelog_git.so
 /dist-desktop/
 /src-tauri/gen/
 
