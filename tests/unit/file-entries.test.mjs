@@ -52,6 +52,15 @@ void test('the file index is per physical month and covers legacy paths and long
     folders: [],
     ids: [open.id],
   });
+  const today = { start: Date.UTC(2000, 2, 1), end: Date.UTC(2000, 2, 2) };
+  assert.deepEqual(selectFiles(index, { range: today, running: true }), {
+    folders: ['2000/03'],
+    ids: [],
+  });
+  assert.deepEqual(
+    selectFiles(index, { range: today, running: true, probes: [open.id] }),
+    { folders: ['2000/03'], ids: [open.id] },
+  );
   const during = (iso) => {
     const start = Date.parse(iso);
     return selectFiles(index, {
