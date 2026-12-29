@@ -34,6 +34,11 @@ async function fixture(run) {
   const calls = { background: 0, url: 'https://timeflow.local/index.html' };
   const Host = vm.runInNewContext(compiled + '\nMobileHost;', {
     WorkspaceFiles: class {},
+    ArchiveIO: class {
+      close() {
+        calls.archiveClosed = (calls.archiveClosed || 0) + 1;
+      }
+    },
     Reminders: class {},
     Credentials: class {},
     QuickCards: class {
@@ -89,6 +94,12 @@ async function fixture(run) {
     else delete globalThis.window;
   }
 }
+
+void test('replacing an app document invalidates its archive handles', async () =>
+  fixture(async ({ host, calls }) => {
+    host.newDocument();
+    assert.equal(calls.archiveClosed, 1);
+  }));
 
 void test('native back consumes a handled overlay, then allows background without a page listener', async () =>
   fixture(async ({ host, navigation, calls }) => {
