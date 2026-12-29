@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 use tauri_plugin_timeflow_mobile::TimeflowMobileExt;
 
-async fn perform(app: tauri::AppHandle, operation: &str, payload: Value) -> Result<Value, String> {
+pub(crate) async fn perform(app: tauri::AppHandle, operation: &str, payload: Value) -> Result<Value, String> {
     let request = json!({ "operation": operation, "payload": payload.to_string() });
     tauri::async_runtime::spawn_blocking(move || {
         app.timeflow_mobile().perform(request).map_err(|error| {
@@ -131,6 +131,12 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            crate::archives::archive_create,
+            crate::archives::archive_append,
+            crate::archives::archive_save,
+            crate::archives::archive_discard,
+            crate::archives::archive_choose,
+            crate::archives::archive_read,
             crate::workspace_read,
             crate::workspace_commit,
             crate::workspace_path,

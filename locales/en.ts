@@ -135,8 +135,8 @@ export const en = {
     'Use import FILE --replace or backup restore ID to compare a full workspace.',
   '恢复这份备份？': 'Restore this backup?',
   将移出: 'Will leave',
-  '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。先保存当前工作区副本，恢复后保持离线。':
-    'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your current workspace will be saved first. You’ll stay offline.',
+  '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。恢复会替换本机工作区，完成后保持离线。':
+    'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your local workspace will be replaced. You’ll stay offline.',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     'An entry changed after the switch. Edit the entries individually to keep those changes.',
   '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':
@@ -368,8 +368,8 @@ export const en = {
     'Repository access denied. Check token read/write permissions and repository rules.',
   '此工作区使用 CLI 配置的 Git 仓库。可运行 timeflow sync；在这里保存连接会更换同步仓库。':
     'This workspace uses a CLI Git remote. Run timeflow sync, or save a connection here to change repositories.',
-  '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 JSON 备份。':
-    'Moving from Web: sync there first, then connect to the same data repository, or import a full JSON backup.',
+  '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。':
+    'Moving from Web: sync there first, then connect to the same data repository, or import a full ZIP backup.',
 
   单个习惯: 'Single habit',
   '长按 LifeLog 图标，在服务卡片中选择记录、日程、随记或习惯卡。':
@@ -1325,6 +1325,12 @@ export const en = {
   备份中的仓库关联信息无效: 'Invalid repository connection in backup',
   '备份中的冲突恢复信息无效，未替换本机数据':
     'Invalid conflict recovery data in backup. Local data was not replaced.',
+  导出备份并恢复: 'Export backup and restore',
+  直接恢复: 'Restore directly',
+  '已保存，继续': 'Saved, continue',
+  '浏览器无法确认下载是否完成。请检查备份已保存，再继续。':
+    'Your browser can’t confirm the download. Check that the backup was saved before continuing.',
+  '已恢复备份，当前处于离线状态。': 'Backup restored. You are offline.',
   备份并继续: 'Back up and continue',
   备注: 'Notes',
   复盘日期: 'Review date',
@@ -1351,7 +1357,7 @@ export const en = {
     'Completion and skipping apply to this occurrence only',
   '完成日程：': 'Complete event: ',
   完成时间无效: 'Invalid completion time',
-  '完整 JSON 备份': 'Full JSON backup',
+  '完整 ZIP 备份': 'Full ZIP backup',
   '完整备份包含日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。':
     'A full backup includes events, notes, tasks, entries, long-term tasks, habits, check-ins, category styles, tags, deletion markers and conflicts. CSV is for spreadsheet analysis.',
   实心: 'Solid',
@@ -2588,17 +2594,17 @@ export const en = {
     'This timer just started and is under 1 minute. You can keep timing or discard this entry.',
   '同步数据约 {{files}} 个文件、{{size}} MB（网页端上限 {{fileLimit}} 个 / {{byteLimit}} MB）。':
     'Sync data is about {{files}} files, {{size}} MB (web limit {{fileLimit}} files / {{byteLimit}} MB).',
-  '已接近上限，建议先导出完整 JSON 备份；超过后可使用 CLI 同步。':
-    'Approaching the limit. Export a full JSON backup now; if you exceed it, sync with the CLI.',
+  '已接近上限，建议先导出完整 ZIP 备份；超过后可使用 CLI 同步。':
+    'Approaching the limit. Export a full ZIP backup now; if you exceed it, sync with the CLI.',
   '同步完成，有 {{count}} 条新同步的记录与已有时间重叠，可在“所有记录”中查看调整':
     'Sync finished. {{count}} synced entries overlap existing time. Review them in “All entries”.',
   '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。':
     'This site is on a shared github.io domain, where other sites on the same domain can read browser storage. Avoid remembering the token here, or use a custom domain.',
   界面出现异常: 'Something went wrong',
-  '本机记录仍保存在此设备上，没有丢失。你可以重新加载应用，或先导出一份完整 JSON 备份。':
-    'Your local records are still safe on this device. Reload the app, or export a full JSON backup first.',
+  '本机记录仍保存在此设备上，没有丢失。你可以重新加载应用，或先导出一份完整 ZIP 备份。':
+    'Your local records are still safe on this device. Reload the app, or export a full ZIP backup first.',
   重新加载: 'Reload',
-  '导出完整 JSON 备份': 'Export full JSON backup',
+  '导出完整 ZIP 备份': 'Export full ZIP backup',
   '正在导出…': 'Exporting…',
   已导出本机完整备份: 'Local backup exported',
   错误详情: 'Error details',

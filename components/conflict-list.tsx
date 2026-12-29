@@ -51,11 +51,17 @@ export function ConflictList({
   onReview: (id: string) => void;
 }) {
   const { tr } = useI18n();
-  const items = useMemo(
-    () => conflictListItems(conflicts, focusedEntity),
-    [conflicts, focusedEntity],
-  );
   const [limit, setLimit] = useState(50);
+  const preview = !!comparison;
+  const items = useMemo(
+    () =>
+      conflictListItems(
+        preview ? conflicts.slice(0, limit) : conflicts,
+        focusedEntity,
+      ),
+    [conflicts, focusedEntity, preview, limit],
+  );
+  const count = preview ? conflicts.length : items.length;
   const labels = conflictFieldLabels(tr);
   return (
     <section
@@ -64,7 +70,7 @@ export function ConflictList({
     >
       <div className="panel-title">
         <h2>{comparison ? tr('恢复差异') : tr('待处理')}</h2>
-        <span className="conflict-count">{items.length}</span>
+        <span className="conflict-count">{count}</span>
       </div>
       {items.length ? (
         <>
@@ -131,7 +137,7 @@ export function ConflictList({
               );
             })}
           </ul>
-          {items.length > limit && (
+          {count > limit && (
             <Button
               variant="outline"
               className="conflict-list-more"

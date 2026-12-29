@@ -20,6 +20,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
     private var observers: [NSObjectProtocol] = []
     private var fileInvoke: Invoke?
     private var exportURL: URL?
+    private var archiveSpool: URL?
     private var openRequested = false
     private let widgets = IOSWidgetHost()
     private let center = UNUserNotificationCenter.current()
@@ -147,17 +148,33 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
         // Reserve the operation before doing file work so a second picker cannot
         // replace the first promise while a large backup is being prepared.
         fileInvoke = invoke
+        var spool: URL?
+        if let path = payload["archivePath"] as? String {
+            let candidate = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath()
+            guard let cache = cache, candidate.path.hasPrefix(cache.path + "/"),
+                  candidate.deletingLastPathComponent().lastPathComponent == "zip-staging" else {
+                cleanupFile(); invoke.reject("file.operation"); return
+            }
+            spool = candidate
+        }
+        archiveSpool = spool
         if saving {
             guard let name = payload["name"] as? String, let text = payload["contents"] as? String,
                   !name.isEmpty, !name.contains("/"), !name.contains("\\"), name != ".", name != ".." else {
                 cleanupFile(); invoke.reject("file.operation"); return
             }
+            let archive = spool
             fileWork.async { [self] in
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("timeflow-export-\(UUID().uuidString)", isDirectory: true)
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     let url = directory.appendingPathComponent(name)
-                    try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    if let archive = archive {
+                        try FileManager.default.copyItem(at: archive, to: url)
+                    } else {
+                        try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    }
                     DispatchQueue.main.async { [self] in
                         exportURL = url
                         showDocumentPicker(UIDocumentPickerViewController(forExporting: [url], asCopy: true), invoke)
@@ -168,7 +185,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
                 }
             }
         } else {
-            showDocumentPicker(UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText, .data], asCopy: false), invoke)
+            showDocumentPicker(UIDocumentPickerViewController(forOpeningContentTypes: spool == nil ? [.json, .plainText, .data] : [.zip, .data], asCopy: false), invoke)
         }
     }
     private func showDocumentPicker(_ picker: UIDocumentPickerViewController, _ invoke: Invoke) {
@@ -180,7 +197,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
     }
     private func cleanupFile() {
         if let url = exportURL { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        exportURL = nil; fileInvoke = nil
+        exportURL = nil; archiveSpool = nil; fileInvoke = nil
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard let invoke = fileInvoke else { return }
@@ -193,10 +210,17 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
         guard let invoke = fileInvoke else { return }
         if exportURL != nil { cleanupFile(); resolve(invoke); return }
         guard let url = urls.first else { cleanupFile(); invoke.reject("file.operation"); return }
+        let spool = archiveSpool
         fileWork.async { [self] in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                if let spool = spool {
+                    try FileManager.default.removeItem(at: spool)
+                    try FileManager.default.copyItem(at: url, to: spool)
+                    DispatchQueue.main.async { [self] in cleanupFile(); resolve(invoke, ["value": "zip"]) }
+                    return
+                }
                 // Stream with a bound even when a file provider omits or changes its size.
                 guard let stream = InputStream(url: url) else { throw HostFailure.file }
                 stream.open(); defer { stream.close() }

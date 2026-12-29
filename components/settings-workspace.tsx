@@ -31,8 +31,6 @@ import { LocalBackups } from '@/components/local-backups';
 import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
 import {
-  backup,
-  exportBackup,
   parseBackup,
   readState,
   transact,
@@ -41,7 +39,8 @@ import {
 import { csv, toFiles, type Workspace } from '@/lib/core';
 import { snapshotResult } from '@/lib/snapshot-result';
 import { syncCapacityFromFiles } from '@/lib/github-snapshot';
-import { MAX_IMPORT_BYTES, readBackupImport } from '@/lib/backup-import';
+import { type ArchiveInput } from '@/lib/archive-backup';
+import { saveBackupArchive, readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
@@ -49,10 +48,6 @@ import type { SyncConnection } from '@/hooks/use-sync-connection';
 const capacityOf = snapshotResult((workspace: Workspace) =>
   syncCapacityFromFiles(toFiles(workspace)),
 );
-
-async function download(name: string, contents: string, type?: string) {
-  return getPlatform().exportFile(name, contents, type);
-}
 
 export function SettingsWorkspace({
   state,
@@ -141,7 +136,7 @@ export function SettingsWorkspace({
     await beforeReplace();
     setPreview(await previewRestore(parsed, fromFile));
   }
-  async function importFile(file: Pick<File, 'size' | 'text'>) {
+  async function importFile(file: ArchiveInput) {
     try {
       await compare(await readBackupImport(file), true);
     } catch (e) {
@@ -160,19 +155,25 @@ export function SettingsWorkspace({
           busy={busy}
           onClose={() => setPreview(undefined)}
           onRefresh={() => compare(preview.parsed, preview.fromFile)}
-          onApply={async () => {
+          web={getPlatform().kind === 'web'}
+          onApply={async (protect, confirm) => {
             if (demo) throw new Error(tr('请先返回我的数据'));
             await beforeReplace();
-            const next = await applyRestore(preview, (data) =>
-              download('lifelog-real-before-import.json', data),
+            const next = await applyRestore(
+              preview,
+              protect
+                ? async (original) => {
+                    await saveBackupArchive(
+                      'lifelog-before-import.zip',
+                      original,
+                    );
+                    await confirm();
+                  }
+                : undefined,
             );
             setPreview(undefined);
             onReplaced(next, { exitDemo: true });
-            notify(
-              tr(
-                '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。',
-              ),
-            );
+            notify(tr('已恢复备份，当前处于离线状态。'));
           }}
         />
       )}
@@ -442,7 +443,7 @@ export function SettingsWorkspace({
             {capacity.nearLimit &&
               ' ' +
                 tr(
-                  '已接近上限，建议先导出完整 JSON 备份；超过后可使用 CLI 同步。',
+                  '已接近上限，建议先导出完整 ZIP 备份；超过后可使用 CLI 同步。',
                 )}
           </p>
           {state.autoBlocked &&
@@ -506,9 +507,9 @@ export function SettingsWorkspace({
                       token,
                       rememberToken,
                       (original) =>
-                        download(
-                          'lifelog-before-remote.json',
-                          JSON.stringify(backup(original), null, 2),
+                        saveBackupArchive(
+                          'lifelog-before-remote.zip',
+                          original,
                         ),
                     ),
                   );
@@ -537,7 +538,9 @@ export function SettingsWorkspace({
           disabled={demo || busy || syncing}
           demo={demo}
           onRestore={restoreLocalSnapshot}
-          onExport={download}
+          onExport={(name, contents) =>
+            getPlatform().exportFile(name, contents)
+          }
           onError={(message) => notify(message, true)}
         />
         <section className="panel">
@@ -557,18 +560,17 @@ export function SettingsWorkspace({
               onClick={() =>
                 void action(async () => {
                   if (!demo) await beforeReplace();
-                  const contents = JSON.stringify(
-                    await exportBackup(demo ? state : undefined),
+                  const source = demo
+                    ? state
+                    : await readState({
+                        withBaseline: true,
+                        withJoinBackups: true,
+                      });
+                  await saveBackupArchive(
+                    'lifelog-backup-' + today + '.zip',
+                    source,
                   );
-                  await download('lifelog-backup-' + today + '.json', contents);
-                  if (new Blob([contents]).size > MAX_IMPORT_BYTES)
-                    notify(
-                      tr(
-                        '备份已导出。文件超过本端 64 MiB 的恢复上限，请使用 CLI 恢复。',
-                      ),
-                      true,
-                    );
-                  else notify(tr('备份已导出，可在本机离线恢复。'));
+                  notify(tr('备份已导出，可在本机离线恢复。'));
                 })
               }
             >
@@ -592,18 +594,19 @@ export function SettingsWorkspace({
               variant="outline"
               disabled={demo}
               onClick={() => {
-                const pick = getPlatform().importFile;
+                const pick = getPlatform().archives.choose;
                 if (!pick) {
                   importInput.current?.click();
                   return;
                 }
                 void action(async () => {
-                  const contents = await pick();
-                  if (contents !== null)
-                    await importFile({
-                      size: new Blob([contents]).size,
-                      text: async () => contents,
-                    });
+                  const selected = await pick();
+                  if (!selected) return;
+                  try {
+                    await importFile(selected.input);
+                  } finally {
+                    await selected.dispose();
+                  }
                 });
               }}
             >
@@ -614,10 +617,10 @@ export function SettingsWorkspace({
               ref={importInput}
               className="hidden"
               type="file"
-              accept=".json,application/json"
+              accept=".zip,application/zip"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void importFile(file);
+                if (file) void action(() => importFile(file));
                 e.target.value = '';
               }}
             />
@@ -742,7 +745,7 @@ export function SettingsWorkspace({
           {getPlatform().kind === 'desktop' && (
             <p className="microcopy">
               {tr(
-                '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 JSON 备份。',
+                '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。',
               )}
             </p>
           )}

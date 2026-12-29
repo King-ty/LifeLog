@@ -37,8 +37,8 @@ test('恢复前列出三条移出和随记变化，取消无损，跨标签页�
   await button(page, '数据与设置').click();
   const load = () =>
     page.locator('input[type="file"]').setInputFiles({
-      name: 'synthetic.json',
-      mimeType: 'application/json',
+      name: 'synthetic.zip',
+      mimeType: 'application/zip',
       buffer,
     });
   await load();
@@ -88,10 +88,8 @@ test('恢复前列出三条移出和随记变化，取消无损，跨标签页�
     end: TEST_TODAY + 'T09:10',
   });
   await page.bringToFront();
-  await expect(
-    dialog.getByRole('button', { name: '备份并继续' }),
-  ).toBeVisible();
-  await dialog.getByRole('button', { name: '备份并继续' }).click();
+  await expect(dialog.getByRole('button', { name: '直接恢复' })).toBeVisible();
+  await dialog.getByRole('button', { name: '直接恢复' }).click();
   await expect(dialog.getByRole('alert')).toContainText('请重新比较');
   await dialog.getByRole('button', { name: '重新比较' }).click();
   await expect(removed).toContainText('4');

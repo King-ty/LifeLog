@@ -1,3 +1,4 @@
+mod archives;
 mod backups;
 #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
 mod ios_smoke;
@@ -573,6 +574,10 @@ pub fn run() {
         .manage(CompactWindow(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             widgets::widget_operation,
+            archives::archive_create,
+            archives::archive_append,
+            archives::archive_save,
+            archives::archive_discard,
             workspace_read,
             workspace_commit,
             workspace_path,

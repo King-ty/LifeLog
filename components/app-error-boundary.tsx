@@ -2,8 +2,8 @@
 import { Component, useState, type ReactNode } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
-import { backup, readState } from '@/lib/browser-store';
-import { getPlatform } from '@/lib/platform';
+import { readState } from '@/lib/browser-store';
+import { saveBackupArchive } from '@/lib/backup-import';
 
 function CrashFallback({ error }: { error: unknown }) {
   const { tr, message } = useI18n();
@@ -16,13 +16,12 @@ function CrashFallback({ error }: { error: unknown }) {
     setExporting(true);
     setStatus(null);
     try {
-      const state = await readState();
+      const state = await readState({
+        withBaseline: true,
+        withJoinBackups: true,
+      });
       const day = new Date().toISOString().slice(0, 10);
-      await getPlatform().exportFile(
-        `lifelog-emergency-backup-${day}.json`,
-        JSON.stringify(backup(state), null, 2),
-        'application/json',
-      );
+      await saveBackupArchive(`lifelog-emergency-backup-${day}.zip`, state);
       setStatus({ text: tr('已导出本机完整备份') });
     } catch (e) {
       setStatus({ text: message(e), error: true });
@@ -45,7 +44,7 @@ function CrashFallback({ error }: { error: unknown }) {
         <h2>{tr('界面出现异常')}</h2>
         <p className="muted leading-7">
           {tr(
-            '本机记录仍保存在此设备上，没有丢失。你可以重新加载应用，或先导出一份完整 JSON 备份。',
+            '本机记录仍保存在此设备上，没有丢失。你可以重新加载应用，或先导出一份完整 ZIP 备份。',
           )}
         </p>
         <div className="button-row">
@@ -57,7 +56,7 @@ function CrashFallback({ error }: { error: unknown }) {
             disabled={exporting}
             onClick={() => void exportBackup()}
           >
-            {exporting ? tr('正在导出…') : tr('导出完整 JSON 备份')}
+            {exporting ? tr('正在导出…') : tr('导出完整 ZIP 备份')}
           </Button>
         </div>
         {status && (

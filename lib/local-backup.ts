@@ -116,7 +116,13 @@ export function portableFlight(f: LocalState['flight'] | undefined) {
       }
     : null;
 }
-export function localBackup(
+// The archive writer only borrows this revision while streaming its pages.
+// Legacy internal checkpoints need an independent copy.
+export function localBackup(...args: Parameters<typeof portableDocument>) {
+  return clone(portableDocument(...args));
+}
+
+export function portableDocument(
   workspace: Workspace,
   metadata: Partial<
     Pick<
@@ -144,7 +150,7 @@ export function localBackup(
   };
   expandRecovery(workspace, meta);
   // Deliberate allowlist: no device IDs, credentials, remote URLs or sync locks.
-  return clone({
+  return {
     format: 'timeflow-backup',
     version: 1,
     exportedAt,
@@ -161,5 +167,5 @@ export function localBackup(
         meta.flight?.remoteKey || meta.linkedRemoteKey,
       ),
     },
-  });
+  };
 }

@@ -4243,6 +4243,7 @@ dependencies = [
 name = "timeflow-desktop"
 version = "0.4.1"
 dependencies = [
+ "base64 0.22.1",
  "cc",
  "chrono",
  "jni",

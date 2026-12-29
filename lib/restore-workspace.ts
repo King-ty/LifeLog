@@ -1,5 +1,5 @@
 import {
-  backup,
+  type LocalState,
   readState,
   restoreBackupState,
   transact,
@@ -25,15 +25,15 @@ export type RestorePreview = Awaited<ReturnType<typeof previewRestore>>;
 
 export async function applyRestore(
   preview: RestorePreview,
-  protect: (data: string) => Promise<unknown>,
+  protect?: (data: LocalState) => Promise<unknown>,
 ) {
   const { original, parsed, fromFile } = preview;
-  if (fromFile) {
+  if (fromFile && protect) {
     guardRestore(original, await readState(full));
-    await protect(JSON.stringify(backup(original)));
+    await protect(original);
   }
   // Native stores verify the file version again when they write the journal.
-  // IndexedDB commits the protective copy and the replacement atomically.
+  // IndexedDB rechecks the preview inside the replacement transaction.
   return transact(
     (s) => {
       guardRestore(original, s);
@@ -43,6 +43,6 @@ export async function applyRestore(
         ...parsed,
       });
     },
-    { forceBackup: true, ...full },
+    { forceBackup: !fromFile, ...full },
   );
 }

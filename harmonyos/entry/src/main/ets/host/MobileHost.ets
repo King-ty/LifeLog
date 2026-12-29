@@ -6,12 +6,13 @@ import { WorkspaceFiles, Commit, EntrySelection, EntryPatch, EntrySyncStep } fro
 import { Credentials, Credential } from './Credentials';
 import { NetworkState } from './NetworkState';
 import { Reminders, SystemReminder } from './Reminders';
+import { ArchiveIO, ArchiveInfo } from './ArchiveIO';
 import { readImportedDocument } from './DocumentIO';
 import { QuickCards, WidgetView, CardRequest } from './QuickCards';
 
 interface CardResult { value: CardRequest | null; }
 interface BooleanResult { value: boolean; }
-interface Arguments extends Commit { stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; step: EntrySyncStep; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
+interface Arguments extends Commit { data: string; offset: number; length: number; stamp: string; version: string; rebuild: boolean; selection: EntrySelection; patch: EntryPatch; step: EntrySyncStep; view: WidgetView; authorize: boolean; enabled: boolean; items: SystemReminder[]; retain: SystemReminder[]; title: string; body: string; id: string; value: Credential; token: string; url: string; name: string; contents: string; }
 interface Request { id: string; command: string; args: Arguments; }
 interface Response { id: string; ok: boolean; data: Object | null; code: string; }
 const trustedPage = /^https:\/\/timeflow\.local\/index\.html(?:#.*)?$/;
@@ -31,6 +32,7 @@ export class MobileHost {
   private controller: webview.WebviewController | null = null;
   private lease: string = '';
   private pickerOpen: boolean = false;
+  private archives: ArchiveIO = new ArchiveIO();
   private backPending: boolean = false;
   private documentGeneration: number = 0;
   private network: NetworkState = new NetworkState((online: boolean | null) => {
@@ -45,12 +47,12 @@ export class MobileHost {
     this.reminders = new Reminders(context);
   }
   attach(controller: webview.WebviewController): void { this.controller = controller; this.network.start(); }
-  detach(): void { this.network.stop(); this.controller = null; this.lease = ''; MobileHost.current = null; }
+  detach(): void { this.archives.close(); this.network.stop(); this.controller = null; this.lease = ''; MobileHost.current = null; }
   private trusted(): boolean {
     try { return this.controller !== null && trustedPage.test(this.controller.getUrl()); }
     catch (_) { return false; }
   }
-  newDocument(): void { this.lease = ''; this.documentGeneration++; }
+  newDocument(): void { this.archives.close(); this.lease = ''; this.documentGeneration++; }
   back(): boolean {
     if (!this.trusted() || this.pickerOpen) return false;
     if (!this.backPending) void this.requestBack();
@@ -160,19 +162,26 @@ export class MobileHost {
         if (!/^https:\/\/[^\s]+$/.test(args.url)) throw new Error('mobile.operation');
         await this.context.startAbility({ action: 'ohos.want.action.viewData', uri: args.url });
         return null;
+      case 'archive_create': return this.archives.create(this.context.cacheDir);
+      case 'archive_append': this.archives.append(args.id, args.data); return null;
+      case 'archive_choose': return await this.importFile(true);
+      case 'archive_read': return this.archives.read(args.id, args.offset, args.length);
+      case 'archive_save': return await this.exportFile(args.name, '', args.id);
+      case 'archive_discard': this.archives.discard(args.id); return null;
       case 'export_file': return await this.exportFile(args.name, args.contents);
       case 'import_file': return await this.importFile();
       default: throw new Error('mobile.operation');
     }
   }
-  private async exportFile(name: string, contents: string): Promise<null> {
-    if (this.pickerOpen || !/^[A-Za-z0-9_.-]+\.(json|csv|txt)$/.test(name)) throw new Error('mobile.operation');
+  private async exportFile(name: string, contents: string, archive: string = ''): Promise<null> {
+    if (this.pickerOpen || !/^[A-Za-z0-9_.-]+\.(json|csv|txt|zip)$/.test(name)) throw new Error('mobile.operation');
     this.pickerOpen = true;
     try {
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [name];
       const uris = await new picker.DocumentViewPicker(this.context).save(options);
       if (!uris.length) throw new Error('file.cancelled');
+      if (archive) { await this.archives.save(archive, uris[0]); return null; }
       const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       try {
         const bytes = new util.TextEncoder().encodeInto(contents);
@@ -187,7 +196,7 @@ export class MobileHost {
       return null;
     } finally { this.pickerOpen = false; }
   }
-  private async importFile(): Promise<string | null> {
+  private async importFile(archive: boolean = false): Promise<ArchiveInfo | string | null> {
     if (this.pickerOpen) throw new Error('mobile.operation');
     this.pickerOpen = true;
     try {
@@ -195,6 +204,7 @@ export class MobileHost {
       options.maxSelectNumber = 1;
       const uris = await new picker.DocumentViewPicker(this.context).select(options);
       if (!uris.length) return null;
+      if (archive) return this.archives.open(uris[0]);
       const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
       try {
         return readImportedDocument(file.fd);

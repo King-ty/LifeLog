@@ -1,3 +1,8 @@
+import {
+  type ArchiveFiles,
+  nativeArchives,
+  webArchives,
+} from './archive-files.ts';
 import { reminderTransaction } from './reminder-store.ts';
 import { syncCache } from './sync-cache.ts';
 import { observeWorkspace } from './workspace-events.ts';
@@ -82,6 +87,7 @@ const desktopHost = {
 export type Platform = {
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
+  archives: ArchiveFiles;
   credentials: CredentialPort;
   observeWorkspace: typeof observeWorkspace;
   reminderTransaction: typeof reminderTransaction;
@@ -109,6 +115,7 @@ const web: Platform = {
   kind: 'web',
   fetch: (url, init) => fetch(url, init),
   workspace: webStore,
+  archives: webArchives,
   credentials: webCredentials,
   observeWorkspace,
   reminderTransaction,
@@ -196,6 +203,7 @@ const native: Platform = {
   },
   fetch: (url, init) => fetch(url, init),
   workspace: nativeStore,
+  archives: nativeArchives(invokeDesktop, false),
   credentials: nativeCredentials,
   host: desktopHost,
   observeWorkspace,

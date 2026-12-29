@@ -11,7 +11,7 @@ import {
 } from '../../lib/core.ts';
 import * as clock from '../../lib/entry-time.ts';
 import { addNote } from '../../lib/notes.ts';
-import { readBackupImport, MAX_IMPORT_BYTES } from '../../lib/backup-import.ts';
+import { readBackupImport } from '../../lib/backup-import.ts';
 
 globalThis.window = new EventTarget();
 globalThis.BroadcastChannel = undefined;
@@ -129,16 +129,11 @@ void test('after sync an offline edit exports a single consistent snapshot, incl
   }
 });
 
-void test('import checks the exact size boundary without replacing existing data on failure', async () => {
+void test('rejects old single JSON restore files without changing the workspace', async () => {
   const before = await store.readState();
-  const text = async () => JSON.stringify(store.backup(before));
-  for (const size of [MAX_IMPORT_BYTES - 1, MAX_IMPORT_BYTES])
-    assert.deepEqual(
-      (await readBackupImport({ size, text })).workspace,
-      before.workspace,
-    );
-  await assert.rejects(readBackupImport({ size: MAX_IMPORT_BYTES + 1, text }), {
-    code: 'file.importTooLarge',
-  });
+  await assert.rejects(
+    readBackupImport(new Blob([JSON.stringify(store.backup(before))])),
+    { code: 'file.backupInvalid' },
+  );
   assert.deepEqual(await store.readState(), before);
 });

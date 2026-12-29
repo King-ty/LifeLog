@@ -104,9 +104,9 @@ void test('preview is read-only, failed exports, interrupted safety copies and n
   const put = Object.getOwnPropertyDescriptor(target, 'put').value;
   const mocked = t.mock.method(target, 'put', function (...args) {
     const key = args[1];
-    if (typeof key === 'string' && key.startsWith('backup:')) {
+    if (key === 'active') {
       this.transaction.abort();
-      throw new Error('synthetic interrupted protective backup');
+      throw new Error('synthetic interrupted replacement');
     }
     return put.apply(this, args);
   });
@@ -116,7 +116,7 @@ void test('preview is read-only, failed exports, interrupted safety copies and n
   assert.deepEqual(await listLocalBackups(), initial);
   await assert.rejects(
     applyRestore(review, async (data) => {
-      assert.equal(JSON.parse(data).workspace.entries.length, 3);
+      assert.equal(data.workspace.entries.length, 3);
       await mutateWorkspace((w) => add(w, 4));
     }),
     { code: 'backup.staleReview' },

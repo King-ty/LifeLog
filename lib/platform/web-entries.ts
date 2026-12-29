@@ -124,13 +124,37 @@ export async function fullWorkspace(
   tx: IDBTransaction,
   version: StorageVersion,
 ) {
-  const [catalog, rows] = await Promise.all([
-    request<Workspace>(tx.objectStore('state').get(CATALOG)),
-    request<Row[]>(tx.objectStore('entries').getAll()),
-  ]);
-  if (!catalog || rows.length !== version.count)
-    throw new AppError('storage.journal');
-  return { ...catalog, entries: ordered(rows) };
+  const catalog = await request<Workspace>(
+    tx.objectStore('state').get(CATALOG),
+  );
+  if (!catalog) throw new AppError('storage.journal');
+  // Keep the single readonly snapshot while bounding individual IndexedDB
+  // replies. Ordering is explicit and independent of the ID index.
+  const entries: Entry[] = [];
+  let after: string | undefined;
+  let count = 0;
+  while (true) {
+    const rows: Row[] = await request<Row[]>(
+      tx
+        .objectStore('entries')
+        .getAll(after ? IDBKeyRange.lowerBound(after, true) : undefined, 1024),
+    );
+    for (const row of rows) {
+      if (
+        !Number.isSafeInteger(row.position) ||
+        row.position < 0 ||
+        row.position >= version.count ||
+        entries[row.position]
+      )
+        throw new AppError('storage.journal');
+      entries[row.position] = row.entry;
+      count++;
+    }
+    if (rows.length < 1024) break;
+    after = rows[rows.length - 1].entry.id;
+  }
+  if (count !== version.count) throw new AppError('storage.journal');
+  return { ...catalog, entries };
 }
 export function snapshotEntries(w: Workspace) {
   return new Map(
@@ -140,7 +164,7 @@ export function snapshotEntries(w: Workspace) {
     ]),
   );
 }
-export function saveFullWorkspace(
+export async function saveFullWorkspace(
   tx: IDBTransaction,
   state: LocalState,
   before?: ReturnType<typeof snapshotEntries>,
@@ -154,19 +178,29 @@ export function saveFullWorkspace(
     bodies.clear();
     pending.clear();
   }
+  let outstanding = 0;
   for (const [position, e] of entries.entries()) {
     const old = before?.get(e.id);
     if (!old || old.position !== position || old.body !== JSON.stringify(e)) {
-      bodies.put(indexed(e, position));
+      const saved = bodies.put(indexed(e, position));
       if (state.dirty && (!old || old.body !== JSON.stringify(e)))
         pending.put(stamp, ['entries', e.id]);
+      // Drain the queue inside this same atomic transaction.
+      if (++outstanding === 512) {
+        await request(saved);
+        outstanding = 0;
+      }
     }
     before?.delete(e.id);
   }
   if (before)
     for (const id of before.keys()) {
-      bodies.delete(id);
+      const removed = bodies.delete(id);
       pending.delete(['entries', id]);
+      if (++outstanding === 512) {
+        await request(removed);
+        outstanding = 0;
+      }
     }
   if (!state.dirty && !state.flight) pending.clear();
   return { stamp, count: entries.length, index: INDEX_VERSION };
