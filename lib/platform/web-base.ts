@@ -4,11 +4,17 @@ import {
   sparse,
   type Originals,
 } from '../merge-base.ts';
+import {
+  entryBaseVersion,
+  checkEntryBase,
+  originalMark,
+} from './web-base-version.ts';
 import type { Workspace } from '../core.ts';
 import { AppError } from '../errors.ts';
 
-const range = () => IDBKeyRange.bound(['merge-base'], ['merge-base', []]);
-const key = (name: string) => ['merge-base', name];
+export const originalRange = () =>
+  IDBKeyRange.bound(['merge-base'], ['merge-base', []]);
+export const originalKey = (name: string) => ['merge-base', name];
 function get<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -25,12 +31,12 @@ export function writeBase(
   base: Workspace | null,
   stamp: string,
 ) {
-  store.delete(range());
+  store.delete(originalRange());
   if (!base) {
     store.delete('baseline');
     return;
   }
-  const packed = compactBase(current, base);
+  const packed = compactBase(current, base, entryBaseVersion, 'by-id');
   const pending = store.transaction.objectStore('pending');
   pending.clear();
   for (const name of Object.keys(packed.originals)) {
@@ -38,7 +44,10 @@ export function writeBase(
     pending.put(stamp, key);
   }
   for (const [name, original] of Object.entries(packed.originals))
-    store.add({ name, original }, key(name));
+    store.add(
+      { name, original, mark: originalMark(name, original) },
+      originalKey(name),
+    );
   store.put({ ...packed, originals: {} }, 'baseline');
 }
 export async function readBase(
@@ -47,13 +56,13 @@ export async function readBase(
   stored: unknown,
 ) {
   if (!sparse(stored)) return expandBase(current, stored);
-  const rows = await get<Row[]>(store.getAll(range()));
+  const rows = await get<Row[]>(store.getAll(originalRange()));
   for (const { name, original } of rows) {
     if (Object.hasOwn(stored.originals, name))
       throw new AppError('sync.baseInvalid');
     stored.originals[name] = original;
   }
-  return expandBase(current, stored);
+  return expandBase(current, stored, checkEntryBase);
 }
 export async function preserveBase(
   store: IDBObjectStore,
@@ -61,8 +70,11 @@ export async function preserveBase(
 ) {
   await Promise.all(
     Object.entries(originals).map(async ([name, original]) => {
-      if ((await get(store.getKey(key(name)))) === undefined)
-        store.add({ name, original }, key(name));
+      if ((await get(store.getKey(originalKey(name)))) === undefined)
+        store.add(
+          { name, original, mark: originalMark(name, original) },
+          originalKey(name),
+        );
     }),
   );
 }

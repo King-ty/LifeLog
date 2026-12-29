@@ -131,9 +131,12 @@ export function selectFiles(
     for (const folder of Object.keys(catalog.months))
       if (folder >= first && folder <= last) folders.push(folder);
   }
-  for (const [id, [, start, end, active]] of Object.entries(
+  for (const [id, [folder, start, end, active]] of Object.entries(
     catalog.exceptions,
   )) {
+    // A complete month already contains its running and crossing rows.
+    // Explicit ID probes above still check for collisions in other folders.
+    if (folders.includes(folder)) continue;
     if (
       (active && scope.running) ||
       (range &&
