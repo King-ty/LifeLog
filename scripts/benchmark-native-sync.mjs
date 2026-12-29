@@ -54,12 +54,17 @@ function seed(count) {
 function memoryRemote(workspace) {
   let head = 'fixture0',
     requests = 0,
+    visibilityChecks = 0,
     commits = 0;
   const files = toFiles(workspace);
   globalThis.fetch = async (url, init) => {
     requests++;
     assert.equal(new URL(url).origin, 'https://api.github.com');
     const path = new URL(url).pathname;
+    if (path === '/repos/example/synthetic') {
+      visibilityChecks++;
+      return Response.json({ private: true });
+    }
     if (path === '/repos/example/synthetic/git/ref/heads/main')
       return Response.json({ object: { sha: head } });
     assert.equal(path, '/graphql');
@@ -91,6 +96,7 @@ function memoryRemote(workspace) {
     files,
     head: () => head,
     requests: () => requests,
+    visibilityChecks: () => visibilityChecks,
     commits: () => commits,
   };
 }
@@ -141,6 +147,7 @@ async function measure(count) {
         lastSyncedAt: new Date(Date.now() - 60000).toISOString(),
         linkedWorkspaceId: w.manifest.workspaceId,
         linkedRemoteKey: remoteKey(remote),
+        approvedTarget: { key: remoteKey(remote), visibility: 'private' },
       }),
     );
     let prior = await readRecordingView(),
@@ -184,17 +191,14 @@ async function measure(count) {
         );
         const start = performance.now();
         stats = { full: 0, entries: 0, replies: 0 };
-        const saved = await syncGithub('synthetic', {
-          automatic: true,
-          review: async () => {},
-        });
+        const saved = await syncGithub('synthetic', { automatic: true });
         assert.equal(saved.baselineHead, git.head());
         assert.equal(workspaceDirty(saved), false);
         const confirmed = performance.now();
         prior = await readRecordingView();
         const refreshed = performance.now();
         const requests = git.requests() - before;
-        assert.equal(requests, 2);
+        assert.equal(requests, 3);
         if (process.argv.includes('--require-delta')) {
           assert.equal(
             stats.full,
@@ -217,6 +221,7 @@ async function measure(count) {
       }
     }
     assert.equal(git.commits(), pairs * 2);
+    assert.equal(git.visibilityChecks(), git.commits());
     const check = await readState();
     assert.equal(check.workspace.entries.length, count + pairs);
     assert.equal(check.baselineHead, git.head());

@@ -20,7 +20,7 @@ node scripts/benchmark-clicks.mjs
 
 ## Web 开启自动同步时的额外开销
 
-[优化前](web-auto-old.jsonl)和[优化后](web-auto-delta.jsonl)使用相同的浏览器脚本，每档开始、结束各 5 次。模拟的 GitHub 分支在本机，已有完整且已确认的基线，期间没有别的设备提交。每次操作都校验两次请求（读取分支和按预期 HEAD 提交）、单个文件的路径与正文。重载后检查全部记录、已确认的基线和待上传状态。**这里不含真实网络与 GitHub 服务耗时。**
+下表保留增加上传确认前的历史结果。[优化前](web-auto-old.jsonl)和[优化后](web-auto-delta.jsonl)使用相同的浏览器脚本，每档开始、结束各 5 次。模拟的 GitHub 分支在本机，已有完整且已确认的基线，期间没有别的设备提交。每次操作都校验两次请求（读取分支和按预期 HEAD 提交）、单个文件的路径与正文。重载后检查全部记录、已确认的基线和待上传状态。**这里不含真实网络与 GitHub 服务耗时。**
 
 | 历史条数 | 点击至本地确认（优化后） | 点击至同步确认（优化前） | 点击至同步确认（优化后） | 每次全表读取次数 |
 | ---: | ---: | ---: | ---: | ---: |
@@ -30,13 +30,15 @@ node scripts/benchmark-clicks.mjs
 
 每格按开始 / 结束列出毫秒中位数。localMs 为首次本机变更通知，ackMs 为已接受提交且清空待传标记的通知。scans 和 byId 分别统计 entries 对象存储的批量读取或游标、按键读取，未计索引的范围查询。maxDelayMs 是 10 毫秒定时器观测到的最大间隔，仅供观察页面停顿。首次接入、远端有变化、混合修改、旧版索引或上次回执待核实时仍走完整校验。
 
-在独立目录重放对照组，再在当前分支运行优化版。需要安装项目依赖和 Playwright Chromium。
+当前版本的 Web 与下文的文件端性能脚本都从已确认的私有仓库开始。每次自动上传校验三次模拟 API 请求，依次为读取分支、查询仓库可见性和提交一条记录。文件端使用真实 Rust 文件存储，模拟服务商 API。原生 Git 传输另见 [Git 联测](../../native/README.md)。
+
+在独立目录重放对照组时，使用当时的模拟请求和测试数据。再在当前分支运行新版。需要安装项目依赖和 Playwright Chromium。
 
 ```sh
 mkdir -p work/lifelog-goal/pre-auto
 git archive 226f4441b9b315bdbb4f8a4137a3e00bbafa0ce8 | tar -x -C work/lifelog-goal/pre-auto
-cp scripts/performance-browser/main.tsx work/lifelog-goal/pre-auto/scripts/performance-browser/
-cp scripts/benchmark-auto-sync.mjs work/lifelog-goal/pre-auto/scripts/
+git show 95bd663:scripts/performance-browser/main.tsx > work/lifelog-goal/pre-auto/scripts/performance-browser/main.tsx
+git show 95bd663:scripts/benchmark-auto-sync.mjs > work/lifelog-goal/pre-auto/scripts/benchmark-auto-sync.mjs
 (cd work/lifelog-goal/pre-auto && ../../../node_modules/.bin/vite build --config scripts/performance-browser/vite.config.mjs && node scripts/benchmark-auto-sync.mjs 1000,10000,50000 5)
 node_modules/.bin/vite build --config scripts/performance-browser/vite.config.mjs
 node scripts/benchmark-auto-sync.mjs 1000,10000,50000 5
@@ -71,7 +73,7 @@ node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-nati
 ```sh
 mkdir -p work/lifelog-goal/pre-native/work/recording-sync-target/release/examples
 git archive 3891fa3 | tar -x -C work/lifelog-goal/pre-native
-cp scripts/benchmark-native-sync.mjs work/lifelog-goal/pre-native/scripts/
+git show 95bd663:scripts/benchmark-native-sync.mjs > work/lifelog-goal/pre-native/scripts/benchmark-native-sync.mjs
 cp "$CARGO_TARGET_DIR/release/examples/recording_sync" work/lifelog-goal/pre-native/work/recording-sync-target/release/examples/
 (cd work/lifelog-goal/pre-native && node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-native-sync.mjs 1000 1)
 ```
