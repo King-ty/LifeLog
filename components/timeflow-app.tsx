@@ -64,8 +64,6 @@ import {
   Settings2,
   Globe2,
   Play,
-  Square,
-  Plus,
   CircleCheck,
   ArrowUpRight,
   ChevronLeft,
@@ -110,7 +108,6 @@ import { CategoryIcon } from '@/components/category-icon';
 import { byEntryId, undoScope, type EntryWrite } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
-import { LiveDuration } from '@/components/live-duration';
 import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
@@ -424,6 +421,8 @@ export default function TimeFlowApp() {
     id?: string;
     date?: string;
   } | null>(null);
+  const [homeToolbar, setHomeToolbar] = useState<HTMLDivElement | null>(null);
+  const [homeDock, setHomeDock] = useState<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
   const compactRef = useRef(false);
   const quickReturn = useRef('today');
@@ -789,7 +788,6 @@ export default function TimeFlowApp() {
     draftId,
     shortStop,
     flushRunningDraft,
-    requestStart,
     stop,
     startTask,
     startCalendarPlan,
@@ -1723,6 +1721,9 @@ export default function TimeFlowApp() {
             </p>
           </div>
           <div className="top-actions">
+            {isMobile && page === 'today' && (
+              <div ref={setHomeToolbar} className="home-layout-action" />
+            )}
             <WorkspaceSearch
               key={'search:' + String(demo) + w.manifest.workspaceId}
               state={state}
@@ -2346,6 +2347,8 @@ export default function TimeFlowApp() {
         )}
         {contentPage === 'today' && (
           <TodayWorkspace
+            homeToolbar={homeToolbar}
+            homeDock={homeDock}
             manageTemplates={() =>
               setTemplateRequest({ workspaceId: w.manifest.workspaceId })
             }
@@ -2492,41 +2495,7 @@ export default function TimeFlowApp() {
             description={description}
             busy={busy}
             stop={() => void action(finishCurrent)}
-            homeActions={
-              <div className="mobile-record-actions">
-                <Button
-                  className="mobile-record-primary"
-                  disabled={busy}
-                  aria-label={active ? tr('结束计时') : tr('开始计时')}
-                  onClick={() =>
-                    void action(
-                      active ? () => finishCurrent(active) : requestStart,
-                    )
-                  }
-                >
-                  {active ? (
-                    <Square size={16} fill="currentColor" />
-                  ) : (
-                    <Play size={16} fill="currentColor" />
-                  )}
-                  <span className="mobile-record-label">
-                    {active && (
-                      <small>
-                        <LiveDuration
-                          starts={[timer.displayStart || active.startedAt]}
-                          seconds
-                        />
-                      </small>
-                    )}
-                    <span>{active ? tr('结束计时') : tr('开始计时')}</span>
-                  </span>
-                </Button>
-                <Button variant="outline" onClick={() => openEntry()}>
-                  <Plus size={17} />
-                  {tr('补记')}
-                </Button>
-              </div>
-            }
+            homeActions={<div ref={setHomeDock} />}
           />
         )}
         {reviewConflict && (

@@ -59,8 +59,9 @@ test('仅实际重叠区间分层，键盘可展开并行详情并查看累计�
     daily = page.locator('.today-analysis'),
     agenda = page.locator('[data-module="agenda"]');
   const top = async (item: typeof card) => (await item.boundingBox())!.y;
-  expect(await top(card)).toBeLessThan(await top(daily));
+  expect(await top(agenda)).toBeLessThan(await top(card));
   expect(await top(daily)).toBeLessThan(await top(agenda));
+  await expect(page.locator('.timer-clock')).toHaveCount(0);
   await expect(button(page, '时间盘')).toHaveAttribute('aria-pressed', 'true');
   await expect(
     daily.locator('path[data-kind="actual"][data-count="1"]'),

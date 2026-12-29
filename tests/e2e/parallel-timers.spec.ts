@@ -12,7 +12,7 @@ test('多项计时只切换指定活动，撤销和折叠保持其他活动', as
   await expect(card).toHaveAttribute('data-density', 'regular');
   for (const text of ['听英语', '阅读', '很长的名字'.repeat(10)]) {
     await page.clock.fastForward(3000);
-    await card.getByRole('button', { name: '新增并行计时' }).click();
+    await button(page, '新增并行计时').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('下一项活动').fill(text);
     await dialog.getByRole('button', { name: '同时计时' }).click();

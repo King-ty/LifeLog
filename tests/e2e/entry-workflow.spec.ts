@@ -7,7 +7,7 @@ test('手机补记填满三小时，点击分类不保存；起止、置顶和�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install({ time: new Date('2026-09-21T15:00:00+08:00') });
   await page.goto('/');
-  await expect(page.locator('.timer-clock')).toBeVisible();
+  await expect(page.locator('.mobile-record-primary')).toBeVisible();
   await addManualEntry(page, {
     text: '午餐',
     start: '2026-09-21T11:00',

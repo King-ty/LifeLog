@@ -597,9 +597,9 @@ async function run() {
       );
       assert.ok(
         await browser.evaluate(
-          `document.querySelector('.timer-card').getBoundingClientRect().top < document.querySelector('.today-analysis').getBoundingClientRect().top`,
+          `document.querySelector('.timer-card').getBoundingClientRect().top > document.querySelector('.today-analysis').getBoundingClientRect().top`,
         ),
-        'mobile Today should lead with the timer card above the daily chart',
+        'mobile Today should lead with the daily chart before timer details',
       );
       await click('更多');
       await waitFor(

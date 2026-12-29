@@ -10,7 +10,11 @@ export const TEST_TODAY = '2026-09-21';
 export async function openApp(page: Page) {
   await page.clock.install({ time: new Date(`${TEST_TODAY}T10:00:00+08:00`) });
   await page.goto('/');
-  await expect(page.locator('.timer-clock')).toBeVisible();
+  await expect(
+    page
+      .locator('.timer-clock:visible, .mobile-record-primary:visible')
+      .first(),
+  ).toBeVisible();
 }
 
 /** Exact-name button (matches aria-label or trimmed visible text). */
