@@ -26,6 +26,16 @@ function active(text: string) {
   }
 }
 
+export function recentFile() {
+  const today = new Date(Date.now());
+  const cutoff = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1),
+  )
+    .toISOString()
+    .slice(0, 7);
+  return (file: GitFile) => !month(file.path) || month(file.path) >= cutoff;
+}
+
 export async function prepareDownload(
   key: string,
   head: string,
@@ -34,14 +44,7 @@ export async function prepareDownload(
   oid: (text: string) => Promise<string>,
   report: ReportDownload,
 ) {
-  const today = new Date(Date.now());
-  const cutoff = new Date(
-    Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1),
-  )
-    .toISOString()
-    .slice(0, 7);
-  const first = (file: GitFile) =>
-    !month(file.path) || month(file.path) >= cutoff;
+  const first = recentFile();
   const primary = files.filter(first);
   const history = files
     .filter((file) => !first(file))

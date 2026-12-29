@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { addEntry, createWorkspace, toFiles, uid } from '../../lib/core';
 import { FakeRemote } from './fake-remote';
 import { addManualEntry, button, openApp } from './helpers';
 
@@ -117,6 +118,120 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
   // Two isolated devices with several sync rounds need more than the default
   // 45s on slower CI runners (especially WebKit on Linux).
   test.describe.configure({ timeout: 90_000 });
+  test('旧月份尚未到达时同步近期修改、删除及跨设备计时，补齐后历史保持不变', async ({
+    browser,
+  }, info) => {
+    test.setTimeout(180000);
+    const remote = new FakeRemote();
+    const workspace = createWorkspace();
+    const row = (day: string, description: string) =>
+      addEntry(
+        workspace,
+        {
+          startedAt: day + 'T00:00:00Z',
+          endedAt: day + 'T00:10:00Z',
+          timeZone: 'UTC',
+          description,
+        },
+        uid(),
+      );
+    const edit = row('2026-09-21', '近期编辑对象');
+    const remove = row('2026-09-20', '近期删除对象');
+    for (let i = 0; i < 17; i++) row('2012-06-02', '旧月份记录' + i);
+    remote.seed(toFiles(workspace));
+    const old = [...remote.files()].filter(([path]) =>
+      path.startsWith('entries/2012/'),
+    );
+    const blocked = new Set(old.map(([, body]) => FakeRemote.blobOid(body)));
+    const desktop = await openDevice(browser, remote),
+      phone = await openDevice(browser, remote);
+    const a = desktop.page,
+      b = phone.page;
+    const nav = async (page: Page, name: string) =>
+      page
+        .locator('.sidebar-nav')
+        .getByRole('button', { name, exact: true })
+        .click();
+    const records = () =>
+      [...remote.files()]
+        .filter(([path]) => path.startsWith('entries/'))
+        .map(([, text]) => JSON.parse(text));
+    const remoteRow = (id: string) => records().find((e) => e.id === id);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await connectRepo(a, remote);
+      await syncNow(a);
+      await b.route('**/git/blobs/*', async (route) => {
+        if (blocked.has(route.request().url().split('/').at(-1)!)) await gate;
+        await route.fallback();
+      });
+      await connectRepo(b, remote);
+      await b.getByRole('switch', { name: '自动同步' }).click();
+      const status = b.locator('.download-notice');
+      await expect(status).toContainText('2012-06');
+      await nav(b, '今天');
+      await b.getByLabel('正在做什么').fill('下载期间计时接力');
+      await button(b, '开始计时').click();
+      await button(b, '确认上传').click();
+      await expect
+        .poll(() => records().some((e) => e.description === '下载期间计时接力'))
+        .toBe(true);
+      await syncNow(a);
+      await nav(a, '今天');
+      const running = a.locator('.remote-running-row');
+      await expect(running).toContainText('下载期间计时接力');
+      await a.clock.fastForward(300000);
+      await running.getByRole('button', { name: '结束', exact: true }).click();
+      await expect(running).toHaveCount(0);
+      await syncNow(a);
+      await b.clock.fastForward(62000);
+      await b.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(button(b, '开始计时')).toBeVisible({ timeout: 20000 });
+      await editEntry(b, /近期编辑对象/, { text: '下载期间修改' });
+      await expect
+        .poll(() => remoteRow(edit.id).description, { timeout: 20000 })
+        .toBe('下载期间修改');
+      await b
+        .getByRole('row', { name: /近期删除对象/ })
+        .getByRole('button', { name: '删除记录' })
+        .click();
+      await expect
+        .poll(() => remoteRow(remove.id).deletedAt, { timeout: 20000 })
+        .toBeTruthy();
+      await expect(status).toContainText('2012-06');
+      for (const [path, body] of old)
+        expect(remote.files().get(path)).toBe(body);
+      await b.screenshot({
+        path: info.outputPath('partial-after-handoff.png'),
+      });
+      release();
+      await expect(status).toHaveCount(0, { timeout: 20000 });
+      await syncNow(a);
+      await openRecords(a);
+      await expect(a.getByRole('row', { name: /下载期间修改/ })).toBeVisible();
+      await expect(a.getByRole('row', { name: /近期删除对象/ })).toHaveCount(0);
+      await expect(
+        a.getByRole('row', { name: /下载期间计时接力/ }),
+      ).toBeVisible();
+      expect(records()).toHaveLength(20);
+      for (const [path, body] of old)
+        expect(remote.files().get(path)).toBe(body);
+      await b.reload();
+      await openRecords(b);
+      await expect(b.getByRole('row', { name: /下载期间修改/ })).toBeVisible();
+      await expect(
+        b.getByRole('row', { name: /下载期间计时接力/ }),
+      ).toBeVisible();
+    } finally {
+      release();
+      await phone.context.close();
+      await desktop.context.close();
+    }
+  });
+
   test('随记冲突期间自动传递独立计时，重启后保留双方版本，解决后两端一致', async ({
     browser,
   }, info) => {

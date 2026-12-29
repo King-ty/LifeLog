@@ -10,12 +10,9 @@ import { isolatedCapture, individualConflicts } from './conflict-scope.ts';
 import { runLocal } from './sync-batches.ts';
 import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
+import { integrateHistory, whileDownloading } from './history-live.ts';
 import type { ReportDownload } from './history-download.ts';
-import {
-  locationsOf,
-  locateWorkspace,
-  type EntryLocations,
-} from './entry-path.ts';
+import { locationsOf, locateWorkspace } from './entry-path.ts';
 import {
   clone,
   mergeWorkspaceSteps,
@@ -40,6 +37,7 @@ import {
   readSnapshot,
   releaseSnapshotBodies,
   repoRoot as root,
+  type SnapshotBase,
   type GitCommit,
   type GitRef,
 } from './github-snapshot.ts';
@@ -183,12 +181,7 @@ async function branchHead(config: RemoteConfig, auth: Auth) {
 export async function readRemote(
   config: RemoteConfig,
   token: Auth,
-  cached?: {
-    head: string | null;
-    workspace: Workspace | null;
-    locations?: EntryLocations;
-    download?: ReportDownload;
-  },
+  cached?: SnapshotBase,
 ) {
   return readAtHead(config, token, await branchHead(config, token), cached);
 }
@@ -196,12 +189,7 @@ async function readAtHead(
   config: RemoteConfig,
   token: Auth,
   head: string,
-  cached?: {
-    head: string | null;
-    workspace: Workspace | null;
-    locations?: EntryLocations;
-    download?: ReportDownload;
-  },
+  cached?: SnapshotBase,
 ) {
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
     providerRequest<T>(path, auth, init, config.provider);
@@ -209,6 +197,7 @@ async function readAtHead(
     head,
     workspace:
       cached &&
+      !cached.partialIds &&
       cached.head === head &&
       cached.workspace &&
       (cached.locations || !cached.workspace.entries.length)
@@ -596,16 +585,45 @@ async function syncUnlocked(
   owner: string,
   options: SyncOptions,
   observedHead?: string,
-) {
+  partial = false,
+): Promise<LocalState> {
   let original = await readState();
-  options.onCaptured?.(original.workspace);
+  if (
+    partial &&
+    (!original.historyProgress?.ready ||
+      !original.baseline ||
+      !original.historyRemaining ||
+      (original.autoSync === false && !original.flight))
+  )
+    return original;
+  // A crash between publication and acknowledgement must be reconciled on
+  // the same small projection before processing more historical records.
+  if (!partial && original.historyRemaining && original.flight) {
+    if (!original.historyProgress?.ready || !original.baseline)
+      throw new SyncError('sync.baseInvalid', 'blocked');
+    await syncUnlocked(token, owner, options, undefined, true);
+    original = await readState();
+    if (original.flight) throw new SyncError('sync.publishUncertain', 'retry');
+  }
+  const receive = partial ? integrateHistory : integrate;
+  const projected = () =>
+    partial
+      ? new Set(
+          [
+            original.workspace,
+            original.baseline,
+            original.flight?.sent,
+            original.flight?.captured,
+          ].flatMap((w) => w?.entries.map((e) => e.id) ?? []),
+        )
+      : undefined;
+  if (!partial) options.onCaptured?.(original.workspace);
   if (!original.remote) throw new Error('请先保存仓库配置');
   if (
     original.conflicts.length &&
     (!individualConflicts(original.conflicts) ||
       options.forceJoin ||
-      !original.baseline ||
-      original.historyRemaining)
+      !original.baseline)
   )
     throw new SyncError('sync.conflictScope', 'blocked');
   const config = original.remote;
@@ -719,6 +737,7 @@ async function syncUnlocked(
       head: original.baselineHead,
       workspace: original.baseline,
       locations: original.baselineLocations,
+      partialIds: projected(),
     });
     if (
       original.flight.upload &&
@@ -738,7 +757,7 @@ async function syncUnlocked(
           guard(s);
           if (s.flight?.batchId !== flight.batchId)
             throw new SyncError('sync.uploadInvalid', 'blocked');
-          integrate(
+          receive(
             s,
             flight.captured,
             flight.sent,
@@ -761,6 +780,7 @@ async function syncUnlocked(
         head: original.baselineHead,
         workspace: original.baseline,
         locations: original.baselineLocations,
+        partialIds: projected(),
       })
     ).head;
     let found = false,
@@ -799,12 +819,20 @@ async function syncUnlocked(
         (path, init) => request(path, auth, init),
         cursor,
         () => auth.check(),
+        partial
+          ? {
+              head: null,
+              workspace: original.baseline,
+              locations: original.baselineLocations,
+              partialIds: projected(),
+            }
+          : undefined,
       );
       if (!recovered || recovered.manifest.workspaceId !== workspaceId)
         throw new SyncError('sync.invalidSnapshot', 'blocked');
       await transact((s) => {
         guard(s);
-        integrate(
+        receive(
           s,
           original.flight!.captured,
           recovered,
@@ -850,6 +878,21 @@ async function syncUnlocked(
           if (!reviewedMerge) throw new AppError('backup.staleReview');
           if (!s.historyProgress) guardReviewed(original, s);
         }
+        // A live receipt can overtake the background tree. Its own verified
+        // head wins until the outer pass rechecks the branch.
+        if (s.flight) return;
+        if (
+          s.historyProgress?.ready &&
+          s.historyProgress.head !== status.head
+        ) {
+          s.historyProgress = {
+            ...status,
+            head: s.historyProgress.head,
+            ready: true,
+          };
+          s.historyRemaining = status.total - status.downloaded;
+          return;
+        }
         downloadProgress(s, status, preview);
       },
       { withBaseline: true, withJoinBackups: true },
@@ -859,6 +902,7 @@ async function syncUnlocked(
   };
   for (let attempt = 0; attempt < 3; attempt++) {
     const initial =
+      !partial &&
       !movingRepository &&
       (!!original.historyRemaining ||
         (!original.baseline && !original.linkedWorkspaceId));
@@ -870,7 +914,15 @@ async function syncUnlocked(
         head: original.baselineHead,
         workspace: original.baseline,
         locations: original.baselineLocations,
+        partialIds: projected(),
         download: initial ? report : undefined,
+        duringHistory:
+          initial && options.automatic
+            ? (fetchHistory, head) =>
+                whileDownloading(head, fetchHistory, () =>
+                  syncUnlocked(token, owner, options, undefined, true),
+                )
+            : undefined,
       },
     );
     if (initial) {
@@ -905,7 +957,7 @@ async function syncUnlocked(
               guard(s);
               if (!s.baseline || !s.historyProgress?.ready)
                 throw new SyncError('sync.connectionChanged', 'blocked');
-              integrate(s, s.baseline, remote, head, false);
+              receive(s, s.baseline, remote, head, false);
             },
             { withBaseline: true },
           );
@@ -926,7 +978,7 @@ async function syncUnlocked(
       }
     }
     if (
-      original.conflicts.length &&
+      (partial || original.conflicts.length) &&
       (!remote ||
         remote.manifest.workspaceId !== local.manifest.workspaceId ||
         movingRepository)
@@ -995,7 +1047,10 @@ async function syncUnlocked(
         );
         s.baseline = remote;
         s.baselineLocations = locationsOf(remote);
-        s.baselineHead = head;
+        if (partial && s.historyProgress) {
+          s.historyProgress.head = head;
+          s.baselineHead = null;
+        } else s.baselineHead = head;
         delete s.dirty;
         s.revision++;
       });
@@ -1019,7 +1074,7 @@ async function syncUnlocked(
     if (!changes.length) {
       return transact((s) => {
         guard(s);
-        integrate(s, captured, merged.workspace, head, true, plan.locations);
+        receive(s, captured, merged.workspace, head, true, plan.locations);
       });
     }
     await reviewTarget(original);
@@ -1063,7 +1118,7 @@ async function syncUnlocked(
         guard(s);
         if (s.flight?.batchId !== batchId)
           throw new SyncError('sync.uploadInvalid', 'blocked');
-        integrate(s, captured, merged.workspace, oid, true, plan.locations);
+        receive(s, captured, merged.workspace, oid, true, plan.locations);
       });
     }
     if (gitee) {
@@ -1088,11 +1143,19 @@ async function syncUnlocked(
         (path, init) => request(path, auth, init),
         oid,
         () => auth.check(),
+        partial
+          ? {
+              head: null,
+              workspace: original.baseline,
+              locations: original.baselineLocations,
+              partialIds: projected(),
+            }
+          : undefined,
       );
       if (!committed) throw new SyncError('sync.invalidSnapshot', 'blocked');
       return transact((s) => {
         guard(s);
-        integrate(s, captured, committed, oid, true);
+        receive(s, captured, committed, oid, true);
       });
     }
     const reply = await commitFiles(
@@ -1116,7 +1179,7 @@ async function syncUnlocked(
       guard(s);
       if (s.flight?.batchId !== batchId)
         throw new Error('在途批次已变化，请重新核对');
-      integrate(s, captured, merged.workspace, oid, true, plan.locations);
+      receive(s, captured, merged.workspace, oid, true, plan.locations);
     });
   }
   throw new SyncError('sync.concurrent', 'retry');
