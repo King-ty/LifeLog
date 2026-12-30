@@ -2,6 +2,8 @@
 
 [中文](#中文) · [English](#english) · [Reproducing the checks](benchmarks/README.md)
 
+[在常用 Agent 中安装 LifeLog · Install the LifeLog skill](AGENT-SKILL.md)
+
 ## 中文
 
 本机 `timeflow agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `timeflow.exe`，macOS 和 Linux 用 `timeflow`。也可以在完整源码目录运行 `node --experimental-strip-types cli/timeflow.mjs`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
@@ -25,6 +27,14 @@ Use `timeflow` on macOS and Linux or `timeflow.exe` on Windows. For a source che
 6. Receipts for the last 128 successful requests contain the request ID, digest, operation, result IDs and applicable times. They omit descriptions and stay out of Git and exported backups. Older requests are rejected. Verify actual records by ID and time after a restore, workspace reset or device change. Request IDs provide local retry protection only.
 
 ## JSON
+
+预览的 `ok: true` 只表示检查通过，`applied: false` 表示还没写入。旧版本预览缺少该字段时，先保留草稿并升级 CLI。预览中的 `message` 供人阅读，程序用 `applied` 判断状态。提交或回执成功时返回 `applied: true` 和实际结果。没有收到成功回执时，先核对原请求。仅凭失败或中断无法判断写入结果。
+
+On a preview, `ok: true` means validation succeeded and `applied: false` means no write occurred. If the field is absent, keep a draft and upgrade the CLI before applying. The preview `message` is for display. Use `applied` to check the state in code. A successful apply or receipt includes `applied: true` and the actual results. Errors and interruptions do not establish the outcome. Check the original receipt.
+
+记录和日程预览的 `localTimes` 与 `commit.items` 顺序相同。起止时间含工作区时区偏移量。`durationMs` 为真实经过的毫秒数。计时仍在进行时 `to` 为 `null`。这个显示字段不随提交传回，`commit` 内的时间仍为 UTC。
+
+For entries and scheduled plans, `localTimes` follows `commit.items` in order. Each time includes its workspace offset. Use `durationMs` for elapsed time. Open timers have `to: null`. Keep this display field outside the commit. Pass the original commit with its UTC timestamps unchanged.
 
 Replace `W` with the exact workspace handle. Replace `C` with the entire returned object, not a quoted string. 下表中 `W` 取自 context，`C` 为预览返回的完整对象。
 

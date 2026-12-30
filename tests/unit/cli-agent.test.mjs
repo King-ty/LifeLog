@@ -59,6 +59,10 @@ function fixture(t, zone = 'Asia/Shanghai', init = true) {
     if (cmd[0] === 'agent') {
       assert.equal(data.ok, !code);
       assert.equal(data.protocol, 1);
+      if (code) assert.ok(!Object.hasOwn(data, 'applied'));
+      else if (cmd[1] === 'preview') assert.equal(data.applied, false);
+      else if (['apply', 'receipt'].includes(cmd[1]))
+        assert.equal(data.applied, true);
       if (code) {
         assert.equal(data.error.code, code);
         assert.ok(data.error.action);
@@ -109,7 +113,9 @@ function fixture(t, zone = 'Asia/Shanghai', init = true) {
 
 void test('Agent capability discovery and failures cannot initialize a missing workspace or echo input', (t) => {
   const f = fixture(t, 'UTC', false);
-  assert.ok(f.agent('help').commands.includes('receipt'));
+  const help = f.agent('help');
+  assert.ok(help.commands.includes('receipt'));
+  assert.match(help.usage, /applied=false.*applied=true/);
   f.agent('context', undefined, 'uninitialized');
   f.agent('preview', '{broken', 'invalid_request');
   f.agent('query', {}, 'invalid_request');
@@ -119,7 +125,16 @@ void test('Agent capability discovery and failures cannot initialize a missing w
 void test('Preview and cancellation are read-only. Midnight is split in reports, never on disk', (t) => {
   const f = fixture(t);
   const before = readFileSync(f.state);
-  const { commit, overlaps } = f.preview([add]);
+  const { commit, overlaps, localTimes } = f.preview([add]);
+  assert.deepEqual(localTimes, [
+    {
+      from: '2024-01-01T23:40:00+08:00',
+      to: '2024-01-02T00:20:00+08:00',
+      durationMs: 2400000,
+    },
+  ]);
+  assert.equal(commit.items[0].from, '2024-01-01T15:40:00.000Z');
+  assert.ok(!Object.hasOwn(commit, 'localTimes'));
   assert.deepEqual(overlaps, []);
   assert.equal(f.query({ from: '2024-01-01' }).count, 0);
   for (const confirmed of [undefined, false, 'true'])
@@ -256,11 +271,16 @@ void test('Nonexistent and ambiguous wall times need correction. Offset-qualifie
     'bad',
   ])
     f.preview([{ ...add, from, to: '2024-11-04T03:00' }], 'invalid_time');
-  f.save({
+  const repeated = {
     ...add,
     from: '2024-11-03T01:30:00-07:00',
     to: '2024-11-03T01:30:00-08:00',
-  });
+  };
+  const { commit, localTimes } = f.preview([repeated]);
+  assert.deepEqual(localTimes, [
+    { from: repeated.from, to: repeated.to, durationMs: 3600000 },
+  ]);
+  f.apply(commit);
   const fall = f.query({ from: '2024-11-03', include: ['gaps'] });
   assert.equal(fall.totalMs, 3600000);
   assert.equal(
@@ -268,6 +288,23 @@ void test('Nonexistent and ambiguous wall times need correction. Offset-qualifie
     24 * 3600000,
   );
   assert.equal(f.query({ from: '2024-03-10' }).unrecordedMs, 23 * 3600000);
+});
+
+void test('Local preview preserves UTC, fractional seconds and non-hour offsets', (t) => {
+  const from = '2024-01-01T23:45:10.050Z';
+  const to = '2024-01-01T23:50:10.200Z';
+  for (const [zone, display] of [
+    ['UTC', '2024-01-01T23:45:10.050+00:00'],
+    ['Asia/Kathmandu', '2024-01-02T05:30:10.050+05:45'],
+  ]) {
+    const f = fixture(t, zone);
+    const {
+      localTimes: [preview],
+    } = f.preview([{ ...add, from, to }]);
+    assert.equal(preview.from, display);
+    assert.equal(Date.parse(preview.to), Date.parse(to));
+    assert.equal(preview.durationMs, 300150);
+  }
 });
 
 void test('Explicit parallel start, switch and scoped short stops preserve other timers', (t) => {

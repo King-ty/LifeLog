@@ -1,4 +1,10 @@
-import { dateKey, effectiveZone, uid, validZone } from '../lib/core.ts';
+import {
+  dateKey,
+  effectiveZone,
+  localInput,
+  uid,
+  validZone,
+} from '../lib/core.ts';
 import { actions, prepare, simulate } from './agent-changes.mjs';
 import { collections, queryResult, queryScope, timers } from './agent-read.mjs';
 import {
@@ -16,6 +22,39 @@ import {
 const windowSize = 128;
 const commands = ['context', 'query', 'preview', 'apply', 'receipt'];
 const success = (data) => ({ ok: true, protocol: 1, ...data });
+
+// Display only. A repeated wall time can have two different offsets.
+// The reviewed commit and the stored timestamps stay in UTC.
+function localTimes({ timeZone, items }, results) {
+  if (!results[0].startedAt && items[0].op !== 'plan.add') return;
+  const offset = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    timeZoneName: 'longOffset',
+  });
+  function local(value) {
+    const d = new Date(value);
+    const label = offset
+      .formatToParts(d)
+      .find((p) => p.type === 'timeZoneName');
+    const fraction = d.getUTCMilliseconds()
+      ? d.toISOString().slice(-5, -1)
+      : '';
+    return (
+      localInput(d, timeZone, true) +
+      fraction +
+      (label.value.slice(3) || '+00:00')
+    );
+  }
+  return results.map(({ startedAt, endedAt }, i) => {
+    const from = startedAt ?? items[i].from;
+    const to = endedAt ?? items[i].to;
+    return {
+      from: local(from),
+      to: to ? local(to) : null,
+      ...(to && { durationMs: Date.parse(to) - Date.parse(from) }),
+    };
+  });
+}
 
 // The counter travels with the local receipts in the existing transaction.
 // After eviction, an old proposal must fail closed, even if the target moved.
@@ -35,6 +74,7 @@ function previous(meta, requestId) {
 }
 function replay(receipt) {
   return success({
+    applied: true,
     requestId: receipt.requestId,
     results: receipt.results,
     replayed: true,
@@ -86,8 +126,8 @@ export async function agentCommand({
         receiptWindow: windowSize,
         usage:
           locale === 'en'
-            ? 'Run context first. Send JSON via stdin to query, preview, apply or receipt. Apply only reviewed changes with explicit authorization.'
-            : '先执行 context。query、preview、apply 和 receipt 从标准输入读取 JSON。只在明确授权后提交已核对的内容。',
+            ? 'Run context first. Send JSON via stdin to query, preview, apply or receipt. Preview saves nothing (applied=false). Only apply explicitly authorized changes. Confirm applied=true before reporting success.'
+            : '先执行 context。query、preview、apply 和 receipt 从标准输入读取 JSON。预览不会保存（applied=false）。只提交明确授权的更改，确认 applied=true 后再告知已保存。',
       });
     if (!commands.includes(command)) fail();
     const input = command === 'context' ? {} : await readRequest();
@@ -176,6 +216,12 @@ export async function agentCommand({
       const { review, overlaps, results } = trial;
       if (!commit)
         return success({
+          applied: false,
+          message:
+            locale === 'en'
+              ? 'Preview only. Nothing saved. Timers unchanged. Only apply can save an authorized change.'
+              : '仅预览，未保存，计时器状态未变。只有通过 apply 提交获准的改动才会写入。',
+          localTimes: localTimes(proposal, results),
           commit: { ...proposal, review },
           overlaps,
           ...(proposal.items[0].op === 'stop' && { targetId: results[0].id }),
@@ -192,7 +238,12 @@ export async function agentCommand({
       };
       committing = true;
       await store.save(loaded, trial.w, trial.meta);
-      return success({ requestId: commit.requestId, results, replayed: false });
+      return success({
+        applied: true,
+        requestId: commit.requestId,
+        results,
+        replayed: false,
+      });
     });
   } catch (error) {
     return failure(error, locale, committing);
