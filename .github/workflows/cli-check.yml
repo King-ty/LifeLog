@@ -1,0 +1,63 @@
+name: CLI across platforms
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cli-check.yml'
+      - 'cli/**'
+      - 'scripts/*cli*.mjs'
+      - 'skills/lifelog/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cli-check.yml'
+      - 'cli/**'
+      - 'scripts/*cli*.mjs'
+      - 'skills/lifelog/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: windows-2022
+            target: windows-x64
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Build and execute the native CLI on its target OS
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          target='${{ matrix.target }}'
+          node scripts/build-cli.mjs "$target"
+          binary="outputs/releases/$version/cli/timeflow-$target"
+          if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
+          node scripts/smoke-cli.mjs "$binary"
+      - name: Check agent protocol with Node
+        run: node --experimental-strip-types --test tests/unit/cli-agent.test.mjs

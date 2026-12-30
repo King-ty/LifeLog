@@ -85,6 +85,8 @@ CLI 使用 `export --format zip --output FILE.zip` 导出，使用 `import FILE.
 
 ## CLI
 
+支持本地自动化的版本可先运行 `timeflow agent help` 检查能力。通过[中英文接口说明](docs/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
+
 ```sh
 npm run cli -- init
 npm run cli -- start --text "阅读" --category 学习
