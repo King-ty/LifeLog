@@ -31,6 +31,7 @@ import {
   storageBytes,
 } from './repository-cache.mjs';
 import { fileStore, commandScope } from './file-store.mjs';
+import { agentCommand } from './agent.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { createHash } from 'node:crypto';
 import { exportBeforeChange, readZip } from './review-export.mjs';
@@ -150,7 +151,13 @@ const args = process.argv.slice(2),
 for (let i = 0; i < args.length; i++) {
   if (args[i].startsWith('--')) {
     const k = args[i].slice(2);
-    flags[k] = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true;
+    flags[k] =
+      k !== 'json' &&
+      k !== 'help' &&
+      args[i + 1] &&
+      !args[i + 1].startsWith('--')
+        ? args[++i]
+        : true;
   } else pos.push(args[i]);
 }
 const requestedLanguage = flags.lang ?? process.env.TIMEFLOW_LANG ?? 'auto';
@@ -177,6 +184,7 @@ const HELP = `LifeLog · 时间记录与生活档案
 Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en]
 
 init                                  创建本地数据工作区
+agent help                            自动化接口，查询、预览、提交和核对回执
 habit add 名称 [--kind check|quantity|duration --target 数量 --unit 单位]
   时长来源可选 --match direct|category|tag [--match-id 分类或标签ID]
   目标范围 --bound min|max|range [--upper 上限分钟数] [--goal-alert on|off]
@@ -473,7 +481,8 @@ async function scan(root = dir, prefix = '', profile = 'full') {
     if (entry.name.startsWith('.')) continue;
     if (
       profile !== 'full' &&
-      ['entries', 'notes', 'habit-logs', 'project-budgets'].includes(path)
+      ['entries', 'notes', 'habit-logs', 'project-budgets'].includes(path) &&
+      path !== profile
     )
       continue;
     if (profile === 'basic' && ['plans', 'tasks', 'plan-series'].includes(path))
@@ -1547,7 +1556,24 @@ async function syncLocked() {
     throw new Error('远端持续变化，请稍后重试');
   }
 }
-try {
+async function run() {
+  if (pos[0] === 'agent') {
+    const result = await agentCommand({
+      args: pos.slice(1),
+      flags,
+      locale: cliLocale,
+      initialized: async () =>
+        (await statIfPresent(statePath)) ||
+        (await statIfPresent(join(local, 'transaction.json'))),
+      preferences: async () =>
+        JSON.parse(await readWorkspaceText(join(dir, 'preferences.json'))),
+      lock,
+      store: incremental,
+    });
+    console.log(JSON.stringify(result));
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
   if (!['auto', 'zh-CN', 'en'].includes(requestedLanguage))
     throw new Error(tr('显示语言必须是 auto、zh-CN 或 en'));
   const [cmd, sub, arg] = pos;
@@ -2729,6 +2755,9 @@ try {
       transactionRecovery: 'ok',
     });
   } else throw new Error('未知命令。运行 timeflow help 查看用法');
+}
+try {
+  await run();
 } catch (error) {
   console.error(JSON.stringify({ error: localizeMessage(error) }));
   process.exitCode =

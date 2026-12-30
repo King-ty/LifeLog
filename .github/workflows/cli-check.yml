@@ -1,0 +1,88 @@
+name: CLI across platforms
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Native macOS runner (the other architecture is cross-built)
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15-intel
+  pull_request:
+    paths:
+      - '.github/workflows/cli-check.yml'
+      - 'cli/**'
+      - 'scripts/*cli*.mjs'
+      - 'tests/unit/cli-agent*.mjs'
+      - 'skills/lifelog/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cli-check.yml'
+      - 'cli/**'
+      - 'scripts/*cli*.mjs'
+      - 'tests/unit/cli-agent*.mjs'
+      - 'skills/lifelog/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: windows-2022
+            target: windows-x64
+          # Keep an independent native run for every OS. Hosted Apple
+          # silicon capacity is intermittent. Select it on manual runs.
+          - os: ${{ inputs.macos || 'macos-15-intel' }}
+            target: ${{ inputs.macos == 'macos-26' && 'macos-arm64' || 'macos-x64' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Build and execute the native CLI on its target OS
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          target='${{ matrix.target }}'
+          test "$(node -p 'process.arch')" = "${target##*-}"
+          node scripts/build-cli.mjs "$target"
+          binary="outputs/releases/$version/cli/timeflow-$target"
+          if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
+          node scripts/smoke-cli.mjs "$binary"
+      - name: Cross-build and inspect the other macOS architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          target=macos-arm64
+          if [[ "${{ matrix.target }}" == macos-arm64 ]]; then target=macos-x64; fi
+          node scripts/build-cli.mjs "$target"
+          cd "outputs/releases/$version/cli"
+          lipo timeflow-macos-arm64 -verify_arch arm64
+          lipo timeflow-macos-x64 -verify_arch x86_64
+          shasum -a 256 -c timeflow-macos-{x64,arm64}.sha256
+      - name: Check agent protocol with Node
+        run: node --experimental-strip-types --test tests/unit/cli-agent.test.mjs

@@ -1,5 +1,17 @@
 # 记录性能基准
 
+## Agent CLI 日常读写
+
+在项目根目录执行以下命令。所有脚本只使用临时合成数据。第二项使用桌面应用的 Rust 存储实现、两个 CLI 客户端和本机临时 Git 仓库。构建要求与下方月索引测试相同。
+
+```sh
+node --experimental-strip-types scripts/benchmark-cli-agent.mjs
+cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --release --example recording_sync --target-dir work/recording-sync-target
+node --experimental-strip-types scripts/check-agent-interop.mjs
+```
+
+对照 1 天 30 条和 30 年 328,710 条。首次无索引的 `cold` 单列。其余阶段分别启动 Node 进程 7 次，计入进程启动、加锁、输入输出和文件持久化。预览与提交各执行一次，耗时分开报告。输出读取正文的调用次数、不同日文件数、字节数、月份索引读取次数和日文件写入次数。只统计成功读取的正文，未计目录元数据和操作系统块缓存。核对范围选择以及实际结果，避免将某台机器的耗时用作性能门槛。
+
 在项目根目录运行。只测合成记录，Playwright 使用全新上下文，所有页面请求由本地构建产物响应，禁用服务工作线程与仓库网络。两次测试均使用同一版测量脚本。保留原始 JSONL，每行对应一档。
 
 ```sh

@@ -1,6 +1,8 @@
 export const HELP_EN = `LifeLog · Time tracking & life journal
 Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en]
 
+agent help                            JSON queries, previews, commits and receipts
+
 habit add NAME [--kind check|quantity|duration --target AMOUNT --unit UNIT]
   Goal bounds: --bound min|max|range [--upper MINUTES] [--goal-alert on|off]
   Duration source: --match direct|category|tag [--match-id CATEGORY_OR_TAG_ID]

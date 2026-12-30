@@ -244,7 +244,11 @@ export function fileStore({
       });
     return {
       files: {
-        ...(await scan(dir, '', basic ? 'basic' : 'references')),
+        ...(await scan(
+          dir,
+          '',
+          selection.profile || (basic ? 'basic' : 'references'),
+        )),
         ...files,
       },
       shards,
@@ -262,9 +266,24 @@ export function fileStore({
       const selection = {
         ...selectFiles(catalog, request),
         basic: request.basic,
+        profile: request.profile,
         prefixes: request.ids || [],
       };
-      if (request.running) selection.days.push(utcDay(Date.now()));
+      // A batch may span years while touching just two dates. Keep the union
+      // of those selections, including records crossing either boundary.
+      if (request.ranges?.length) {
+        const days = new Set(selection.days);
+        const folders = new Set(selection.folders);
+        for (const range of request.ranges) {
+          const part = selectFiles(catalog, { range });
+          for (const day of part.days) days.add(day);
+          for (const month of part.folders) folders.add(month);
+        }
+        selection.days = [...days];
+        selection.folders = [...folders];
+      }
+      if (request.running && !request.readOnly)
+        selection.days.push(utcDay(Date.now()));
       const { files, shards } = await select(current, selection);
       const workspace = selectedWorkspace(files);
       invalid = mismatchedMonths(catalog, selection, workspace);
@@ -337,6 +356,7 @@ export function fileStore({
 
   return {
     read,
+    save,
     async mutate(scope, apply) {
       const loaded = await read(scope);
       if (!loaded) return null;
