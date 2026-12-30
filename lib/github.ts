@@ -33,6 +33,7 @@ import {
   remoteKey,
 } from './browser-store.ts';
 import { SyncError } from './sync-error.ts';
+import { findReceipt } from './receipt-history.ts';
 import {
   readSnapshot,
   releaseSnapshotBodies,
@@ -753,17 +754,23 @@ async function syncUnlocked(
   };
   if (original.flight) {
     observedHead = undefined;
-    const current = await readRemote(config, auth, {
-      head: original.baselineHead,
-      workspace: original.baseline,
-      locations: original.baselineLocations,
-      partialIds: projected(),
-    });
-    if (
-      original.flight.upload &&
-      current.head === original.flight.expectedHead
-    ) {
-      const flight = original.flight;
+    const flight = original.flight;
+    const head = await branchHead(config, auth);
+    const guardFlight = (s: LocalState) => {
+      guard(s);
+      if (
+        s.flight?.batchId !== flight.batchId ||
+        s.flight.expectedHead !== flight.expectedHead
+      )
+        throw new SyncError('sync.uploadInvalid', 'blocked');
+    };
+    if (flight.upload && head === flight.expectedHead) {
+      const current = await readAtHead(config, auth, head, {
+        head: original.baselineHead,
+        workspace: original.baseline,
+        locations: original.baselineLocations,
+        partialIds: projected(),
+      });
       await reviewTarget(original);
       const oid = await uploadSnapshot(
         config,
@@ -774,9 +781,7 @@ async function syncUnlocked(
       );
       if (oid)
         return transact((s) => {
-          guard(s);
-          if (s.flight?.batchId !== flight.batchId)
-            throw new SyncError('sync.uploadInvalid', 'blocked');
+          guardFlight(s);
           receive(
             s,
             flight.captured,
@@ -788,90 +793,60 @@ async function syncUnlocked(
         });
       // A competing writer won the final compare-and-swap. Start a fresh merge.
       await transact((s) => {
-        guard(s);
+        guardFlight(s);
         s.flight = null;
       });
-      original = await readState();
-    }
-  }
-  if (original.flight) {
-    let cursor = (
-      await readRemote(config, auth, {
-        head: original.baselineHead,
-        workspace: original.baseline,
-        locations: original.baselineLocations,
-        partialIds: projected(),
-      })
-    ).head;
-    let found = false,
-      known = false;
-    for (let i = 0; i < 100; i++) {
-      if (cursor === original.flight.expectedHead) {
-        known = true;
-        break;
-      }
-      await auth.check();
-      const cachedCommit = await getPlatform()
-        .git?.objects(config)
-        ?.commit(cursor);
-      const c =
-        cachedCommit ??
-        (await request<GitCommit>(
-          root(config) + '/git/commits/' + cursor,
-          auth,
-        ));
-      if (
-        c.message
-          .split(/\r?\n/)
-          .some(
-            (line) =>
-              line.trim() === 'TimeFlow-Batch: ' + original.flight!.batchId,
-          )
-      ) {
-        found = true;
-        known = true;
-        break;
-      }
-      if (!c.parents?.length) break;
-      cursor = c.parents[0].sha;
-    }
-    if (!known)
-      throw new Error(
-        '上次提交结果尚无法确认；已保留本地数据，请勿重复提交，先检查仓库历史',
-      );
-    if (found) {
-      const recovered = await readSnapshot(
-        config,
-        (path, init) => request(path, auth, init),
-        cursor,
-        () => auth.check(),
-        partial
-          ? {
-              head: null,
-              workspace: original.baseline,
-              locations: original.baselineLocations,
-              partialIds: projected(),
-            }
-          : undefined,
-      );
-      if (!recovered || recovered.manifest.workspaceId !== workspaceId)
-        throw new SyncError('sync.invalidSnapshot', 'blocked');
-      await transact((s) => {
-        guard(s);
-        receive(
-          s,
-          original.flight!.captured,
-          recovered,
-          cursor,
-          true,
-          locationsOf(recovered),
+    } else {
+      const objects = getPlatform().git?.objects(config);
+      const accepted = await findReceipt({
+        flight,
+        head,
+        connectionKey,
+        connectionRevision,
+        workspaceId,
+        read: async (id) => {
+          if (objects) {
+            await auth.check();
+            const cached = await objects.commit(id);
+            if (cached) return cached;
+          }
+          return request<GitCommit>(root(config) + '/git/commits/' + id, auth);
+        },
+      });
+      if (accepted) {
+        const recovered = await readSnapshot(
+          config,
+          (path, init) => request(path, auth, init),
+          accepted,
+          () => auth.check(),
+          partial
+            ? {
+                head: null,
+                workspace: original.baseline,
+                locations: original.baselineLocations,
+                partialIds: projected(),
+              }
+            : undefined,
         );
-      });
-    } else
-      await transact((s) => {
-        guard(s);
-        s.flight = null;
-      });
+        if (!recovered || recovered.manifest.workspaceId !== workspaceId)
+          throw new SyncError('sync.invalidSnapshot', 'blocked');
+        await transact((s) => {
+          guardFlight(s);
+          receive(
+            s,
+            flight.captured,
+            recovered,
+            accepted,
+            true,
+            locationsOf(recovered),
+          );
+        });
+      } else
+        await transact((s) => {
+          guardFlight(s);
+          s.flight = null;
+        });
+    }
     original = await readState();
   }
   let local = clone(original.workspace),
