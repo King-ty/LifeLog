@@ -352,6 +352,7 @@ obs.observe(document.getElementById('root')!, {
 Object.assign(window, {
   async seedHistory(count: number, connected = false) {
     const workspace = mixedWorkspace(1000);
+    const key = 'github:example/synthetic:main';
     // A confirmed join has already normalized the feature list. Count
     // only the timer change, not a one-off manifest reorder.
     if (connected) workspace.manifest.requiredFeatures.sort();
@@ -381,7 +382,8 @@ Object.assign(window, {
                 branch: 'main',
               },
               linkedWorkspaceId: workspace.manifest.workspaceId,
-              linkedRemoteKey: 'github:example/synthetic:main',
+              linkedRemoteKey: key,
+              approvedTarget: { key, visibility: 'private' },
               baseline: structuredClone(workspace),
               baselineLocations: {},
               baselineHead: 'fixture0',
@@ -392,7 +394,7 @@ Object.assign(window, {
     );
     if (connected)
       writeCredential({
-        key: 'github:example/synthetic:main',
+        key,
         token: 'synthetic',
         remembered: true,
       });

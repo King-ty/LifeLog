@@ -2,5 +2,7 @@
   "name": "entry",
   "version": "1.0.0",
   "description": "TimeFlow HarmonyOS development host",
-  "dependencies": {}
+  "dependencies": {
+    "liblifelog_git.so": "file:./src/main/cpp/types/liblifelog_git"
+  }
 }

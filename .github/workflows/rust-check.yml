@@ -40,3 +40,11 @@ jobs:
             libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Run desktop storage, backup, notification and widget unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - name: Test the installed clients' Git cache
+        run: cargo test --manifest-path native/git-cache/Cargo.toml --locked --lib
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Exercise Git and API handoff against a disposable loopback repository
+        run: node --experimental-strip-types scripts/verify-native-git.mjs

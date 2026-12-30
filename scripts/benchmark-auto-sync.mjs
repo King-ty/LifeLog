@@ -1,6 +1,6 @@
 // Run after building scripts/performance-browser/vite.config.mjs.
 // This measures the Web UI, local storage, sync queue and GitHub client.
-// All requests, including the synthetic two-request Git exchange, stay local.
+// Branch, repository visibility and commit requests all stay local.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -34,6 +34,8 @@ try {
       const results = {
         head: sessionStorage.getItem('synthetic-head') || 'fixture0',
         reads: 0,
+        requests: 0,
+        visibilityChecks: 0,
         commits: 0,
         waiting: '',
         failure: '',
@@ -50,7 +52,13 @@ try {
         }
       }
       window.syntheticGit = (url, init) => {
-        const path = new URL(url).pathname;
+        const { origin, pathname: path } = new URL(url);
+        check(origin === 'https://api.github.com');
+        results.requests++;
+        if (path === '/repos/example/synthetic') {
+          results.visibilityChecks++;
+          return response({ private: true });
+        }
         if (path === '/repos/example/synthetic/git/ref/heads/main') {
           results.reads++;
           return response({ object: { sha: results.head } });
@@ -118,7 +126,7 @@ try {
           current = {
             byId: 0,
             scans: 0,
-            requests: -window.gitStats.reads,
+            requests: -window.gitStats.requests,
             localMs: 0,
             ackMs: 0,
             maxDelayMs: 0,
@@ -147,7 +155,7 @@ try {
             )
               return;
             current.ackMs = Math.round(performance.now() - start);
-            current.requests += window.gitStats.reads + 1;
+            current.requests += window.gitStats.requests;
             window.removeEventListener('timeflow-changed', notice);
             setTimeout(() => {
               clearTimeout(timeout);
@@ -169,11 +177,13 @@ try {
         now += step;
         await page.clock.setFixedTime(now);
         const row = await button(label).evaluate((el) => window.capture(el));
-        assert.equal(row.requests, 2);
+        assert.equal(row.requests, 3);
+        assert.equal(row.scans, 0, 'Full history read during timer sync');
         samples[key].push(row);
       }
     const stats = await page.evaluate(() => window.gitStats);
     assert.equal(stats.commits, pairs * 2);
+    assert.equal(stats.visibilityChecks, stats.commits);
     assert.equal(stats.waiting, '');
     assert.equal(stats.failure, '');
     await page.reload();

@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { listLocalBackups } from '@/lib/browser-store';
-import { CACHE_BYTES, releaseSnapshotBodies } from '@/lib/github-snapshot';
+import {
+  CACHE_BYTES,
+  clearSyncCaches,
+  syncCacheBytes,
+} from '@/lib/github-snapshot';
 import { getPlatform } from '@/lib/platform';
 
 export function StorageUsage({
@@ -25,7 +29,7 @@ export function StorageUsage({
     let active = true;
     const refresh = () =>
       void Promise.all([
-        getPlatform().syncCache.bodyBytes(),
+        syncCacheBytes(),
         listLocalBackups()
           .then((rows) => rows.reduce((sum, b) => sum + b.bytes, 0))
           .catch(() => null),
@@ -53,11 +57,8 @@ export function StorageUsage({
     if (clearing || disabled) return;
     setClearing(true);
     try {
-      const before = await getPlatform().syncCache.bodyBytes();
-      await releaseSnapshotBodies();
-      const after = await getPlatform().syncCache.bodyBytes();
-      if (after !== 0 || before === null)
-        setMessage(tr('缓存暂时无法清理，请稍后重试。'));
+      const before = await clearSyncCaches();
+      if (before === null) setMessage(tr('缓存暂时无法清理，请稍后重试。'));
       else
         setMessage(
           before
@@ -88,10 +89,15 @@ export function StorageUsage({
         ))}
       </dl>
       <p className="microcopy">
-        {tr(
-          '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。',
-          { size: format(CACHE_BYTES) },
-        )}
+        {getPlatform().git
+          ? tr(
+              '可清缓存含 Git 浅克隆和最多 {{size}} 的临时正文。清理后下次同步将重新浅克隆，历年记录、待同步修改、合并依据和下载进度均会保留。',
+              { size: format(CACHE_BYTES) },
+            )
+          : tr(
+              '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。',
+              { size: format(CACHE_BYTES) },
+            )}
       </p>
       {getPlatform().kind === 'desktop' && (
         <p className="microcopy">

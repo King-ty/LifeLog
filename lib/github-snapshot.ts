@@ -69,6 +69,29 @@ export async function releaseSnapshotBodies() {
   snapshotCache = null;
   await getPlatform().syncCache.clearBodies();
 }
+export async function syncCacheBytes() {
+  const platform = getPlatform();
+  const [bodies, git] = await Promise.all([
+    platform.syncCache.bodyBytes(),
+    platform.git ? platform.git.bytes() : 0,
+  ]);
+  return bodies === null || git === null ? null : bodies + git;
+}
+
+// Only an explicit user action removes the bare repos. Neither the durable
+// workspace nor a pending publication depends on their objects or refs.
+export async function clearSyncCaches() {
+  const { git, syncLock } = getPlatform();
+  async function clear() {
+    const before = await syncCacheBytes();
+    if (before === null) return null;
+    await releaseSnapshotBodies();
+    if (git && !(await git.clear())) return null;
+    return (await syncCacheBytes()) === 0 ? before : null;
+  }
+  return git ? syncLock.run(async (lock) => (lock ? clear() : null)) : clear();
+}
+
 export async function digest(text: string, algorithm = 'SHA-256') {
   const hash = await crypto.subtle.digest(
     algorithm,
@@ -140,23 +163,35 @@ export async function readSnapshot(
   check: () => Promise<void>,
   baseline?: SnapshotBase,
 ) {
-  const commit = await request<GitCommit>(
-    repoRoot(config) + '/git/commits/' + head,
-  );
+  const local = getPlatform().git?.objects(config);
+  const pinned =
+    local?.tip.head === head
+      ? { tree: { sha: local.tip.tree } }
+      : await local?.commit(head);
+  const commit =
+    pinned ??
+    (await request<GitCommit>(repoRoot(config) + '/git/commits/' + head));
+  const source = pinned ? local : undefined;
   const key = remoteKey(config);
   const known = await previousVersions(key);
   const versions = await listDataTree(
     key,
     head,
     commit.tree.sha,
-    (oid, recursive) =>
-      request<GitListing>(
+    async (oid, recursive) => {
+      if (source) {
+        const page = await source.tree(oid).catch(() => null);
+        if (page) return page;
+      }
+      return request<GitListing>(
         repoRoot(config) +
           '/git/trees/' +
           oid +
           (recursive ? '?recursive=1' : ''),
-      ),
+      );
+    },
     known,
+    !source,
   );
   // Start from the complete inventory. The partial pass includes every
   // catalog, recent entries and *all* physical occurrences of touched IDs.
@@ -242,6 +277,26 @@ export async function readSnapshot(
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
   const graphql = config.provider === 'github' && missing.length > 100;
   const fetchBatch = async (missing: Path[]) => {
+    if (source) {
+      for (const group of batches(
+        missing,
+        (p) => p.size ?? BATCH_BYTES,
+        Math.min(initialWindow(), 128),
+      )) {
+        await check();
+        const rows = await source
+          .blobs(group.map((p) => p.sha))
+          .catch(() => null);
+        // A local cache miss can only fetch the same immutable objects.
+        if (!rows) {
+          for (const p of group) await readBlob(p);
+        } else {
+          await Promise.all(rows.map((row, i) => receive(group[i], row)));
+        }
+        await checkpoint();
+      }
+      return;
+    }
     if (graphql) {
       for (let offset = 0; offset < missing.length;) {
         const group: Path[] = [];

@@ -106,6 +106,8 @@ export const ERROR_MESSAGES = {
   'sync.uploadInvalid': '上传进度无法核对，已保留本机记录，请检查连接与备份',
   'sync.publishUncertain':
     '提交结果待确认，本机记录已保留，下次同步会先核对仓库',
+  'sync.gitRejected':
+    'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。',
   'sync.publishRejected':
     'GitHub 未允许发布，请检查 Contents 写入权限及分支规则，上传进度已保留',
   'sync.http': '仓库请求失败 ({{status}})',

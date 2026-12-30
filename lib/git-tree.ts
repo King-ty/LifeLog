@@ -77,6 +77,7 @@ export async function listDataTree(
   root: string,
   load: (oid: string, recursive: boolean) => Promise<GitListing>,
   previous: TreeVersions | null,
+  recursiveFirst = true,
 ): Promise<TreeVersions> {
   if (!validOid(root) || !validOid(head)) invalid();
   const prior = previous && validVersions(previous, key) ? previous : null;
@@ -150,6 +151,6 @@ export async function listDataTree(
       }
     }
   }
-  await descend('', root, !known.size);
+  await descend('', root, recursiveFirst && !known.size);
   return result;
 }

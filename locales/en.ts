@@ -1,5 +1,9 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '可清缓存含 Git 浅克隆和最多 {{size}} 的临时正文。清理后下次同步将重新浅克隆，历年记录、待同步修改、合并依据和下载进度均会保留。':
+    'The cache includes shallow Git clones and up to {{size}} of temporary file contents. Sync will clone again after clearing. All offline records, pending edits, merge bases and download progress are kept.',
+  'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。':
+    'Git rejected this update. Check write access and branch rules. Your local changes are safe.',
   '其余记录已同步，冲突和关联记录仍待处理':
     'Other records synced. Conflicting and linked records are still on hold.',
   '冲突和关联记录待处理，其余记录可继续同步':

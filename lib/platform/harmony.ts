@@ -1,3 +1,4 @@
+import { createNativeGit } from './native-git.ts';
 import { nativeArchives } from './archive-files.ts';
 import { createNativeStore } from './native-store.ts';
 import { createNativeCredentials } from './credentials.ts';
@@ -33,6 +34,7 @@ let suspended = false;
 let preparedWindow: Window | undefined;
 export const harmonyPlatform: Platform = {
   kind: 'harmonyos',
+  git: createNativeGit(invokeHarmony),
   quickEntry: createQuickEntry((name, payload) => invokeHarmony(name, payload)),
   navigation: createNativeNavigation(() =>
     invokeHarmony<void>('app_background'),
