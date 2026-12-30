@@ -98,7 +98,7 @@ try {
             if (
               typeof key === 'string' &&
               key.startsWith('backup:') &&
-              op === 'put'
+              (op === 'put' || op === 'add')
             )
               item.backup = true;
             return result;

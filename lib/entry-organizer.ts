@@ -1,5 +1,5 @@
+import { startActivity } from './reusable-activity.ts';
 import {
-  addEntry,
   canonical,
   clone,
   ensureTags,
@@ -14,7 +14,7 @@ export const ENTRY_EDIT_KEY = 'timeflow.entryEdit';
 export type EntryUndo = {
   workspaceId: string;
   at: string;
-  kind: EntryEdit['kind'];
+  kind: EntryEdit['kind'] | 'switch' | 'edit' | 'manual';
   before: Entry[];
   after: Entry[];
 };
@@ -41,8 +41,11 @@ function selected(
 ) {
   if (!ids.length || ids.length > 100 || new Set(ids).size !== ids.length)
     throw new AppError('entryEdit.selection');
-  const index = new Map(w.entries.map((e) => [e.id, e]));
-  const rows = ids.map((id) => index.get(id));
+  const index =
+    ids.length > 1 ? new Map(w.entries.map((e) => [e.id, e])) : null;
+  const rows = ids.map((id) =>
+    index ? index.get(id) : w.entries.find((e) => e.id === id),
+  );
   if (rows.some((e) => !e || e.deletedAt || !e.endedAt))
     throw new AppError('entryEdit.finished');
   if (
@@ -70,41 +73,7 @@ export function repeatEntry(
   conflicts: Conflict[] = [],
 ) {
   const [e] = selected(w, [id], conflicts);
-  const project = w.projects.find(
-    (p) =>
-      p.id === e.projectId && !p.deletedAt && !p.archivedAt && !p.completedAt,
-  );
-  const task = w.tasks.find(
-    (t) => t.id === e.taskId && !t.deletedAt && !t.completedAt,
-  );
-  return addEntry(
-    w,
-    {
-      startedAt: at,
-      endedAt: null,
-      timeZone,
-      source: 'timer',
-      description: e.description,
-      categoryId: w.categories.some(
-        (c) => c.id === e.categoryId && !c.archivedAt,
-      )
-        ? e.categoryId
-        : null,
-      tags: e.tagIds.flatMap((id) => {
-        const t = w.tags.find((t) => t.id === id);
-        return t ? [t.name] : [];
-      }),
-      projectId: project?.id || null,
-      ...(w.habits?.some(
-        (h) => h.id === e.habitId && !h.deletedAt && !h.archivedAt,
-      )
-        ? { habitId: e.habitId }
-        : {}),
-      taskId: task?.id || null,
-      planId: null,
-    },
-    deviceId,
-  );
+  return startActivity(w, e, deviceId, timeZone, at, conflicts);
 }
 function attributes(e: Entry) {
   const extensions = { ...e.extensions };
@@ -188,7 +157,7 @@ export function organizeEntries(
     expected,
   );
   const at = new Date().toISOString();
-  const tagsWorkspace = { ...w, tags: clone(w.tags) };
+  const tagsWorkspace = { ...w, tags: [...w.tags] };
   let after: Entry[];
   if (request.kind === 'bulk') {
     const names =

@@ -7,6 +7,7 @@ export type EntryAction = {
   icon: LucideIcon;
   run: () => void;
   destructive?: boolean;
+  repeat?: boolean;
 };
 
 export function EntryActions({
@@ -18,9 +19,10 @@ export function EntryActions({
 }) {
   return (
     <div className="row-actions">
-      {actions.map(({ label, icon: Icon, run }) => (
+      {actions.map(({ label, icon: Icon, run, repeat }) => (
         <Button
           key={label}
+          data-repeat={repeat || undefined}
           variant="ghost"
           size="icon"
           aria-label={label}

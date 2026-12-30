@@ -3,6 +3,7 @@ import {
   getPlan,
   materializePlan,
   enablePlanFeatures,
+  type PlanCatalog,
 } from './recurrence.ts';
 import {
   addEntry,
@@ -209,7 +210,7 @@ export function occursOn(schedule: PlanSchedule, date: string, zone: string) {
         date <= dateKey(Date.parse(schedule.end) - 1, zone);
 }
 export function planList(
-  w: Workspace,
+  w: PlanCatalog,
   filters: {
     from?: string;
     to?: string;
@@ -229,6 +230,7 @@ export function planList(
     filters.from ||
     (filters.to ? shiftDate(filters.to, -30) : dateKey(Date.now(), zone));
   const to = filters.to || shiftDate(from, 30);
+  const savedIds = new Set(w.plans.map((p) => p.id));
   return expandedPlans(w, from, to, zone)
     .filter((p) => {
       if (filters.deleted ? !p.deletedAt : !!p.deletedAt) return false;
@@ -241,7 +243,7 @@ export function planList(
           ? shiftDate(p.schedule.endDate, -1)
           : dateKey(Date.parse(p.schedule.end) - 1, zone);
       return (
-        (!(p.occurrence && !w.plans.some((saved) => saved.id === p.id)) ||
+        (!(p.occurrence && !savedIds.has(p.id)) ||
           (end >= from && start <= to)) &&
         (!filters.from || end >= filters.from) &&
         (!filters.to || start <= filters.to) &&

@@ -1,4 +1,5 @@
 import { AppError } from './errors.ts';
+import { displayPrefix } from './display-text.ts';
 export const DEVICE_KEYS = {
   language: 'timeflow-ui-language-v1',
   theme: 'timeflow-ui-theme-v1',
@@ -10,11 +11,11 @@ export const DEVICE_KEYS = {
 export const MAX_DEVICE_NAME_LENGTH = 40;
 export function normalizeDeviceName(value: unknown): string {
   if (typeof value !== 'string') return '';
-  return Array.from(value)
+  const name = Array.from(value)
     .filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127)
     .join('')
-    .trim()
-    .slice(0, MAX_DEVICE_NAME_LENGTH);
+    .trim();
+  return displayPrefix(name, MAX_DEVICE_NAME_LENGTH);
 }
 export function readDeviceName(storage?: Pick<Storage, 'getItem'>): string {
   try {

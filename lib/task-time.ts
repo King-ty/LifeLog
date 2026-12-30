@@ -9,7 +9,9 @@ import {
 } from './core.ts';
 import { recurringInstant } from './recurrence.ts';
 
-export function taskPlan(w: Workspace, task: Task, index?: Map<string, Plan>) {
+type TaskPlans = Pick<Workspace, 'plans'>;
+
+export function taskPlan(w: TaskPlans, task: Task, index?: Map<string, Plan>) {
   if (!task.scheduledPlanId) return;
   const plan = index
     ? index.get(task.scheduledPlanId)
@@ -17,7 +19,7 @@ export function taskPlan(w: Workspace, task: Task, index?: Map<string, Plan>) {
   return plan && plan.taskId === task.id && !plan.deletedAt ? plan : undefined;
 }
 export function taskInstant(
-  w: Workspace,
+  w: TaskPlans,
   task: Task,
   index?: Map<string, Plan>,
 ): TaskInstant | null {
@@ -27,7 +29,7 @@ export function taskInstant(
     : task.plannedAt || null;
 }
 export function taskDate(
-  w: Workspace,
+  w: TaskPlans,
   task: Task,
   kind: 'planned' | 'deadline',
   zone: string,

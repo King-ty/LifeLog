@@ -24,6 +24,7 @@ type GiteeAction = {
  */
 export class FakeRemote {
   readonly owner = 'synthetic-owner';
+  visibility: 'private' | 'public' | 'unknown' = 'private';
   readonly repo = 'synthetic-life-data';
   readonly branch = 'main';
   token = 'synthetic-test-token';
@@ -84,6 +85,17 @@ export class FakeRemote {
     for (const [path, oid] of this.currentTree())
       out.set(path, this.blobs.get(oid)!);
     return out;
+  }
+
+  seed(files: Record<string, string>) {
+    const start = this.commits.get(this.head)!;
+    const tree = this.applyTree(
+      start.tree,
+      Object.entries(files).map(([path, content]) => ({ path, content })),
+    );
+    this.advanceHead(
+      this.createCommit(tree, [start.sha], 'Seed synthetic records'),
+    );
   }
 
   headSha() {
@@ -275,7 +287,12 @@ export class FakeRemote {
     const rest = path.slice(root.length);
 
     if (method === 'GET' && rest === '')
-      return json(200, { node_id: 'R_synthetic_repo' });
+      return json(200, {
+        node_id: 'R_synthetic_repo',
+        ...(this.visibility === 'unknown'
+          ? {}
+          : { private: this.visibility === 'private' }),
+      });
 
     if (method === 'GET' && rest === `/git/ref/heads/${this.branch}`)
       return json(200, {

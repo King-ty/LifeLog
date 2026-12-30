@@ -1,3 +1,9 @@
+import { createNativeGit } from './native-git.ts';
+import {
+  type ArchiveFiles,
+  nativeArchives,
+  webArchives,
+} from './archive-files.ts';
 import { reminderTransaction } from './reminder-store.ts';
 import { syncCache } from './sync-cache.ts';
 import { observeWorkspace } from './workspace-events.ts';
@@ -30,7 +36,36 @@ export type StoreReadOptions = {
   withBaseline?: boolean;
   withJoinBackups?: boolean;
 };
+import type { EntryUploadStore } from '../entry-upload.ts';
 export type WorkspaceStore = {
+  saveUploadProgress?(
+    batchId: string,
+    progress: import('../github-upload.ts').UploadProgress,
+    guard: (s: LocalState) => void,
+  ): Promise<boolean>;
+  entryUploads?: () => Promise<EntryUploadStore>;
+  readView?(todayFirst?: boolean): Promise<LocalState>;
+  entry?(
+    prior: LocalState,
+    id: string,
+  ): Promise<import('../core.ts').Entry | undefined>;
+  history?(
+    prior: LocalState,
+    signal: AbortSignal,
+  ): AsyncIterable<import('../core.ts').Entry[]>;
+  range?(
+    range: {
+      start: number;
+      end: number;
+    },
+    prior?: LocalState,
+  ): Promise<import('../core.ts').Entry[]>;
+  record?(
+    prior: LocalState,
+    change: (state: LocalState) => void,
+    deferSync: boolean,
+    scope?: import('../entry-transaction.ts').EntryScope,
+  ): Promise<LocalState>;
   read(options?: StoreReadOptions): Promise<LocalState>;
   transact(
     change: (state: LocalState) => void,
@@ -48,8 +83,7 @@ const desktopHost = {
   compact: (enabled: boolean) =>
     invokeDesktop<void>('window_set_compact', { enabled }),
   quit: () => invokeDesktop<void>('app_quit'),
-  dataPath: async () =>
-    (await invokeDesktop<{ path: string }>('workspace_read')).path,
+  dataPath: () => invokeDesktop<string>('workspace_path'),
   openExternal: (url: string) => invokeDesktop<void>('open_external', { url }),
   setLanguage: (labels: Record<string, string>) =>
     invokeDesktop<void>('desktop_set_language', { labels }),
@@ -57,8 +91,10 @@ const desktopHost = {
     invokeDesktop<void>('tray_update', state),
 };
 export type Platform = {
+  git?: ReturnType<typeof createNativeGit>;
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
+  archives: ArchiveFiles;
   credentials: CredentialPort;
   observeWorkspace: typeof observeWorkspace;
   reminderTransaction: typeof reminderTransaction;
@@ -86,6 +122,7 @@ const web: Platform = {
   kind: 'web',
   fetch: (url, init) => fetch(url, init),
   workspace: webStore,
+  archives: webArchives,
   credentials: webCredentials,
   observeWorkspace,
   reminderTransaction,
@@ -165,6 +202,7 @@ const web: Platform = {
 };
 const native: Platform = {
   kind: 'desktop',
+  git: createNativeGit(invokeDesktop),
   get quickEntry() {
     return typeof navigator !== 'undefined' &&
       /Macintosh|Mac OS X/.test(navigator.userAgent)
@@ -173,6 +211,7 @@ const native: Platform = {
   },
   fetch: (url, init) => fetch(url, init),
   workspace: nativeStore,
+  archives: nativeArchives(invokeDesktop, false),
   credentials: nativeCredentials,
   host: desktopHost,
   observeWorkspace,

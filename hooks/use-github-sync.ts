@@ -1,10 +1,19 @@
 'use client';
+import { individualConflicts } from '@/lib/conflict-scope';
+import { useWorkspaceReview } from '@/components/workspace-review';
+import type { DownloadProgress } from '@/lib/local-state';
 import { useI18n } from '@/components/i18n-provider';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AutoSyncQueue, type SyncPhase } from '@/lib/auto-sync';
+import {
+  AutoSyncQueue,
+  queueEdits,
+  syncActivity,
+  type SyncPhase,
+} from '@/lib/auto-sync';
 import { countOverlappingEntries } from '@/lib/entry-intervals';
 import {
   readState,
+  readRecordingView,
   transact,
   remoteKey,
   workspaceDirty,
@@ -44,6 +53,8 @@ export function useGithubSync(
     );
   });
 
+  const { review, pending } = useWorkspaceReview();
+  const [download, setDownload] = useState<DownloadProgress>();
   const [online, setOnline] = useState(true);
   const [phase, setPhase] = useState<SyncPhase>({ phase: 'idle' });
   const [credentialError, setCredentialError] = useState(getCredentialError);
@@ -74,7 +85,7 @@ export function useGithubSync(
         !editingConnection.current &&
         !d &&
         s.autoSync !== false &&
-        !s.conflicts.length &&
+        individualConflicts(s.conflicts) &&
         !!credentialRef.current.token &&
         credentialRef.current.key === remoteKey(s.remote) &&
         getPlatform().lifecycle.online() &&
@@ -83,7 +94,7 @@ export function useGithubSync(
     };
     const q = new AutoSyncQueue(
       async (automatic, requestedAt, forceJoin) => {
-        const before = await readState();
+        const before = await readRecordingView();
         const c = credentialRef.current;
         if (latest.current.demo) throw new SyncError('sync.demo', 'blocked');
         // Manual retry must reach the server even if a platform's network
@@ -95,7 +106,14 @@ export function useGithubSync(
         const revision = c.generation;
         const signal = credentialController.current?.signal;
         const { syncGithub } = await import('@/lib/github');
-        await syncGithub(c.token, {
+        let captured = before.workspace;
+        setDownload(undefined);
+        const after = await syncGithub(c.token, {
+          review,
+          onDownload: setDownload,
+          onCaptured: (workspace) => {
+            captured = workspace;
+          },
           automatic,
           requestedAt,
           forceJoin,
@@ -108,10 +126,13 @@ export function useGithubSync(
             credentialRef.current.token === c.token &&
             credentialRef.current.key === c.key,
         });
-        const after = await readState();
-        if (after.revision !== before.revision) {
+        if (
+          !after.workspace.entryWindow &&
+          !captured.entryWindow &&
+          after.revision !== before.revision
+        ) {
           const previous = new Map(
-            before.workspace.entries.map((e) => [e.id, e.updatedAt]),
+            captured.entries.map((e) => [e.id, e.updatedAt]),
           );
           const touched = after.workspace.entries
             .filter((e) => previous.get(e.id) !== e.updatedAt)
@@ -135,9 +156,7 @@ export function useGithubSync(
     });
     const wake = () => {
       setOnline(getPlatform().lifecycle.online());
-      if (getPlatform().lifecycle.online() && getPlatform().lifecycle.active())
-        q.request();
-      else q.pause();
+      q.watch(undefined, true);
     };
     const storageChanged = () => {
       resetLease();
@@ -145,25 +164,21 @@ export function useGithubSync(
       credentialRef.current = c;
       setCredentialState(c);
       q.reset();
-      q.request();
+      q.watch(undefined, true);
     };
     const stopCredential = getPlatform().credentials.observe(storageChanged);
     const stopLifecycle = getPlatform().lifecycle.subscribe(wake, (error) =>
       setCredentialError(String(error)),
     );
-    // The desktop host also wakes its hidden WebView. On the Web only visible
-    // tabs schedule these inexpensive head checks.
-    const interval = setInterval(wake, 60000);
     return () => {
       disposed = true;
       credentialController.current?.abort();
       stopCredential();
       q.dispose();
       queue.current = null;
-      clearInterval(interval);
       stopLifecycle();
     };
-  }, []);
+  }, [review]);
   useEffect(() => {
     if (demo) return;
     let disposed = false;
@@ -191,18 +206,28 @@ export function useGithubSync(
     // with the current configuration even when the credential is unchanged.
     resetLease();
     queue.current?.reset();
-    queue.current?.request();
-  }, [
-    key,
-    credential.token,
-    demo,
-    state?.autoSync,
-    state?.conflicts.length,
-    state?.connectionRevision,
-  ]);
+    queue.current?.request(true);
+  }, [key, credential.token, demo, state?.autoSync, state?.connectionRevision]);
+  // A conflict changes which records may sync, never the credential lease.
+  const conflictCount = state?.conflicts.length ?? 0;
+  const priorConflicts = useRef(conflictCount);
   useEffect(() => {
-    queue.current?.request();
-  }, [state?.localRevision]);
+    if (priorConflicts.current === conflictCount) return;
+    priorConflicts.current = conflictCount;
+    queue.current?.reset();
+    queue.current?.request(true);
+  }, [conflictCount]);
+  const previousActivity = useRef<ReturnType<typeof syncActivity> | null>(null);
+  useEffect(() => {
+    const next =
+      state?.remote && state.autoSync !== false && !demo
+        ? syncActivity(state)
+        : null;
+    if (next && queue.current)
+      queueEdits(queue.current, previousActivity.current, next);
+    previousActivity.current = next;
+    queue.current?.watch(next?.active ?? false);
+  }, [state, demo, credential.token]);
   async function setCredential(token: string, remembered: boolean) {
     const s = await readState();
     const key = remoteKey(s.remote);
@@ -273,11 +298,7 @@ export function useGithubSync(
     await setCredential(token, remembered);
     await queue.current?.syncNow(forceJoin);
   }
-  async function loadRemote(
-    token: string,
-    remembered: boolean,
-    onBackup: (s: LocalState) => void | Promise<void>,
-  ) {
+  async function loadRemote(token: string, remembered: boolean) {
     if (latest.current.demo) throw new Error(tr('示例模式不连接仓库'));
     await setCredential(token, remembered);
     queue.current?.pause();
@@ -285,14 +306,22 @@ export function useGithubSync(
       c = credentialRef.current;
     try {
       const { adoptRemote } = await import('@/lib/github');
-      await adoptRemote(c.token, onBackup, {
-        expectedRemoteKey: c.key,
-        expectedConnectionRevision: before.connectionRevision || 0,
-        signal: credentialController.current?.signal,
-        credentialValid: () =>
-          credentialIsCurrent(c) &&
-          credentialRef.current.generation === c.generation,
-      });
+      await adoptRemote(
+        c.token,
+        (original) =>
+          review(
+            { kind: 'replace', target: original.remote!, original },
+            credentialController.current?.signal,
+          ),
+        {
+          expectedRemoteKey: c.key,
+          expectedConnectionRevision: before.connectionRevision || 0,
+          signal: credentialController.current?.signal,
+          credentialValid: () =>
+            credentialIsCurrent(c) &&
+            credentialRef.current.generation === c.generation,
+        },
+      );
       return await readState();
     } finally {
       queue.current?.reset();
@@ -324,7 +353,9 @@ export function useGithubSync(
           : state.autoSync === false
             ? tr('手动同步模式')
             : state.conflicts.length
-              ? tr('有冲突，自动同步已暂停')
+              ? state.autoBlocked || !individualConflicts(state.conflicts)
+                ? tr('有冲突，自动同步已暂停')
+                : tr('冲突和关联记录待处理，其余记录可继续同步')
               : !credential.token || credential.key !== key
                 ? tr('等待令牌，填写后保存连接')
                 : !online
@@ -349,6 +380,15 @@ export function useGithubSync(
                           : tr('自动同步已开启'));
   return {
     phase,
+    review,
+    pending,
+    download:
+      phase.phase === 'running' &&
+      state?.historyProgress &&
+      download?.key === key &&
+      download.head === state.historyProgress.head
+        ? download
+        : state?.historyProgress,
     status,
     credential,
     credentialError,

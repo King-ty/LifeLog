@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { installWebLocks, config, server } from '../fixtures/github-server.mjs';
 import {
   createWorkspace,
   addEntry,
@@ -21,38 +21,17 @@ import {
   restoreBackupState,
   remoteKey,
 } from '../../lib/browser-store.ts';
-import { syncGithub, adoptRemote, readRemote } from '../../lib/github.ts';
+import {
+  syncGithub,
+  adoptRemote,
+  readRemote,
+} from '../fixtures/approved-sync.mjs';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { CACHE_BYTES, blobOid } from '../../lib/github-snapshot.ts';
 import { organizeEntries } from '../../lib/entry-organizer.ts';
 import { applyConflict } from '../../lib/browser-store.ts';
 
-globalThis.window = new EventTarget();
-globalThis.BroadcastChannel = undefined;
-let held = false;
-Object.defineProperty(globalThis, 'navigator', {
-  configurable: true,
-  value: {
-    onLine: true,
-    locks: {
-      async request(name, options, fn) {
-        if (held) return fn(null);
-        held = true;
-        try {
-          return await fn({ name });
-        } finally {
-          held = false;
-        }
-      },
-    },
-  },
-});
-const config = {
-  provider: 'github',
-  owner: 'example',
-  repo: 'time-data',
-  branch: 'main',
-};
+installWebLocks();
 const entry = (w, text = '本机记录') =>
   addEntry(
     w,
@@ -72,218 +51,6 @@ async function reset(workspace = createWorkspace(), extra = {}) {
     Object.assign(s, initialState(), { workspace, remote: config }, extra);
   });
 }
-function server(workspace) {
-  let head = 'h0',
-    count = 0,
-    cachedRef = null;
-  const blobs = new Map(),
-    stagedTrees = new Map();
-  const blobSha = (content) => {
-    const sha = createHash('sha1')
-      .update(`blob ${Buffer.byteLength(content)}\0`)
-      .update(content)
-      .digest('hex');
-    blobs.set(sha, content);
-    return sha;
-  };
-  const history = new Map([
-    [
-      head,
-      {
-        files: workspace ? toFiles(workspace) : {},
-        message: 'initial',
-        parents: [],
-      },
-    ],
-  ]);
-  const api = {
-    stages: 0,
-    prepared: 0,
-    publications: 0,
-    beforeStage: null,
-    afterStage: null,
-    beforePublish: null,
-    rejectPublish: false,
-    reads: 0,
-    commits: 0,
-    blobs: 0,
-    requests: 0,
-    beforeRef: null,
-    beforeTree: null,
-    beforeBlob: null,
-    truncateBatch: false,
-    beforeCommit: null,
-    afterCommit: null,
-    status: 200,
-    cacheRefs: false,
-    truncated: false,
-    current: () => workspace && fromFiles(history.get(head).files),
-    files: () => history.get(head).files,
-    head: () => head,
-  };
-  api.advance = (value) => {
-    api.advanceFiles(toFiles(value));
-    workspace = value;
-  };
-  api.advanceFiles = (files) => {
-    const parent = head;
-    head = 'h' + ++count;
-    history.set(head, {
-      files,
-      message: 'another device',
-      parents: [parent],
-    });
-  };
-  const json = (value, status = 200, headers = {}) =>
-    new Response(JSON.stringify(value), {
-      status,
-      headers: { 'content-type': 'application/json', ...headers },
-    });
-  globalThis.fetch = async (url, init = {}) => {
-    assert.ok(
-      url instanceof Request
-        ? url.url
-        : String(url).startsWith('https://api.github.com/'),
-    );
-    api.requests++;
-    const path = new URL(url).pathname;
-    if (api.status !== 200)
-      return json(
-        { message: api.status === 429 ? 'rate limit' : 'failure' },
-        api.status,
-        { 'retry-after': '60' },
-      );
-    if (path === '/repos/' + config.owner + '/' + config.repo)
-      return json({ node_id: 'repo-node' });
-    if (path.endsWith('/git/trees') && init.method === 'POST') {
-      const input = JSON.parse(init.body);
-      if (api.beforeStage) await api.beforeStage(input);
-      const before =
-        stagedTrees.get(input.base_tree) || history.get(input.base_tree)?.files;
-      assert.ok(before, 'base tree preserves all unrelated files');
-      const files = { ...before };
-      for (const f of input.tree) {
-        if (f.sha === null) {
-          assert.ok(f.path in files);
-          delete files[f.path];
-        } else files[f.path] = f.content;
-      }
-      const sha = 'tree-' + ++api.stages;
-      stagedTrees.set(sha, files);
-      if (api.afterStage) await api.afterStage();
-      return json({ sha });
-    }
-    if (path.endsWith('/git/commits') && init.method === 'POST') {
-      const input = JSON.parse(init.body);
-      assert.ok(stagedTrees.has(input.tree));
-      const sha = 'prepared-' + ++api.prepared;
-      history.set(sha, {
-        files: stagedTrees.get(input.tree),
-        message: input.message,
-        parents: input.parents,
-      });
-      return json({ sha });
-    }
-    if (path.includes('/git/ref/heads/')) {
-      api.reads++;
-      if (api.beforeRef) await api.beforeRef();
-      // A GraphQL mutation does not invalidate a browser's cached REST URL.
-      if (
-        api.cacheRefs &&
-        !['no-store', 'reload', 'no-cache'].includes(init.cache)
-      ) {
-        cachedRef ??= head;
-        return json({ object: { sha: cachedRef } });
-      }
-      return json({ object: { sha: head } });
-    }
-    if (path.includes('/git/commits/')) {
-      const h = path.split('/').at(-1),
-        record = history.get(h);
-      return json({
-        tree: { sha: h },
-        message: record.message,
-        parents: record.parents.map((sha) => ({ sha })),
-      });
-    }
-    if (path.includes('/git/trees/')) {
-      if (api.beforeTree) await api.beforeTree();
-      const h = path.split('/').at(-1);
-      return json({
-        truncated: api.truncated,
-        tree: Object.entries(history.get(h).files).map(([path, content]) => ({
-          type: 'blob',
-          path,
-          sha: blobSha(content),
-        })),
-      });
-    }
-    if (path.includes('/git/blobs/')) {
-      api.blobs++;
-      const sha = path.split('/').at(-1);
-      if (api.beforeBlob) await api.beforeBlob(sha);
-      return json({
-        encoding: 'base64',
-        content: Buffer.from(blobs.get(sha)).toString('base64'),
-      });
-    }
-    assert.equal(path, '/graphql');
-    const payload = JSON.parse(init.body);
-    if (payload.query.includes('TimeFlowBlobs')) {
-      const repository = {};
-      for (const [, alias, sha] of payload.query.matchAll(
-        /(b\d+): object\(oid: "([^"]+)"\)/g,
-      )) {
-        api.blobs++;
-        if (api.beforeBlob) await api.beforeBlob(sha);
-        repository[alias] = {
-          oid: sha,
-          text: blobs.get(sha),
-          isTruncated: api.truncateBatch,
-        };
-      }
-      return json({ data: { repository } });
-    }
-    const input = payload.variables.input;
-    if (input.refUpdates) {
-      if (api.beforePublish) await api.beforePublish(input);
-      const ref = input.refUpdates[0];
-      assert.equal(input.repositoryId, 'repo-node');
-      assert.equal(ref.name, 'refs/heads/' + config.branch);
-      assert.equal(ref.force, false);
-      if (ref.beforeOid !== head || api.rejectPublish)
-        return json({ errors: [{ message: 'Ref update rejected' }] });
-      assert.deepEqual(history.get(ref.afterOid).parents, [head]);
-      head = ref.afterOid;
-      api.commits++;
-      api.publications++;
-      workspace = fromFiles(history.get(head).files);
-      if (api.afterCommit) await api.afterCommit();
-      return json({
-        data: { updateRefs: { clientMutationId: input.clientMutationId } },
-      });
-    }
-    if (api.beforeCommit) await api.beforeCommit(input);
-    if (input.expectedHeadOid !== head)
-      return json({ errors: [{ message: 'expected head changed' }] });
-    const files = { ...history.get(head).files };
-    for (const f of input.fileChanges.additions)
-      files[f.path] = Buffer.from(f.contents, 'base64').toString();
-    for (const f of input.fileChanges.deletions) delete files[f.path];
-    const parent = head;
-    head = 'h' + ++count;
-    history.set(head, {
-      files,
-      message: input.message.body,
-      parents: [parent],
-    });
-    api.commits++;
-    workspace = fromFiles(files);
-    if (api.afterCommit) await api.afterCommit();
-    return json({ data: { createCommitOnBranch: { commit: { oid: head } } } });
-  };
-  return api;
-}
 void test('one edit in 1000 entries downloads one blob and integrates without an empty commit', async (t) => {
   const w = createWorkspace();
   for (let i = 0; i < 1000; i++) entry(w, `synthetic record ${i}`);
@@ -293,7 +60,15 @@ void test('one edit in 1000 entries downloads one blob and integrates without an
   const coldBlobs = api.blobs,
     coldRequests = api.requests;
   assert.equal(coldBlobs, Object.keys(toFiles(w)).length);
-  assert.equal(coldRequests, 3 + Math.ceil(coldBlobs / 40));
+  // A first download checks the live ref a second time before admitting
+  // its full tree. Foundation and history are separate batches.
+  const coreCount = Object.keys(toFiles(w)).filter(
+    (path) => !path.startsWith('entries/'),
+  ).length;
+  assert.equal(
+    coldRequests,
+    5 + Math.ceil(coreCount / 40) + Math.ceil((coldBlobs - coreCount) / 40),
+  );
   api.blobs = api.requests = 0;
   const remote = clone(w);
   remote.entries[500].description = 'changed on another device';
@@ -495,11 +270,14 @@ void test('a new device joins a selected repository and retains its own entries 
   assert.equal(s.workspace.categories.length, 4);
   assert.equal(s.workspace.tags.length, 1);
   assert.ok(s.workspace.entries.find((e) => e.id === localEntry.id));
-  assert.deepEqual(s.joinBackups[0].workspace, local);
+  assert.equal(s.joinBackups?.length || 0, 0);
+  assert.equal(await getPlatform().syncCache.read(), null);
+  const inventory = await getPlatform().syncCache.versions();
+  assert.ok(inventory && !inventory.body.includes('远端'));
   assert.equal(api.current().entries.length, 2);
   assert.equal(workspaceDirty(s), false);
   await syncGithub('test-token');
-  assert.equal((await readState()).joinBackups.length, 1);
+  assert.equal((await readState()).joinBackups?.length || 0, 0);
   assert.equal(api.commits, 1);
   assert.ok(!JSON.stringify(backup(s)).includes('test-token'));
 });
@@ -535,7 +313,7 @@ void test('colliding records and remote tombstones are preserved as conflicts wi
   assert.equal(s.conflicts.length, 1);
   assert.ok(s.conflicts[0].remote.deletedAt);
   assert.equal(api.commits, 0);
-  assert.equal(s.joinBackups.length, 1);
+  assert.equal(s.joinBackups?.length || 0, 0);
 });
 void test('an established repository identity cannot be silently replaced', async () => {
   const local = createWorkspace(),
@@ -590,6 +368,48 @@ void test('an accepted commit followed by a timeout is confirmed before retrying
   assert.equal((await readState()).flight, null);
   assert.equal(workspaceDirty(await readState()), false);
 });
+void test('lost acknowledgements resume across long histories without publishing twice', async () => {
+  const w = createWorkspace();
+  entry(w, 'sent');
+  const api = server(null);
+  await reset(w);
+  api.afterCommit = async () => {
+    api.afterCommit = null;
+    throw new TypeError('response lost');
+  };
+  await assert.rejects(syncGithub('test-token'), /待确认/);
+  const batch = (await readState()).flight;
+  assert.ok(batch);
+  const peer = api.current();
+  entry(peer, 'peer');
+  api.advance(peer);
+  for (let i = 1; i < 100; i++) api.advanceFiles(api.files());
+  await mutateWorkspace((workspace) => {
+    entry(workspace, 'offline');
+  });
+  const blobs = api.blobs;
+  await assert.rejects(
+    syncGithub('test-token'),
+    (e) => e.code === 'sync.publishUncertain' && e.kind === 'retry',
+  );
+  const waiting = await readState();
+  assert.deepEqual(waiting.flight, batch);
+  assert.ok(!waiting.autoBlocked);
+  assert.equal(api.commits, 1);
+  assert.equal(api.blobs, blobs);
+  api.advanceFiles(api.files());
+  await syncGithub('test-token');
+  const saved = await readState();
+  assert.equal(saved.flight, null);
+  assert.equal(api.commits, 2);
+  assert.equal(workspaceDirty(saved), false);
+  for (const copy of [saved.workspace, api.current()])
+    assert.deepEqual(copy.entries.map((e) => e.description).sort(), [
+      'offline',
+      'peer',
+      'sent',
+    ]);
+});
 void test('unchanged heads reuse the baseline and automatic tab wakeups do not repeat full sync', async () => {
   const w = createWorkspace(),
     api = server(w);
@@ -597,8 +417,14 @@ void test('unchanged heads reuse the baseline and automatic tab wakeups do not r
   await syncGithub('test-token');
   assert.equal(api.blobs, 0);
   const reads = api.reads;
-  await syncGithub('test-token', { automatic: true, requestedAt: Date.now() });
+  const requestedAt = Date.parse((await readState()).lastSyncedAt);
+  await syncGithub('test-token', { automatic: true, requestedAt });
   assert.equal(api.reads, reads);
+  await syncGithub('test-token', {
+    automatic: true,
+    requestedAt: requestedAt + 1,
+  });
+  assert.equal(api.reads, reads + 1);
 });
 void test('authentication pauses automatic retries; rate limits keep a shared retry deadline', async () => {
   const api = server(null);
@@ -681,7 +507,19 @@ void test('full backup restores join snapshots and established repository identi
   server(createWorkspace());
   await reset(original);
   await syncGithub('test-token');
-  const saved = backup(await readState());
+  // Existing pre-upgrade snapshots remain portable and are never synthesized by a join.
+  const established = await readState();
+  assert.equal(!!established.joinBackups?.length, false);
+  established.joinBackups = [
+    {
+      id: uid(),
+      workspace: original,
+      baseline: null,
+      targetWorkspaceId: established.workspace.manifest.workspaceId,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  const saved = backup(established);
   await reset();
   await transact((s) => restoreBackupState(s, saved));
   const s = await readState();
@@ -711,7 +549,7 @@ void test('two new devices racing to initialize the repository join after a reje
   const s = await readState();
   assert.equal(s.workspace.manifest.workspaceId, other.manifest.workspaceId);
   assert.equal(api.current().entries.length, 2);
-  assert.equal(s.joinBackups.length, 1);
+  assert.equal(s.joinBackups?.length || 0, 0);
   assert.equal(api.commits, 1);
   assert.equal(workspaceDirty(s), false);
 });
@@ -745,7 +583,8 @@ void test('explicit remote replacement also stops after credentials are cleared'
 });
 
 void test('GitHub transport synchronizes tasks and their entries, then reads remote task edits', async () => {
-  const { addTask, updateTask, recordTask } = await import('../../lib/tasks.ts');
+  const { addTask, updateTask, recordTask } =
+    await import('../../lib/tasks.ts');
   const local = createWorkspace();
   const task = addTask(
     local,
@@ -804,7 +643,8 @@ void test('GitHub transport keeps notes from fresh devices and reads updates and
 });
 
 void test('GitHub transport joins plan files, linked actual entries and remote rescheduling', async () => {
-  const { addPlan, updatePlan, recordPlan } = await import('../../lib/plans.ts');
+  const { addPlan, updatePlan, recordPlan } =
+    await import('../../lib/plans.ts');
   const local = createWorkspace(),
     remote = createWorkspace();
   const p = addPlan(
@@ -860,7 +700,8 @@ void test('GitHub transport joins plan files, linked actual entries and remote r
 });
 
 void test('GitHub transport includes projects and weekly budgets, preserves concurrent budget candidates', async () => {
-  const { addProject, setProjectBudget } = await import('../../lib/projects.ts');
+  const { addProject, setProjectBudget } =
+    await import('../../lib/projects.ts');
   const { applyConflict } = await import('../../lib/browser-store.ts');
   const w = createWorkspace(),
     device = uid();
@@ -906,6 +747,8 @@ void test('a 2500-record workspace first joins, batches reads and publishes 250 
   await mutateWorkspace((local) => {
     for (let i = 0; i < 250; i++) entry(local, `offline ${i}`);
   });
+  const store = getPlatform().workspace;
+  const checkpoints = t.mock.method(store, 'saveUploadProgress');
   api.beforeStage = () => {
     assert.equal(
       api.current().entries.length,
@@ -916,6 +759,9 @@ void test('a 2500-record workspace first joins, batches reads and publishes 250 
   await syncGithub('test-token');
   assert.equal(api.publications, 1);
   assert.equal(api.stages, 3);
+  assert(checkpoints.mock.callCount() >= 3);
+  for (const call of checkpoints.mock.calls)
+    assert.equal(await call.result, true);
   assert.equal(api.current().entries.length, 2750);
   assert.equal(workspaceDirty(await readState()), false);
   assert.deepEqual(
@@ -1062,7 +908,9 @@ void test('persistent cache survives a fresh module and corrupt cached JSON is d
   const changed = clone(w);
   entry(changed, 'changed after restart');
   api.advance(changed);
-  const reopened = await import('../../lib/github-snapshot.ts?restart=' + uid());
+  const reopened = await import(
+    '../../lib/github-snapshot.ts?restart=' + uid()
+  );
   const request = async (path, init) =>
     (await fetch('https://api.github.com' + path, init)).json();
   api.blobs = 0;
@@ -1076,7 +924,9 @@ void test('persistent cache survives a fresh module and corrupt cached JSON is d
   assert.ok(item);
   item[1] = item[1].replace('cached text', 'tampered text');
   await getPlatform().syncCache.write(cached);
-  const restarted = await import('../../lib/github-snapshot.ts?restart=' + uid());
+  const restarted = await import(
+    '../../lib/github-snapshot.ts?restart=' + uid()
+  );
   api.blobs = 0;
   const result = await restarted.readSnapshot(
     config,
@@ -1095,7 +945,9 @@ void test('unavailable persistent cache does not prevent a complete sync', async
   const saved = globalThis.indexedDB;
   const w = createWorkspace(),
     api = server(w);
-  const reopened = await import('../../lib/github-snapshot.ts?noCache=' + uid());
+  const reopened = await import(
+    '../../lib/github-snapshot.ts?noCache=' + uid()
+  );
   const request = async (path, init) =>
     (await fetch('https://api.github.com' + path, init)).json();
   try {
@@ -1206,4 +1058,194 @@ void test('HTTP sync persists and resolves an entire concurrent split group with
     3600000,
   );
   assert.equal(workspaceDirty(await readState()), false);
+});
+
+void test('unchanged confirmed heads need one live ref and no archive load, lease write, blob or commit', async (t) => {
+  const w = createWorkspace();
+  for (let i = 0; i < 100; i++) entry(w, 'cold ' + i);
+  const api = server(w);
+  await reset(clone(w), {
+    baseline: clone(w),
+    baselineHead: api.head(),
+    baselineLocations: {},
+  });
+  await syncGithub('test-token');
+  const platform = getPlatform().workspace;
+  const read = t.mock.method(platform, 'read'),
+    change = t.mock.method(platform, 'transact');
+  api.requests = api.blobs = 0;
+  await syncGithub('test-token');
+  assert.equal(api.requests, 1);
+  assert.equal(api.blobs, 0);
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal(change.mock.callCount(), 0);
+});
+
+function historicFixture() {
+  const w = createWorkspace();
+  const recent = addEntry(
+    w,
+    {
+      startedAt: new Date(Date.now() - 120000).toISOString(),
+      endedAt: new Date(Date.now() - 60000).toISOString(),
+      timeZone: 'UTC',
+      description: 'verified recent row',
+    },
+    uid(),
+  );
+  const running = addEntry(
+    w,
+    {
+      startedAt: '2011-02-01T06:00:00Z',
+      endedAt: null,
+      timeZone: 'UTC',
+      description: 'old active timer',
+    },
+    uid(),
+  );
+  for (let i = Object.keys(toFiles(w)).length; i < 100; i++)
+    addEntry(
+      w,
+      {
+        startedAt: '2015-07-01T08:00:00Z',
+        endedAt: '2015-07-01T09:00:00Z',
+        timeZone: 'UTC',
+        description: 'old row ' + i,
+      },
+      uid(),
+    );
+  assert.equal(Object.keys(toFiles(w)).length, 100);
+  return { w, recent, running };
+}
+
+void test('first download checkpoints 60 of 100 files, accepts a local start before history, and only the other 40 bodies load on restart', async (t) => {
+  const { w, recent, running } = historicFixture();
+  const api = server(w);
+  await reset();
+  const key = remoteKey(config);
+  const cache = getPlatform().syncCache;
+  await cache.finishDownload(key);
+  let seen, localId;
+  api.beforeBlob = async () => {
+    if (api.blobs === 40) {
+      const s = await readState();
+      seen = s.historyProgress;
+      assert.ok(s.workspace.entries.some((e) => e.id === recent.id));
+      assert.ok(!s.workspace.entries.some((e) => e.id === running.id));
+      assert.equal(s.baselineHead, null);
+      assert.throws(() => backup(s), { code: 'storage.incomplete' });
+      await mutateWorkspace((work, state) => {
+        localId = addEntry(
+          work,
+          {
+            startedAt: new Date(Date.now() - 10000).toISOString(),
+            endedAt: null,
+            timeZone: 'UTC',
+            description: 'record while loading',
+          },
+          state.deviceId,
+        ).id;
+      });
+    }
+    if (api.blobs > 60) throw new TypeError('simulated outage');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  assert.ok(seen?.ready);
+  assert.ok(localId);
+  const paused = await readState();
+  assert.equal(paused.historyRemaining, 40);
+  assert.equal(paused.historyProgress.downloaded, 60);
+  assert.equal(paused.historyProgress.total, 100);
+  assert.deepEqual(
+    [paused.historyProgress.oldest, paused.historyProgress.newest],
+    ['2011-02', '2015-07'],
+  );
+  assert.equal((await cache.download(key)).length, 60);
+  assert.deepEqual(await cache.download(key + '-other'), []);
+  assert.equal(api.commits, 0);
+  assert.ok(paused.workspace.entries.some((e) => e.id === localId));
+  api.beforeBlob = null;
+  api.blobs = 0;
+  const restart = await import('../../lib/github.ts?resume=' + uid());
+  await restart.syncGithub('test-token', { review: async () => {} });
+  const state = await readState();
+  assert.equal(api.blobs, 40);
+  assert.equal(api.commits, 1);
+  assert.equal(state.historyRemaining, undefined);
+  assert.equal(state.historyProgress, undefined);
+  assert.equal(state.baselineHead, api.head());
+  assert.equal(state.workspace.entries.length, w.entries.length + 1);
+  assert.equal(state.joinBackups?.length || 0, 0);
+  for (const id of [running.id, localId])
+    assert.equal(
+      api.current().entries.filter((e) => e.id === id && !e.endedAt).length,
+      1,
+    );
+  assert.deepEqual(await cache.download(key), []);
+  assert.equal(
+    backup(state).workspace.entries.length,
+    state.workspace.entries.length,
+  );
+  t.diagnostic(
+    '100 immutable files, 60 verified checkpoints, 40 new reads, two active timer ids',
+  );
+});
+
+void test('a moving first-download head reuses validated objects, redownloads one revised body and never pushes the previous revision', async () => {
+  const { w, recent } = historicFixture(),
+    api = server(w);
+  await reset();
+  const newer = clone(w);
+  newer.entries.find((e) => e.id === recent.id).description =
+    'revised while downloading';
+  api.beforeRef = async () => {
+    if (api.reads === 2) api.advance(newer);
+  };
+  await syncGithub('test-token');
+  const state = await readState();
+  assert.equal(state.baselineHead, api.head());
+  assert.deepEqual(toFiles(state.workspace), toFiles(newer));
+  assert.equal(api.commits, 0);
+  assert.equal(api.blobs, 101);
+  assert.equal(state.historyRemaining, undefined);
+});
+
+void test('a corrupted resume row is a cache miss and an interrupted first sync cannot switch repositories', async () => {
+  const { w } = historicFixture(),
+    api = server(w);
+  await reset();
+  const key = remoteKey(config),
+    cache = getPlatform().syncCache;
+  api.beforeBlob = async () => {
+    if (api.blobs > 60) throw new TypeError('simulated outage');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  const rows = await cache.download(key);
+  const cached = rows.find(([, text]) => text.includes('old row'));
+  assert.ok(cached);
+  await cache.stage(key, [
+    [cached[0], cached[1].replace('old row', 'altered')],
+  ]);
+  const paused = await readState();
+  const { saveGithubConnection } =
+    await import('../../lib/github-connection.ts');
+  await assert.rejects(
+    saveGithubConnection(
+      { ...config, branch: 'other' },
+      'test-token',
+      false,
+      undefined,
+      {
+        workspaceId: paused.workspace.manifest.workspaceId,
+        connectionRevision: paused.connectionRevision || 0,
+      },
+    ),
+    { code: 'storage.incomplete' },
+  );
+  api.beforeBlob = null;
+  api.blobs = 0;
+  await syncGithub('test-token');
+  assert.equal(api.blobs, 41);
+  assert.deepEqual(toFiles((await readState()).workspace), toFiles(w));
+  assert.equal(api.commits, 0);
 });

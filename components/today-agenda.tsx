@@ -1,14 +1,14 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { CalendarDays, Play, Bell, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PlanOutcomeActions } from '@/components/plan-outcome-actions';
-import { dateKey, localInput, type Workspace } from '@/lib/core';
-import { planList } from '@/lib/plans';
+import { localInput, type Plan, type Workspace } from '@/lib/core';
 import type { LocalState } from '@/lib/browser-store';
 
 export function TodayAgenda({
+  plans,
   state,
   zone,
   now,
@@ -19,6 +19,7 @@ export function TodayAgenda({
   reminders,
   compact = false,
 }: {
+  plans: Plan[];
   state: LocalState;
   zone: string;
   now: number;
@@ -34,18 +35,10 @@ export function TodayAgenda({
 }) {
   const { tr, message: localizeMessage } = useI18n();
 
-  const today = dateKey(now, zone),
-    w = state.workspace;
-  const plans = useMemo(
-    () => planList(w, { from: today, to: today }, zone),
-    [w, today, zone],
-  );
+  const w = state.workspace;
   const [all, setAll] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const active = w.entries.some(
-    (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === state.deviceId,
-  );
   const done = plans.filter((p) => p.outcome?.status === 'completed').length;
   async function start(id: string) {
     setBusy(true);
@@ -64,7 +57,15 @@ export function TodayAgenda({
         !p.outcome &&
         (p.schedule.kind === 'all-day' || Date.parse(p.schedule.end) > now),
     );
-    if (!next) return null;
+    if (!next)
+      return (
+        <div className="agenda-empty">
+          <p>{tr('暂无即将开始的日程')}</p>
+          <Button variant="outline" onClick={() => openPlan()}>
+            {tr('去日历安排')}
+          </Button>
+        </div>
+      );
     return (
       <button className="mobile-next-plan" onClick={() => openPlan(next.id)}>
         <CalendarDays size={19} />
@@ -168,7 +169,7 @@ export function TodayAgenda({
                   variant="ghost"
                   size="icon"
                   aria-label={tr('开始日程：') + p.title}
-                  disabled={busy || active || locked}
+                  disabled={busy || locked}
                   onClick={() => void start(p.id)}
                 >
                   <Play size={16} />

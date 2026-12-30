@@ -1,12 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FakeRemote } from './fake-remote';
-import {
-  addManualEntry,
-  button,
-  openApp,
-  pickOption,
-  waitForMidMinute,
-} from './helpers';
+import { addManualEntry, button, openApp, pickOption } from './helpers';
 
 async function nav(page: Page, label: string | RegExp) {
   await page
@@ -17,7 +11,7 @@ async function nav(page: Page, label: string | RegExp) {
 
 async function confirmShortStop(
   page: Page,
-  choice: '补足到 1 分钟' | '放弃记录',
+  choice: '保留实际时长' | '放弃记录',
 ) {
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('记录时间太短')).toBeVisible();
@@ -34,20 +28,19 @@ test.describe('计时补充', () => {
       end: '2026-09-18T09:30',
     });
     await nav(page, '所有记录');
-    await waitForMidMinute(page);
     await page
       .getByRole('row', { name: /重复实验/ })
       .getByRole('button', { name: '再做一次' })
       .click();
     await expect(button(page, '结束计时')).toBeVisible();
     await button(page, '结束计时').click();
-    await confirmShortStop(page, '补足到 1 分钟');
+    await confirmShortStop(page, '保留实际时长');
 
     await nav(page, '所有记录');
     const rows = page.getByRole('row', { name: /重复实验/ });
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: '30 分钟' })).toHaveCount(1);
-    await expect(rows.filter({ hasText: '1 分钟' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: '不足 1 分钟' })).toHaveCount(1);
   });
 
   test('拆分记录为两段，并可撤销上次整理恢复原记录', async ({ page }) => {
@@ -85,7 +78,7 @@ test.describe('计时补充', () => {
     const remote = new FakeRemote();
     const open = async () => {
       const context = await browser.newContext({
-        baseURL: 'http://127.0.0.1:4173',
+        baseURL: test.info().project.use.baseURL,
         locale: 'zh-CN',
         timezoneId: 'Asia/Shanghai',
         serviceWorkers: 'block',
@@ -95,6 +88,9 @@ test.describe('计时补充', () => {
     };
     const connect = async (page: Page) => {
       await nav(page, '数据与设置');
+      const autoSync = page.getByRole('switch', { name: '自动同步' });
+      if (await autoSync.isChecked()) await autoSync.click();
+      await expect(autoSync).not.toBeChecked();
       await page.getByLabel('仓库所有者').fill(remote.owner);
       await page.getByLabel('仓库名称').fill(remote.repo);
       await page.getByLabel('分支').fill(remote.branch);
@@ -103,8 +99,6 @@ test.describe('计时补充', () => {
       await expect(page.locator('.notice-floating')).toContainText(
         '连接已保存',
       );
-      const autoSync = page.getByRole('switch', { name: '自动同步' });
-      if (await autoSync.isChecked()) await autoSync.click();
     };
     const sync = async (page: Page) => {
       await nav(page, '数据与设置');
@@ -115,6 +109,14 @@ test.describe('计时补充', () => {
         await expect(notice).toHaveCount(0);
       }
       await button(page, '立即同步').click();
+      const review = page.getByTestId('workspace-review');
+      await expect(
+        review.or(page.locator('.notice-floating')).first(),
+      ).toBeVisible();
+      if (await review.isVisible())
+        await review
+          .getByRole('button', { name: /^(确认上传|直接继续)$/ })
+          .click();
       await expect(notice).toBeVisible();
       await expect(button(page, '立即同步')).toBeEnabled();
     };
@@ -130,7 +132,10 @@ test.describe('计时补充', () => {
         '设备名称已保存',
       );
       await nav(a.page, '今天');
-      await waitForMidMinute(a.page);
+      // The two independent browser contexts start their test clocks at
+      // different wall times. Set explicit instants for this five-second handoff.
+      const start = Date.parse('2026-09-21T10:00:12+08:00');
+      await a.page.clock.setSystemTime(start);
       await a.page.getByLabel('正在做什么').fill('远程写代码');
       await button(a.page, '开始计时').click();
       await expect(button(a.page, '结束计时')).toBeVisible();
@@ -146,14 +151,21 @@ test.describe('计时补充', () => {
       await expect(banner).toContainText('远程写代码');
 
       await button(b.page, '开始计时').click();
-      const confirm = b.page.getByRole('alertdialog');
-      await expect(confirm.getByText(/小明的Mac 正在计时/)).toBeVisible();
+      const confirm = b.page.getByRole('dialog');
+      await expect(confirm.getByText(/小明的Mac/)).toBeVisible();
+      await expect(
+        confirm.getByRole('button', { name: /结束该项并切换/ }),
+      ).toBeVisible();
+      await expect(
+        confirm.getByRole('button', { name: '同时计时' }),
+      ).toBeVisible();
       await confirm.getByRole('button', { name: '取消' }).click();
       await expect(confirm).toBeHidden();
       await expect(button(b.page, '开始计时')).toBeVisible();
 
+      await b.page.clock.setSystemTime(start + 5000);
       await banner.getByRole('button', { name: '结束', exact: true }).click();
-      await confirmShortStop(b.page, '补足到 1 分钟');
+      await confirmShortStop(b.page, '保留实际时长');
       await expect(b.page.locator('.remote-running-row')).toHaveCount(0);
       await sync(b.page);
 

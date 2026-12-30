@@ -47,7 +47,7 @@ void test('CLI small edits preserve untouched files and recover an interrupted s
       c = add('unaffected');
     const path = (id) => {
       const entry = [a, b, c].find((item) => item.id === id);
-      return `entries/${entry.createdAt.slice(0, 4)}/${entry.createdAt.slice(5, 7)}/${id}.json`;
+      return `entries/${entry.startedAt.slice(0, 4)}/${entry.startedAt.slice(5, 7)}/${id}.json`;
     };
     const untouched = await stat(join(root, path(a.id)));
     run(root, ['edit', b.id, '--text', 'only this file changes']);
@@ -265,7 +265,7 @@ void test('two CLI clients merge distinct records and retain conflicting edits w
     await rm(root, { recursive: true, force: true });
   }
 });
-void test('a fresh CLI joins a repository and preserves locally recorded work with a recovery snapshot', async () => {
+void test('a fresh CLI joins two populated workspaces only after review and saves an optional ZIP', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-first-join-'));
   try {
     const a = join(root, 'a'),
@@ -289,35 +289,22 @@ void test('a fresh CLI joins a repository and preserves locally recorded work wi
       run(path, ['remote', 'set', remote]);
     }
     run(a, ['sync']);
-    run(b, ['sync']);
+    assert.match(run(b, ['sync'], false).stderr, /--merge-workspace/);
+    const path = join(root, 'pre-join.zip');
+    run(b, ['sync', '--merge-workspace', '--backup', path]);
     run(a, ['sync']);
     assert.equal(JSON.parse(run(a, ['list']).stdout).length, 2);
     const saved = JSON.parse(run(b, ['export']).stdout);
     assert.equal(saved.workspace.categories.length, 4);
-    assert.equal(
-      saved.recovery.joinBackups[0].workspace.entries[0].description,
-      '新设备未拉取先记录',
-    );
+    assert.equal(saved.recovery.joinBackups.length, 0);
+    const { readArchive } = await import('../../lib/archive-backup.ts');
+    const before = await readArchive(new Blob([await readFile(path)]));
+    assert.equal(before.workspace.entries[0].description, '新设备未拉取先记录');
     run(b, ['sync']);
-    assert.equal(
-      JSON.parse(run(b, ['export']).stdout).recovery.joinBackups.length,
-      1,
-    );
     const plain = join(root, 'plain.json');
     await writeFile(plain, JSON.stringify(saved.workspace));
     run(b, ['import', plain, '--replace']);
-    assert.equal(
-      JSON.parse(run(b, ['export']).stdout).recovery.joinBackups[0].workspace
-        .entries[0].description,
-      '新设备未拉取先记录',
-    );
-    const recoveryDir = join(b, '.timeflow-local', 'backups'),
-      before = JSON.parse(run(b, ['backup', 'list']).stdout)[0].id;
-    assert.equal(
-      JSON.parse(await readFile(join(recoveryDir, before), 'utf8')).recovery
-        .joinBackups.length,
-      1,
-    );
+    assert.deepEqual(JSON.parse(run(b, ['backup', 'list']).stdout), []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -378,7 +365,7 @@ void test('CLI tasks retain estimates, linked sessions, deletion history and por
     run(a, ['task', 'start', task.id]);
     run(a, ['task', 'done', task.id]);
     assert.equal(report().running.length, 1);
-    run(a, ['stop', '--round-up']);
+    run(a, ['stop', '--keep']);
     assert.equal(report().task.completedAt !== null, true);
     assert.equal(run(a, ['task', 'start', task.id], false).status, 2);
     run(a, ['task', 'delete', task.id]);
@@ -460,7 +447,7 @@ void test('CLI notes preserve multiline files, search, export, restore and merge
     run(a, ['remote', 'set', remote]);
     run(b, ['remote', 'set', remote]);
     run(a, ['sync']);
-    run(b, ['sync']);
+    run(b, ['sync', '--merge-workspace']);
     run(a, ['sync']);
     assert.equal(JSON.parse(run(a, ['note', 'list']).stdout).length, 2);
     assert.equal(
@@ -533,7 +520,7 @@ void test('CLI plans support future dates, overlaps, actual links and two-client
     run(a, ['remote', 'set', remote]);
     run(b, ['remote', 'set', remote]);
     run(a, ['sync']);
-    run(b, ['sync']);
+    run(b, ['sync', '--merge-workspace']);
     run(a, ['sync']);
     assert.equal(JSON.parse(run(a, ['plan', 'list']).stdout).length, 2);
     assert.equal(
@@ -603,7 +590,7 @@ void test('CLI plans support future dates, overlaps, actual links and two-client
     run(a, ['plan', 'restore', p.id]);
     const running = JSON.parse(run(a, ['plan', 'start', p.id]).stdout);
     assert.equal(running.planId, p.id);
-    run(a, ['stop', '--round-up']);
+    run(a, ['stop', '--keep']);
     const file = join(root, 'backup.json');
     run(a, ['export', '--output', file]);
     const c = join(root, 'c');

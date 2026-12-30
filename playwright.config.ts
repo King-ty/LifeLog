@@ -1,5 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Parallel acceptance branches may be serving a different production build.
+// Never attach a test to an unverified server from another checkout.
+const port = Number(process.env.LIFELOG_E2E_PORT ?? 4173);
+if (!Number.isInteger(port) || port < 1024 || port > 65535)
+  throw new Error('Invalid LIFELOG_E2E_PORT');
+const origin = 'http://127.0.0.1:' + port;
+
 // End-to-end tests run against the real static web build (dist-web) served
 // with the default relative base. Rebuild every run so a previous sub-path
 // deploy build (TIMEFLOW_WEB_BASE=...) never leaks into tests.
@@ -15,7 +22,7 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: origin,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     trace: 'retain-on-failure',
@@ -28,9 +35,11 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      'npm run build && npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173/',
-    reuseExistingServer: !process.env.CI,
+      'npm run build && npx vite preview --host 127.0.0.1 --port ' +
+      port +
+      ' --strictPort',
+    url: origin + '/',
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

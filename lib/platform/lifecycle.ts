@@ -50,7 +50,7 @@ export function createLifecycle(native: boolean, listen?: Listen) {
       };
       for (const event of ['focus', 'pageshow', 'online', 'offline'])
         window.addEventListener(event, changed);
-      document.addEventListener('visibilitychange', changed);
+      globalThis.document?.addEventListener('visibilitychange', changed);
       if (listen)
         void listen('desktop-wake', changed)
           .then((stop) => {
@@ -65,7 +65,7 @@ export function createLifecycle(native: boolean, listen?: Listen) {
         nativeStop?.();
         for (const event of ['focus', 'pageshow', 'online', 'offline'])
           window.removeEventListener(event, changed);
-        document.removeEventListener('visibilitychange', changed);
+        globalThis.document?.removeEventListener('visibilitychange', changed);
       };
     },
   };

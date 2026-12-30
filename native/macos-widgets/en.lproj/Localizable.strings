@@ -23,3 +23,6 @@
 "widget.habits.description" = "Three habits with check-in, quick add and timers";
 "widget.habit.name" = "One habit";
 "widget.habit.description" = "Track one habit and record progress";
+"widget.timers.name" = "Running timers";
+"widget.timers.description" = "See pinned and synced timers and stop one at a time";
+"Timer start" = "Timer start";

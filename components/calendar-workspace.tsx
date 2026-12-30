@@ -2,6 +2,7 @@
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { ProjectPicker } from '@/components/project-picker';
 import { DateTimeField } from '@/components/date-time-field';
+import { useLocalRange } from '@/hooks/use-local-range';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
 import {
@@ -37,6 +38,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CategoryIcon, Field, Picker } from '@/components/timeflow-controls';
 import { completeTask, updateTask } from '@/lib/tasks';
+import { calendarMonth, dateOnlyCalendarTasks } from '@/lib/calendar-month';
 import { taskInstant, taskPlan } from '@/lib/task-time';
 import { PlanOutcomeActions } from '@/components/plan-outcome-actions';
 import {
@@ -81,6 +83,7 @@ import {
   recurrenceNames,
   type EditScope,
 } from '@/lib/recurrence';
+import { checkPendingPlan } from '@/lib/pending-plans';
 import type { RecurrenceRule, PlanSeries } from '@/lib/core';
 import type { LocalState } from '@/lib/browser-store';
 
@@ -93,6 +96,7 @@ export type CalendarNavigation = {
 };
 type Props = {
   editorOnly?: boolean;
+  reviewPlan?: Plan;
   onEditorClose?: () => void;
   onSaved?: (schedule: PlanSchedule) => void;
   navigationState?: CalendarNavigation;
@@ -103,6 +107,7 @@ type Props = {
   initialTaskId?: string | null;
   initialProjectId?: string | null;
   initialHabitId?: string | null;
+  initialStart?: number;
   initialPlanId?: string | null;
   initialCreate?: boolean;
   initialDate?: string;
@@ -120,6 +125,7 @@ const PX = 1.05;
 
 export function CalendarWorkspace({
   editorOnly = false,
+  reviewPlan,
   onEditorClose,
   onSaved,
   state,
@@ -132,6 +138,7 @@ export function CalendarWorkspace({
   openTask,
   showConflicts,
   initialTaskId,
+  initialStart,
   initialPlanId,
   initialProjectId,
   initialHabitId,
@@ -162,7 +169,11 @@ export function CalendarWorkspace({
     today = dateKey(now, zone);
   const initialHabit = raw.habits?.find((h) => h.id === initialHabitId);
   const initialTask = raw.tasks.find((t) => t.id === initialTaskId);
+  const reviewSeries = reviewPlan?.occurrence
+    ? raw.planSeries.find((s) => s.id === reviewPlan.occurrence?.seriesId)
+    : undefined;
   const initialPlan =
+    reviewPlan ||
     getPlan(raw, initialPlanId) ||
     (initialTask ? taskPlan(raw, initialTask) : undefined);
   const [date, setDate] = useState(
@@ -196,9 +207,9 @@ export function CalendarWorkspace({
   );
   const [scope, setScope] = useState<EditScope>('this');
   const [repeat, setRepeat] = useState<RecurrenceRule['frequency'] | 'none'>(
-    'none',
+    reviewSeries?.recurrence.frequency || 'none',
   );
-  const [until, setUntil] = useState('');
+  const [until, setUntil] = useState(reviewSeries?.recurrence.until || '');
   const [remind, setRemind] = useState(
     initialPlan?.reminder
       ? String(initialPlan.reminder.minutesBefore)
@@ -208,6 +219,15 @@ export function CalendarWorkspace({
   );
   const [cancelPlan, setCancelPlan] = useState<Plan | null>(null);
   const [initialCreation] = useState(() => {
+    if (reviewPlan?.schedule.kind === 'timed') {
+      const { start, end, timeZone } = reviewPlan.schedule;
+      return {
+        start: Date.parse(start),
+        end: Date.parse(end),
+        zone: timeZone,
+        task: undefined,
+      };
+    }
     if (
       !initialTaskId &&
       !initialProjectId &&
@@ -219,7 +239,7 @@ export function CalendarWorkspace({
     const instant = task ? taskInstant(raw, task) : null;
     const start = instant
       ? Date.parse(instant.at)
-      : Math.floor(Date.now() / 60000) * 60000;
+      : (initialStart ?? Math.floor(Date.now() / 60000) * 60000);
     return {
       start,
       end:
@@ -231,7 +251,11 @@ export function CalendarWorkspace({
     };
   });
   const [editing, setEditing] = useState<Plan | null | undefined>(
-    initialCreation ? (initialPlan ? clone(initialPlan) : null) : undefined,
+    reviewPlan || initialCreation
+      ? initialPlan
+        ? clone(initialPlan)
+        : null
+      : undefined,
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -284,21 +308,28 @@ export function CalendarWorkspace({
       .map((id) => raw.tags.find((t) => t.id === id)?.name)
       .filter(Boolean)
       .join(', '),
-    taskId: initialCreation?.task?.id || 'none',
+    taskId: reviewPlan?.taskId || initialCreation?.task?.id || 'none',
   });
-  const originalSeries = useRef<PlanSeries | null>(null);
+  const originalSeries = useRef<PlanSeries | null>(reviewSeries || null);
   const [originalTimes, setOriginalTimes] = useState<ScheduleTimeAnchor | null>(
     initialCreation,
   );
   const dragging = useRef<{ plan: Plan } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const dates = useMemo(() => calendarDates(date, view), [date, view]);
+  const local = useLocalRange(
+    state,
+    editorOnly ? '' : dates[0],
+    dates.at(-1)!,
+    zone,
+  );
+  const panel = local.workspace ?? raw;
   const w = useMemo(
     () => ({
-      ...raw,
+      ...panel,
       plans: expandedPlans(raw, dates[0], dates.at(-1)!, zone),
     }),
-    [raw, dates, zone],
+    [raw, panel, dates, zone],
   );
   const axis = useMemo(() => {
     try {
@@ -324,14 +355,27 @@ export function CalendarWorkspace({
         .map((c) => c.entityId),
     [state.conflicts],
   );
+  const dateOnly = useMemo(
+    () => (dateTasks ? dateOnlyCalendarTasks(raw) : []),
+    [raw, dateTasks],
+  );
+  const month = useMemo(
+    () =>
+      view === 'month'
+        ? calendarMonth(w, dates, zone, now, { actual, excluded, dateOnly })
+        : [],
+    [w, dates, zone, now, actual, excluded, dateOnly, view],
+  );
   const items = useMemo(
     () =>
-      calendarItems(w, now, actual, excluded).map((item) =>
-        item.entry && !item.entry.description
-          ? { ...item, title: tr('未填写内容') }
-          : item,
-      ),
-    [w, now, actual, excluded, tr],
+      view === 'month'
+        ? []
+        : calendarItems(w, now, actual, excluded).map((item) =>
+            item.entry && !item.entry.description
+              ? { ...item, title: tr('未填写内容') }
+              : item,
+          ),
+    [w, now, actual, excluded, tr, view],
   );
   const detail = w.plans.find((p) => p.id === detailId);
   const stats = detail ? planStats(w, detail.id, now, excluded) : null;
@@ -574,6 +618,7 @@ export function CalendarWorkspace({
               },
       };
       if (editing) {
+        if (reviewPlan) checkPendingPlan(ws, reviewPlan, zone, local.conflicts);
         currentPlan(ws, editing);
         checkSeries(ws, editing, scope);
         const { tags: names, ...fields } = input;
@@ -683,18 +728,6 @@ export function CalendarWorkspace({
       </button>
     );
   }
-  function dateOnlyTasks(day: string) {
-    return dateTasks
-      ? raw.tasks.filter(
-          (t) =>
-            !t.deletedAt &&
-            !t.completedAt &&
-            !t.plannedAt &&
-            !taskPlan(raw, t) &&
-            t.plannedDate === day,
-        )
-      : [];
-  }
   async function toggleTask(task: Task) {
     await change(
       (ws) => {
@@ -734,7 +767,9 @@ export function CalendarWorkspace({
     );
   }
   return (
-    <div className="calendar-workspace">
+    <div className="calendar-workspace" aria-busy={local.loading}>
+      {local.loading && <p aria-live="polite">{tr('正在打开本机工作区…')}</p>}
+      {local.error && <p role="alert">{local.error}</p>}
       {!editorOnly && (
         <>
           <div className="calendar-toolbar">
@@ -854,24 +889,7 @@ export function CalendarWorkspace({
                       ))}
                     </div>
                     <div className="cal-month-days">
-                      {dates.map((day) => {
-                        const plans = w.plans.filter(
-                          (p) =>
-                            !p.deletedAt && occursOn(p.schedule, day, zone),
-                        );
-                        const points = raw.tasks.filter(
-                          (t) =>
-                            !t.deletedAt &&
-                            t.plannedAt &&
-                            dateKey(t.plannedAt.at, zone) === day,
-                        );
-                        const tasks = [...points, ...dateOnlyTasks(day)];
-                        const records = items.filter(
-                          (i) =>
-                            i.kind === 'entry' &&
-                            dateKey(i.start, zone) <= day &&
-                            dateKey(i.end - 1, zone) >= day,
-                        );
+                      {month.map(({ day, plans, tasks, recordCount }) => {
                         return (
                           <article
                             key={day}
@@ -921,7 +939,7 @@ export function CalendarWorkspace({
                                 })}
                               </button>
                             )}
-                            {records.length > 0 && (
+                            {recordCount > 0 && (
                               <button
                                 className="cal-more"
                                 onClick={() => {
@@ -929,7 +947,7 @@ export function CalendarWorkspace({
                                   setView('day');
                                 }}
                               >
-                                {tr('记录数量', { count: records.length })}
+                                {tr('记录数量', { count: recordCount })}
                               </button>
                             )}
                             {!plans.length && !tasks.length && (
@@ -986,7 +1004,9 @@ export function CalendarWorkspace({
                             {day === today && <small>{tr('今天')}</small>}
                           </button>
                           <div className="cal-all-day">
-                            {dateOnlyTasks(day).map(taskChip)}
+                            {dateOnly
+                              .filter((t) => t.plannedDate === day)
+                              .map(taskChip)}
                             {w.plans
                               .filter(
                                 (p) =>

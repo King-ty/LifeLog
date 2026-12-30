@@ -59,6 +59,21 @@ fn encode_reply<T: Serialize>(value: &T) -> Result<String, String> {
 #[serde(tag = "operation", rename_all = "camelCase")]
 enum Request {
     Read,
+    Catalog {
+        rebuild: bool,
+    },
+    Index {
+        stamp: String,
+        version: String,
+        body: String,
+    },
+    Select {
+        stamp: String,
+        selection: storage::FileSelection,
+    },
+    Record {
+        patch: storage::EntryPatch,
+    },
     Commit {
         expected: String,
         files: BTreeMap<String, String>,
@@ -83,6 +98,18 @@ pub unsafe extern "C" fn lifelog_widget_store(
         }
         let store = storage::Store::new(PathBuf::from(root));
         match serde_json::from_slice::<Request>(text).map_err(|_| "storage.write")? {
+            Request::Catalog { rebuild } => {
+                encode_reply::<Option<storage::CatalogRead>>(&store.catalog(rebuild)?)
+            }
+            Request::Index {
+                stamp,
+                version,
+                body,
+            } => encode_reply(&store.cache_catalog(&stamp, &version, &body)?),
+            Request::Select { stamp, selection } => {
+                encode_reply(&store.select_entries(&stamp, &selection)?)
+            }
+            Request::Record { patch } => encode_reply(&store.record(patch)?),
             Request::Read => encode_reply(&store.read()?),
             Request::Commit {
                 expected,

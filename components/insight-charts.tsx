@@ -3,6 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
+import { CategoryRanking } from '@/components/category-ranking';
+import {
+  LayoutButton,
+  ModuleBlock,
+  useModuleLayout,
+} from '@/components/module-layout';
+import type { TimeBasis } from '@/lib/time-coverage';
 import { TimeDistribution } from '@/components/time-distribution';
 import {
   AdvancedRangeChart,
@@ -24,9 +31,13 @@ import {
   type InsightReport,
 } from '@/lib/insights';
 
+import type { LocalState } from '@/lib/local-state';
 export function InsightCharts({
+  source,
   workspace,
   view,
+  basis,
+  setBasis,
   setView,
   current,
   period,
@@ -38,8 +49,11 @@ export function InsightCharts({
   openDay,
   exportFile,
 }: {
+  source: LocalState | null;
   workspace: Workspace;
   view: string;
+  basis: TimeBasis;
+  setBasis: (basis: TimeBasis) => void;
   setView: (view: string) => void;
   current: InsightReport;
   period: string;
@@ -192,11 +206,113 @@ export function InsightCharts({
       hour: '2-digit',
       minute: '2-digit',
     });
+  const trend = (
+    <>
+      <div className="panel-title insight-heading">
+        <div>
+          <h2>{tr('分类堆叠')}</h2>
+          <p className="microcopy">{tr('点色块查看记录，点日期回顾当天。')}</p>
+        </div>
+        <span className="muted">{tr('累计投入')}</span>
+      </div>
+      <fieldset className="insight-stack-chart" aria-label={tr('每日分类投入')}>
+        {shownDays.map((d) => (
+          <div className="insight-day" key={d.date}>
+            <span className="insight-day-total">{axisDuration(d.totalMs)}</span>
+            <div className="insight-stack-track">
+              <div
+                className="insight-stack-bar"
+                style={{ height: `${(d.totalMs / maximum) * 100}%` }}
+              >
+                {groups
+                  .filter((c) => d.categoryTotals[c.id] > 0)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      style={{
+                        height: `${(d.categoryTotals[c.id] / d.totalMs) * 100}%`,
+                        background: c.color,
+                      }}
+                      title={`${d.date} · ${label(c.id, c.name)} · ${duration(d.categoryTotals[c.id])}`}
+                      aria-label={tr(
+                        '{{date}}，{{category}}，{{duration}}，查看记录',
+                        {
+                          date: d.date,
+                          category: label(c.id, c.name),
+                          duration: duration(d.categoryTotals[c.id]),
+                        },
+                      )}
+                      onClick={() => choose('current', c.id, d.date)}
+                    />
+                  ))}
+              </div>
+            </div>
+            <button
+              className="insight-day-link"
+              onClick={() => openDay(d.date)}
+              aria-label={tr('回顾 {{date}}', { date: d.date })}
+            >
+              {d.date.slice(5).replace('-', '/')}
+            </button>
+          </div>
+        ))}
+      </fieldset>
+      <div className="insight-page-control">
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={!offset}
+          aria-label={tr('前七天')}
+          onClick={() => setOffset(Math.max(0, offset - 7))}
+        >
+          <ChevronLeft size={18} />
+        </Button>
+        <span>
+          {shownDays[0]?.date} — {shownDays.at(-1)?.date}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={offset + 7 >= current.daily.length}
+          aria-label={tr('后七天')}
+          onClick={() => setOffset(offset + 7)}
+        >
+          <ChevronRight size={18} />
+        </Button>
+      </div>
+      <div className="insight-legend">
+        {groups.map((c) => (
+          <button key={c.id} onClick={() => choose('current', c.id)}>
+            <i style={{ background: c.color }} />
+            <span>{label(c.id, c.name)}</span>
+            <strong>{duration(c.totalMs)}</strong>
+          </button>
+        ))}
+      </div>
+      {!current.totalMs && (
+        <p className="muted">{tr('当前范围内没有可统计的记录')}</p>
+      )}
+    </>
+  );
+  const ranking = (
+    <CategoryRanking
+      report={current}
+      basis={basis}
+      setBasis={setBasis}
+      onSelect={(id) => choose('current', id)}
+      onAll={() => choose('current')}
+    />
+  );
+  const layout = useModuleLayout('analytics', [
+    { id: 'trend', title: tr('每日投入趋势'), content: trend },
+    { id: 'ranking', title: tr('分类时长排行'), content: ranking },
+  ]);
   return (
     <section className="panel insight-panel">
       <fieldset className="insight-tabs" aria-label={tr('统计图表')}>
         {(
           [
+            ['overview', tr('综合概览')],
             ['stack', tr('每日投入')],
             ['distribution', tr('分类分布')],
             ['comparison', tr('周期对比')],
@@ -229,6 +345,7 @@ export function InsightCharts({
       )}
       {view === 'year' && (
         <AnnualInsights
+          source={source}
           workspace={workspace}
           now={now}
           zone={current.timeZone}
@@ -248,101 +365,20 @@ export function InsightCharts({
           />
         </div>
       )}
-      {view === 'stack' && (
-        <>
-          <div className="panel-title insight-heading">
-            <div>
-              <h2>{tr('分类堆叠')}</h2>
-              <p className="microcopy">
-                {tr('点色块查看记录，点日期回顾当天。')}
-              </p>
-            </div>
-            <span className="muted">{tr('累计投入')}</span>
+      {view === 'overview' && (
+        <div className="insight-overview">
+          <div className="overview-controls">
+            <LayoutButton label={tr('调整统计布局')} model={layout} />
           </div>
-          <fieldset
-            className="insight-stack-chart"
-            aria-label={tr('每日分类投入')}
-          >
-            {shownDays.map((d) => (
-              <div className="insight-day" key={d.date}>
-                <span className="insight-day-total">
-                  {axisDuration(d.totalMs)}
-                </span>
-                <div className="insight-stack-track">
-                  <div
-                    className="insight-stack-bar"
-                    style={{ height: `${(d.totalMs / maximum) * 100}%` }}
-                  >
-                    {groups
-                      .filter((c) => d.categoryTotals[c.id] > 0)
-                      .map((c) => (
-                        <button
-                          key={c.id}
-                          style={{
-                            height: `${(d.categoryTotals[c.id] / d.totalMs) * 100}%`,
-                            background: c.color,
-                          }}
-                          title={`${d.date} · ${label(c.id, c.name)} · ${duration(d.categoryTotals[c.id])}`}
-                          aria-label={tr(
-                            '{{date}}，{{category}}，{{duration}}，查看记录',
-                            {
-                              date: d.date,
-                              category: label(c.id, c.name),
-                              duration: duration(d.categoryTotals[c.id]),
-                            },
-                          )}
-                          onClick={() => choose('current', c.id, d.date)}
-                        />
-                      ))}
-                  </div>
-                </div>
-                <button
-                  className="insight-day-link"
-                  onClick={() => openDay(d.date)}
-                  aria-label={tr('回顾 {{date}}', { date: d.date })}
-                >
-                  {d.date.slice(5).replace('-', '/')}
-                </button>
-              </div>
-            ))}
-          </fieldset>
-          <div className="insight-page-control">
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={!offset}
-              aria-label={tr('前七天')}
-              onClick={() => setOffset(Math.max(0, offset - 7))}
-            >
-              <ChevronLeft size={18} />
-            </Button>
-            <span>
-              {shownDays[0]?.date} — {shownDays.at(-1)?.date}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={offset + 7 >= current.daily.length}
-              aria-label={tr('后七天')}
-              onClick={() => setOffset(offset + 7)}
-            >
-              <ChevronRight size={18} />
-            </Button>
-          </div>
-          <div className="insight-legend">
-            {groups.map((c) => (
-              <button key={c.id} onClick={() => choose('current', c.id)}>
-                <i style={{ background: c.color }} />
-                <span>{label(c.id, c.name)}</span>
-                <strong>{duration(c.totalMs)}</strong>
-              </button>
-            ))}
-          </div>
-          {!current.totalMs && (
-            <p className="muted">{tr('当前范围内没有可统计的记录')}</p>
+          {!layout.visible.length && (
+            <p className="muted">{tr('所有模块已隐藏，可随时调整布局。')}</p>
           )}
-        </>
+          {layout.visible.map((item) => (
+            <ModuleBlock key={item.id} model={layout} item={item} />
+          ))}
+        </div>
       )}
+      {view === 'stack' && trend}
       {view === 'comparison' && (
         <>
           <div className="panel-title insight-heading">

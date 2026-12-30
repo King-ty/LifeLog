@@ -174,6 +174,6 @@ export function dailyReview(
     notes,
     excluded,
     noteConflicts,
-    unrecordedMs: Math.max(0, r.endAt - r.startAt - r.coveredMs),
+    unrecordedMs: r.unrecordedMs,
   };
 }

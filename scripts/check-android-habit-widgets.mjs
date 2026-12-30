@@ -1,11 +1,15 @@
 // Dedicated debug application ID only; never target a phone or the ordinary LifeLog package.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { initialState } from '../lib/local-state.ts';
 import { addHabit, ALL_WEEKDAYS } from '../lib/habits.ts';
-import { dateKey } from '../lib/core.ts';
+import { dateKey, uid, addEntry } from '../lib/core.ts';
+import { saveTemplate } from '../lib/activity-templates.ts';
+import { widgetSnapshot } from '../lib/widget-snapshot.ts';
+import { createI18n } from '../lib/i18n/index.ts';
+import { tmpdir } from 'node:os';
 import { encodeDesktopState } from '../lib/desktop-state.ts';
 const adb = join(process.env.ANDROID_HOME || '', 'platform-tools/adb'),
   serial = process.argv[2],
@@ -23,8 +27,9 @@ const run = (...args) =>
   }).trim();
 assert.equal(run('shell', 'getprop', 'ro.kernel.qemu'), '1');
 const read = (p) => run('exec-out', 'run-as', pkg, 'cat', p);
-const fixture = 'work/habit-widgets/android-fixture';
-if (process.argv[3] === 'seed') {
+const timers = process.argv[3] === 'seed-timers';
+if (process.argv[3] === 'seed' || timers) {
+  const fixture = mkdtempSync(join(tmpdir(), 'lifelog-android-qa-'));
   let exists = false;
   try {
     run('shell', 'run-as', pkg, 'test', '-e', 'workspace/manifest.json');
@@ -55,6 +60,54 @@ if (process.argv[3] === 'seed') {
       },
       state.deviceId,
     );
+  if (timers) {
+    state.workspace.manifest.name = 'LifeLog Timer Widget QA';
+    const at = Date.now();
+    const local = addEntry(
+      state.workspace,
+      {
+        description: 'Pinned notebook',
+        timeZone: 'UTC',
+        startedAt: new Date(at - 15 * 60000).toISOString(),
+        endedAt: null,
+      },
+      state.deviceId,
+    );
+    addEntry(
+      state.workspace,
+      {
+        description: 'Another device',
+        timeZone: 'UTC',
+        startedAt: new Date(at - 6 * 60000).toISOString(),
+        endedAt: null,
+      },
+      uid(),
+    );
+    const template = saveTemplate(state.workspace, state, {
+      name: 'Walk',
+      description: 'Template walk',
+      categoryId: state.workspace.categories[0].id,
+      projectId: null,
+      taskId: null,
+      habitId: null,
+      tagIds: [],
+    });
+    state.widgetSettings = {
+      shortcuts: {
+        workspaceId: state.workspace.manifest.workspaceId,
+        pinnedTimers: [local.id],
+        boundTemplateId: template.id,
+        pinnedTemplates: [],
+        hiddenSuggestions: [],
+      },
+    };
+    writeFileSync(
+      join(fixture, 'synthetic-widget.json'),
+      JSON.stringify(
+        widgetSnapshot(state, 'UTC', at, true, createI18n('zh-CN'), true),
+      ),
+    );
+  }
   const encoded = encodeDesktopState(state, null);
   for (const [name, content] of Object.entries({
     ...encoded.files,
@@ -64,27 +117,33 @@ if (process.argv[3] === 'seed') {
     mkdirSync(dirname(f), { recursive: true });
     writeFileSync(f, content);
   }
-  execFileSync('tar', [
-    '-cf',
-    fixture + '/seed.tar',
-    '-C',
-    fixture,
-    'workspace',
-  ]);
-  run(
-    'push',
-    fixture + '/seed.tar',
-    '/data/local/tmp/lifelog-habit-qa65-seed.tar',
-  );
-  run(
-    'shell',
-    'run-as',
-    pkg,
+  // Do not transfer macOS provenance or ._ files with synthetic records.
+  execFileSync(
     'tar',
-    '-xf',
-    '/data/local/tmp/lifelog-habit-qa65-seed.tar',
+    [
+      '-cf',
+      fixture + '/seed.tar',
+      '-C',
+      fixture,
+      'workspace',
+      ...(timers ? ['synthetic-widget.json'] : []),
+    ],
+    { env: { ...process.env, COPYFILE_DISABLE: '1' } },
   );
-  console.log('Seeded new isolated QA package with three synthetic habits.');
+  // Stream into the isolated data directory. No shared on-device archive.
+  execFileSync(
+    adb,
+    ['-s', serial, 'exec-in', 'run-as', pkg, 'tar', '-xf', '-'],
+    {
+      input: readFileSync(join(fixture, 'seed.tar')),
+      timeout: 20000,
+    },
+  );
+  console.log(
+    timers
+      ? 'Seeded pinned/remote timers and a bound template.'
+      : 'Seeded new isolated QA package with three synthetic habits.',
+  );
   process.exit(0);
 }
 assert.equal(
@@ -154,6 +213,10 @@ const tap = (t) => {
 };
 start();
 await until(() => rows().length === 3 && cache().pending === '[]');
+if (process.argv[3] === 'ready') {
+  console.log('QA habits and widget actions are ready.');
+  process.exit(0);
+}
 const water = rows().find((r) => r.kind === 'quantity'),
   walk = rows().find((r) => r.kind === 'check'),
   readHabit = rows().find((r) => r.kind === 'duration');
@@ -211,8 +274,10 @@ await until(
 );
 const entry = rows().find((r) => r.id === readHabit.id).entryId;
 assert.ok(entry);
-await delay(1600);
+// Stop after one real minute. A shorter click needs a foreground decision
+// and is covered independently by WidgetBackgroundTest.
 run('shell', 'am', 'force-stop', pkg);
+await delay(61000);
 tap(token(readHabit.id, 'habit-stop'));
 await until(
   () =>
@@ -235,7 +300,7 @@ const entryText = entries
   .find((e) => e.id === entry);
 assert.ok(
   entryText.endedAt &&
-    Date.parse(entryText.endedAt) > Date.parse(entryText.startedAt),
+    Date.parse(entryText.endedAt) - Date.parse(entryText.startedAt) >= 60000,
 );
 run('shell', 'am', 'force-stop', pkg);
 start();
@@ -261,6 +326,7 @@ const result = {
   seconds:
     (Date.parse(entryText.endedAt) - Date.parse(entryText.startedAt)) / 1000,
 };
+mkdirSync('outputs/habit-widgets65', { recursive: true });
 writeFileSync(
   'outputs/habit-widgets65/android-e2e.json',
   JSON.stringify(result, null, 2),

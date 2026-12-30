@@ -142,7 +142,7 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
-/* Stacked layouts lead with the timer; the daily chart follows the actions. */
+/* Keep the dashboard modules together when stacked. */
 .workspace .home-dashboard > div {
   order: -1;
 }
@@ -212,15 +212,6 @@
     min-width: 0;
     gap: 8px;
     font-variant-numeric: tabular-nums;
-  }
-  .mobile-record-label {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.15;
-    gap: 2px;
-  }
-  .mobile-record-label small {
-    font-size: 12px;
   }
   .workspace .today-analysis > .panel {
     padding: 16px;
@@ -297,10 +288,8 @@
     pointer-events: none;
   }
   main.workspace {
-    padding: calc(18px + var(--safe-top))
-      max(16px, var(--safe-right))
-      calc(94px + var(--safe-bottom))
-      max(16px, var(--safe-left));
+    padding: calc(18px + var(--safe-top)) max(16px, var(--safe-right))
+      calc(94px + var(--safe-bottom)) max(16px, var(--safe-left));
   }
   main.workspace.has-mobile-timer {
     padding-bottom: calc(168px + var(--safe-bottom));
@@ -507,7 +496,7 @@
   .workspace .timer-shortcut {
     display: none;
   }
-  .workspace .timer-clock {
+  .workspace .timer-card .timer-clock {
     margin: 12px 0 4px;
     font-size: clamp(28px, 8vw, 38px);
     line-height: 1.3;
@@ -648,8 +637,43 @@
   .workspace .gap-list button {
     min-height: 44px;
   }
+  .workspace .timeline-row {
+    display: grid;
+    grid-template-columns: 46px 10px minmax(0, 1fr) auto;
+    column-gap: 9px;
+    row-gap: 2px;
+    padding: 10px 0;
+  }
+  .workspace .timeline-row .timeline-detail {
+    min-width: 0;
+  }
+  .workspace .timeline-row .timeline-time,
+  .workspace .timeline-row .timeline-point {
+    align-self: start;
+    padding-top: 0;
+    margin-top: 11px;
+  }
+  .workspace .timeline-row .timeline-point {
+    margin-top: 17px;
+    width: 10px;
+    height: 10px;
+  }
   .workspace .timeline-row .row-actions {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+  .workspace .timeline-row .row-actions button:not([data-repeat]) {
     display: none;
+  }
+  .workspace .timeline-row [data-repeat] {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+  }
+  .workspace .timeline-row [data-repeat] svg {
+    fill: currentColor;
   }
   .workspace .timeline-open-entry {
     min-height: 44px;
@@ -659,6 +683,12 @@
   }
   .workspace .timeline-row .entry-duration {
     min-height: 28px;
+    grid-column: 3;
+    padding-left: 0;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    text-align: left;
   }
   .workspace .notice {
     font-size: 12px;

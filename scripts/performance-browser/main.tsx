@@ -1,4 +1,5 @@
 import React from 'react';
+import { writeCredential } from '../../lib/github-credential';
 import { createRoot } from 'react-dom/client';
 import TimeFlowApp from '../../components/timeflow-app';
 import { LanguageProvider } from '../../components/i18n-provider';
@@ -19,7 +20,13 @@ import { buildSearchIndex, searchWorkspace } from '../../lib/workspace-search';
 import { expandedPlans } from '../../lib/recurrence';
 import '../../app/globals.css';
 const platform = getPlatform();
-platform.fetch = async () => {
+platform.fetch = async (url, options) => {
+  const helper = (
+    window as Window & {
+      syntheticGit?: (url: string, init?: RequestInit) => Response;
+    }
+  ).syntheticGit;
+  if (helper) return helper(url, options);
   throw Error('Synthetic QA: network disabled');
 };
 const metrics: Record<string, number[]> = {
@@ -343,8 +350,12 @@ obs.observe(document.getElementById('root')!, {
 // Keep recent history and all references identical across sizes. Only older
 // entry bodies vary. This control is only bundled in the synthetic QA build.
 Object.assign(window, {
-  async seedHistory(count: number) {
+  async seedHistory(count: number, connected = false) {
     const workspace = mixedWorkspace(1000);
+    const key = 'github:example/synthetic:main';
+    // A confirmed join has already normalized the feature list. Count
+    // only the timer change, not a one-off manifest reorder.
+    if (connected) workspace.manifest.requiredFeatures.sort();
     workspace.entries.pop();
     for (let i = 1000; i < count; i++) {
       const sample = workspace.entries[i % 1000];
@@ -360,17 +371,48 @@ Object.assign(window, {
       Object.assign(s, {
         ...initialState(),
         workspace,
-        autoSync: false,
+        autoSync: connected,
         deviceId: 'bench-device-0001',
+        ...(connected
+          ? {
+              remote: {
+                provider: 'github',
+                owner: 'example',
+                repo: 'synthetic',
+                branch: 'main',
+              },
+              linkedWorkspaceId: workspace.manifest.workspaceId,
+              linkedRemoteKey: key,
+              approvedTarget: { key, visibility: 'private' },
+              baseline: structuredClone(workspace),
+              baselineLocations: {},
+              baselineHead: 'fixture0',
+              lastSyncedAt: new Date(Date.now() - 60000).toISOString(),
+            }
+          : {}),
       }),
     );
+    if (connected)
+      writeCredential({
+        key,
+        token: 'synthetic',
+        remembered: true,
+      });
   },
-  async verifyHistory(count: number) {
-    const { workspace } = await readState();
+  async verifyHistory(count: number, expected = 23, head?: string) {
+    const { workspace, baseline, baselineHead, flight } = await readState();
+    if (
+      head &&
+      (flight ||
+        baselineHead !== head ||
+        !baseline ||
+        workspaceFingerprint(workspace) !== workspaceFingerprint(baseline))
+    )
+      throw Error('Unconfirmed local state');
     const added = workspace.entries.filter((e) => e.source === 'timer');
     if (
       workspace.entries.length !== count + added.length ||
-      added.length !== 23 ||
+      added.length !== expected ||
       new Set(workspace.entries.map((e) => e.id)).size !==
         workspace.entries.length ||
       added.some(

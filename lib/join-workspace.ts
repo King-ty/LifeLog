@@ -66,6 +66,11 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
     categoryId: e.categoryId ? categoryIds.get(e.categoryId)! : null,
     tagIds: [...new Set(e.tagIds.map((id) => tagIds.get(id)!))],
   }));
+  incoming.templates = incoming.templates.map((t) => ({
+    ...t,
+    categoryId: t.categoryId ? categoryIds.get(t.categoryId)! : null,
+    tagIds: [...new Set(t.tagIds.map((id) => tagIds.get(id)!))],
+  }));
   incoming.tasks = incoming.tasks.map((t) => ({
     ...t,
     categoryId: t.categoryId ? categoryIds.get(t.categoryId)! : null,
@@ -83,6 +88,19 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
   }));
   incoming.habits = incoming.habits.map((h) => ({
     ...h,
+    goals: h.goals.map((g) =>
+      g.match
+        ? {
+            ...g,
+            match: {
+              ...g.match,
+              id: (g.match.by === 'category' ? categoryIds : tagIds).get(
+                g.match.id,
+              )!,
+            },
+          }
+        : g,
+    ),
     categoryId: h.categoryId ? categoryIds.get(h.categoryId)! : null,
     tagIds: [...new Set(h.tagIds.map((id) => tagIds.get(id)!))],
   }));
@@ -93,8 +111,7 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
       ...remote.manifest.requiredFeatures,
     ]),
   ].sort();
-  // Workspace preferences follow the repository. The complete pre-join copy
-  // is retained locally by callers, including former preferences and IDs.
+  // Workspace preferences follow the repository after pre-join review.
   incoming.preferences = clone(remote.preferences);
   return {
     ...mergeWorkspaces(null, incoming, remote),

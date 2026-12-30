@@ -1,3 +1,4 @@
+import { createFileEntries } from './native-entries.ts';
 import { AppError } from '../errors.ts';
 import { announceWorkspace } from './workspace-events.ts';
 import { validateWorkspace } from '../core.ts';
@@ -9,7 +10,7 @@ export type NativeInvoke = <T>(
   command: string,
   args?: Record<string, unknown>,
 ) => Promise<T>;
-export function createNativeStore(invoke: NativeInvoke) {
+export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
   async function transact(
     change: (state: LocalState) => void,
     options: { forceBackup?: boolean } = {},
@@ -40,6 +41,7 @@ export function createNativeStore(invoke: NativeInvoke) {
     return decodeDesktopState(saved, initialState);
   }
   return {
+    ...(fileEntries ? createFileEntries(invoke, readState) : {}),
     read: readState,
     transact,
     backups: {
@@ -52,5 +54,5 @@ export function createNativeStore(invoke: NativeInvoke) {
     },
   };
 }
-export const nativeStore = createNativeStore(invokeDesktop);
+export const nativeStore = createNativeStore(invokeDesktop, true);
 export const transact = nativeStore.transact;

@@ -1,3 +1,5 @@
+import { createNativeGit } from './native-git.ts';
+import { nativeArchives } from './archive-files.ts';
 import { createNativeStore } from './native-store.ts';
 import { createNativeCredentials } from './credentials.ts';
 import { createLifecycle } from './lifecycle.ts';
@@ -24,6 +26,7 @@ const workspace = createNativeStore(
     }
     return invokeHarmony<T>(command, args);
   },
+  true,
 );
 const lifecycle = createLifecycle(false);
 const network = createHarmonyNetwork(() => invokeHarmony('network_status'));
@@ -31,11 +34,13 @@ let suspended = false;
 let preparedWindow: Window | undefined;
 export const harmonyPlatform: Platform = {
   kind: 'harmonyos',
+  git: createNativeGit(invokeHarmony),
   quickEntry: createQuickEntry((name, payload) => invokeHarmony(name, payload)),
   navigation: createNativeNavigation(() =>
     invokeHarmony<void>('app_background'),
   ),
   workspace,
+  archives: nativeArchives(invokeHarmony, true),
   credentials: createNativeCredentials(invokeHarmony, true),
   observeWorkspace,
   reminderTransaction,

@@ -10,7 +10,21 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { initialState } from '../../lib/local-state.ts';
 import { applyWidgetRequest } from '../../lib/widget-actions.ts';
-const source = ['FileLock', 'HabitCards', 'QuickCards']
+import * as runtime from '../../lib/harmony-widget-runtime.ts';
+import {
+  encodeDesktopState,
+  decodeDesktopState,
+} from '../../lib/desktop-state.ts';
+import { addEntry, uid } from '../../lib/core.ts';
+import { widgetSnapshot } from '../../lib/widget-snapshot.ts';
+import { createI18n } from '../../lib/i18n/index.ts';
+const source = [
+  'FileLock',
+  'HabitCards',
+  'QuickCards',
+  'WorkspaceFiles',
+  'BackgroundCards',
+]
   .map((name) =>
     fs.readFileSync(
       new URL(
@@ -43,6 +57,7 @@ async function fixture(run) {
     },
     accessSync: fs.existsSync,
     mkdirSync: (p) => fs.mkdirSync(p, { recursive: true }),
+    statSync: fs.statSync,
     readTextSync: (p) => fs.readFileSync(p, 'utf8'),
     openSync: (p, f) => ({ fd: fs.openSync(p, f), tryLock() {}, unlock() {} }),
     closeSync: (f) => fs.closeSync(f.fd),
@@ -58,30 +73,43 @@ async function fixture(run) {
     unlinkSync: fs.unlinkSync,
     listFileSync: fs.readdirSync,
   };
-  const Store = vm.runInNewContext(compiled + '\nQuickCards;', {
-    fs: adapter,
-    util: {
-      generateRandomUUID: () => crypto.randomUUID(),
-      TextEncoder: class {
-        encodeInto(s) {
-          return new TextEncoder().encode(s);
-        }
+  const {
+    QuickCards: Store,
+    BackgroundCards,
+    WorkspaceFiles,
+  } = vm.runInNewContext(
+    compiled + '\n({QuickCards,BackgroundCards,WorkspaceFiles});',
+    {
+      runtime,
+      url: { URL },
+      hilog: { info() {}, error() {} },
+      setTimeout,
+      fs: adapter,
+      util: {
+        generateRandomUUID: () => crypto.randomUUID(),
+        TextEncoder: class {
+          encodeInto(s) {
+            return new TextEncoder().encode(s);
+          }
+        },
       },
+      i18n: { getTimeZone: () => ({ getID: () => 'Asia/Shanghai' }) },
+      formBindingData: { createFormBindingData: (x) => x },
+      formProvider: {
+        updateForm: async (id, data) => updates.push({ id, data }),
+      },
+      Date,
+      JSON,
+      Error,
+      ArrayBuffer,
+      Uint8Array,
     },
-    i18n: { getTimeZone: () => ({ getID: () => 'Asia/Shanghai' }) },
-    formBindingData: { createFormBindingData: (x) => x },
-    formProvider: {
-      updateForm: async (id, data) => updates.push({ id, data }),
-    },
-    Date,
-    JSON,
-    Error,
-    ArrayBuffer,
-    Uint8Array,
-  });
+  );
   try {
     await run({
       store: new Store(dir),
+      background: () => new BackgroundCards(dir),
+      files: () => new WorkspaceFiles(dir),
       reopen: () => new Store(dir),
       failure,
       updates,
@@ -131,7 +159,17 @@ void test('Harmony card queue survives reopen; repeated taps and crash-before-ac
     );
     const stop = store.data().token;
     store.accept(stop);
-    applyWidgetRequest(state, store.peek());
+    assert.throws(() => applyWidgetRequest(state, store.peek()), {
+      code: 'timer.short',
+    });
+    assert.equal(state.workspace.entries[0].endedAt, null);
+    const confirmed = {
+      ...store.peek(),
+      at: new Date(Date.parse(e.startedAt) + 5000).toISOString(),
+      shortChoice: 'keep',
+    };
+    applyWidgetRequest(state, confirmed);
+    assert.equal(state.workspace.entries[0].endedAt, confirmed.at);
     assert.ok(state.workspace.entries.find((item) => item.id === e.id).endedAt);
     store.acknowledge(stop);
     await store.publish(v);
@@ -276,4 +314,156 @@ void test('three Harmony forms persist independently; new navigation is queued w
     assert.equal(reopen().data().agenda, null);
     assert.equal(reopen().data().latestNote, null);
     assert.equal(store.accept('unknown-action'), false);
+  }));
+
+void test('Harmony timer and statistics colors refresh together and clear on privacy changes', () =>
+  fixture(async ({ store, reopen }) => {
+    const state = initialState();
+    const category = state.workspace.categories[0];
+    const now = Date.parse('2026-09-20T12:00:00Z');
+    const i18n = createI18n('en');
+    const publish = () =>
+      store.publish(widgetSnapshot(state, 'UTC', now, true, i18n));
+    const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+    for (const [start, end] of [
+      [60, 20],
+      [10, null],
+    ]) {
+      addEntry(
+        state.workspace,
+        {
+          categoryId: category.id,
+          description: 'Synthetic timer',
+          startedAt: ago(start),
+          endedAt: end === null ? null : ago(end),
+          timeZone: 'UTC',
+        },
+        state.deviceId,
+      );
+    }
+    const sizes = [1, 2, 4];
+    for (const size of sizes) store.register(String(size), 'timer', size);
+    for (const color of ['#AB4722', '#388955']) {
+      category.color = color;
+      await publish();
+      for (const size of sizes) {
+        const card = reopen().data(String(size));
+        assert.equal(card.timerCard.rows[0].color, color);
+        assert.equal(card.statistics.rows[0].color, color);
+      }
+    }
+    state.widgetSettings = { privacy: 'private' };
+    await publish();
+    for (const size of sizes) {
+      const card = reopen().data(String(size));
+      const row = card.timerCard.rows[0];
+      assert.equal(row.color, '#5B5FEF');
+      assert.equal(row.title, i18n.tr('正在计时'));
+      assert.equal(row.device, '');
+      assert.equal(card.statistics, null);
+      assert.ok(!JSON.stringify(card).includes(category.color));
+    }
+  }));
+
+void test('Harmony cards issue one opaque key per action across sizes, reordering, edit and review', () =>
+  fixture(async ({ store, reopen }) => {
+    const state = initialState(),
+      w = state.workspace;
+    const all = Array.from({ length: 6 }, (_, i) =>
+      addEntry(
+        w,
+        {
+          description: 'Item ' + i,
+          startedAt: new Date(Date.now() - 60000 * (i + 2)).toISOString(),
+          endedAt: null,
+          timeZone: 'UTC',
+        },
+        i === 1 ? uid() : state.deviceId,
+      ),
+    );
+    const update = () =>
+      store.publish(
+        widgetSnapshot(state, 'UTC', Date.now(), true, createI18n('en'), true),
+      );
+    for (const limit of [1, 2, 4])
+      store.register(String(limit), 'timer', limit);
+    await update();
+    const published = reopen().data('2').timerCard;
+    assert.equal(published.rows[1].device, 'Other device');
+    assert.equal(published.rows[1].title, 'Item 1');
+    for (const limit of [1, 2, 4]) {
+      const card = store.data(String(limit)).timerCard;
+      assert.equal(card.rows.length, limit);
+      assert.match(card.remaining, new RegExp(String(6 - limit)));
+      assert.equal(card.compact, limit === 1);
+      assert.ok(!JSON.stringify(card).includes(all[0].id));
+    }
+    const token = published.rows[1].token;
+    state.widgetSettings = {
+      shortcuts: {
+        workspaceId: w.manifest.workspaceId,
+        pinnedTimers: [all[1].id],
+        pinnedTemplates: [],
+        hiddenSuggestions: [],
+        boundTemplateId: null,
+      },
+    };
+    await update();
+    assert.equal(store.data('1').timerCard.rows[0].token, token);
+    assert.ok(store.accept(token));
+    const request = store.mutation();
+    assert.equal(request.entryId, all[1].id);
+    assert.equal(request.expectedStart, all[1].startedAt);
+    store.review(request.id);
+    assert.equal(reopen().mutation(), null);
+    assert.equal(reopen().peek().at, request.at);
+    store.acknowledge(request.id);
+    all[1].startedAt = new Date(Date.now() - 5000).toISOString();
+    await update();
+    assert.equal(store.accept(token), false);
+    assert.equal(store.accept('timers'), true);
+    assert.equal(store.peek().kind, 'timers');
+  }));
+
+void test('Harmony background worker uses the monthly file store, targets the synced row, and hands short taps to UI', () =>
+  fixture(async ({ store, background, files }) => {
+    const state = initialState(),
+      now = Date.now();
+    const active = (description, offset, device) =>
+      addEntry(
+        state.workspace,
+        {
+          startedAt: new Date(now - offset).toISOString(),
+          endedAt: null,
+          timeZone: 'UTC',
+          description,
+        },
+        device,
+      );
+    const first = active('Current', 2000, state.deviceId);
+    const second = active('Synced', 120000, uid());
+    files().commit({
+      expected: 'empty',
+      ...encodeDesktopState(state, null),
+      forceBackup: false,
+    });
+    await background().run();
+    const rows = store.data().timerCard.rows;
+    assert.equal(rows.length, 2);
+    assert.ok(files().catalog(false).body);
+    await background().run(rows[1].token);
+    const read = () => decodeDesktopState(files().read(), initialState);
+    const entry = (id) => read().workspace.entries.find((e) => e.id === id);
+    assert.ok(entry(second.id).endedAt);
+    assert.equal(entry(first.id).endedAt, null);
+    assert.equal(store.peek(), null);
+    await background().run(rows[0].token);
+    const review = store.peek();
+    assert.equal(review.entryId, first.id);
+    assert.equal(review.expectedStart, first.startedAt);
+    assert.equal(store.mutation(), null);
+    assert.ok(store.data().error);
+    await background().run();
+    assert.equal(store.peek().at, review.at);
+    assert.equal(entry(first.id).endedAt, null);
   }));

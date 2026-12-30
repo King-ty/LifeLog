@@ -24,8 +24,16 @@ import {
 import { deferredPanel } from '@/components/deferred-panel';
 import {
   reminderDescription,
+  notificationText,
   upcomingReminders,
 } from '@/lib/reminder-presentation';
+import {
+  defaultOvertime,
+  overtimeItems,
+  type OvertimeSettings,
+} from '@/lib/overtime';
+import { channelEnabled } from '@/lib/reminder-policy';
+import { displayPrivacy, type DisplayPrivacy } from '@/lib/display-privacy';
 import { getPlatform } from '@/lib/platform';
 import {
   consumeReminderActions,
@@ -60,6 +68,9 @@ export function ReminderCenter({
   openPlan,
   openTask,
   openHabit,
+  openReview,
+  onTimer,
+  setWidgetPrivacy,
   openRequest = 0,
   onPendingChange,
   completeReminder,
@@ -71,6 +82,9 @@ export function ReminderCenter({
   openPlan: (id: string) => void;
   openTask: (id: string) => void;
   openHabit: (id: string) => void;
+  openReview: (date: string) => void;
+  setWidgetPrivacy: (privacy: DisplayPrivacy) => Promise<void>;
+  onTimer: (r: ReminderItem, action: 'edit' | 'end' | 'show') => void;
   openRequest?: number;
   onPendingChange?: (count: number) => void;
   completeReminder: (action: NativeReminderAction) => Promise<boolean>;
@@ -135,6 +149,7 @@ export function ReminderCenter({
     enabled: false,
     receipts: {},
   });
+  const [ready, setReady] = useState(demo);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [scheduleStatus, setScheduleStatus] = useState<ScheduleStatus>();
@@ -179,12 +194,47 @@ export function ReminderCenter({
   const serial = useRef(serialReminderRunner());
   const demoLedger = useRef<ReminderLedger>({ enabled: false, receipts: {} });
   const key = state.workspace.manifest.workspaceId;
-  const minuteTick = Math.floor(now / 60000) * 60000;
+  const minuteTick = state.workspace.habits?.some((h) => h.progressReminder)
+    ? now
+    : Math.floor(now / 60000) * 60000;
   const checkTick = Math.floor(now / 15000);
-  const items = useMemo(
-    () => reminderItems(state.workspace, minuteTick, zone, state.conflicts),
-    [state.workspace, minuteTick, zone, state.conflicts],
+  const includeReview =
+    !state.historyRemaining && channelEnabled(ledger.channels, 'review');
+  const baseItems = useMemo(
+    () =>
+      reminderItems(
+        state.workspace,
+        minuteTick,
+        zone,
+        state.conflicts,
+        undefined,
+        includeReview,
+      ),
+    [state.workspace, minuteTick, zone, state.conflicts, includeReview],
   );
+  const overtimeKey = channelEnabled(ledger.channels, 'overtime')
+    ? JSON.stringify(ledger.overtime || defaultOvertime)
+    : '';
+  const items = useMemo(() => {
+    if (!overtimeKey) return baseItems;
+    const alerts = overtimeItems(
+      state.workspace,
+      state.conflicts,
+      JSON.parse(overtimeKey) as OvertimeSettings,
+      minuteTick,
+    );
+    return [
+      ...baseItems,
+      ...alerts.map((r) => ({ ...r, title: r.title || tr('正在计时') })),
+    ].sort((a, b) => a.due - b.due || a.key.localeCompare(b.key));
+  }, [
+    baseItems,
+    overtimeKey,
+    state.workspace,
+    state.conflicts,
+    minuteTick,
+    tr,
+  ]);
   const current = useRef({ items, demo, key });
   useEffect(() => {
     current.current = { items, demo, key };
@@ -205,29 +255,45 @@ export function ReminderCenter({
     },
     [demo, key],
   );
+  // Restore device preferences before the first native reconciliation.
+  // Starting with defaults could otherwise cancel a scheduled review.
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    void transact(() => true)
+      .then(() => {
+        if (live) setReady(true);
+      })
+      .catch((e) => {
+        if (live)
+          setBackgroundError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [ready, transact, revision]);
   const send = useCallback(
-    async (items: ReminderItem[]) => {
-      const title =
-        items.length === 1
-          ? items[0].title
-          : tr('提醒数量', { count: items.length });
-      const body =
-        items.length === 1
-          ? reminderDescription(items[0], zone, locale)
-          : tr('打开 LifeLog 的提醒中心查看，包括离线期间错过的提醒。');
+    async (
+      items: ReminderItem[],
+      privacy: DisplayPrivacy = displayPrivacy(ledger.privacy),
+    ) => {
+      const { title, body } = notificationText(items, zone, locale, privacy);
       await getPlatform().notifications.send(title, body, () => {
         setSettings(false);
         setTab('pending');
         setOpen(true);
       });
     },
-    [zone, tr, locale, setOpen],
+    [zone, locale, setOpen, ledger.privacy],
   );
   const deliver = useCallback(
     () =>
       serial.current(async () => {
         const active = () =>
-          !demo && current.current.key === key && !current.current.demo;
+          ready &&
+          !demo &&
+          current.current.key === key &&
+          !current.current.demo;
         const actions = getPlatform().notifications.actions;
         if (actions && active())
           await consumeReminderActions({
@@ -268,14 +334,13 @@ export function ReminderCenter({
         const sent = await deliverReminders({
           transact,
           currentItems: () => current.current.items,
-          active: () =>
-            !demo && current.current.key === key && !current.current.demo,
+          active,
           send,
         });
         if (schedule?.error) throw new Error(schedule.error);
         return sent || schedule?.supported;
       }),
-    [transact, demo, key, send, zone, tr, locale],
+    [transact, demo, key, send, zone, tr, locale, ready],
   );
   useEffect(() => registerReminderFlush(deliver), [deliver]);
   useEffect(
@@ -528,13 +593,17 @@ export function ReminderCenter({
                             className="reminder-item-link"
                             onClick={() => {
                               setOpen(false);
-                              if (r.habitId) openHabit(r.habitId);
+                              if (r.entryId) onTimer(r, 'show');
+                              else if (r.reviewDate) openReview(r.reviewDate);
+                              else if (r.habitId) openHabit(r.habitId);
                               else if (r.taskId) openTask(r.taskId);
                               else openPlan(r.planId);
                             }}
                           >
                             <span className="reminder-item-icon">
-                              {r.taskId || r.habitId ? (
+                              {r.entryId ? (
+                                <Clock3 size={20} />
+                              ) : r.taskId || r.habitId ? (
                                 <CircleCheck size={20} />
                               ) : (
                                 <CalendarDays size={20} />
@@ -610,8 +679,34 @@ export function ReminderCenter({
                                 }
                               >
                                 <Check size={14} />
-                                {tr('已处理')}
+                                {r.entryId ? tr('继续计时') : tr('已处理')}
                               </Button>
+                              {r.entryId && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpen(false);
+                                      onTimer(r, 'end');
+                                    }}
+                                  >
+                                    {tr('结束计时')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpen(false);
+                                      onTimer(r, 'edit');
+                                    }}
+                                  >
+                                    {tr('修改结束时间')}
+                                  </Button>
+                                </>
+                              )}
                               {group.items.length > 1 && (
                                 <Button
                                   variant="ghost"
@@ -686,6 +781,29 @@ export function ReminderCenter({
               demo={demo}
               busy={busy}
               enabled={ledger.enabled}
+              channels={ledger.channels}
+              notificationPrivacy={displayPrivacy(ledger.privacy)}
+              widgetPrivacy={displayPrivacy(state.widgetSettings?.privacy)}
+              setWidgetPrivacy={setWidgetPrivacy}
+              setNotificationPrivacy={async (value) => {
+                await transact((l) => {
+                  l.privacy = value;
+                });
+                await getPlatform().notifications.clearDelivered?.();
+                await deliver();
+              }}
+              workspace={state.workspace}
+              overtime={ledger.overtime}
+              setOvertime={(settings) =>
+                transact((l) => {
+                  l.overtime = settings;
+                })
+              }
+              setChannel={(channel, value) =>
+                transact((l) => {
+                  (l.channels ||= {})[channel] = value;
+                })
+              }
               enhanced={enhanced}
               precision={precision}
               scheduleStatus={scheduleStatus}

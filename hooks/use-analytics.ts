@@ -1,10 +1,13 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
-import { periodRange, report, type Conflict, type Workspace } from '@/lib/core';
+import { useLocalRange } from '@/hooks/use-local-range';
+import type { LocalState } from '@/lib/local-state';
+import { previousPeriod } from '@/lib/insights';
+import { periodRange, report, type Conflict } from '@/lib/core';
 
 export function useAnalytics({
-  workspace,
+  state,
   conflicts,
   zone,
   today,
@@ -12,7 +15,7 @@ export function useAnalytics({
   active,
   clockKey,
 }: {
-  workspace: Workspace | undefined;
+  state: LocalState | null;
   conflicts: Conflict[] | undefined;
   zone: string;
   today: string;
@@ -21,7 +24,7 @@ export function useAnalytics({
   clockKey: string;
 }) {
   const { message } = useI18n();
-  const [view, setView] = useState('stack');
+  const [view, setView] = useState('overview');
   const [category, setCategory] = useState('all');
   const [tag, setTag] = useState('all');
   const [period, setPeriod] = useState('week');
@@ -39,6 +42,20 @@ export function useAnalytics({
     period === 'custom'
       ? { from: customFrom || today, to: customTo || today }
       : periodRange(period, zone, new Date(now));
+  const queryFrom = useMemo(() => {
+    if (!active) return '';
+    if (view === 'comparison') {
+      try {
+        return previousPeriod(period, range.from, range.to, zone, now, 'full')
+          .from;
+      } catch {
+        return range.from;
+      }
+    }
+    return range.from;
+  }, [active, view, period, range.from, range.to, zone, now]);
+  const local = useLocalRange(state, queryFrom, range.to, zone);
+  const workspace = local.workspace;
   const taskKey = JSON.stringify([
     workspace?.manifest.workspaceId,
     range.from,
@@ -68,7 +85,7 @@ export function useAnalytics({
     try {
       return {
         analytics:
-          workspace && active
+          workspace && active && !local.loading && !local.error
             ? report(workspace, range.from, range.to, zone, {
                 categoryId: category === 'all' ? undefined : category,
                 tagId: tag === 'all' ? undefined : tag,
@@ -83,6 +100,8 @@ export function useAnalytics({
     }
   }, [
     workspace,
+    local.loading,
+    local.error,
     active,
     range.from,
     range.to,
@@ -105,6 +124,9 @@ export function useAnalytics({
     setCustomTo(to);
   }
   return {
+    workspace,
+    source: state,
+    loading: local.loading,
     view,
     setView,
     category,
@@ -121,7 +143,7 @@ export function useAnalytics({
     excludedIds,
     snapshotAt,
     analytics,
-    error,
+    error: local.error || error,
     taskLimit,
     showMoreTasks,
     openDistribution,

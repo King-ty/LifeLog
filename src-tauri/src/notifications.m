@@ -98,6 +98,21 @@ static NSDictionary *perform(NSDictionary *input) {
     // Keep valid overdue handoffs: macOS may still be presenting them after a
     // wake. A wake must not race to cancel the notification it is recovering.
     for (NSDictionary *item in input[@"retain"]) [wanted addObject:item[@"id"]];
+    // Do not keep delivered banners with stale content or a previous privacy
+    // level. Limit removal to scheduled notifications of this workspace.
+    dispatch_semaphore_t deliveredSem = dispatch_semaphore_create(0);
+    __block NSArray<UNNotification *> *delivered;
+    [center getDeliveredNotificationsWithCompletionHandler:^(NSArray *notifications) {
+        delivered = notifications; dispatch_semaphore_signal(deliveredSem);
+    }];
+    if (!waitFor(deliveredSem)) return @{ @"error": @"读取系统提醒队列超时" };
+    NSMutableArray *expired = [NSMutableArray new];
+    for (UNNotification *notification in delivered) {
+        NSString *identifier = notification.request.identifier;
+        if ([identifier hasPrefix:prefix] && (!authorized || ![wanted containsObject:identifier]))
+            [expired addObject:identifier];
+    }
+    if (expired.count > 0) [center removeDeliveredNotificationsWithIdentifiers:expired];
     NSMutableArray *remove = [NSMutableArray new];
     for (UNNotificationRequest *request in pending) {
         if (![request.identifier hasPrefix:prefix]) continue;

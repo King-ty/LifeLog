@@ -30,7 +30,7 @@ import {
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
 import { localBackup } from '../../lib/local-backup.ts';
-import { syncGithub } from '../../lib/github.ts';
+import { syncGithub } from '../fixtures/approved-sync.mjs';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { createI18n } from '../../lib/i18n/index.ts';
 import { syntheticRepository } from '../fixtures/synthetic-repository.mjs';
@@ -82,6 +82,7 @@ void test('Web ↔ desktop: record, restart-read, sync, offline recovery, confli
   };
   desktop.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'workspace_catalog') return null;
       if (command === 'workspace_read') return snapshot();
       if (command === 'workspace_commit') {
         if (args.expected !== String(version)) return null;

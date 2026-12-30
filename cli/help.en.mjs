@@ -2,6 +2,8 @@ export const HELP_EN = `LifeLog · Time tracking & life journal
 Usage: timeflow <command> [--path DATA_DIRECTORY] [--json] [--lang auto|zh-CN|en]
 
 habit add NAME [--kind check|quantity|duration --target AMOUNT --unit UNIT]
+  Goal bounds: --bound min|max|range [--upper MINUTES] [--goal-alert on|off]
+  Duration source: --match direct|category|tag [--match-id CATEGORY_OR_TAG_ID]
   [--frequency daily|weekdays|weekly-days|weekly-total --days 3 --weekdays 1,3,5]
   [--date START_DATE --remind HH:mm --group any|morning|daytime|evening]
 habit list|show ID|edit ID|pause ID|resume ID|archive ID|unarchive ID
@@ -15,8 +17,8 @@ project list|show ID|edit ID|done ID|reopen ID|archive ID|unarchive ID|delete ID
 project budget ID --week YYYY-MM-DD --minutes MINUTES|none (restore default)
 project report [ID] [--week|--month|--from DATE --to DATE] [--format csv]
   task/plan add/edit and start/add/edit accept --project ID|none
-start [--text TEXT] [--category NAME]       Start a timer; description is optional
-stop [--id ID] [--text TEXT] [--round-up|--discard]  Stop a timer (under 1 min needs --round-up or --discard)
+start [--text TEXT] [--category NAME] [--parallel | --switch ID]  Start, add or switch a timer
+stop [--id ID] [--text TEXT] [--keep|--discard]  Save elapsed time or discard when under one minute
 add --from ISO --to ISO [--text TEXT]       Log time; --timezone sets input time zone
 edit ID [--text TEXT] [--from ISO] [--to ISO]  Edit an entry
 repeat ID                                 Start a fresh timer from an entry
@@ -67,14 +69,20 @@ task arrange ID --from TIME --to TIME [--remind MINUTES|none]
 task start ID                             Track a task using its title, category and tags
 start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
-export --output FILE [--format json|csv]
-import FILE [--replace]                    Import compatible JSON; back up before replacing
+export --output FILE [--format json|csv|zip]
+import FILE [--replace]                    Import a ZIP or workspace JSON with optional preview
+migrate-paths [--git] [--rollback ID]     Preview local or connected Git branch path moves
+  Add --apply --expect-review VERSION to apply the same plan and retain the reverse path map.
+cache status / clear                      Measure storage or verify and keep a shallow Git cache
+backup compact FILE --output NEW_FILE     Validate and save compact JSON without opening a workspace
 backup list / create                      List local snapshots or create one now
 backup export ID --output FILE            Export a snapshot without connection tokens
-backup restore ID                         Back up current data, disconnect, then restore
+backup restore ID                         Restore and disconnect from the remote
+  Use --preview [--details] with either full restore. Confirm with --expect-review VERSION.
 remote set URL [--branch main]             Connect GitHub, Gitee or a local Git remote
-sync                                      Sync through Git; automatically merge on first connection
-     [--merge-workspace]                   Confirm joining another workspace, keeping a recovery copy
+sync                                      Sync through Git
+     [--merge-workspace]                   Confirm joining another workspace
+  Add --backup FILE.zip before import, restore, join, batch edits or migration to export first.
 conflicts list                            Show local and remote conflict candidates
 conflicts resolve ID --use local|remote
 doctor                                    Validate files, references and local recovery state

@@ -1,9 +1,10 @@
+import { portableKey } from './remote-identity.ts';
+import { expandRecovery } from './merge-base.ts';
 import { clone, validateWorkspace, type Workspace } from './core.ts';
 import type { LocalState } from './local-state.ts';
 import { AppError } from './errors.ts';
 
 /** Shared with src-tauri/src/backups.rs. Snapshots never enter the Git tree. */
-export const BACKUP_INTERVAL_MS = 15 * 60 * 1000;
 export const BACKUP_LIMIT = 30;
 export const BACKUP_DAILY_DAYS = 14;
 export const BACKUP_WEEKLY_WEEKS = 8;
@@ -42,24 +43,6 @@ export function nextBackupTimestamp(
   )
     throw new AppError('backup.invalid');
   return timestamp;
-}
-
-export function shouldCreateBackup(
-  backups: Pick<BackupInfo, 'id'>[],
-  timestamp: number,
-  force = false,
-) {
-  const latest = backups.reduce(
-    (time, snapshot) => Math.max(time, Number(snapshot.id.slice(0, 13))),
-    0,
-  );
-  // A corrected system clock must not disable backups indefinitely.
-  return (
-    force ||
-    !latest ||
-    timestamp < latest ||
-    timestamp - latest >= BACKUP_INTERVAL_MS
-  );
 }
 
 function backupTime(id: string) {
@@ -102,7 +85,25 @@ export function expiredBackupIds(backups: Pick<BackupInfo, 'id'>[]) {
   return sorted.filter((id) => !keep.has(id));
 }
 
-export function localBackup(
+// An imported upload plan must never be resumed verbatim. The batch marker
+// and both snapshots suffice to verify the receipt, then replan any unsent work.
+export function portableFlight(f: LocalState['flight'] | undefined) {
+  return f
+    ? {
+        batchId: f.batchId,
+        expectedHead: f.expectedHead,
+        captured: f.captured,
+        sent: f.sent,
+      }
+    : null;
+}
+// The archive writer only borrows this revision while streaming its pages.
+// Legacy internal checkpoints need an independent copy.
+export function localBackup(...args: Parameters<typeof portableDocument>) {
+  return clone(portableDocument(...args));
+}
+
+export function portableDocument(
   workspace: Workspace,
   metadata: Partial<
     Pick<
@@ -119,9 +120,18 @@ export function localBackup(
   exportedAt = new Date().toISOString(),
 ) {
   validateWorkspace(workspace);
-  const meta = metadata || {};
+  const meta = {
+    baseline: metadata?.baseline,
+    baselineHead: metadata?.baselineHead,
+    flight: metadata?.flight,
+    conflicts: metadata?.conflicts,
+    joinBackups: metadata?.joinBackups,
+    linkedWorkspaceId: metadata?.linkedWorkspaceId,
+    linkedRemoteKey: metadata?.linkedRemoteKey,
+  };
+  expandRecovery(workspace, meta);
   // Deliberate allowlist: no device IDs, credentials, remote URLs or sync locks.
-  return clone({
+  return {
     format: 'timeflow-backup',
     version: 1,
     exportedAt,
@@ -130,11 +140,13 @@ export function localBackup(
       baseline: meta.baseline || null,
       baselineHead: meta.baselineHead || null,
       conflicts: meta.conflicts || [],
-      flight: meta.flight || null,
+      flight: portableFlight(meta.flight),
       joinBackups: meta.joinBackups || [],
       linkedWorkspaceId:
         meta.linkedWorkspaceId || meta.baseline?.manifest.workspaceId || null,
-      linkedRemoteKey: meta.linkedRemoteKey || null,
+      linkedRemoteKey: portableKey(
+        meta.flight?.remoteKey || meta.linkedRemoteKey,
+      ),
     },
-  });
+  };
 }

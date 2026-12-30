@@ -5,7 +5,6 @@ import {
   openApp,
   pickOption,
   TEST_TODAY,
-  waitForMidMinute,
 } from './helpers';
 
 /** Fixed morning time today so new events never straddle midnight in CI. */
@@ -26,7 +25,7 @@ async function stopShortTimer(page: Page) {
   await button(page, '结束计时').first().click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('记录时间太短')).toBeVisible();
-  await dialog.getByRole('button', { name: '补足到 1 分钟' }).click();
+  await dialog.getByRole('button', { name: '保留实际时长' }).click();
   await expect(dialog).toBeHidden();
 }
 
@@ -134,12 +133,11 @@ test.describe('待办', () => {
     await expect(schedule).toBeHidden();
     await expect(page.getByText('已安排时段')).toBeVisible();
 
-    await waitForMidMinute(page);
     await button(page, '开始').first().click();
     await button(page, '结束').first().click();
     const shortStop = page.getByRole('alertdialog');
     await expect(shortStop.getByText('记录时间太短')).toBeVisible();
-    await shortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await shortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(shortStop).toBeHidden();
 
     await nav(page, /^待办/);
@@ -151,6 +149,41 @@ test.describe('待办', () => {
 });
 
 test.describe('日历与日程', () => {
+  test('月历跨月记录仅计入覆盖的日期，切换实际记录后可进入当天明细', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await addManualEntry(page, {
+      text: '跨月阅读',
+      start: '2026-08-31T23:30',
+      end: '2026-09-01T00:30',
+    });
+    await addManualEntry(page, {
+      text: '睡前散步',
+      start: '2026-09-01T23:00',
+      end: '2026-09-02T00:00',
+    });
+    await nav(page, '日历');
+    await page.getByRole('tab', { name: '月', exact: true }).click();
+    const count = (day: string) =>
+      page
+        .locator('.cal-month-days article')
+        .filter({ has: button(page, '查看 ' + day) })
+        .locator('.cal-more');
+    await expect(count('2026-08-31')).toHaveText('1 条记录');
+    await expect(count('2026-09-01')).toHaveText('2 条记录');
+    await expect(count('2026-09-02')).toHaveCount(0);
+    const actual = page.getByRole('checkbox', { name: '显示实际记录' });
+    await actual.uncheck();
+    await expect(count('2026-09-01')).toHaveCount(0);
+    await actual.check();
+    await count('2026-09-01').click();
+    await expect(page.locator('.cal-event.is-actual')).toHaveCount(2);
+    await expect(
+      page.locator('.cal-event.is-actual', { hasText: '跨月阅读' }),
+    ).toBeVisible();
+  });
+
   test('日／周／月切换、新建定时与全天日程、完成与跳过、取消与恢复', async ({
     page,
   }) => {
@@ -290,7 +323,6 @@ test.describe('长期任务与习惯', () => {
 
     const card = page.locator('.project-card', { hasText: '写书' });
     await expect(card).toBeVisible();
-    await waitForMidMinute(page);
     await card.getByRole('button', { name: '开始计时' }).click();
     await stopShortTimer(page);
 
@@ -387,7 +419,8 @@ test.describe('长期任务与习惯', () => {
     page,
   }) => {
     await openApp(page);
-    await nav(page, '习惯');
+    await nav(page, '目标与习惯');
+    await button(page, '习惯打卡').click();
 
     const createHabit = async (
       name: string,
@@ -405,7 +438,11 @@ test.describe('长期任务与习惯', () => {
         await dialog.getByLabel(/每日目标量|每周目标量/).fill(target.amount);
         if (target.unit) await dialog.getByLabel('单位').fill(target.unit);
       }
-      await dialog.getByRole('button', { name: '保存习惯' }).click();
+      await dialog
+        .getByRole('button', {
+          name: kind === '累计时长' ? '保存目标' : '保存习惯',
+        })
+        .click();
       await expect(dialog).toBeHidden();
       return page.locator('.habit-card', { hasText: name });
     };
@@ -427,16 +464,17 @@ test.describe('长期任务与习惯', () => {
     await expect(water).toContainText('1 杯 / 6 杯');
 
     const reading = await createHabit('阅读', '累计时长', { amount: '30' });
-    await waitForMidMinute(page);
     await reading.getByRole('button', { name: '计时', exact: true }).click();
     await reading.getByRole('button', { name: '结束', exact: true }).click();
     const habitShortStop = page.getByRole('alertdialog');
     await expect(habitShortStop.getByText('记录时间太短')).toBeVisible();
-    await habitShortStop.getByRole('button', { name: '补足到 1 分钟' }).click();
+    await habitShortStop.getByRole('button', { name: '保留实际时长' }).click();
     await expect(habitShortStop).toBeHidden();
-    await nav(page, '习惯');
+    await nav(page, '目标与习惯');
+    await button(page, '时间目标').click();
     await expect(reading).toContainText('1 分钟 / 30 分钟');
 
+    await button(page, '习惯打卡').click();
     await meditate.getByRole('button', { name: /详情/ }).click();
     const habitDetail = page.getByRole('dialog');
     await habitDetail

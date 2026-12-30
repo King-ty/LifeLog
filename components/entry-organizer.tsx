@@ -113,9 +113,7 @@ export function EntryOrganizer({
       <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
-          {tr(
-            '确认预览后保存；整理前自动保留历史备份，可在所有记录中撤销上次整理。',
-          )}
+          {tr('请核对预览后保存。可在所有记录中撤销上次整理。')}
         </DialogDescription>
         <form
           onSubmit={async (e) => {

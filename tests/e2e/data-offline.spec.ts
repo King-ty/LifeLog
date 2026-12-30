@@ -1,6 +1,7 @@
+import { readArchive } from '../../lib/archive-backup';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { addManualEntry, button, openApp, waitForMidMinute } from './helpers';
+import { addManualEntry, button, openApp } from './helpers';
 
 test.describe('数据与离线', () => {
   test('记录与随手记在刷新后保留', async ({ page }) => {
@@ -24,7 +25,7 @@ test.describe('数据与离线', () => {
     ).toContainText('45 分钟');
   });
 
-  test('导出 JSON／CSV，删除记录后通过 JSON 备份恢复', async ({ page }) => {
+  test('导出 ZIP 和 CSV，删除记录后通过 ZIP 备份恢复', async ({ page }) => {
     await openApp(page);
     await addManualEntry(page, {
       text: '备份恢复测试',
@@ -33,20 +34,13 @@ test.describe('数据与离线', () => {
     });
     await button(page, '数据与设置').click();
 
-    const [jsonDownload] = await Promise.all([
+    const [zipDownload] = await Promise.all([
       page.waitForEvent('download'),
-      button(page, '完整 JSON 备份').click(),
+      button(page, '导出备份').click(),
     ]);
-    const jsonPath = await jsonDownload.path();
-    const backupText = await readFile(jsonPath, 'utf8');
-    const parsed = JSON.parse(backupText) as {
-      format: string;
-      workspace: {
-        manifest: { format: string };
-        entries: { description: string }[];
-      };
-    };
-    expect(parsed.format).toBe('timeflow-backup');
+    expect(zipDownload.suggestedFilename()).toMatch(/\.zip$/);
+    const backupBytes = await readFile(await zipDownload.path());
+    const parsed = await readArchive(new Blob([new Uint8Array(backupBytes)]));
     expect(parsed.workspace.manifest.format).toBe('timelog');
     expect(
       parsed.workspace.entries.some((e) => e.description === '备份恢复测试'),
@@ -68,18 +62,23 @@ test.describe('数据与离线', () => {
 
     await button(page, '数据与设置').click();
     await page.locator('input[type="file"]').setInputFiles({
-      name: jsonDownload.suggestedFilename(),
-      mimeType: 'application/json',
-      buffer: Buffer.from(backupText),
+      name: zipDownload.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: backupBytes,
     });
     const confirm = page.getByRole('alertdialog');
-    await expect(confirm.getByText('导入这个工作区？')).toBeVisible();
+    await expect(confirm.getByText('恢复这份备份？')).toBeVisible();
     // Importing downloads a safety copy of the current workspace first.
     const [safetyCopy] = await Promise.all([
       page.waitForEvent('download'),
-      confirm.getByRole('button', { name: '备份并继续' }).click(),
+      confirm.getByRole('button', { name: '导出备份并恢复' }).click(),
     ]);
     expect(safetyCopy.suggestedFilename()).toContain('before-import');
+    const safety = await readArchive(
+      new Blob([new Uint8Array(await readFile(await safetyCopy.path()))]),
+    );
+    expect(safety.workspace.entries[0].deletedAt).toBeTruthy();
+    await confirm.getByRole('button', { name: '已保存，继续' }).click();
     await expect(confirm).toBeHidden();
 
     await button(page, '所有记录').click();
@@ -101,14 +100,13 @@ test.describe('数据与离线', () => {
     });
 
     await context.setOffline(true);
-    await waitForMidMinute(page);
     await page.getByLabel('正在做什么').fill('断网计时');
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
     await button(page, '结束计时').click();
     await page
       .getByRole('alertdialog')
-      .getByRole('button', { name: '补足到 1 分钟' })
+      .getByRole('button', { name: '保留实际时长' })
       .click();
     await expect(button(page, '开始计时')).toBeVisible();
 

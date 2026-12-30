@@ -1,4 +1,6 @@
+mod archives;
 mod backups;
+mod git_cache;
 #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
 mod ios_smoke;
 #[cfg(mobile)]
@@ -121,6 +123,49 @@ async fn credential_write(vault: tauri::State<'_, Vault>, value: Credential) -> 
 #[tauri::command]
 async fn workspace_read(store: tauri::State<'_, Store>) -> Result<Snapshot, String> {
     store.read()
+}
+
+#[tauri::command]
+fn workspace_path(store: tauri::State<'_, Store>) -> String {
+    store.data_path()
+}
+#[tauri::command]
+async fn workspace_catalog(
+    store: tauri::State<'_, Store>,
+    rebuild: bool,
+) -> Result<Option<storage::CatalogRead>, String> {
+    store.catalog(rebuild)
+}
+#[tauri::command]
+async fn workspace_index(
+    store: tauri::State<'_, Store>,
+    stamp: String,
+    version: String,
+    body: String,
+) -> Result<bool, String> {
+    store.cache_catalog(&stamp, &version, &body)
+}
+#[tauri::command]
+async fn workspace_select(
+    store: tauri::State<'_, Store>,
+    stamp: String,
+    selection: storage::FileSelection,
+) -> Result<Option<Snapshot>, String> {
+    store.select_entries(&stamp, &selection)
+}
+#[tauri::command]
+async fn workspace_entry_sync(
+    store: tauri::State<'_, Store>,
+    step: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    store.entry_sync(step)
+}
+#[tauri::command]
+async fn workspace_record(
+    store: tauri::State<'_, Store>,
+    patch: storage::EntryPatch,
+) -> Result<Option<String>, String> {
+    store.record(patch)
 }
 
 #[tauri::command]
@@ -530,8 +575,19 @@ pub fn run() {
         .manage(CompactWindow(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             widgets::widget_operation,
+            archives::archive_create,
+            archives::archive_append,
+            archives::archive_save,
+            archives::archive_discard,
+            git_cache::git_cache,
             workspace_read,
             workspace_commit,
+            workspace_path,
+            workspace_catalog,
+            workspace_index,
+            workspace_select,
+            workspace_record,
+            workspace_entry_sync,
             backups_list,
             backups_read,
             backups_create,

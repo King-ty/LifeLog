@@ -1,5 +1,21 @@
 import {
+  hasUserData,
+  needsApproval,
+  repositoryVisibility,
+  guardReviewed,
+  type WorkspaceReview,
+  type UploadApproval,
+} from './workspace-review.ts';
+import { isolatedCapture, individualConflicts } from './conflict-scope.ts';
+import { runLocal } from './sync-batches.ts';
+import { verifyProgress } from './backup-format.ts';
+import { downloadProgress } from './first-sync.ts';
+import { integrateHistory, whileDownloading } from './history-live.ts';
+import type { ReportDownload } from './history-download.ts';
+import { locationsOf, locateWorkspace } from './entry-path.ts';
+import {
   clone,
+  mergeWorkspaceSteps,
   mergeWorkspaces,
   uid,
   combineConflicts,
@@ -7,30 +23,38 @@ import {
 } from './core.ts';
 import {
   readState,
+  readRecordingView,
   transact,
   integrate,
+  finishHistory,
   type RemoteConfig,
   joinRemoteState,
   workspaceDirty,
   remoteKey,
 } from './browser-store.ts';
 import { SyncError } from './sync-error.ts';
+import { findReceipt } from './receipt-history.ts';
 import {
   readSnapshot,
+  releaseSnapshotBodies,
   repoRoot as root,
+  type SnapshotBase,
   type GitCommit,
   type GitRef,
-  type GraphResult,
 } from './github-snapshot.ts';
 import {
-  fileChangePlan,
+  commitFiles,
+  commitRejection,
+  planChanges,
   needsStaging,
   newUpload,
   uploadSnapshot,
   type UploadProgress,
+  type Change,
 } from './github-upload.ts';
-import type { Flight } from './local-state.ts';
+import type { Flight, LocalState } from './local-state.ts';
 import { getPlatform } from './platform/index.ts';
+import type { EntryUploadStore } from './entry-upload.ts';
 import { AppError, errorDescriptor, storedError } from './errors.ts';
 const withSyncLock = <T>(work: (lock: object | null) => Promise<T>) =>
   getPlatform().syncLock.run(work);
@@ -46,7 +70,7 @@ export async function recoverSyncOwnership() {
   if (getPlatform().syncLock.supported())
     await withSyncLock(async (lock) => {
       if (lock) {
-        const s = await readState();
+        const s = await readRecordingView();
         if (s.syncOwner)
           await transact((current) => {
             current.syncOwner = null;
@@ -138,37 +162,57 @@ async function providerRequest<T>(
   }
   return (gitee ? gitee.normalizeGiteeResponse(path, data) : data) as T;
 }
-function encode(value: string) {
-  const bytes = new TextEncoder().encode(value);
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-export async function readRemote(
-  config: RemoteConfig,
-  token: Auth,
-  cached?: { head: string | null; workspace: Workspace | null },
-) {
-  if (!(typeof token === 'string' ? token : token.token).trim())
+async function branchHead(config: RemoteConfig, auth: Auth) {
+  if (!(typeof auth === 'string' ? auth : auth.token).trim())
     throw new Error('请填写仅用于此仓库的访问令牌');
   if (!config.owner || !config.repo || !config.branch)
     throw new Error('请填写仓库所有者、名称和分支');
+  const git = getPlatform().git;
+  if (git) {
+    if (typeof auth !== 'string') await auth.check();
+    const tip = await git.fetch(
+      config,
+      typeof auth === 'string' ? auth : auth.token,
+    );
+    if (typeof auth !== 'string') await auth.check();
+    if (tip) return tip;
+  }
+  const ref = await providerRequest<GitRef>(
+    root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
+    auth,
+    { cache: 'no-store' },
+    config.provider,
+  );
+  const head = ref?.object?.sha;
+  if (!head || !/^[a-zA-Z0-9_-]{1,80}$/.test(head))
+    throw new SyncError('sync.invalidSnapshot', 'blocked');
+  return head;
+}
+
+export async function readRemote(
+  config: RemoteConfig,
+  token: Auth,
+  cached?: SnapshotBase,
+) {
+  return readAtHead(config, token, await branchHead(config, token), cached);
+}
+async function readAtHead(
+  config: RemoteConfig,
+  token: Auth,
+  head: string,
+  cached?: SnapshotBase,
+) {
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
     providerRequest<T>(path, auth, init, config.provider);
-  const ref = await request<GitRef>(
-    root(config) + '/git/ref/heads/' + encodeURIComponent(config.branch),
-    token,
-    // Branch heads change after GraphQL writes or another device's sync.
-    // A cached REST response can falsely look like remote data was removed.
-    // Commit/tree/blob URLs remain cacheable because their SHAs are immutable.
-    { cache: 'no-store' },
-  );
-  const head = ref.object.sha;
   return {
     head,
     workspace:
-      cached && cached.head === head && cached.workspace
-        ? clone(cached.workspace)
+      cached &&
+      !cached.partialIds &&
+      cached.head === head &&
+      cached.workspace &&
+      (cached.locations || !cached.workspace.entries.length)
+        ? locateWorkspace(clone(cached.workspace), cached.locations ?? {})
         : await readSnapshot(
             config,
             (path, init) => request(path, token, init),
@@ -180,10 +224,12 @@ export async function readRemote(
                 await token.check();
               }
             },
+            cached,
           ),
   };
 }
 export type SyncOptions = {
+  review?: WorkspaceReview;
   automatic?: boolean;
   forceJoin?: boolean;
   requestedAt?: number;
@@ -191,14 +237,86 @@ export type SyncOptions = {
   expectedConnectionRevision?: number;
   signal?: AbortSignal;
   credentialValid?: () => boolean;
+  onCaptured?: (w: Workspace) => void;
+  onDownload?: (progress: import('./local-state.ts').DownloadProgress) => void;
 };
+// Authorization is local to the selected connection. Git and API writes
+// pass this gate before a flight is created, including resumed uploads.
+async function approveUpload(
+  token: string,
+  options: SyncOptions,
+  current: LocalState,
+  guard: (s: LocalState) => void,
+  merge = false,
+) {
+  const config = current.remote!;
+  const key = remoteKey(config);
+  const auth: Auth = {
+    token,
+    signal: options.signal,
+    check: async () => guard(await readRecordingView()),
+  };
+  const visibility = await providerRequest<unknown>(
+    root(config),
+    auth,
+    {},
+    config.provider,
+  ).then(repositoryVisibility, () => 'unknown' as const);
+  await auth.check();
+  const approval: UploadApproval = { key, visibility };
+  if (merge || needsApproval(current.approvedTarget, approval)) {
+    if (!options.review) throw new AppError('review.cancelled');
+    await options.review(
+      merge
+        ? { kind: 'merge', target: config, original: current, visibility }
+        : { kind: 'upload', target: config, visibility },
+      options.signal,
+    );
+    const now = await readRecordingView();
+    guard(now);
+    if (merge) guardReviewed(current, now);
+  }
+  if (
+    current.approvedTarget?.key !== key ||
+    current.approvedTarget.visibility !== visibility
+  ) {
+    await transact((s) => {
+      guard(s);
+      if (merge) guardReviewed(current, s);
+      s.approvedTarget = approval;
+    });
+    return approval;
+  }
+  return current.approvedTarget;
+}
+
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
-    const before = await readState();
+    // A native clean check still verifies files edited outside the app.
+    // Pending native uploads can prove the selected months independently.
+    const platform = getPlatform();
+    const preview =
+      platform.kind === 'web' ||
+      (options.automatic && platform.workspace.entryUploads)
+        ? await readRecordingView()
+        : undefined;
+    const before =
+      preview &&
+      (platform.kind === 'web' ||
+        !preview.workspace.entryWindow ||
+        (preview.remote?.provider === 'github' && workspaceDirty(preview)))
+        ? preview
+        : await readState();
     if (options.automatic) {
       if (before.autoSync === false) return before;
-      if (before.autoBlocked)
+      if (
+        before.autoBlocked &&
+        !(
+          before.autoBlockedError?.code === 'sync.conflicts' &&
+          individualConflicts(before.conflicts)
+        )
+      )
         throw new SyncError(
           storedError(before.autoBlocked, before.autoBlockedError),
           'blocked',
@@ -213,7 +331,8 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       if (
         !workspaceDirty(before) &&
         last &&
-        (last >= (options.requestedAt || 0) || Date.now() - last < 30000)
+        last <= Date.now() &&
+        last >= (options.requestedAt ?? Date.now())
       )
         return before;
     }
@@ -221,18 +340,106 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
     const selectedRevision =
       options.expectedConnectionRevision ?? (before.connectionRevision || 0);
     const owner = uid();
-    await transact((s) => {
-      if (
-        remoteKey(s.remote) !== selectedKey ||
-        (s.connectionRevision || 0) !== selectedRevision
-      )
-        throw new SyncError('sync.connectionChanged', 'blocked');
-      if (options.signal?.aborted || options.credentialValid?.() === false)
-        throw new SyncError('sync.revoked', 'blocked');
-      s.syncOwner = owner;
-    });
+    let claimed = false;
+    let observedHead: string | undefined;
+    const incremental =
+      options.automatic &&
+      before.remote?.provider === 'github' &&
+      before.linkedRemoteKey === selectedKey &&
+      (before.baselineLocations ||
+        (platform.kind !== 'web' && before.workspace.entryWindow))
+        ? platform.workspace.entryUploads
+        : undefined;
     try {
-      return await syncUnlocked(token, owner, options);
+      if (
+        !options.forceJoin &&
+        before.remote &&
+        !before.recoveryPending &&
+        !before.historyRemaining &&
+        !before.historyProgress &&
+        before.baselineHead &&
+        before.lastSyncedAt &&
+        !before.conflicts.length &&
+        !before.autoBlocked &&
+        !before.autoFailures &&
+        !before.syncOwner &&
+        (!workspaceDirty(before) || incremental) &&
+        (!before.linkedRemoteKey || before.linkedRemoteKey === selectedKey) &&
+        (!before.linkedWorkspaceId ||
+          before.linkedWorkspaceId === before.workspace.manifest.workspaceId)
+      ) {
+        const ensureCurrent = (s: typeof before) => {
+          if (
+            remoteKey(s.remote) !== selectedKey ||
+            (s.connectionRevision || 0) !== selectedRevision ||
+            s.workspace.manifest.workspaceId !==
+              before.workspace.manifest.workspaceId
+          )
+            throw new SyncError('sync.connectionChanged', 'blocked');
+          if (options.signal?.aborted || options.credentialValid?.() === false)
+            throw new SyncError('sync.revoked', 'blocked');
+        };
+        const head = await branchHead(before.remote, {
+          token,
+          signal: options.signal,
+          check: async () => ensureCurrent(before),
+        });
+        const current = await readRecordingView();
+        ensureCurrent(current);
+        if (current.baselineHead === before.baselineHead) observedHead = head;
+        if (
+          head === before.baselineHead &&
+          current.baselineHead === head &&
+          !current.conflicts.length &&
+          !workspaceDirty(current)
+        )
+          return current;
+        if (
+          incremental &&
+          head === before.baselineHead &&
+          current.baselineHead === head
+        ) {
+          await approveUpload(token, options, current, ensureCurrent);
+          const approved = await readRecordingView();
+          ensureCurrent(approved);
+          const result = await publishPending({
+            config: before.remote,
+            token,
+            options,
+            owner,
+            head,
+            store: await incremental(),
+            current: approved,
+            ensureCurrent,
+            ownership: (active) => {
+              claimed = active;
+            },
+          });
+          if (result?.saved) return result.saved;
+          if (result?.stale) observedHead = undefined;
+        }
+      }
+      await transact((s) => {
+        if (
+          remoteKey(s.remote) !== selectedKey ||
+          (s.connectionRevision || 0) !== selectedRevision
+        )
+          throw new SyncError('sync.connectionChanged', 'blocked');
+        if (options.signal?.aborted || options.credentialValid?.() === false)
+          throw new SyncError('sync.revoked', 'blocked');
+        s.syncOwner = owner;
+      });
+      claimed = true;
+      const integrated = await syncUnlocked(
+        token,
+        owner,
+        options,
+        observedHead,
+      );
+      await releaseSnapshotBodies();
+      if (!integrated.historyRemaining)
+        await getPlatform().syncCache.finishDownload(selectedKey);
+      return integrated;
     } catch (error) {
       const failure =
         error instanceof SyncError
@@ -242,16 +449,34 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
                 (error instanceof Error ? error.message : '同步失败'),
               'blocked',
             );
-      await transact((s) => {
+      let isolated = false;
+      const failed = await transact((s) => {
         if (
-          s.syncOwner !== owner ||
+          (claimed ? s.syncOwner !== owner : !!s.syncOwner) ||
+          (s.workspace.manifest.workspaceId !==
+            before.workspace.manifest.workspaceId &&
+            !(
+              claimed &&
+              s.historyProgress?.key === selectedKey &&
+              s.historyProgress.ready
+            )) ||
           options.signal?.aborted ||
           options.credentialValid?.() === false ||
           remoteKey(s.remote) !== selectedKey ||
           (s.connectionRevision || 0) !== selectedRevision
         )
           return;
-        if (failure.kind === 'blocked') {
+        if (
+          failure.code === 'sync.conflicts' &&
+          s.conflicts.length &&
+          individualConflicts(s.conflicts)
+        ) {
+          isolated = true;
+          s.autoBlocked = null;
+          s.autoBlockedError = null;
+          s.autoFailures = 0;
+          s.nextAutoAttemptAt = 0;
+        } else if (failure.kind === 'blocked') {
           s.autoBlocked = failure.message;
           s.autoBlockedError = errorDescriptor(failure);
         } else if (failure.kind === 'retry') {
@@ -265,22 +490,163 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           s.nextAutoAttemptAt = Date.now() + failure.retryAfterMs;
         }
       });
+      if (isolated && options.automatic) return failed;
       throw failure;
     } finally {
-      await transact((s) => {
-        if (s.syncOwner === owner) s.syncOwner = null;
-      });
+      if (claimed)
+        await transact((s) => {
+          if (s.syncOwner === owner) s.syncOwner = null;
+        });
     }
   });
+}
+// The fast path only runs after checking the live branch. A different
+// head, an unsupported change or a stale compare-and-swap falls through to
+// the normal merge. Losing the response must leave a recoverable journal.
+async function publishPending({
+  config,
+  token,
+  options,
+  owner,
+  head,
+  store,
+  current,
+  ensureCurrent,
+  ownership,
+}: {
+  config: RemoteConfig;
+  token: string;
+  options: SyncOptions;
+  owner: string;
+  head: string;
+  store: EntryUploadStore;
+  current: LocalState;
+  ensureCurrent: (s: LocalState) => void;
+  ownership: (claimed: boolean) => void;
+}) {
+  const claim = {
+    owner,
+    key: remoteKey(config),
+    head,
+    check: ensureCurrent,
+    fits: (changes: Change[]) => !needsStaging(changes),
+  };
+  const batch = await store.begin(claim, current);
+  if (!batch) return;
+  ownership(true);
+  options.onCaptured?.(current.workspace);
+  const auth: Auth = {
+    token,
+    signal: options.signal,
+    check: async () => {
+      const live = await readRecordingView();
+      ensureCurrent(live);
+      if (
+        live.syncOwner !== owner ||
+        live.baselineHead !== head ||
+        live.autoSync === false
+      )
+        throw new SyncError('sync.connectionChanged', 'blocked');
+    },
+  };
+  const git = await getPlatform().git?.commit(
+    config,
+    token,
+    head,
+    batch.batchId,
+    batch.changes,
+    auth.check,
+  );
+  const result =
+    git ??
+    (await commitFiles(
+      config,
+      (path, init) => providerRequest(path, auth, init),
+      head,
+      batch.batchId,
+      batch.changes,
+    ));
+  const validatedFlight = (s: typeof current) => {
+    ensureCurrent(s);
+    if (s.syncOwner !== owner || s.flight?.batchId !== batch.batchId)
+      throw new AppError('sync.uploadInvalid');
+    return s.flight;
+  };
+  if (result.rejected !== undefined) {
+    const stale = /expected|head|changed|stale/i.test(result.rejected);
+    await transact((s) => {
+      validatedFlight(s);
+      s.flight = null;
+      if (stale) s.syncOwner = null;
+    });
+    if (!stale) throw commitRejection(result.rejected);
+    ownership(false);
+    return { stale: true };
+  }
+  const saved =
+    (await batch.confirm(result.oid)) ??
+    (await transact((s) => {
+      const flight = validatedFlight(s);
+      integrate(
+        s,
+        flight.captured,
+        flight.sent,
+        result.oid,
+        true,
+        flight.sentLocations,
+      );
+      s.syncOwner = null;
+    }));
+  ownership(false);
+  await releaseSnapshotBodies();
+  return { saved };
 }
 async function syncUnlocked(
   token: string,
   owner: string,
   options: SyncOptions,
-) {
+  observedHead?: string,
+  partial = false,
+): Promise<LocalState> {
   let original = await readState();
+  if (
+    partial &&
+    (!original.historyProgress?.ready ||
+      !original.baseline ||
+      !original.historyRemaining ||
+      (original.autoSync === false && !original.flight))
+  )
+    return original;
+  // A crash between publication and acknowledgement must be reconciled on
+  // the same small projection before processing more historical records.
+  if (!partial && original.historyRemaining && original.flight) {
+    if (!original.historyProgress?.ready || !original.baseline)
+      throw new SyncError('sync.baseInvalid', 'blocked');
+    await syncUnlocked(token, owner, options, undefined, true);
+    original = await readState();
+    if (original.flight) throw new SyncError('sync.publishUncertain', 'retry');
+  }
+  const receive = partial ? integrateHistory : integrate;
+  const projected = () =>
+    partial
+      ? new Set(
+          [
+            original.workspace,
+            original.baseline,
+            original.flight?.sent,
+            original.flight?.captured,
+          ].flatMap((w) => w?.entries.map((e) => e.id) ?? []),
+        )
+      : undefined;
+  if (!partial) options.onCaptured?.(original.workspace);
   if (!original.remote) throw new Error('请先保存仓库配置');
-  if (original.conflicts.length) throw new Error('请先处理已保存的同步冲突');
+  if (
+    original.conflicts.length &&
+    (!individualConflicts(original.conflicts) ||
+      options.forceJoin ||
+      !original.baseline)
+  )
+    throw new SyncError('sync.conflictScope', 'blocked');
   const config = original.remote;
   const request = <T>(path: string, auth: Auth, init?: RequestInit) =>
     providerRequest<T>(path, auth, init, config.provider);
@@ -288,7 +654,7 @@ async function syncUnlocked(
     token,
     signal: options.signal,
     check: async () => {
-      guard(await readState());
+      guard(await readRecordingView());
     },
   };
   let workspaceId = original.workspace.manifest.workspaceId;
@@ -311,7 +677,74 @@ async function syncUnlocked(
     )
       throw new Error('工作区或连接在同步期间变化，已停止应用旧结果');
   };
+  let approved = false,
+    reviewedMerge = false;
+  const reviewTarget = async (s: LocalState, merge = false) => {
+    if (approved && (!merge || reviewedMerge)) return;
+    await approveUpload(token, options, s, guard, merge);
+    if (merge) reviewedMerge = true;
+    approved = true;
+  };
+  if (original.recoveryPending) {
+    // Never use the imported baseline to satisfy readAtHead's cache shortcut.
+    const live = await readRemote(config, auth);
+    const saved = original.baselineHead;
+    const replaced =
+      live.workspace && live.workspace.manifest.workspaceId !== workspaceId;
+    if (replaced && !options.forceJoin)
+      throw new SyncError(
+        '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”。',
+        'blocked',
+      );
+    if (!live.workspace) throw new SyncError('backup.unverified', 'blocked');
+    const confirmed =
+      replaced || !saved
+        ? null
+        : saved === live.head
+          ? live.workspace
+          : (await readAtHead(config, auth, saved)).workspace;
+    if (!replaced)
+      verifyProgress(
+        original,
+        connectionKey,
+        workspaceId,
+        live.workspace,
+        confirmed,
+      );
+    if (replaced && hasUserData(original.workspace))
+      await reviewTarget(original, true);
+    await transact(
+      (s) => {
+        guard(s);
+        if (replaced) guardReviewed(original, s);
+        if (!s.recoveryPending || s.baselineHead !== saved)
+          throw new AppError('sync.connectionChanged');
+        delete s.recoveryPending;
+        if (replaced) {
+          s.baseline = null;
+          s.baselineHead = null;
+          s.flight = null;
+          delete s.baselineLocations;
+        }
+        if (confirmed) {
+          s.baseline = confirmed;
+          s.baselineLocations = locationsOf(confirmed);
+        }
+      },
+      { withBaseline: true },
+    );
+    original = await readState();
+    observedHead = live.head;
+  }
   const saveUpload = (batchId: string) => async (progress: UploadProgress) => {
+    if (
+      await getPlatform().workspace.saveUploadProgress?.(
+        batchId,
+        progress,
+        guard,
+      )
+    )
+      return;
     await transact((s) => {
       guard(s);
       if (s.flight?.batchId !== batchId)
@@ -320,15 +753,25 @@ async function syncUnlocked(
     });
   };
   if (original.flight) {
-    const current = await readRemote(config, auth, {
-      head: original.baselineHead,
-      workspace: original.baseline,
-    });
-    if (
-      original.flight.upload &&
-      current.head === original.flight.expectedHead
-    ) {
-      const flight = original.flight;
+    observedHead = undefined;
+    const flight = original.flight;
+    const head = await branchHead(config, auth);
+    const guardFlight = (s: LocalState) => {
+      guard(s);
+      if (
+        s.flight?.batchId !== flight.batchId ||
+        s.flight.expectedHead !== flight.expectedHead
+      )
+        throw new SyncError('sync.uploadInvalid', 'blocked');
+    };
+    if (flight.upload && head === flight.expectedHead) {
+      const current = await readAtHead(config, auth, head, {
+        head: original.baselineHead,
+        workspace: original.baseline,
+        locations: original.baselineLocations,
+        partialIds: projected(),
+      });
+      await reviewTarget(original);
       const oid = await uploadSnapshot(
         config,
         (path, init) => request(path, auth, init),
@@ -338,104 +781,256 @@ async function syncUnlocked(
       );
       if (oid)
         return transact((s) => {
-          guard(s);
-          if (s.flight?.batchId !== flight.batchId)
-            throw new SyncError('sync.uploadInvalid', 'blocked');
-          integrate(s, flight.captured, flight.sent, oid, true);
+          guardFlight(s);
+          receive(
+            s,
+            flight.captured,
+            flight.sent,
+            oid,
+            true,
+            flight.sentLocations,
+          );
         });
       // A competing writer won the final compare-and-swap. Start a fresh merge.
       await transact((s) => {
-        guard(s);
+        guardFlight(s);
         s.flight = null;
       });
-      original = await readState();
-    }
-  }
-  if (original.flight) {
-    let cursor = (
-      await readRemote(config, auth, {
-        head: original.baselineHead,
-        workspace: original.baseline,
-      })
-    ).head;
-    let found = false,
-      known = false;
-    for (let i = 0; i < 100; i++) {
-      if (cursor === original.flight.expectedHead) {
-        known = true;
-        break;
-      }
-      const c = await request<GitCommit>(
-        root(config) + '/git/commits/' + cursor,
-        auth,
-      );
-      if (c.message.includes('TimeFlow-Batch: ' + original.flight.batchId)) {
-        found = true;
-        known = true;
-        break;
-      }
-      if (!c.parents?.length) break;
-      cursor = c.parents[0].sha;
-    }
-    if (!known)
-      throw new Error(
-        '上次提交结果尚无法确认；已保留本地数据，请勿重复提交，先检查仓库历史',
-      );
-    if (found) {
-      const recovered =
-        config.provider === 'gitee'
-          ? await readSnapshot(
-              config,
-              (path, init) => request(path, auth, init),
-              cursor,
-              () => auth.check(),
-            )
-          : original.flight!.sent;
-      if (!recovered) throw new SyncError('sync.invalidSnapshot', 'blocked');
-      await transact((s) => {
-        guard(s);
-        integrate(s, original.flight!.captured, recovered, cursor, true);
+    } else {
+      const objects = getPlatform().git?.objects(config);
+      const accepted = await findReceipt({
+        flight,
+        head,
+        connectionKey,
+        connectionRevision,
+        workspaceId,
+        read: async (id) => {
+          if (objects) {
+            await auth.check();
+            const cached = await objects.commit(id);
+            if (cached) return cached;
+          }
+          return request<GitCommit>(root(config) + '/git/commits/' + id, auth);
+        },
       });
-    } else
-      await transact((s) => {
-        guard(s);
-        s.flight = null;
-      });
+      if (accepted) {
+        const recovered = await readSnapshot(
+          config,
+          (path, init) => request(path, auth, init),
+          accepted,
+          () => auth.check(),
+          partial
+            ? {
+                head: null,
+                workspace: original.baseline,
+                locations: original.baselineLocations,
+                partialIds: projected(),
+              }
+            : undefined,
+        );
+        if (!recovered || recovered.manifest.workspaceId !== workspaceId)
+          throw new SyncError('sync.invalidSnapshot', 'blocked');
+        await transact((s) => {
+          guardFlight(s);
+          receive(
+            s,
+            flight.captured,
+            recovered,
+            accepted,
+            true,
+            locationsOf(recovered),
+          );
+        });
+      } else
+        await transact((s) => {
+          guardFlight(s);
+          s.flight = null;
+        });
+    }
     original = await readState();
   }
-  let captured = clone(original.workspace),
+  let local = clone(original.workspace),
     base = clone(original.baseline);
+  let previewReady = !!original.historyProgress?.ready;
+  const report: ReportDownload = async (status, preview, persist) => {
+    options.onDownload?.(status);
+    if (!persist) return;
+    // Do not turn a populated local workspace into an incomplete one before
+    // the user has had the opportunity to export the pre-join revision.
+    const joining = !original.baseline && !previewReady;
+    if (joining && !reviewedMerge) {
+      if (!preview) return;
+      const current = await readState();
+      guard(current);
+      if (!current.historyProgress?.ready && !current.baseline) {
+        original = current;
+        if (hasUserData(current.workspace)) await reviewTarget(current, true);
+      }
+    }
+    const saved = await transact(
+      (s) => {
+        guard(s);
+        if (
+          joining &&
+          !s.historyProgress?.ready &&
+          !s.baseline &&
+          hasUserData(s.workspace)
+        ) {
+          if (!reviewedMerge) throw new AppError('backup.staleReview');
+          if (!s.historyProgress) guardReviewed(original, s);
+        }
+        // A live receipt can overtake the background tree. Its own verified
+        // head wins until the outer pass rechecks the branch.
+        if (s.flight) return;
+        if (
+          s.historyProgress?.ready &&
+          s.historyProgress.head !== status.head
+        ) {
+          s.historyProgress = {
+            ...status,
+            head: s.historyProgress.head,
+            ready: true,
+          };
+          s.historyRemaining = status.total - status.downloaded;
+          return;
+        }
+        downloadProgress(s, status, preview);
+      },
+      { withBaseline: true, withJoinBackups: true },
+    );
+    workspaceId = saved.workspace.manifest.workspaceId;
+    previewReady = !!saved.historyProgress?.ready;
+  };
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { head, workspace: remote } = await readRemote(config, auth, {
-      head: original.baselineHead,
-      workspace: original.baseline,
-    });
+    const initial =
+      !partial &&
+      !movingRepository &&
+      (!!original.historyRemaining ||
+        (!original.baseline && !original.linkedWorkspaceId));
+    const { head, workspace: remote } = await readAtHead(
+      config,
+      auth,
+      (attempt === 0 && observedHead) || (await branchHead(config, auth)),
+      {
+        head: original.baselineHead,
+        workspace: original.baseline,
+        locations: original.baselineLocations,
+        partialIds: projected(),
+        download: initial ? report : undefined,
+        duringHistory:
+          initial && options.automatic
+            ? (fetchHistory, head) =>
+                whileDownloading(head, fetchHistory, () =>
+                  syncUnlocked(token, owner, options, undefined, true),
+                )
+            : undefined,
+      },
+    );
+    if (initial) {
+      const partial = await readState();
+      guard(partial);
+      if (
+        !partial.historyRemaining &&
+        !base &&
+        partial.revision !== original.revision
+      ) {
+        original = partial;
+        local = clone(partial.workspace);
+      }
+      if (partial.historyRemaining) {
+        if (!remote) throw new SyncError('sync.invalidSnapshot', 'blocked');
+        // An interrupted first join may span hours or days. Recheck the
+        // branch before treating the complete, immutable tree as current.
+        if ((await branchHead(config, auth)) !== head) {
+          original = partial;
+          local = clone(original.workspace);
+          base = clone(original.baseline);
+          continue;
+        }
+        if (partial.historyProgress?.ready && partial.baseline) {
+          if (
+            partial.baseline.manifest.workspaceId !==
+            remote.manifest.workspaceId
+          )
+            throw new SyncError('sync.connectionChanged', 'blocked');
+          await transact(
+            (s) => {
+              guard(s);
+              if (!s.baseline || !s.historyProgress?.ready)
+                throw new SyncError('sync.connectionChanged', 'blocked');
+              receive(s, s.baseline, remote, head, false);
+            },
+            { withBaseline: true },
+          );
+          original = await readState();
+          local = clone(original.workspace);
+          base = clone(original.baseline);
+          await getPlatform().syncCache.finishDownload(connectionKey);
+          if (original.conflicts.length)
+            throw new AppError('sync.conflicts', {
+              count: original.conflicts.length,
+            });
+        } else {
+          await transact((s) => {
+            guard(s);
+            finishHistory(s);
+          });
+        }
+      }
+    }
+    if (
+      (partial || original.conflicts.length) &&
+      (!remote ||
+        remote.manifest.workspaceId !== local.manifest.workspaceId ||
+        movingRepository)
+    )
+      throw new SyncError('sync.conflictScope', 'blocked');
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
+    const needsJoin =
+      remote &&
+      (!base ||
+        movingRepository ||
+        remote.manifest.workspaceId !== local.manifest.workspaceId);
+    if (
+      needsJoin &&
+      !original.historyProgress?.ready &&
+      hasUserData(original.workspace) &&
+      hasUserData(remote)
+    )
+      await reviewTarget(original, true);
     if (
       remote &&
-      (remote.manifest.workspaceId !== captured.manifest.workspaceId ||
+      (remote.manifest.workspaceId !== local.manifest.workspaceId ||
         (movingRepository && attempt === 0))
     ) {
       await transact(
         (s) => {
           guard(s);
+          if (
+            !base &&
+            !s.historyProgress &&
+            hasUserData(s.workspace) &&
+            hasUserData(remote)
+          )
+            guardReviewed(original, s);
           joinRemoteState(s, remote, head, options.forceJoin);
         },
         { withBaseline: true, withJoinBackups: true },
       );
       original = await readState();
       workspaceId = original.workspace.manifest.workspaceId;
-      captured = clone(original.workspace);
+      local = clone(original.workspace);
       base = clone(original.baseline);
       if (original.conflicts.length)
         throw new SyncError(
-          '已合并两个工作区并保留恢复副本；有内容冲突需要选择版本',
+          '已合并两个工作区，有内容冲突需要选择版本',
           'blocked',
         );
     }
+    const captured = isolatedCapture(original.conflicts, base, local, remote);
     const merged = remote
-      ? mergeWorkspaces(base, captured, remote)
+      ? await runLocal(mergeWorkspaceSteps(base, captured, remote))
       : { workspace: captured, conflicts: [] };
     if (merged.conflicts.length) {
       await transact((s) => {
@@ -452,40 +1047,100 @@ async function syncUnlocked(
           ongoing.conflicts,
         );
         s.baseline = remote;
-        s.baselineHead = head;
+        s.baselineLocations = locationsOf(remote);
+        if (partial && s.historyProgress) {
+          s.historyProgress.head = head;
+          s.baselineHead = null;
+        } else s.baselineHead = head;
         delete s.dirty;
         s.revision++;
       });
+      // An urgent local timer may be in the very batch that discovered
+      // an unrelated conflict. Keep its automatic request alive.
+      if (
+        options.automatic &&
+        attempt < 2 &&
+        individualConflicts(merged.conflicts)
+      ) {
+        original = await readState();
+        guard(original);
+        local = clone(original.workspace);
+        base = clone(original.baseline);
+        continue;
+      }
       throw new AppError('sync.conflicts', { count: merged.conflicts.length });
     }
-    const plan = fileChangePlan(remote, merged.workspace);
+    const plan = await planChanges(remote, merged.workspace);
     const { changes } = plan;
     if (!changes.length) {
       return transact((s) => {
         guard(s);
-        integrate(s, captured, merged.workspace, head, true);
+        receive(s, captured, merged.workspace, head, true, plan.locations);
       });
     }
+    await reviewTarget(original);
     const gitee =
       config.provider === 'gitee' ? await import('./gitee.ts') : null;
     const batchId = uid();
-    const giteeUpload = gitee?.prepareGiteeUpload(config, batchId, plan);
-    const upload =
-      config.provider === 'github' && needsStaging(changes)
-        ? await newUpload(changes)
-        : undefined;
+    const git = getPlatform().git;
+    const native = git?.objects(config)?.tip.head === head;
+    const giteeUpload = native
+      ? undefined
+      : gitee?.prepareGiteeUpload(config, batchId, plan);
+    const staged = config.provider === 'github' && needsStaging(changes);
     const flight: Flight = {
       batchId,
       expectedHead: head,
+      remoteKey: connectionKey,
       captured,
       sent: merged.workspace,
-      ...(upload ? { upload } : {}),
+      sentLocations: plan.locations,
+      ...(staged && !native ? { upload: await newUpload(changes) } : {}),
     };
     await transact((s) => {
       guard(s);
       s.flight = flight;
     });
-    if (upload) {
+    const pushed = await git?.commit(
+      config,
+      token,
+      head,
+      batchId,
+      changes,
+      auth.check,
+    );
+    if (pushed) {
+      if (pushed.rejected !== undefined) {
+        await transact((s) => {
+          guard(s);
+          if (s.flight?.batchId !== batchId)
+            throw new SyncError('sync.uploadInvalid', 'blocked');
+          s.flight = null;
+        });
+        continue;
+      }
+      return transact((s) => {
+        guard(s);
+        if (s.flight?.batchId !== batchId)
+          throw new SyncError('sync.uploadInvalid', 'blocked');
+        receive(
+          s,
+          captured,
+          merged.workspace,
+          pushed.oid,
+          true,
+          plan.locations,
+        );
+      });
+    }
+    if (staged) {
+      // Create an API checkpoint only after preflight has ruled out a Git
+      // publication. An uncertain native push must never resume via the API.
+      if (!flight.upload) {
+        const progress = await newUpload(changes);
+        await saveUpload(batchId)(progress);
+        flight.upload = progress;
+      }
       const oid = await uploadSnapshot(
         config,
         (path, init) => request(path, auth, init),
@@ -504,7 +1159,7 @@ async function syncUnlocked(
         guard(s);
         if (s.flight?.batchId !== batchId)
           throw new SyncError('sync.uploadInvalid', 'blocked');
-        integrate(s, captured, merged.workspace, oid, true);
+        receive(s, captured, merged.workspace, oid, true, plan.locations);
       });
     }
     if (gitee) {
@@ -512,7 +1167,7 @@ async function syncUnlocked(
         config,
         (path, init) => request(path, auth, init),
         flight,
-        giteeUpload!,
+        giteeUpload ?? gitee.prepareGiteeUpload(config, batchId, plan),
       );
       if (!oid) {
         await transact((s) => {
@@ -529,76 +1184,43 @@ async function syncUnlocked(
         (path, init) => request(path, auth, init),
         oid,
         () => auth.check(),
+        partial
+          ? {
+              head: null,
+              workspace: original.baseline,
+              locations: original.baselineLocations,
+              partialIds: projected(),
+            }
+          : undefined,
       );
       if (!committed) throw new SyncError('sync.invalidSnapshot', 'blocked');
       return transact((s) => {
         guard(s);
-        integrate(s, captured, committed, oid, true);
+        receive(s, captured, committed, oid, true);
       });
     }
-    const additions = changes.flatMap((change) =>
-      'content' in change
-        ? [{ path: change.path, contents: encode(change.content) }]
-        : [],
+    const reply = await commitFiles(
+      config,
+      (path, init) => request(path, auth, init),
+      head,
+      batchId,
+      changes,
     );
-    const deletions = changes
-      .filter((change) => 'sha' in change)
-      .map(({ path }) => ({ path }));
-    let data: GraphResult<{
-      createCommitOnBranch?: { commit?: { oid: string } };
-    }>;
-    try {
-      data = await request('/graphql', auth, {
-        method: 'POST',
-        body: JSON.stringify({
-          query:
-            'mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}',
-          variables: {
-            input: {
-              branch: {
-                repositoryNameWithOwner: config.owner + '/' + config.repo,
-                branchName: config.branch,
-              },
-              expectedHeadOid: head,
-              fileChanges: { additions, deletions },
-              message: {
-                headline: 'LifeLog · 更新时间记录',
-                body: 'TimeFlow-Batch: ' + batchId,
-              },
-            },
-          },
-        }),
-      });
-    } catch (error) {
-      const failure =
-        error instanceof SyncError ? error : new SyncError('请求中断', 'retry');
-      throw new SyncError(
-        '提交结果待确认，本地数据已保留。下次同步会先核对远端。' +
-          failure.message,
-        failure.kind,
-        failure.retryAfterMs,
-      );
-    }
-    if (data.errors?.length) {
-      const message = data.errors.map((e) => e.message).join('; ');
+    if (reply.rejected !== undefined) {
       await transact((s) => {
         guard(s);
         if (s.flight?.batchId === batchId) s.flight = null;
       });
-      if (/expected|head|changed|stale/i.test(message) && attempt < 2) continue;
-      throw new SyncError(
-        'GitHub 未接受提交：' + message,
-        /rate.?limit|timeout|temporarily/i.test(message) ? 'retry' : 'blocked',
-        /rate.?limit/i.test(message) ? 60000 : 0,
-      );
+      if (/expected|head|changed|stale/i.test(reply.rejected) && attempt < 2)
+        continue;
+      throw commitRejection(reply.rejected);
     }
-    const oid = data.data?.createCommitOnBranch?.commit?.oid;
-    if (!oid) throw new Error('提交响应缺少确认信息；下次同步将核对远端');
+    const oid = reply.oid;
     return transact((s) => {
       guard(s);
       if (s.flight?.batchId !== batchId)
         throw new Error('在途批次已变化，请重新核对');
-      integrate(s, captured, merged.workspace, oid, true);
+      receive(s, captured, merged.workspace, oid, true, plan.locations);
     });
   }
   throw new SyncError('sync.concurrent', 'retry');
@@ -648,11 +1270,14 @@ export async function adoptRemote(
       };
       const remote = await readRemote(state.remote, auth);
       if (!remote.workspace) throw new Error('远端还没有 LifeLog 工作区');
-      return await transact((s) => {
+      const loaded = await transact((s) => {
         guard(s);
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
+        finishHistory(s);
+        delete s.approvedTarget;
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
+        s.baselineLocations = locationsOf(remote.workspace);
         s.baselineHead = remote.head;
         delete s.dirty;
         s.linkedWorkspaceId = remote.workspace!.manifest.workspaceId;
@@ -666,6 +1291,8 @@ export async function adoptRemote(
         s.lastSyncedAt = new Date().toISOString();
         s.revision++;
       });
+      await releaseSnapshotBodies();
+      return loaded;
     } finally {
       await transact((s) => {
         if (s.syncOwner === owner) s.syncOwner = null;

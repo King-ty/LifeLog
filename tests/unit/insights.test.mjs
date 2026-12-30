@@ -259,7 +259,7 @@ void test('daily review combines original entities, clips actual time and leaves
   );
   assert.equal(r.notes[0].id, n.id);
   assert.equal(r.report.totalMs, 1.5 * hour);
-  assert.equal(r.unrecordedMs, 1.5 * hour);
+  assert.equal(r.unrecordedMs, 0.5 * hour);
   const travel = dailyReview(w, '2026-09-19', 'Asia/Shanghai', now);
   assert.equal(travel.notes[0].id, n.id);
   assert.equal(travel.report.totalMs, 2 * hour);

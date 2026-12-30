@@ -9,6 +9,19 @@ export function validateHabitGoal(goal: HabitGoal, kind: Habit['kind']) {
     !Number.isFinite(goal.target) ||
     goal.target <= 0 ||
     goal.target > 1e9 ||
+    (goal.bound !== undefined &&
+      (kind !== 'duration' || !['max', 'range'].includes(goal.bound))) ||
+    (goal.bound === 'max' && goal.daysPerWeek !== null) ||
+    (goal.bound === 'range'
+      ? !Number.isFinite(goal.upper) ||
+        goal.upper! <= goal.target ||
+        goal.upper! > 1e9
+      : goal.upper !== undefined) ||
+    (goal.match !== undefined &&
+      (kind !== 'duration' ||
+        !goal.match ||
+        !['category', 'tag'].includes(goal.match.by) ||
+        !id(goal.match.id))) ||
     !Array.isArray(goal.weekdays) ||
     goal.weekdays.length < 1 ||
     new Set(goal.weekdays).size !== goal.weekdays.length ||
@@ -53,6 +66,8 @@ export function validateHabit(h: Habit, w: Workspace) {
     !h.goals.length ||
     h.goals[0]?.effectiveFrom !== h.startDate ||
     !Array.isArray(h.pauses) ||
+    (h.progressReminder !== undefined &&
+      (typeof h.progressReminder !== 'boolean' || h.kind !== 'duration')) ||
     !Array.isArray(h.tagIds) ||
     !timestamp(h.createdAt) ||
     !timestamp(h.updatedAt) ||
@@ -63,6 +78,13 @@ export function validateHabit(h: Habit, w: Workspace) {
     throw new Error('习惯格式无效');
   for (const [i, g] of h.goals.entries()) {
     validateHabitGoal(g, h.kind);
+    if (
+      g.match &&
+      !(g.match.by === 'category' ? w.categories : w.tags).some(
+        (v) => v.id === g.match!.id,
+      )
+    )
+      throw new Error('习惯关联不存在');
     if (i && g.effectiveFrom <= h.goals[i - 1].effectiveFrom)
       throw new Error('习惯目标日期必须递增');
   }

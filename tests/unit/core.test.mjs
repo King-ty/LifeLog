@@ -33,10 +33,9 @@ void test('two recording modes and content can be supplied at every stage', () =
     }),
     device,
   );
-  assert.throws(
-    () => addEntry(w, input('2025-09-14T09:01:00Z', null), device),
-    /已有/,
-  );
+  const other = addEntry(w, input('2025-09-14T09:01:00Z', null), device);
+  assert.notEqual(other.id, e.id);
+  assert.equal(w.entries.filter((row) => !row.endedAt).length, 2);
   updateEntry(w, e.id, { description: '计时中更新' });
   updateEntry(w, e.id, { endedAt: '2025-09-14T10:30:00Z', endTimeZone: 'UTC' });
   assert.equal(w.entries[0].description, '计时中更新');

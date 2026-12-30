@@ -1,7 +1,16 @@
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import './build-harmony-widget.mjs';
+import './build-harmony-git.mjs';
 import { privacyHtmlToText } from './harmony-privacy-text.mjs';
 const source = new URL('../dist-mobile/', import.meta.url);
 const destination = new URL(
@@ -36,5 +45,5 @@ console.log(
   `Prepared ${assets.length} assets (${(bytes / 1024 / 1024).toFixed(2)} MB) in ${fileURLToPath(destination)}`,
 );
 console.log(
-  'Frontend resources only. Open harmonyos in DevEco Studio to compile/sign a HAP; this does not validate ArkTS or install an app.',
+  'Open harmonyos in DevEco Studio to compile and sign a HAP. Preparation does not validate ArkTS or install an app.',
 );

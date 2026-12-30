@@ -43,6 +43,9 @@ function fixture() {
       state.ack++;
       state.pending = null;
     }
+    awaitingReview() {
+      return false;
+    }
     locale() {
       return 'en';
     }
@@ -80,8 +83,8 @@ function fixture() {
         if (state.failure === 'invalid') throw Error('invalid target');
         return '{}';
       },
-      view() {
-        return '{}';
+      timerBridge() {
+        return JSON.stringify({ view: {} });
       },
     },
     Date,

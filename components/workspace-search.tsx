@@ -21,12 +21,14 @@ const SearchDialog = deferredPanel<
 /** Keep the trigger and shortcut ready; load indexing and results only on demand. */
 export function WorkspaceSearch({
   state,
+  download,
   zone,
   now,
   openRequest,
   onSelect,
 }: {
   state: LocalState;
+  download?: LocalState['historyProgress'];
   zone: string;
   now: number;
   openRequest: number;
@@ -84,6 +86,7 @@ export function WorkspaceSearch({
         {requested && (
           <SearchDialog
             state={state}
+            download={download}
             zone={zone}
             now={now}
             open={open}

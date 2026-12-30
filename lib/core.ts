@@ -1,3 +1,14 @@
+import { clearEditedStop, reconcileStops } from './timer-origin.ts';
+import { clockAhead } from './entry-time.ts';
+import { AppError } from './errors.ts';
+import {
+  entryPath,
+  locateWorkspace,
+  locationsOf,
+  observeEntryPath,
+  type EntryLocations,
+} from './entry-path.ts';
+import { intervalCoverage } from './time-coverage.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 import { validateHabit, validateHabitLog } from './habit-validation.ts';
 export type { Habit, HabitLog, HabitGoal } from './habit-types.ts';
@@ -5,7 +16,6 @@ import {
   entryEditMarker,
   groupEntryConflicts,
 } from './entry-edit-conflicts.ts';
-import { alignTimerStart } from './entry-time.ts';
 export type Category = {
   id: string;
   name: string;
@@ -146,7 +156,26 @@ export type Entry = {
   deletedAt: string | null;
   extensions: Record<string, unknown>;
 };
+export const TEMPLATE_FEATURE = 'activity-templates-v1';
+export type ActivityTemplate = {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  categoryId: string | null;
+  tagIds: string[];
+  taskId: string | null;
+  projectId: string | null;
+  habitId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdOnDeviceId: string;
+  deletedAt: string | null;
+  extensions: Record<string, unknown>;
+};
 export type Workspace = {
+  /** Only on a bounded UI projection. Never valid in a persisted workspace. */
+  entryWindow?: { from: number; total: number };
   manifest: {
     format: 'timelog';
     schemaVersion: 1;
@@ -166,6 +195,7 @@ export type Workspace = {
   planSeries: PlanSeries[];
   habits: Habit[];
   habitLogs: HabitLog[];
+  templates: ActivityTemplate[];
   projects: Project[];
   projectBudgets: ProjectBudget[];
   categories: Category[];
@@ -182,7 +212,8 @@ export type Collection =
   | 'projects'
   | 'projectBudgets'
   | 'habits'
-  | 'habitLogs';
+  | 'habitLogs'
+  | 'templates';
 export type Conflict = {
   id: string;
   collection: Collection | 'preferences';
@@ -275,6 +306,7 @@ export function createWorkspace(): Workspace {
     projectBudgets: [],
     habits: [],
     habitLogs: [],
+    templates: [],
     categories: ['工作', '学习', '生活', '休息'].map((name, i) => ({
       id: uid(),
       name,
@@ -405,8 +437,8 @@ export type DurationParts =
   | { kind: 'minutes'; hours: number; minutes: number };
 export function durationParts(ms: number): DurationParts {
   if (ms <= 0) return { kind: 'zero' };
-  if (ms < 60000) return { kind: 'subMinute' };
-  const total = Math.floor(ms / 60000);
+  if (ms < 30000) return { kind: 'subMinute' };
+  const total = Math.round(ms / 60000);
   return {
     kind: 'minutes',
     hours: Math.floor(total / 60),
@@ -443,20 +475,9 @@ export function ensureTags(w: Workspace, names: string[]) {
     .sort();
 }
 export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
-  if (
-    !input.endedAt &&
-    w.entries.some(
-      (e) => !e.deletedAt && !e.endedAt && e.createdOnDeviceId === deviceId,
-    )
-  )
-    throw new Error('本机已有正在计时的记录，请先结束');
   const now = new Date().toISOString();
   const linkedPlan = w.plans.find((p) => p.id === input.planId);
-  const startMs = Date.parse(input.startedAt);
-  const startedAt =
-    !input.endedAt && input.source === 'timer' && Number.isFinite(startMs)
-      ? alignTimerStart(w.entries, startMs)
-      : input.startedAt;
+  const startedAt = input.startedAt;
   const e: Entry = {
     schemaVersion: 1,
     id: uid(),
@@ -505,6 +526,7 @@ export function updateEntry(w: Workspace, id: string, patch: Partial<Entry>) {
     createdAt: prev.createdAt,
     updatedAt: new Date().toISOString(),
   };
+  clearEditedStop(prev, next);
   validateEntry(next, w);
   w.entries[index] = next;
   return next;
@@ -546,7 +568,23 @@ function hasReference(
     ? refs[key].has(id as string)
     : w[key]?.some((item) => item.id === id);
 }
-export function validateEntry(
+export function validateEntry(e: Entry, w: Workspace) {
+  validateStoredEntry(e, w);
+  if (clockAhead(e, Date.now())) {
+    if (!e.endedAt) throw new AppError('entry.futureStart');
+    throw new Error('实际记录的结束时间不能在未来');
+  }
+}
+
+/** Use only for a single pass over an unchanged catalog, including its history pages. */
+export function storedEntryValidator(w: Workspace) {
+  const refs = referencesFor(w);
+  return (entry: Entry) => validateStoredEntry(entry, w, refs);
+}
+
+// Clock drift is not structural corruption. All data read from disk or Git
+// still passes schema, reference, time-zone and positive-duration checks.
+export function validateStoredEntry(
   e: Entry,
   w: Workspace,
   refs?: WorkspaceReferences,
@@ -580,8 +618,6 @@ export function validateEntry(
       Date.parse(e.endedAt) <= Date.parse(e.startedAt))
   )
     throw new Error('结束时间必须晚于开始时间');
-  if (e.endedAt && Date.parse(e.endedAt) > Date.now() + 60000)
-    throw new Error('实际记录的结束时间不能在未来');
   if (
     typeof e.description !== 'string' ||
     !Array.isArray(e.tagIds) ||
@@ -874,6 +910,63 @@ export function validBudget(value: unknown): value is number {
     Number.isSafeInteger(value * 60000)
   );
 }
+const templateFields = new Set([
+  'schemaVersion',
+  'id',
+  'name',
+  'description',
+  'categoryId',
+  'tagIds',
+  'taskId',
+  'projectId',
+  'habitId',
+  'createdAt',
+  'updatedAt',
+  'createdOnDeviceId',
+  'deletedAt',
+  'extensions',
+]);
+// Only portable activity attributes live here. Never accept a plan instance,
+// a time interval or local shortcut configuration as part of a template.
+export function validateTemplate(
+  t: ActivityTemplate,
+  w: Workspace,
+  refs?: WorkspaceReferences,
+  habits?: Map<string, Habit>,
+) {
+  const date = (value: unknown) =>
+    typeof value === 'string' && Number.isFinite(Date.parse(value));
+  if (
+    !t ||
+    t.schemaVersion !== 1 ||
+    Object.keys(t).some((key) => !templateFields.has(key)) ||
+    typeof t.name !== 'string' ||
+    !t.name.trim() ||
+    t.name.length > 200 ||
+    typeof t.description !== 'string' ||
+    typeof t.createdOnDeviceId !== 'string' ||
+    !t.createdOnDeviceId.trim() ||
+    !date(t.createdAt) ||
+    !date(t.updatedAt) ||
+    (t.deletedAt !== null && !date(t.deletedAt)) ||
+    !t.extensions ||
+    typeof t.extensions !== 'object' ||
+    Array.isArray(t.extensions) ||
+    !Array.isArray(t.tagIds) ||
+    new Set(t.tagIds).size !== t.tagIds.length ||
+    t.tagIds.some((id) => !hasReference(w, 'tags', id, refs)) ||
+    (t.categoryId !== null &&
+      !hasReference(w, 'categories', t.categoryId, refs)) ||
+    (t.taskId !== null && !hasReference(w, 'tasks', t.taskId, refs)) ||
+    (t.projectId !== null && !hasReference(w, 'projects', t.projectId, refs)) ||
+    (t.habitId !== null &&
+      (habits
+        ? habits.get(t.habitId)
+        : w.habits.find((h) => h.id === t.habitId)
+      )?.kind !== 'duration')
+  )
+    throw new AppError('template.invalid');
+}
 export function validateProject(p: Project) {
   if (
     !p ||
@@ -919,7 +1012,22 @@ export function validateProjectBudget(
     throw new Error('周预算日期须为周一，时长须为非负整数分钟');
   validateProjectReference(b.projectId, w, refs);
 }
+export function requireComplete(w: Workspace) {
+  if (w?.entryWindow !== undefined) throw new AppError('storage.incomplete');
+}
+// UI sync cooperatively schedules these same steps. Synchronous callers
+// (CLI and already-open IDB transactions) drain them without yielding.
+export function finishSteps<T>(steps: Generator<number, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
 export function validateWorkspace(input: unknown): Workspace {
+  return finishSteps(workspaceChecks(input));
+}
+function* workspaceChecks(input: unknown): Generator<number, Workspace> {
+  requireComplete(input as Workspace);
   const w = input as Workspace;
   if (
     !w ||
@@ -953,7 +1061,9 @@ export function validateWorkspace(input: unknown): Workspace {
           'task-times-v1',
           'projects-v1',
           'habits-v1',
+          'time-goals-v1',
           'entry-organization-v1',
+          TEMPLATE_FEATURE,
         ].includes(f),
     )
   )
@@ -967,6 +1077,14 @@ export function validateWorkspace(input: unknown): Workspace {
   if (w.projectBudgets === undefined) w.projectBudgets = [];
   if (w.habits === undefined) w.habits = [];
   if (w.habitLogs === undefined) w.habitLogs = [];
+  if (w.templates === undefined) w.templates = [];
+  if (!Array.isArray(w.templates) || w.templates.some((t) => !t))
+    throw new AppError('template.invalid');
+  if (
+    w.templates.length &&
+    !w.manifest.requiredFeatures.includes(TEMPLATE_FEATURE)
+  )
+    throw new AppError('template.feature');
   if (!Array.isArray(w.habits) || !Array.isArray(w.habitLogs))
     throw new Error('习惯集合格式无效');
   if (
@@ -978,6 +1096,18 @@ export function validateWorkspace(input: unknown): Workspace {
     !w.manifest.requiredFeatures.includes('habits-v1')
   )
     throw new Error('习惯数据缺少 habits-v1 能力声明');
+  if (
+    w.habits.some(
+      (h) =>
+        h?.progressReminder ||
+        (Array.isArray(h?.goals) &&
+          h.goals.some(
+            (g) => g?.match !== undefined || g?.bound !== undefined,
+          )),
+    ) &&
+    !w.manifest.requiredFeatures.includes('time-goals-v1')
+  )
+    throw new Error('时间目标缺少 time-goals-v1 能力声明');
   if (!Array.isArray(w.projects) || !Array.isArray(w.projectBudgets))
     throw new Error('项目或预算集合格式无效');
   if (!Array.isArray(w.plans)) throw new Error('日程集合格式无效');
@@ -1050,15 +1180,19 @@ export function validateWorkspace(input: unknown): Workspace {
     w.projectBudgets,
     w.habits,
     w.habitLogs,
+    w.templates,
   ]) {
-    const ids = collection.map((x) => x.id);
-    if (
-      ids.some(
-        (id) => typeof id !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(id),
-      ) ||
-      new Set(ids).size !== ids.length
-    )
-      throw new Error('数据包含无效或重复 ID');
+    const ids = new Set<string>();
+    for (const { id } of collection) {
+      if (
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9-]{8,80}$/.test(id) ||
+        ids.has(id)
+      )
+        throw new Error('数据包含无效或重复 ID');
+      ids.add(id);
+      yield id.length;
+    }
   }
   const refs = referencesFor(w);
   const categoriesById = new Map(w.categories.map((c) => [c.id, c]));
@@ -1085,6 +1219,7 @@ export function validateWorkspace(input: unknown): Workspace {
   for (const p of w.projects) validateProject(p);
   for (const h of w.habits) validateHabit(h, w);
   const habitMap = new Map(w.habits.map((h) => [h.id, h]));
+  for (const t of w.templates) validateTemplate(t, w, refs, habitMap);
   for (const log of w.habitLogs)
     validateHabitLog(log, habitMap.get(log.habitId));
   for (const b of w.projectBudgets) validateProjectBudget(b, w, refs);
@@ -1112,7 +1247,10 @@ export function validateWorkspace(input: unknown): Workspace {
     .map((p) => p.occurrence!.seriesId + ':' + p.occurrence!.date);
   if (new Set(occurrenceKeys).size !== occurrenceKeys.length)
     throw new Error('重复日程包含同一次安排的多个例外，请先解决同步冲突');
-  for (const e of w.entries) validateEntry(e, w, refs);
+  for (const e of w.entries) {
+    validateStoredEntry(e, w, refs);
+    yield 0;
+  }
   return w;
 }
 export function categoryPath(w: Workspace, id: string | null): string {
@@ -1123,7 +1261,7 @@ export function categoryPath(w: Workspace, id: string | null): string {
     : '未分类';
 }
 export function categoryIncludes(
-  w: Workspace,
+  w: Pick<Workspace, 'categories'>,
   parent: string,
   id: string | null,
 ) {
@@ -1152,6 +1290,7 @@ export function report(
   } = {},
 ) {
   const bounds = rangeBounds(from, to, zone);
+  const calendarMs = bounds.end - bounds.start;
   if (options.endAt !== undefined) {
     if (!Number.isFinite(options.endAt)) throw new Error('无效时间');
     bounds.end = Math.max(bounds.start, Math.min(bounds.end, options.endAt));
@@ -1171,7 +1310,8 @@ export function report(
   }
   const excluded = new Set(options.excludedIds || []);
   let excludedCount = 0,
-    runningCount = 0;
+    runningCount = 0,
+    runningFrom = Infinity;
   const eligible = w.entries.filter((e) => {
     if (
       e.deletedAt ||
@@ -1191,6 +1331,11 @@ export function report(
     }
     if (!e.endedAt) {
       runningCount++;
+      if (options.endAt !== undefined)
+        runningFrom = Math.min(
+          runningFrom,
+          Math.max(bounds.start, Date.parse(e.startedAt)),
+        );
       return false;
     }
     return true;
@@ -1202,13 +1347,12 @@ export function report(
       Math.min(bounds.end, Date.parse(e.endedAt!)),
     ])
     .sort((a, b) => a[0] - b[0]);
-  let coveredMs = 0,
-    right = -Infinity;
-  for (const [a, b] of intervals) {
-    coveredMs += Math.max(0, b - Math.max(a, right));
-    right = Math.max(right, b);
-  }
-  const totalMs = intervals.reduce((sum, [a, b]) => sum + b - a, 0);
+  const { coveredMs, overlapMs, totalMs, occupiedMs } = intervalCoverage(
+    intervals,
+    runningFrom,
+    bounds.end,
+  );
+  const elapsedMs = bounds.end - bounds.start;
   const categories = w.categories.map((c) => ({ ...c, totalMs: 0 }));
   const tags = w.tags.map((t) => ({ ...t, totalMs: 0 }));
   const categoriesById = new Map(categories.map((c) => [c.id, c]));
@@ -1276,7 +1420,12 @@ export function report(
     runningCount,
     totalMs,
     coveredMs,
-    overlapMs: totalMs - coveredMs,
+    overlapMs,
+    occupiedMs,
+    elapsedMs,
+    calendarMs,
+    unrecordedMs: Math.max(0, elapsedMs - occupiedMs),
+    remainingMs: Math.max(0, calendarMs - elapsedMs),
     count: entries.length,
     entries,
     categories: categories.sort((a, b) => b.totalMs - a.totalMs),
@@ -1314,92 +1463,93 @@ export function categoryBreakdown(r: ReturnType<typeof report>) {
   ];
 }
 
-export function toFiles(w: Workspace): Record<string, string> {
+// Keep portable JSON stable across JavaScript insertion order and Rust's
+// sorted object maps. Preserve array order and all fields, including audits.
+export const encodeDataFile = (v: unknown) =>
+  JSON.stringify(
+    v,
+    (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+    2,
+  ) + '\n';
+
+const folders = {
+  categories: 'categories',
+  tags: 'tags',
+  notes: 'notes',
+  plans: 'plans',
+  planSeries: 'plan-series',
+  tasks: 'tasks',
+  projects: 'projects',
+  projectBudgets: 'project-budgets',
+  habits: 'habits',
+  templates: 'templates',
+  habitLogs: 'habit-logs',
+} as const satisfies Record<Exclude<Collection, 'entries'>, string>;
+const folderKeys = Object.keys(folders) as (keyof typeof folders)[];
+const byFolder = new Map<string, Collection>(
+  folderKeys.map((k) => [folders[k], k]),
+);
+
+export function* workspaceFiles(
+  w: Workspace,
+  locations = locationsOf(w),
+): Generator<[string, unknown]> {
+  requireComplete(w);
+  yield ['manifest.json', w.manifest];
+  yield ['preferences.json', w.preferences];
+  for (const key of folderKeys)
+    for (const item of w[key] || [])
+      yield [folders[key] + '/' + item.id + '.json', item];
+  for (const e of w.entries) yield [entryPath(e, locations), e];
+}
+export function toFiles(
+  w: Workspace,
+  locations = locationsOf(w),
+): Record<string, string> {
   const files: Record<string, string> = {};
-  // Keep portable JSON stable across JavaScript insertion order and Rust's
-  // sorted object maps. Preserve array order and all fields, including audits.
-  const encode = (v: unknown) =>
-    JSON.stringify(
-      v,
-      (_key, value) =>
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.keys(value)
-                .sort()
-                .map((key) => [key, value[key]]),
-            )
-          : value,
-      2,
-    ) + '\n';
-  files['manifest.json'] = encode(w.manifest);
-  files['preferences.json'] = encode(w.preferences);
-  for (const c of w.categories)
-    files['categories/' + c.id + '.json'] = encode(c);
-  for (const t of w.tags) files['tags/' + t.id + '.json'] = encode(t);
-  for (const n of w.notes || []) files['notes/' + n.id + '.json'] = encode(n);
-  for (const p of w.plans || []) files['plans/' + p.id + '.json'] = encode(p);
-  for (const s of w.planSeries || [])
-    files['plan-series/' + s.id + '.json'] = encode(s);
-  for (const t of w.tasks || []) files['tasks/' + t.id + '.json'] = encode(t);
-  for (const p of w.projects || [])
-    files['projects/' + p.id + '.json'] = encode(p);
-  for (const b of w.projectBudgets || [])
-    files['project-budgets/' + b.id + '.json'] = encode(b);
-  for (const h of w.habits || []) files['habits/' + h.id + '.json'] = encode(h);
-  for (const log of w.habitLogs || [])
-    files['habit-logs/' + log.id + '.json'] = encode(log);
-  for (const e of w.entries)
-    files[
-      'entries/' +
-        e.createdAt.slice(0, 4) +
-        '/' +
-        e.createdAt.slice(5, 7) +
-        '/' +
-        e.id +
-        '.json'
-    ] = encode(e);
+  for (const [path, entity] of workspaceFiles(w, locations))
+    files[path] = encodeDataFile(entity);
   return files;
+}
+export function* workspaceFromRows(
+  rows: Iterable<[string, string]>,
+): Generator<number, Workspace | null> {
+  const w = { entries: [] } as unknown as Workspace;
+  for (const key of folderKeys) w[key] = [];
+  const locations: EntryLocations = {};
+  for (const [path, body] of rows) {
+    if (path === 'manifest.json') w.manifest = JSON.parse(body);
+    else if (path === 'preferences.json') w.preferences = JSON.parse(body);
+    else if (/^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(path)) {
+      const e = JSON.parse(body);
+      observeEntryPath(locations, path, e);
+      w.entries.push(e);
+    } else {
+      const match = /^([^/]+)\/[^/]+\.json$/.exec(path);
+      const key = match && byFolder.get(match[1]);
+      if (!key) continue;
+      const item = JSON.parse(body);
+      if (key === 'templates' && path !== 'templates/' + item?.id + '.json')
+        throw new AppError('template.invalid');
+      (w[key] as unknown[]).push(item);
+    }
+    // Three bytes per UTF-16 code unit is a safe upper bound on UTF-8.
+    yield body.length * 3;
+  }
+  if (!w.manifest) return null;
+  yield* workspaceChecks(w);
+  return locateWorkspace(w, locations);
 }
 export function fromFiles(files: Record<string, string>): Workspace | null {
   if (!files['manifest.json']) return null;
-  const parse = (path: string) => JSON.parse(files[path]);
-  return validateWorkspace({
-    manifest: parse('manifest.json'),
-    preferences: parse('preferences.json'),
-    habits: Object.keys(files)
-      .filter((p) => /^habits\/[^/]+\.json$/.test(p))
-      .map(parse),
-    habitLogs: Object.keys(files)
-      .filter((p) => /^habit-logs\/[^/]+\.json$/.test(p))
-      .map(parse),
-    projects: Object.keys(files)
-      .filter((p) => /^projects\/[^/]+\.json$/.test(p))
-      .map(parse),
-    projectBudgets: Object.keys(files)
-      .filter((p) => /^project-budgets\/[^/]+\.json$/.test(p))
-      .map(parse),
-    categories: Object.keys(files)
-      .filter((p) => /^categories\/[^/]+\.json$/.test(p))
-      .map(parse),
-    notes: Object.keys(files)
-      .filter((p) => /^notes\/[^/]+\.json$/.test(p))
-      .map(parse),
-    planSeries: Object.keys(files)
-      .filter((p) => /^plan-series\/[^/]+\.json$/.test(p))
-      .map(parse),
-    plans: Object.keys(files)
-      .filter((p) => /^plans\/[^/]+\.json$/.test(p))
-      .map(parse),
-    tasks: Object.keys(files)
-      .filter((p) => /^tasks\/[^/]+\.json$/.test(p))
-      .map(parse),
-    tags: Object.keys(files)
-      .filter((p) => /^tags\/[^/]+\.json$/.test(p))
-      .map(parse),
-    entries: Object.keys(files)
-      .filter((p) => /^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(p))
-      .map(parse),
-  });
+  return finishSteps(workspaceFromRows(Object.entries(files)));
 }
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -1420,6 +1570,16 @@ export function mergeWorkspaces(
   local: Workspace,
   remote: Workspace,
 ) {
+  return finishSteps(mergeWorkspaceSteps(base, local, remote));
+}
+export function* mergeWorkspaceSteps(
+  base: Workspace | null,
+  local: Workspace,
+  remote: Workspace,
+) {
+  requireComplete(local);
+  requireComplete(remote);
+  if (base) requireComplete(base);
   if (local.manifest.workspaceId !== remote.manifest.workspaceId)
     throw new Error('仓库属于另一个工作区，请先导出本地备份，再载入仓库');
   if (base) {
@@ -1435,17 +1595,22 @@ export function mergeWorkspaces(
       'projectBudgets',
       'habits',
       'habitLogs',
+      'templates',
     ] as const) {
       const localIds = new Set((local[name] || []).map((item) => item.id)),
         remoteIds = new Set((remote[name] || []).map((item) => item.id));
-      for (const item of base[name] || [])
+      for (const item of base[name] || []) {
+        yield 0;
         if (!localIds.has(item.id) || !remoteIds.has(item.id))
           throw new Error(
             '检测到手工移除的数据文件。预览版已停止同步，请恢复文件后用应用或 CLI 删除／归档，保留删除标记。',
           );
+      }
     }
   }
-  const result = clone(remote),
+  // Every collection and preferences are rebuilt below. Do not clone all
+  // remote rows twice before merging the first one.
+  const result = { ...remote, manifest: clone(remote.manifest) },
     conflicts: Conflict[] = [];
   function conflict<T>(
     collection: Conflict['collection'],
@@ -1471,8 +1636,8 @@ export function mergeWorkspaces(
     localValue: T | undefined,
     remoteValue: T | undefined,
   ): T | undefined {
-    const b = baseValue as Record<string, unknown> | undefined,
-      l = localValue as Record<string, unknown> | undefined,
+    const b = baseValue as Record<string, unknown> | undefined;
+    let l = localValue as Record<string, unknown> | undefined,
       r = remoteValue as Record<string, unknown> | undefined;
     if (canonical(l) === canonical(r)) return clone(localValue);
     if (b !== undefined && canonical(l) === canonical(b))
@@ -1508,6 +1673,10 @@ export function mergeWorkspaces(
     }
     if (!b || !!l.deletedAt !== !!r.deletedAt)
       return conflict(collection, id, baseValue, localValue, remoteValue);
+    if (collection === 'entries') {
+      const pair = reconcileStops(b as Entry, l as Entry, r as Entry);
+      if (pair) [l, r] = pair;
+    }
     if (collection === 'tasks') {
       // Dates, instants and reminder anchors form one semantic edit. Do not
       // splice a new date into another device's reminder or time-zone choice.
@@ -1571,22 +1740,29 @@ export function mergeWorkspaces(
     'projectBudgets',
     'habits',
     'habitLogs',
+    'templates',
     'entries',
   ] as const) {
     const bm = new Map(base?.[name]?.map((e) => [e.id, e]) || []),
       lm = new Map((local[name] || []).map((e) => [e.id, e])),
       rm = new Map((remote[name] || []).map((e) => [e.id, e]));
-    const entities = [...new Set([...bm.keys(), ...lm.keys(), ...rm.keys()])]
-      .map((id) => merge(name, id, bm.get(id), lm.get(id), rm.get(id)))
-      .filter((entity) => entity !== undefined);
+    const entities = [];
+    for (const id of new Set([...bm.keys(), ...lm.keys(), ...rm.keys()])) {
+      const entity = merge(name, id, bm.get(id), lm.get(id), rm.get(id));
+      if (entity !== undefined) entities.push(entity);
+      yield 0;
+    }
     Object.assign(result, { [name]: entities });
   }
+  // A path-only move must not cause a later sync to rewrite an unchanged
+  // manifest just to reorder capability names.
+  const advertised = new Set(remote.manifest.requiredFeatures);
   result.manifest.requiredFeatures = [
-    ...new Set([
-      ...local.manifest.requiredFeatures,
-      ...remote.manifest.requiredFeatures,
-    ]),
-  ].sort();
+    ...remote.manifest.requiredFeatures,
+    ...[...new Set(local.manifest.requiredFeatures)]
+      .filter((name) => !advertised.has(name))
+      .sort(),
+  ];
   result.preferences = merge(
     'preferences',
     'preferences',
@@ -1596,8 +1772,9 @@ export function mergeWorkspaces(
   )!;
   const refs = referencesFor(result);
   for (const e of result.entries) {
+    yield 0;
     try {
-      validateEntry(e, result, refs);
+      validateStoredEntry(e, result, refs);
     } catch {
       const l = local.entries.find((x) => x.id === e.id),
         r = remote.entries.find((x) => x.id === e.id);
@@ -1614,7 +1791,7 @@ export function mergeWorkspaces(
   }
   groupEntryConflicts(base, local, remote, result, conflicts);
   try {
-    validateWorkspace(result);
+    yield* workspaceChecks(result);
   } catch (error) {
     throw new Error(
       '合并后的分类关系或数据无效，已停止同步，双方原始内容仍保留。' +
@@ -1701,8 +1878,11 @@ export function combineConflicts(...groups: Conflict[][]): Conflict[] {
 export function workspaceFingerprint(w: Workspace) {
   const sorted = (items: { id: string }[]) =>
     [...items].sort((a, b) => a.id.localeCompare(b.id));
+  // Empty template catalogs must preserve checksums of pre-template sparse bases.
+  const { templates, ...workspace } = w;
   return canonical({
-    ...w,
+    ...workspace,
+    ...(templates?.length ? { templates: sorted(templates) } : {}),
     entries: sorted(w.entries),
     tasks: sorted(w.tasks || []),
     notes: sorted(w.notes || []),

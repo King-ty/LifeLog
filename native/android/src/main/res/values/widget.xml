@@ -34,4 +34,9 @@
   <string name="widget_habit_save">Save</string>
   <string name="widget_habit_stale">This card has changed. Review the habit in LifeLog.</string>
     <string name="widget_background_failed">Could not finish the widget action. Open LifeLog to retry.</string>
+    <string name="widget_timer_title">Timers</string>
+    <string name="widget_timer_review">Open LifeLog to review the timer.</string>
+    <string name="widget_timer_stale">This timer has changed. Open LifeLog to review it.</string>
+    <string name="widget_timer_stats">Stats</string>
+    <string name="widget_timer_open">Open</string>
 </resources>

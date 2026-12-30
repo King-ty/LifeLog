@@ -1,6 +1,26 @@
 {
   "string": [
     {
+      "name": "page_stopped",
+      "value": "The page stopped working"
+    },
+    {
+      "name": "page_stopped_hint",
+      "value": "Reload to open LifeLog again. Your saved records are safe. Unsaved changes may be lost."
+    },
+    {
+      "name": "page_waiting",
+      "value": "The page isn’t responding"
+    },
+    {
+      "name": "page_waiting_hint",
+      "value": "You can wait for the page to respond. Reloading may discard unsaved changes."
+    },
+    {
+      "name": "page_reload",
+      "value": "Reload page"
+    },
+    {
       "name": "module_desc",
       "value": "Local-first time tracking and planning"
     },
@@ -143,6 +163,22 @@
     {
       "name": "card_habit_retry",
       "value": "Unable to save. Please retry."
+    },
+    {
+      "name": "card_timer_title",
+      "value": "Timers"
+    },
+    {
+      "name": "card_timer_stop",
+      "value": "Stop"
+    },
+    {
+      "name": "card_timer_open",
+      "value": "Open"
+    },
+    {
+      "name": "card_timer_stats",
+      "value": "Stats"
     }
   ]
 }

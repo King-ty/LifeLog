@@ -4,7 +4,13 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createWorkspace, clone, uid, addEntry, toFiles } from '../../lib/core.ts';
+import {
+  createWorkspace,
+  clone,
+  uid,
+  addEntry,
+  toFiles,
+} from '../../lib/core.ts';
 import {
   decodeDesktopState,
   encodeDesktopState,
@@ -110,9 +116,14 @@ void test('desktop and CLI preserve one device, baseline, conflict state, flight
   assert.equal(decoded.linkedRemoteKey, 'github:owner/records:main');
   const saved = encodeDesktopState(decoded, data.meta);
   assert.deepEqual(saved.meta.remote, remote);
-  assert.deepEqual(saved.meta.flight, data.meta.flight);
+  const reopened = decodeDesktopState({ ...data, ...saved }, initial);
+  assert.deepEqual(reopened.flight, data.meta.flight);
+  assert.equal(saved.meta.flight.sent.kind, 'timeflow-base-v1');
+  assert.deepEqual(saved.meta.flight.captured.originals, {});
   assert.deepEqual(saved.meta.futureExtension, { keep: true });
-  assert.deepEqual(saved.meta.baseline, data.meta.baseline);
+  assert.deepEqual(reopened.baseline, data.meta.baseline);
+  assert.equal(saved.meta.baseline.kind, 'timeflow-base-v1');
+  assert.deepEqual(saved.meta.baseline.originals, {});
   assert.equal(saved.meta.linkedRemote, JSON.stringify(remote));
   assert.equal(saved.meta.workspace, undefined);
 });
@@ -281,5 +292,81 @@ void test('CLI respects a live native lock and safely reclaims a confirmed dead 
     });
   } finally {
     await rm(path, { recursive: true, force: true });
+  }
+});
+
+void test('a confirmed CLI repository, two offline edits and a desktop save share one small merge base', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-sparse-'));
+  const work = join(root, 'work'),
+    remote = join(root, 'repo.git');
+  try {
+    const init = spawnSync('git', ['init', '--bare', remote], {
+      encoding: 'utf8',
+    });
+    assert.equal(init.status, 0, init.stderr);
+    cli(work, ['init']);
+    const add = (text) =>
+      JSON.parse(
+        cli(work, [
+          'add',
+          '--from',
+          '2025-02-01T10:00:00Z',
+          '--to',
+          '2025-02-01T11:00:00Z',
+          '--text',
+          text,
+        ]).stdout,
+      );
+    const item = add('initial'),
+      other = add('unchanged object');
+    cli(work, ['remote', 'set', remote]);
+    cli(work, ['sync']);
+    const meta = async () =>
+      JSON.parse(
+        await readFile(join(work, '.timeflow-local/state.json'), 'utf8'),
+      );
+    assert.deepEqual((await meta()).baseline.originals, {});
+    cli(work, ['edit', item.id, '--text', 'second']);
+    cli(work, ['edit', item.id, '--text', 'third']);
+    const saved = await meta();
+    assert.equal(
+      saved.baseline.originals['entries/' + item.id].description,
+      'initial',
+    );
+    assert.ok(!JSON.stringify(saved).includes('unchanged object'));
+    const fileNames = spawnSync(
+      'git',
+      ['--git-dir=' + remote, 'ls-tree', '-r', '--name-only', 'main'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(fileNames.status, 0, fileNames.stderr);
+    const files = {};
+    for (const path of fileNames.stdout.trim().split('\n'))
+      files[path] = await readFile(join(work, path), 'utf8');
+    const state = decodeDesktopState({ files, meta: saved }, initial);
+    const find = (w, id) => w.entries.find((e) => e.id === id);
+    assert.equal(find(state.baseline, item.id).description, 'initial');
+    assert.equal(find(state.workspace, item.id).description, 'third');
+    assert.deepEqual(
+      find(state.baseline, other.id),
+      find(state.workspace, other.id),
+    );
+    state.revision++;
+    find(state.workspace, item.id).description = 'desktop edit';
+    await storeSnapshot(work, encodeDesktopState(state, saved));
+    cli(work, ['sync']);
+    assert.deepEqual((await meta()).baseline.originals, {});
+    const body = spawnSync(
+      'git',
+      [
+        '--git-dir=' + remote,
+        'show',
+        'main:entries/2025/02/' + item.id + '.json',
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(JSON.parse(body.stdout).description, 'desktop edit');
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

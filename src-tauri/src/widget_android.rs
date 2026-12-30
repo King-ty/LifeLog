@@ -14,6 +14,21 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[serde(tag = "operation", rename_all = "camelCase")]
 enum Request {
     Read,
+    Catalog {
+        rebuild: bool,
+    },
+    Index {
+        stamp: String,
+        version: String,
+        body: String,
+    },
+    Select {
+        stamp: String,
+        selection: crate::storage::FileSelection,
+    },
+    Record {
+        patch: crate::storage::EntryPatch,
+    },
     Commit {
         expected: String,
         files: BTreeMap<String, String>,
@@ -23,6 +38,19 @@ enum Request {
 fn execute(root: String, input: String) -> Result<Value, String> {
     let store = Store::new(PathBuf::from(root));
     match serde_json::from_str::<Request>(&input).map_err(|_| "小组件操作无效")? {
+        Request::Catalog { rebuild } => {
+            serde_json::to_value(store.catalog(rebuild)?).map_err(|e| e.to_string())
+        }
+        Request::Index {
+            stamp,
+            version,
+            body,
+        } => Ok(json!(store.cache_catalog(&stamp, &version, &body)?)),
+        Request::Select { stamp, selection } => {
+            serde_json::to_value(store.select_entries(&stamp, &selection)?)
+                .map_err(|e| e.to_string())
+        }
+        Request::Record { patch } => Ok(json!(store.record(patch)?)),
         Request::Read => serde_json::to_value(store.read()?).map_err(|e| e.to_string()),
         Request::Commit {
             expected,

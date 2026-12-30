@@ -1,16 +1,15 @@
 'use client';
-import type { CSSProperties } from 'react';
+import { PlanSuggestions } from './plan-suggestions';
+import { CommonCategories } from '@/components/common-categories';
 import {
   CalendarDays,
   Check,
   ChevronDown,
   CircleCheck,
-  Plus,
   RotateCcw,
   Target,
 } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
-import { requestQuickCategory } from '@/lib/quick-category';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -25,21 +24,24 @@ import { CategoryIcon, Field, Picker } from '@/components/timeflow-controls';
 import { ProjectPicker } from '@/components/project-picker';
 import { getPlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
-import type { Workspace } from '@/lib/core';
+import type { Conflict, Workspace } from '@/lib/core';
 import type { EntryEditor } from '@/hooks/use-entry-editor';
 
 export function EntryEditorDialog({
   workspace: w,
+  conflicts,
   busy,
   editor,
 }: {
   workspace: Workspace;
+  conflicts: Conflict[];
   busy: boolean;
   editor: EntryEditor;
 }) {
   const { tr, duration, categoryPath, message: localizeMessage } = useI18n();
   const {
     editing,
+    correctionAt,
     closeEntry,
     entryForm,
     setEntryForm,
@@ -64,7 +66,11 @@ export function EntryEditorDialog({
         busy={busy}
         onClose={closeEntry}
       >
-        <DialogContent closeLabel={tr('关闭')} className="editor-dialog">
+        <DialogContent
+          initialFocus={false}
+          closeLabel={tr('关闭')}
+          className="editor-dialog entry-time-editor"
+        >
           <DialogTitle>
             {editing ? tr('编辑记录') : tr('补记一段时间')}
           </DialogTitle>
@@ -75,6 +81,11 @@ export function EntryEditorDialog({
               '输入。默认优先选择未记录时段；重叠可确认后保存。内容、分类和标签都可以随时补充。',
             )}
           </DialogDescription>
+          {correctionAt !== null && (
+            <p className="overlap-notice">
+              {tr('请核对开始和结束时间。保存后结束计时，取消将继续计时。')}
+            </p>
+          )}
           {editorOffsetNote && <p className="microcopy">{editorOffsetNote}</p>}
           <form
             onSubmit={(e) => {
@@ -83,17 +94,6 @@ export function EntryEditorDialog({
             }}
           >
             <fieldset disabled={busy} aria-busy={busy}>
-              <Field label={tr('做了什么')}>
-                <Textarea
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the primary field only inside a user-opened dialog; the dialog restores prior focus.
-                  autoFocus
-                  placeholder={tr('例如：阅读论文，整理研究笔记')}
-                  value={entryForm.description}
-                  onChange={(e) =>
-                    setEntryForm({ ...entryForm, description: e.target.value })
-                  }
-                />
-              </Field>
               <div className="form-grid">
                 <Field label={tr('开始时间')}>
                   <Input
@@ -107,7 +107,7 @@ export function EntryEditorDialog({
                 </Field>
                 <Field
                   label={
-                    editing && !editing.endedAt
+                    editing && !editing.endedAt && correctionAt === null
                       ? tr('正在计时')
                       : tr('结束时间')
                   }
@@ -115,7 +115,9 @@ export function EntryEditorDialog({
                   <Input
                     type="datetime-local"
                     value={entryForm.end}
-                    disabled={!!editing && !editing.endedAt}
+                    disabled={
+                      !!editing && !editing.endedAt && correctionAt === null
+                    }
                     onChange={(e) =>
                       setEntryForm({ ...entryForm, end: e.target.value })
                     }
@@ -123,6 +125,42 @@ export function EntryEditorDialog({
                   />
                 </Field>
               </div>
+              <output className="editor-elapsed">
+                {editor.editorDuration !== null && editor.editorDuration > 0
+                  ? tr('时长 {{duration}}', {
+                      duration: duration(editor.editorDuration),
+                    })
+                  : tr('结束时间必须晚于开始时间')}
+              </output>
+              {editor.previous && (
+                <label className="entry-link-boundary">
+                  <input
+                    type="checkbox"
+                    checked={entryForm.linkPrevious}
+                    onChange={(e) =>
+                      setEntryForm({
+                        ...entryForm,
+                        linkPrevious: e.target.checked,
+                      })
+                    }
+                  />
+                  {tr('同时调整上一条的结束时间')}
+                  <span>{editor.previous.description}</span>
+                </label>
+              )}
+              {editor.next && (
+                <label className="entry-link-boundary">
+                  <input
+                    type="checkbox"
+                    checked={entryForm.linkNext}
+                    onChange={(e) =>
+                      setEntryForm({ ...entryForm, linkNext: e.target.checked })
+                    }
+                  />
+                  {tr('同时调整下一条的开始时间')}
+                  <span>{editor.next.description}</span>
+                </label>
+              )}
               {editorOverlap.totalMs > 0 && (
                 <div
                   className="overlap-notice"
@@ -149,55 +187,38 @@ export function EntryEditorDialog({
                   )}
                 </div>
               )}
-              <Field label={tr('分类')}>
-                <div className="category-quick-picks">
-                  <button
-                    type="button"
-                    aria-pressed={entryForm.categoryId === 'none'}
-                    className={
-                      entryForm.categoryId === 'none' ? 'selected' : ''
-                    }
-                    onClick={() =>
-                      setEntryForm({ ...entryForm, categoryId: 'none' })
-                    }
-                  >
-                    {tr('未分类')}
-                  </button>
-                  {w.categories
-                    .filter(
-                      (c) => !c.archivedAt || c.id === entryForm.categoryId,
-                    )
-                    .map((c) => (
-                      <button
-                        type="button"
-                        key={c.id}
-                        style={{ '--category-color': c.color } as CSSProperties}
-                        aria-pressed={entryForm.categoryId === c.id}
-                        className={
-                          entryForm.categoryId === c.id ? 'selected' : ''
-                        }
-                        onClick={() =>
-                          setEntryForm({ ...entryForm, categoryId: c.id })
-                        }
-                      >
-                        <CategoryIcon category={c} size={16} />
-                        {categoryPath(w, c.id)}
-                      </button>
-                    ))}
-                  <button
-                    type="button"
-                    className="category-quick-create"
-                    onClick={() =>
-                      requestQuickCategory((id) =>
-                        setEntryForm({ ...entryForm, categoryId: id }),
-                      )
-                    }
-                  >
-                    <Plus size={15} />
-                    {tr('新建')}
-                  </button>
-                </div>
+              <CommonCategories
+                editor
+                workspace={w}
+                value={entryForm.categoryId}
+                onChange={(categoryId) =>
+                  setEntryForm({ ...entryForm, categoryId })
+                }
+              />
+              <Field label={tr('做了什么')}>
+                <Textarea
+                  placeholder={tr('例如：阅读论文，整理研究笔记')}
+                  value={entryForm.description}
+                  onChange={(e) =>
+                    setEntryForm({ ...entryForm, description: e.target.value })
+                  }
+                />
               </Field>
+              <PlanSuggestions
+                conflicts={conflicts}
+                workspace={w}
+                zone={editorZone}
+                busy={busy}
+                query={{
+                  start: editor.editorStart,
+                  end: editor.editorEnd,
+                  categoryId: entryForm.categoryId,
+                  taskId: entryForm.taskId,
+                  projectId: entryForm.projectId,
+                  planId: entryForm.planId,
+                }}
+                onSelect={editor.suggestPlan}
+              />
               <button
                 type="button"
                 className="entry-details-toggle"
@@ -400,7 +421,7 @@ export function EntryEditorDialog({
             {!!editing?.extensions?.['timeflow.entryEdit'] && (
               <span className="overlap-notice">
                 {tr(
-                  '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”或历史备份。',
+                  '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”。',
                 )}
               </span>
             )}

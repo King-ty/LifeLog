@@ -202,10 +202,10 @@ void test('durations display whole minutes across languages; seconds stay timer-
     [999, '不足 1 分钟', '<1 min'],
     [1000, '不足 1 分钟', '<1 min'],
     [8900, '不足 1 分钟', '<1 min'],
-    [59999, '不足 1 分钟', '<1 min'],
+    [59999, '1 分钟', '1 min'],
     [60000, '1 分钟', '1 min'],
-    [119999, '1 分钟', '1 min'],
-    [3599999, '59 分钟', '59 min'],
+    [119999, '2 分钟', '2 min'],
+    [3599999, '1 小时', '1 hr'],
     [3600000, '1 小时', '1 hr'],
   ]) {
     assert.equal(duration(ms), chinese);
@@ -271,8 +271,8 @@ void test('CLI language flag overrides environment and leaves machine output and
     const path = join(
       root,
       'entries',
-      entry.createdAt.slice(0, 4),
-      entry.createdAt.slice(5, 7),
+      entry.startedAt.slice(0, 4),
+      entry.startedAt.slice(5, 7),
       entry.id + '.json',
     );
     const before = await readFile(path, 'utf8');

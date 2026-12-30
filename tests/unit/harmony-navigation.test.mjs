@@ -33,7 +33,52 @@ async function fixture(run) {
   globalThis.window = target;
   const calls = { background: 0, url: 'https://timeflow.local/index.html' };
   const Host = vm.runInNewContext(compiled + '\nMobileHost;', {
+    deviceInfo: { sdkApiVersion: 18 },
+    certificateManager: {
+      CertType: { CA_CERT_SYSTEM: 0 },
+      getCertificateStorePath({ certType }) {
+        assert.equal(certType, 0);
+        return '/synthetic/system';
+      },
+    },
+    require(name) {
+      assert.equal(name, 'liblifelog_git.so');
+      return {
+        // ArkTS dynamic imports expose the Node-API object as the default export.
+        default: {
+          async execute(root, roots, request) {
+            calls.git = { root, roots, operation: JSON.parse(request) };
+            if (calls.rejectGit) return Promise.reject(null);
+            return JSON.stringify(321);
+          },
+        },
+      };
+    },
     WorkspaceFiles: class {},
+    picker: {
+      DocumentSelectOptions: class {},
+      DocumentSaveOptions: class {},
+      DocumentViewPicker: class {
+        select() {
+          return calls.pick.promise;
+        }
+        save() {
+          return calls.pick.promise;
+        }
+      },
+    },
+    ArchiveIO: class {
+      open() {
+        calls.opened = true;
+        return null;
+      }
+      async save() {
+        calls.saved = true;
+      }
+      close() {
+        calls.archiveClosed = (calls.archiveClosed || 0) + 1;
+      }
+    },
     Reminders: class {},
     Credentials: class {},
     QuickCards: class {
@@ -64,6 +109,7 @@ async function fixture(run) {
   });
   Host.initialize({
     filesDir: '/synthetic',
+    cacheDir: '/synthetic/cache',
     async moveAbilityToBackground() {
       calls.background++;
     },
@@ -89,6 +135,115 @@ async function fixture(run) {
     else delete globalThis.window;
   }
 }
+
+void test('Git cache root and trust store come from the trusted host', async () =>
+  fixture(async ({ calls }) => {
+    const operation = { target: null, command: { op: 'size' } };
+    assert.equal(
+      await invokeHarmony('git_cache', {
+        operation,
+        root: '/override',
+        roots: '/override',
+      }),
+      321,
+    );
+    assert.deepEqual(calls.git, {
+      root: '/synthetic/cache/lifelog-git',
+      roots: '/synthetic/system',
+      operation,
+    });
+  }));
+
+void test('a null Node-API rejection gets a sanitized response and leaves the bridge usable', async () =>
+  fixture(async ({ calls }) => {
+    const operation = { target: null, command: { op: 'size' } };
+    calls.rejectGit = true;
+    await assert.rejects(invokeHarmony('git_cache', { operation }), {
+      code: 'mobile.operation',
+    });
+    assert.deepEqual(calls.git.operation, operation);
+    calls.rejectGit = false;
+    assert.equal(await invokeHarmony('git_cache', { operation }), 321);
+  }));
+
+void test('replacing an app document invalidates its archive handles', async () =>
+  fixture(async ({ host, calls }) => {
+    host.invalidateDocument();
+    assert.equal(calls.archiveClosed, 1);
+  }));
+
+void test('a reloaded page never receives replies for the previous page', async () =>
+  fixture(async ({ host, calls }) => {
+    const replies = [];
+    window.addEventListener('timeflow-native-result', (event) =>
+      replies.push(event.detail),
+    );
+    const operation = { target: null, command: { op: 'size' } };
+    for (const reject of [false, true]) {
+      calls.rejectGit = reject;
+      host.postMessage(
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          command: 'git_cache',
+          args: { operation },
+        }),
+      );
+      host.invalidateDocument();
+      await settle();
+    }
+    assert.equal(replies.length, 0);
+    calls.rejectGit = false;
+    assert.equal(await invokeHarmony('git_cache', { operation }), 321);
+    assert.equal(replies.length, 1);
+  }));
+
+void test('a file picker opened before a reload cannot access the selected file afterwards', async () =>
+  fixture(async ({ host, calls }) => {
+    for (const command of ['archive_choose', 'archive_save']) {
+      calls.pick = Promise.withResolvers();
+      host.postMessage(
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          command,
+          args: { name: 'synthetic.zip', id: 'synthetic' },
+        }),
+      );
+      host.invalidateDocument();
+      calls.pick.resolve(['synthetic']);
+      await settle();
+    }
+    assert.equal(calls.opened, undefined);
+    assert.equal(calls.saved, undefined);
+    calls.pick = Promise.withResolvers();
+    calls.pick.resolve(['synthetic']);
+    await invokeHarmony('archive_choose', {});
+    assert.equal(calls.opened, true);
+  }));
+
+void test('a pending back press cannot block or release the next page’s back handler', async () =>
+  fixture(async ({ host, calls }) => {
+    const pending = [];
+    host.attach({
+      getUrl: () => calls.url,
+      runJavaScript() {
+        const request = Promise.withResolvers();
+        pending.push(request);
+        return request.promise;
+      },
+    });
+    host.back();
+    host.invalidateDocument();
+    host.back();
+    assert.equal(pending.length, 2);
+    pending[0].resolve('true');
+    await settle();
+    host.back();
+    assert.equal(pending.length, 2);
+    assert.equal(calls.background, 0);
+    pending[1].resolve('true');
+    await settle();
+    assert.equal(calls.background, 1);
+  }));
 
 void test('native back consumes a handled overlay, then allows background without a page listener', async () =>
   fixture(async ({ host, navigation, calls }) => {
@@ -164,7 +319,7 @@ void test('untrusted or replaced documents cannot complete a stale back fallback
     assert.equal(host.back(), false);
     calls.url = 'https://timeflow.local/index.html';
     host.back();
-    host.newDocument();
+    host.invalidateDocument();
     await settle();
     assert.equal(calls.background, 0);
   }));

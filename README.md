@@ -4,7 +4,7 @@
 
 LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具，原名 TimeFlow。支持简体中文和英文；可以离线计时、补记、安排日程、写随手记和习惯打卡，再通过自己的 Git 仓库同步。项目采用 [MIT 许可证](LICENSE)。
 
-**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；iOS／鸿蒙暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
+**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；鸿蒙版已在[华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)上架；iOS 暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
 
 ## 功能
 
@@ -14,22 +14,22 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 - **生活回顾**：每日纯文字随手记、全局搜索、每日回顾、往年今日。
 - **统计**：分类圆环、日时钟、趋势和堆叠图、时间分布、年度热力图、周期比较；从图表查看对应记录。
 - **桌面入口**：Mac／Android／鸿蒙及 iOS 17+ 提供系统卡片；计时、日程、随记与习惯卡的可用范围受平台和签名方式影响。Mac 另有菜单栏与快捷小窗。
-- **数据自由**：完整 JSON 备份和恢复、CSV／TXT 导出、本机历史快照、回收站、Git 同步与独立冲突列表。
+- **数据自由**：完整 ZIP 备份和恢复、CSV／TXT 导出、回收站、Git 同步与独立冲突列表。
 - **CLI**：无图形界面也可记录、查询、管理待办／日程／习惯、分析、备份和 Git 同步。
 
 当前不提供图片、WebDAV、内容端到端加密、Outlook 接入或多人权限管理。Git 数据仓库内是可读 JSON，不应视为加密存储；请使用私有仓库保存个人记录。
 
 ## 平台
 
-| 平台              | 当前工程与验证                                                                                                                         | 分发说明                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Web               | 浏览器与离线保存；桌面／移动布局                                                                                                       | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)） |
-| macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                                                                                                 | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                         |
-| Android 8+，arm64 | realme Android 16 真机与模拟器全功能验收（见[测试记录](docs/ANDROID-TESTING.zh-CN.md)）                                                | realme 上勿从最近任务划掉 App，否则系统清空提醒；公开 APK 使用独立发布密钥                |
-| Windows x64       | 云端安装／凭据／CLI 检查通过；Windows 11 虚拟机完成核心流程、通知、托盘与睡眠后计时验收（见[测试手册](docs/WINDOWS-TESTING.zh-CN.md)） | 实体 x64 机器仍待用户反馈；未签名包可能触发 SmartScreen                                   |
-| HarmonyOS NEXT    | P70 实测，支持系统卡片与代理提醒                                                                                                       | 通用分发需华为发布签名；设备绑定调试 HAP 不公开                                           |
-| iOS 16.4+         | iOS 27.3 模拟器三阶段自动化冒烟通过；iOS 17+ 系统小组件已编译，真机未验收（见[测试手册](docs/IOS-TESTING.zh-CN.md)）                   | TestFlight／App Store 需 Apple 付费会员及签名审核                                         |
-| Linux             | CLI 优先                                                                                                                               | 桌面图形包尚未作为重点维护和验收                                                          |
+| 平台              | 当前工程与验证                                                                                                                         | 分发说明                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Web               | 浏览器与离线保存；桌面／移动布局                                                                                                       | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)）                        |
+| macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                                                                                                 | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                                                |
+| Android 8+，arm64 | realme Android 16 真机与模拟器全功能验收（见[测试记录](docs/ANDROID-TESTING.zh-CN.md)）                                                | realme 上勿从最近任务划掉 App，否则系统清空提醒；公开 APK 使用独立发布密钥                                       |
+| Windows x64       | 云端安装／凭据／CLI 检查通过；Windows 11 虚拟机完成核心流程、通知、托盘与睡眠后计时验收（见[测试手册](docs/WINDOWS-TESTING.zh-CN.md)） | 实体 x64 机器仍待用户反馈；未签名包可能触发 SmartScreen                                                          |
+| HarmonyOS NEXT    | P70 实测，支持系统卡片与代理提醒                                                                                                       | 已在[华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)上架（0.4.1）；设备绑定调试 HAP 不公开 |
+| iOS 16.4+         | iOS 27.3 模拟器三阶段自动化冒烟通过；iOS 17+ 系统小组件已编译，真机未验收（见[测试手册](docs/IOS-TESTING.zh-CN.md)）                   | TestFlight／App Store 需 Apple 付费会员及签名审核                                                                |
+| Linux             | CLI 优先                                                                                                                               | 桌面图形包尚未作为重点维护和验收                                                                                 |
 
 “编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)、[Windows 虚拟机测试手册](docs/WINDOWS-TESTING.zh-CN.md)及 [iOS 模拟器测试手册](docs/IOS-TESTING.zh-CN.md)。
 
@@ -55,17 +55,33 @@ npm run harmony:prepare
 
 手机原生工具检查：`npm run mobile:doctor -- --target android`（也可选 `ios` 或 `harmonyos`）。SDK 许可、签名和设备权限由构建者配置；不将开发密钥放进源码。完整检查用 `npm run verify`，原生编译与真机验收另列。详见 [贡献指南](CONTRIBUTING.md)。源码导出与隐私检查见 [源码检查](docs/SOURCE-CHECKS.zh-CN.md)。
 
+## 本分支的记录与小组件
+
+本节描述源码中的改动。已部署的网页和已发布的安装包可能仍使用早期版本。
+
+- 手机上先看计时、每日时间分布和即将开始的日程。「＋」可以并行开始另一项活动。「切换」会在同一时刻结束选中项并开始新活动，其他计时照常进行。时间盘支持查看重叠、补记空档和安排日程。
+- 小、中、大计时卡片分别显示最多 1、2、4 项。置顶与活动模板绑定只影响当前设备。系统通知和小组件默认完整显示，可在「锁屏与桌面隐私」中分别调整。不同平台的操作与刷新限制见[系统卡片与提醒](docs/WIDGETS.zh-CN.md)。
+- 计时保留实际起止时刻，先汇总再按分钟四舍五入。通勤 60 分钟，后半小时同时听英语，累计投入 90 分钟，实际覆盖 60 分钟。时间目标可按直接关联、分类或标签统计。
+
 ## 数据与 Git 同步
 
 源码仓库与个人记录的数据仓库是两个不同的仓库。图形界面可直接连接自己的 GitHub 或 Gitee 仓库，设置中有默认折叠的配置教程；Gitee 真实账号联测仍待完成。CLI 通过标准 Git 连接 GitHub、Gitee 或自建远端。
 
 - 本机先保存，打开应用、恢复网络及重要操作后自动同步；关闭应用或系统挂起时不持续执行网络同步。
-- 新设备可以自动合并本机已有内容与仓库；合并前保存恢复副本。
+- 首次上传先核对平台、仓库、分支和可见性。公开仓库中的记录和随记任何人都能读取。两端都有数据时，合并前可先导出 ZIP、直接继续或取消。
 - 使用稳定 ID、软删除和共同基础版本做三方合并。无冲突变化自动合并；有冲突保留双方候选，可稍后在冲突列表逐项、逐字段选择或手动合并。
 - 令牌不进入记录、备份和 Git 数据仓库。原生端使用平台安全存储；浏览器记住的令牌存在站点存储中，可随时清除。
-- 隐私边界和权限用途见 [隐私说明](docs/PRIVACY.zh-CN.md)。请定期另存一份完整 JSON 备份。
+- 隐私边界和权限用途见 [隐私说明](docs/PRIVACY.zh-CN.md)。请定期另存一份完整 ZIP 备份。
 
-备份使用已有 `format: "timelog"` 协议标识；产品更名不会改包名或数据路径。Git 仓库将记录、分类、标签、待办、日程、随记、长期任务、习惯和打卡分别保存为 JSON 文件。请通过应用／CLI 删除已同步内容，避免直接删除文件破坏同步语义。
+### 历史记录与备份
+
+普通计时先在本机按需读写。图形端首次连接时优先下载近期和能定位的进行中记录，再补齐其余月份。CLI 默认浅拉取，仍可取得当前文件树里的所有年份。清理缓存会保留已下载的业务记录和待同步修改。[读写与同步原理](docs/ARCHITECTURE.zh-CN.md) · [合成数据基准](docs/benchmarks/README.md)
+
+无需连接仓库即可使用「导出备份」和「恢复备份」。应用导出一个含分块 JSON 和校验清单的 ZIP。恢复入口仅接受新版 ZIP。请先查看差异，再选择导出当前数据并恢复、直接恢复或取消。恢复后保持离线。需要同步时再主动重连。日常记录和普通同步不创建周期快照。
+
+CLI 使用 `export --format zip --output FILE.zip` 导出，使用 `import FILE.zip --replace --preview` 核对差异。合并两套已有数据时需明确传入 `sync --merge-workspace`。在合并、恢复、批量整理或目录迁移命令后加 `--backup BEFORE.zip` 即可先导出到新文件。
+
+Git 将各类实体分文件保存。记录按实际开始时刻的 UTC 年月归档，切换显示时区不会搬动文件。旧路径可以继续读取，批量整理见[迁移与回退](docs/ENTRY-PATHS.md)。请通过应用或 CLI 删除已同步内容，使其他设备也能识别删除标记。首次保存活动模板会声明新能力，建议先升级使用同一仓库的设备。
 
 ## CLI
 

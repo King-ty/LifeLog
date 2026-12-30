@@ -17,7 +17,7 @@ import {
   mutateWorkspace,
   remoteKey,
 } from '../../lib/browser-store.ts';
-import { syncGithub, readRemote } from '../../lib/github.ts';
+import { syncGithub, readRemote } from '../fixtures/approved-sync.mjs';
 import { githubRemoteFromKey } from '../../lib/github-connection.ts';
 import {
   githubRemote,
@@ -233,6 +233,37 @@ void test('Gitee publishes compatible JSON atomically and recovers a lost respon
   });
   await syncGithub('synthetic-gitee-only');
   assert.equal(api.workspace().entries[0].description, '修改');
+});
+void test('Gitee resumes a long receipt check on the next automatic attempt without another POST', async () => {
+  const w = createWorkspace();
+  makeEntry(w, 'sent');
+  const api = server(null);
+  globalThis.fetch = api.fetch;
+  await reset(w, { autoSync: true });
+  api.loseResponse = true;
+  await assert.rejects(syncGithub('synthetic-gitee-only'));
+  const pending = (await readState()).flight;
+  assert.ok(pending);
+  const peer = api.workspace();
+  makeEntry(peer, 'peer');
+  const files = toFiles(peer);
+  for (let n = 0; n < 101; n++) api.commit(files, 'another device');
+  const retry = async () => {
+    await transact((s) => {
+      s.nextAutoAttemptAt = 0;
+    });
+    return syncGithub('synthetic-gitee-only', { automatic: true });
+  };
+  await assert.rejects(
+    retry(),
+    (e) => e.code === 'sync.publishUncertain' && e.kind === 'retry',
+  );
+  assert.deepEqual((await readState()).flight, pending);
+  await retry();
+  const saved = await readState();
+  assert.equal(api.posts, 1);
+  assert.equal(saved.flight, null);
+  assert.deepEqual(toFiles(saved.workspace), files);
 });
 void test('Gitee retries stale changed files, preserves both conflict candidates and unrelated concurrent additions', async () => {
   const w = createWorkspace();

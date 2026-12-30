@@ -38,6 +38,67 @@ enum IOSWidgetFiles {
     static func write(_ value: [String: Any], _ url: URL) throws {
         try JSONSerialization.data(withJSONObject: value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+    // Caller holds widgets.lock for updates. Timeline readers use the same
+    // atomic file, including the legacy format with only a front request.
+    static func requests(in root: URL) throws -> [[String: Any]] {
+        let mailbox = try dictionary(root.appendingPathComponent("widget-open.json"))
+        guard let head = mailbox["request"] as? [String: Any],
+              let kind = head["kind"] as? String,
+              ["start", "stop", "habit-stop"].contains(kind) else { return [] }
+        return [head] + (mailbox["pending"] as? [[String: Any]] ?? [])
+    }
+    static func pendingStops(_ root: URL, workspace: String) throws -> [String: String] {
+        var stops = [String: String]()
+        for request in try requests(in: root) where request["workspaceId"] as? String == workspace {
+            if let entry = request["entryId"] as? String, let start = request["expectedStart"] as? String {
+                stops[entry] = start
+            }
+        }
+        return stops
+    }
+    static func enqueueReview(_ request: [String: Any], in root: URL) throws {
+        let url = root.appendingPathComponent("widget-open.json")
+        var queue = try requests(in: root)
+        let entry = request["entryId"] as? String
+        if queue.contains(where: { row in
+            row["id"] as? String == request["id"] as? String ||
+            (entry != nil && row["entryId"] as? String == entry &&
+             row["workspaceId"] as? String == request["workspaceId"] as? String &&
+             row["expectedStart"] as? String == request["expectedStart"] as? String)
+        }) { return }
+        guard queue.count < 8 else { return }
+        queue.append(request)
+        let next: [String: Any] = ["request": queue[0], "pending": Array(queue.dropFirst())]
+        guard try JSONSerialization.data(withJSONObject: next).count <= 65536 else { return }
+        try write(next, url)
+    }
+
+    static func commands(_ view: [String: Any]) -> [[String: Any]] {
+        let rows = (view["timers"] as? [String: Any])?["commands"] as? [[String: Any]]
+        return Array((rows ?? []).prefix(5))
+    }
+
+    // Retain the operation only for the same target and original start.
+    // Reordering the visible rows cannot retarget an older button.
+    static func snapshot(_ view: [String: Any], previous: [String: Any]) throws -> [String: Any] {
+        let old = previous["view"] as? [String: Any] ?? [:]
+        let same = old["workspaceId"] as? String == view["workspaceId"] as? String
+        let prior = same ? commands(old) : []
+        let keys = previous["timerTokens"] as? [String] ?? []
+        func fresh() -> String { UUID().uuidString.lowercased() }
+        let tokens = commands(view).map { row -> String in
+            if let i = prior.firstIndex(where: { NSDictionary(dictionary: $0).isEqual(to: row) }),
+               keys.indices.contains(i), UUID(uuidString: keys[i]) != nil { return keys[i] }
+            return fresh()
+        }
+        let legacy = same && old["entryId"] as? String == view["entryId"] as? String &&
+            old["startedAt"] as? String == view["startedAt"] as? String && prior.isEmpty
+        let primary = tokens.first ?? (legacy ? previous["token"] as? String : nil) ?? fresh()
+        let workspaceToken = (same ? previous["workspaceToken"] as? String : nil) ?? fresh()
+        let result: [String: Any] = ["view": view, "scheme": "lifelog", "token": primary, "timerTokens": tokens, "workspaceToken": workspaceToken]
+        guard try JSONSerialization.data(withJSONObject: result).count <= 65536 else { throw NSError(domain: "widget.cache", code: 1) }
+        return result
+    }
     static func containsView(_ snapshot: [String: Any], _ view: [String: Any]) -> Bool {
         guard snapshot["scheme"] as? String == "lifelog",
               let token = snapshot["token"] as? String, UUID(uuidString: token) != nil,
@@ -82,12 +143,7 @@ final class IOSWidgetHost {
                 let old = previous["view"] as? [String: Any] ?? [:]
                 if old["workspaceId"] as? String == workspace, let oldRevision = old["revision"] as? Int, oldRevision > revision { return false }
                 if IOSWidgetFiles.containsView(previous, view) { return false }
-                var snapshot: [String: Any] = ["view": view, "scheme": "lifelog", "token": UUID().uuidString.lowercased(), "workspaceToken": UUID().uuidString.lowercased()]
-                if old["workspaceId"] as? String == workspace {
-                    snapshot["workspaceToken"] = previous["workspaceToken"] ?? snapshot["workspaceToken"]
-                    if (old["entryId"] as? String) == (view["entryId"] as? String) { snapshot["token"] = previous["token"] ?? snapshot["token"] }
-                }
-                try IOSWidgetFiles.write(snapshot, file)
+                try IOSWidgetFiles.write(IOSWidgetFiles.snapshot(view, previous: previous), file)
                 return true
             }
             #if !WIDGET_RUNTIME_CHECK
@@ -101,11 +157,27 @@ final class IOSWidgetHost {
                 ["value": try IOSWidgetFiles.dictionary(root.appendingPathComponent("widget-open.json"))["request"]]
             }
         case "widgetAck":
-            try IOSWidgetFiles.locked { root in
+            let refresh = try IOSWidgetFiles.locked { root -> Bool in
                 let url = root.appendingPathComponent("widget-open.json")
-                let request = try IOSWidgetFiles.dictionary(url)["request"] as? [String: Any]
-                if request?["id"] as? String == payload["id"] as? String { try? FileManager.default.removeItem(at: url) }
+                let mailbox = try IOSWidgetFiles.dictionary(url)
+                guard let id = payload["id"] as? String,
+                      let request = mailbox["request"] as? [String: Any],
+                      request["id"] as? String == id else { return false }
+                let pending = mailbox["pending"] as? [[String: Any]] ?? []
+                if let next = pending.first {
+                    try IOSWidgetFiles.write(["request": next, "pending": Array(pending.dropFirst())], url)
+                } else {
+                    try FileManager.default.removeItem(at: url)
+                }
+                return request["entryId"] is String
             }
+            #if !WIDGET_RUNTIME_CHECK
+            // Continuing a timer does not change the workspace revision. Still
+            // remove the review affordance on the card after the decision.
+            if refresh { WidgetCenter.shared.reloadAllTimelines() }
+            #else
+            _ = refresh
+            #endif
             return [:]
         case "widgetPin": return ["value": false] // iOS gallery is user-controlled.
         default: throw NSError(domain: "widget.cache", code: 1)
@@ -114,9 +186,11 @@ final class IOSWidgetHost {
     func open(_ text: String) throws -> Bool {
         guard let url = URLComponents(string: text), url.scheme == "lifelog", url.host == "widget", url.user == nil, url.password == nil, url.port == nil, url.fragment == nil, url.query == nil else { return false }
         let kind = String(url.path.dropFirst())
-        guard ["quick", "note", "notes", "statistics", "manual", "calendar", "new-plan", "new-task", "habits"].contains(kind) else { return false }
+        guard ["quick", "timers", "note", "notes", "statistics", "manual", "calendar", "new-plan", "new-task", "habits"].contains(kind) else { return false }
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         try IOSWidgetFiles.locked { root in
+            let pending = try IOSWidgetFiles.dictionary(root.appendingPathComponent("widget-open.json"))["request"] as? [String: Any]
+            if let kind = pending?["kind"] as? String, kind == "stop" || kind == "start" || kind == "habit-stop" { return }
             try IOSWidgetFiles.write(["request": ["id": UUID().uuidString.lowercased(), "kind": kind, "at": formatter.string(from: Date()), "timeZone": TimeZone.current.identifier]], root.appendingPathComponent("widget-open.json"))
         }
         return true

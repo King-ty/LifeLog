@@ -1,7 +1,5 @@
 'use client';
 import { useI18n } from '@/components/i18n-provider';
-import { LanguageSettings } from '@/components/language-settings';
-import { ThemeSettings } from '@/components/theme-settings';
 import { BrandMark } from '@/components/brand-mark';
 import {
   MobileNavigation,
@@ -37,6 +35,8 @@ import {
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
+import { DownloadNotice } from '@/components/download-notice';
+import { WorkspaceReviewDialog } from './workspace-review';
 import { useGithubSync } from '@/hooks/use-github-sync';
 import { useDesktop } from '@/hooks/use-desktop';
 import { getPlatform } from '@/lib/platform';
@@ -65,8 +65,6 @@ import {
   Settings2,
   Globe2,
   Play,
-  Square,
-  Plus,
   CircleCheck,
   ArrowUpRight,
   ChevronLeft,
@@ -86,6 +84,7 @@ import {
 } from 'lucide-react';
 import {
   readState,
+  readRecordingView,
   mutateWorkspace,
   transact,
   applyConflict,
@@ -100,17 +99,16 @@ import {
   validateWorkspace,
   report,
   dateKey,
-  localInput,
   rangeBounds,
   systemZone,
   COLORS,
   type Workspace,
   type Entry,
 } from '@/lib/core';
-import { CategoryIcon } from '@/components/timeflow-controls';
+import { CategoryIcon } from '@/components/category-icon';
+import { byEntryId, undoScope, type EntryWrite } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
-import { LiveDuration } from '@/components/live-duration';
 import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
@@ -118,21 +116,48 @@ import { completeReminderTask } from '@/lib/reminder-actions';
 import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
-import { wholeMinuteInterval, type TimeInterval } from '@/lib/entry-intervals';
-import { floorMinute } from '@/lib/entry-time';
+import type { TimeInterval } from '@/lib/entry-intervals';
+import { clockAhead, floorMinute, selectedDay } from '@/lib/entry-time';
+import { useLocalRange, whenIdle } from '@/hooks/use-local-range';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { useEntryEditor } from '@/hooks/use-entry-editor';
-import { EntryEditorDialog } from '@/components/entry-editor-dialog';
 import { useCategoryEditor } from '@/hooks/use-category-editor';
-import { CategoryEditorDialog } from '@/components/category-editor-dialog';
 import { useRunningTimer } from '@/hooks/use-running-timer';
 import { useRecordsView } from '@/hooks/use-records-view';
+import { TimerDialogs } from '@/components/timer-dialogs';
+import {
+  canCompleteSegment,
+  completeSegment,
+  type SavedSegment,
+} from '@/lib/plan-completion';
+import { overtimeTarget } from '@/lib/overtime';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
 import { registerQuickCategory } from '@/lib/quick-category';
 import { nextCategoryColor } from '@/lib/taxonomy';
 
+const AppearanceSettings = deferredPanel(
+  () => import('@/components/appearance-settings'),
+);
+const EntryEditorDialog = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/entry-editor-dialog').EntryEditorDialog
+  >
+>(() =>
+  import('@/components/entry-editor-dialog').then((module) => ({
+    default: module.EntryEditorDialog,
+  })),
+);
+const CategoryEditorDialog = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/category-editor-dialog').CategoryEditorDialog
+  >
+>(() =>
+  import('@/components/category-editor-dialog').then((module) => ({
+    default: module.CategoryEditorDialog,
+  })),
+);
 const ConflictReview = deferredPanel<
   import('react').ComponentProps<
     typeof import('@/components/conflict-review').ConflictReview
@@ -140,6 +165,15 @@ const ConflictReview = deferredPanel<
 >(() =>
   import('@/components/conflict-review').then((module) => ({
     default: module.ConflictReview,
+  })),
+);
+const TemplateManager = deferredPanel<
+  import('react').ComponentProps<
+    typeof import('@/components/template-manager').TemplateManager
+  >
+>(() =>
+  import('@/components/template-manager').then((module) => ({
+    default: module.TemplateManager,
   })),
 );
 const EntryOrganizer = deferredPanel<
@@ -356,7 +390,7 @@ export default function TimeFlowApp() {
     { id: 'calendar', icon: CalendarDays, label: tr('日历') },
     { id: 'tasks', icon: CircleCheck, label: tr('待办任务') },
     { id: 'projects', icon: Folder, label: tr('长期任务') },
-    { id: 'habits', icon: Target, label: tr('习惯') },
+    { id: 'habits', icon: Target, label: tr('目标与习惯') },
     { id: 'analytics', icon: ChartNoAxesCombined, label: tr('时间分析') },
     { id: 'review', icon: Target, label: tr('计划复盘') },
     { id: 'day-review', icon: NotebookPen, label: tr('每日回顾') },
@@ -382,12 +416,15 @@ export default function TimeFlowApp() {
   const [taskRequest, setTaskRequest] = useState(0);
   const [taskCreate, setTaskCreate] = useState(false);
   const [schedulingHabit, setSchedulingHabit] = useState<string | null>(null);
+  const [rescheduling, setRescheduling] = useState<Plan | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<string | null>(null);
   const [noteRequest, setNoteRequest] = useState<{
     all?: boolean;
     id?: string;
     date?: string;
   } | null>(null);
+  const [homeToolbar, setHomeToolbar] = useState<HTMLDivElement | null>(null);
+  const [homeDock, setHomeDock] = useState<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
   const compactRef = useRef(false);
   const quickReturn = useRef('today');
@@ -410,6 +447,7 @@ export default function TimeFlowApp() {
     [page, setPage] = useState('today'),
     [focusedTask, setFocusedTask] = useState<string | null>(null),
     [calendarFocus, setCalendarFocus] = useState<{
+      start?: number;
       create?: boolean;
       date?: string;
       projectId?: string;
@@ -434,6 +472,7 @@ export default function TimeFlowApp() {
   ) {
     setPreviousNavigation({ page, navigationScope });
     setSchedulingTask(null);
+    setRescheduling(null);
     if (mobileSection(page) === 'plan') setLastPlanPage(page);
   }
   useEffect(() => {
@@ -487,26 +526,36 @@ export default function TimeFlowApp() {
       text: string;
       error: boolean;
       calendarDate?: string;
+      segment?: SavedSegment;
+      undo?: LocalState['entryUndo'];
     } | null>(null),
     [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!notice || notice.error || notice.calendarDate) return;
-    const timer = setTimeout(() => {
-      setNotice((current) => (current === notice ? null : current));
-    }, 6000);
+    const timer = setTimeout(
+      () => {
+        setNotice((current) => (current === notice ? null : current));
+      },
+      notice.segment ? 15000 : 6000,
+    );
     return () => clearTimeout(timer);
   }, [notice]);
-  const [selectedDate, setSelectedDate] = useState('');
+  const [pinnedDate, setPinnedDate] = useState<string | null>(null);
   const [recordsReturn, setRecordsReturn] = useState({
     page: 'today',
     scope: navigationScope,
   });
   const recordsParent =
     recordsReturn.scope === navigationScope ? recordsReturn.page : 'today';
+  const [templateRequest, setTemplateRequest] = useState<{
+    workspaceId: string;
+    history?: Entry;
+  } | null>(null);
   const [organizer, setOrganizer] = useState<OrganizerRequest | null>(null);
   const [organizerScope, setOrganizerScope] = useState(navigationScope);
   if (organizerScope !== navigationScope) {
     setOrganizerScope(navigationScope);
+    setTemplateRequest(null);
     setOrganizer(null);
   }
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -526,25 +575,40 @@ export default function TimeFlowApp() {
   const reportWorkspaceError = useEffectEvent((e: unknown) =>
     notify(localizeMessage(e), true),
   );
+  // Replacing a full settings view with a timer projection unmounts the
+  // comparison dialog. Keep the current reader across external refreshes.
+  const archivePage = ![
+    'today',
+    'quick',
+    'notes',
+    'more',
+    'calendar',
+    'analytics',
+  ].includes(page);
+  const needsArchive = useEffectEvent(() => archivePage);
   useEffect(() => {
     const loader = workspaceRefresh(
-      readState,
+      () => (needsArchive() ? readState() : readRecordingView(true)),
       (s) => {
         if (!demoRef.current) setState(s);
       },
       reportWorkspaceError,
     );
     const refresh = (saved?: LocalState) => {
-      if (!demoRef.current) loader.refresh(saved);
+      if (!demoRef.current)
+        loader.refresh(
+          saved?.workspace.entryWindow && needsArchive() ? undefined : saved,
+        );
     };
     refresh();
     const interval = setInterval(() => {
-      if (getPlatform().lifecycle.active())
-        setNow((previous) =>
-          floorMinute(Date.now()) === floorMinute(previous)
-            ? previous
-            : Date.now(),
-        );
+      if (!getPlatform().lifecycle.active()) return;
+      setSysZone(systemZone());
+      setNow((previous) =>
+        floorMinute(Date.now()) === floorMinute(previous)
+          ? previous
+          : Date.now(),
+      );
     }, 15000);
     const foreground = () => {
       if (!getPlatform().lifecycle.active()) return;
@@ -585,12 +649,87 @@ export default function TimeFlowApp() {
     [state?.conflicts],
   );
   const w = state?.workspace;
+  const tasksById = useMemo(
+    () => new Map(w?.tasks.map((task) => [task.id, task])),
+    [w?.tasks],
+  );
+  const plansById = useMemo(
+    () => new Map(w?.plans.map((plan) => [plan.id, plan])),
+    [w?.plans],
+  );
   const zone =
     w?.preferences.timezoneMode === 'fixed'
       ? w.preferences.fixedTimeZone
       : sysZone;
   const today = dateKey(now, zone);
-  if (w && !selectedDate) setSelectedDate(today);
+  const selectedDate = selectedDay(pinnedDate, today);
+  const setSelectedDate = (day: string) =>
+    setPinnedDate(day === today ? null : day);
+  const ahead = useMemo(
+    () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
+    [w?.entries, now],
+  );
+  const homeDay = page === 'today' ? selectedDate : '';
+  const localDay = useLocalRange(state, homeDay, homeDay, zone, true);
+  const needHistory = !!w?.entryWindow && archivePage;
+  useEffect(() => {
+    if (!state || demo) return;
+    // Keep the authoritative state bound to its storage revision. Screens
+    // compose older rows separately, never as the base of a write.
+    if (
+      !needHistory &&
+      (archivePage ||
+        state.workspace.entryWindow ||
+        !getPlatform().workspace.readView)
+    )
+      return;
+    let stale = false;
+    void (needHistory ? readState() : readRecordingView(true)).then(
+      (next) => {
+        if (!needHistory && !next.workspace.entryWindow) return;
+        if (!stale) setState((current) => (current === state ? next : current));
+      },
+      (error) => {
+        if (!stale) reportWorkspaceError(error);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [state, needHistory, archivePage, demo]);
+  useEffect(() => {
+    const recent = state?.workspace.entryWindow;
+    if (
+      !recent ||
+      demo ||
+      page !== 'today' ||
+      selectedDate !== today ||
+      recent.from <= Date.now() - 30 * 86400000
+    )
+      return;
+    // Enrich the first paint once for recent suggestions. Entry-only writes
+    // then update this bounded set in place, without re-reading the month.
+    let stale = false;
+    const cancel = whenIdle(() => {
+      void readRecordingView().then(
+        (next) => {
+          if (
+            !stale &&
+            next.workspace.entryWindow &&
+            next.workspace.entryWindow.from < recent.from
+          )
+            setState((current) => (current === state ? next : current));
+        },
+        (error) => {
+          if (!stale) reportWorkspaceError(error);
+        },
+      );
+    });
+    return () => {
+      stale = true;
+      cancel();
+    };
+  }, [state, demo, page, selectedDate, today]);
   const recordsView = useRecordsView({
     workspace: w,
     conflicts: state?.conflicts,
@@ -599,7 +738,7 @@ export default function TimeFlowApp() {
     navigationScope,
   });
   const analyticsState = useAnalytics({
-    workspace: w,
+    state,
     conflicts: state?.conflicts,
     zone,
     today,
@@ -612,6 +751,7 @@ export default function TimeFlowApp() {
     message?: string,
     forceBackup = false,
     deferSync = false,
+    recording: EntryWrite = false,
   ) {
     try {
       let next: LocalState;
@@ -622,7 +762,13 @@ export default function TimeFlowApp() {
         next.revision++;
         setState(next);
       } else {
-        next = await mutateWorkspace(fn, { forceBackup, deferSync });
+        next = await mutateWorkspace(fn, {
+          forceBackup,
+          deferSync,
+          recording: recording ? (stateRef.current ?? undefined) : undefined,
+          scope: typeof recording === 'object' ? recording : undefined,
+        });
+        stateRef.current = next;
         setState(next);
       }
       if (message) notify(message);
@@ -646,14 +792,27 @@ export default function TimeFlowApp() {
       setBusy(false);
     }
   }
+  function offerCompletion(
+    segment: SavedSegment,
+    undo?: LocalState['entryUndo'],
+  ) {
+    setNotice({
+      segment,
+      undo,
+      text: tr('已保存「{{title}}」的投入', { title: segment.plan.title }),
+      error: false,
+    });
+  }
   const timer = useRunningTimer({
     workspace: w,
     deviceId: state?.deviceId,
-    stateRef,
     zone,
-    setConfirm,
     change,
-    goToday: () => setPage('today'),
+    goToday: () => {
+      if (page !== 'habits') setPage('today');
+    },
+    onSegment: offerCompletion,
+    correctTime: (entry, atMs) => entryEditor.correctTime(entry, atMs),
   });
   const {
     active,
@@ -661,15 +820,13 @@ export default function TimeFlowApp() {
     draftId,
     shortStop,
     flushRunningDraft,
-    requestStart,
-    confirmRemoteStart,
     stop,
     startTask,
     startCalendarPlan,
     startProject,
   } = timer;
   const entryEditor = useEntryEditor({
-    workspace: w,
+    workspace: localDay.workspace,
     zone,
     today,
     now,
@@ -680,6 +837,10 @@ export default function TimeFlowApp() {
     change,
     action,
     notify,
+    saved: (undo, segment) =>
+      segment
+        ? offerCompletion(segment, undo)
+        : setNotice({ text: tr('记录已保存'), error: false, undo }),
     clearRunningDraft: timer.clearRunningDraft,
   });
   const { openEntry } = entryEditor;
@@ -717,8 +878,8 @@ export default function TimeFlowApp() {
     setPage('tasks');
   }
   function taskLink(entry: Entry) {
-    const task = w?.tasks.find((t) => t.id === entry.taskId);
-    const plan = w?.plans.find((p) => p.id === entry.planId);
+    const task = entry.taskId && tasksById.get(entry.taskId);
+    const plan = entry.planId && plansById.get(entry.planId);
     return (
       <>
         {task ? (
@@ -744,8 +905,16 @@ export default function TimeFlowApp() {
       </>
     );
   }
-  function openCalendar(taskId?: string, planId?: string, projectId?: string) {
+  function openCalendar(
+    taskId?: string,
+    planId?: string,
+    projectId?: string,
+    start?: number,
+  ) {
     setCalendarFocus((previous) => ({
+      start,
+      create: start !== undefined,
+      date: start !== undefined ? dateKey(start, zone) : undefined,
       taskId,
       planId,
       projectId,
@@ -753,41 +922,31 @@ export default function TimeFlowApp() {
     }));
     setPage('calendar');
   }
-  function recordCalendarPlan(p: Plan) {
+  function recordCalendarPlan(p: Plan, reviewDate?: string) {
     const schedule = p.schedule;
-    // oxlint-disable-next-line react/react-compiler -- addRecord is a user event; read the live clock after possible app suspension.
-    if (schedule.kind === 'timed' && Date.parse(schedule.start) < Date.now()) {
-      const interval = {
-        start: Date.parse(schedule.start),
-        end: Math.min(
-          Date.parse(schedule.end),
-          // oxlint-disable-next-line react/react-compiler -- This clock read occurs in the addRecord event handler.
-          Math.floor(Date.now() / 60000) * 60000,
-        ),
-      };
-      if (interval.end > interval.start) {
-        openEntry(
-          undefined,
-          localInput(interval.start, zone),
-          localInput(interval.end, zone),
-          interval,
-          p.taskId || undefined,
-          p.id,
-        );
-        return;
-      }
-    }
-    openEntry(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      p.taskId || undefined,
-      p.id,
-    );
+    // oxlint-disable-next-line react/react-compiler -- This event may follow a suspended tab.
+    const minute = Math.floor(Date.now() / 60000) * 60000;
+    const slot =
+      schedule.kind === 'timed'
+        ? {
+            start: Date.parse(schedule.start),
+            end: Math.min(Date.parse(schedule.end), minute),
+          }
+        : null;
+    openEntry(undefined, {
+      taskId: p.taskId || undefined,
+      planId: p.id,
+      interval: slot && slot.end > slot.start ? slot : undefined,
+      recordDate:
+        reviewDate ||
+        (schedule.kind === 'all-day' && schedule.startDate < today
+          ? schedule.startDate
+          : undefined),
+      pending: reviewDate ? p : undefined,
+    });
   }
-  async function finishCurrent() {
-    const ended = await stop();
+  async function finishCurrent(entry?: Entry) {
+    const ended = await stop(entry);
     if (isMobile && ended && !ended.description.trim()) openEntry(ended);
   }
   async function showQuick(asWindow = true) {
@@ -802,9 +961,20 @@ export default function TimeFlowApp() {
   }
   async function saveQuick(command: QuickAction) {
     if (!demoRef.current) await flushRunningDraft();
-    return change((ws, local) => {
-      applyQuickAction(ws, local, command);
-    }, tr('快捷记录已保存'));
+    return change(
+      (ws, local) => {
+        applyQuickAction(ws, local, command);
+      },
+      tr('快捷记录已保存'),
+      false,
+      false,
+      command.kind === 'note'
+        ? false
+        : {
+            running: true,
+            probes: [command.kind === 'stop' ? command.entryId : command.id],
+          },
+    );
   }
   const systemBack = useEffectEvent(async () => {
     if (busy) return;
@@ -845,6 +1015,53 @@ export default function TimeFlowApp() {
     now,
     async (request) => {
       if (busy || demoRef.current) return false;
+      if (
+        (request.kind === 'stop' || request.kind === 'habit-stop') &&
+        request.entryId
+      ) {
+        if (
+          hasUnsavedChanges(window) ||
+          document.querySelector(
+            '[role="dialog"]:not([data-closed]),[role="alertdialog"]:not([data-closed])',
+          )
+        )
+          return false;
+        await flushRunningDraft();
+        const latest = await readRecordingView();
+        const target = latest.workspace.entries.find(
+          (e) => e.id === request.entryId,
+        );
+        if (
+          latest.workspace.manifest.workspaceId !== request.workspaceId ||
+          !target ||
+          target.deletedAt ||
+          target.endedAt ||
+          (request.kind === 'habit-stop' &&
+            target.habitId !== request.habitId) ||
+          (request.expectedStart &&
+            target.startedAt !== request.expectedStart) ||
+          (request.kind === 'stop' &&
+            target.createdOnDeviceId !== latest.deviceId &&
+            !request.expectedStart)
+        ) {
+          setState(latest);
+          notify(tr('小组件上的计时已变化，请重新选择。'), true);
+          return true;
+        }
+        if (
+          latest.conflicts.some(
+            (c) => c.collection === 'entries' && c.entityId === target.id,
+          )
+        ) {
+          setState(latest);
+          openConflicts(target.id);
+          return true;
+        }
+        stateRef.current = latest;
+        setState(latest);
+        const saved = await timer.stop(target, Date.parse(request.at));
+        return saved ? true : 'review';
+      }
       if (request.kind.startsWith('habit-')) {
         const { handleHabitWidgetAction } =
           await import('@/lib/platform/habit-widget-actions');
@@ -876,16 +1093,42 @@ export default function TimeFlowApp() {
       if (request.kind === 'start' || request.kind === 'stop') {
         const { applyWidgetRequest } = await import('@/lib/widget-actions');
         // A restored or newly joined workspace must never receive an old action.
-        const latest = await readState();
+        const latest = await readRecordingView();
         if (latest.workspace.manifest.workspaceId !== request.workspaceId) {
           setState(latest);
           notify(tr('工作区已变化，请重新打开快捷记录'), true);
           return true;
         }
-        await change(
-          (_, local) => applyWidgetRequest(local, request),
-          tr('快捷记录已保存'),
-        );
+        stateRef.current = latest;
+        try {
+          let changed = false;
+          await change(
+            (_, local) => {
+              changed = !!applyWidgetRequest(local, request)?.changed;
+            },
+            undefined,
+            false,
+            false,
+            { running: true, probes: [request.id] },
+          );
+          if (changed) notify(tr('快捷记录已保存'));
+          setPage('today');
+        } catch (error) {
+          // Do not leave a rejected template blocking later widget actions.
+          if (
+            !error ||
+            typeof error !== 'object' ||
+            !('code' in error) ||
+            !['template.changed', 'timer.stale'].includes(String(error.code))
+          )
+            throw error;
+        }
+        return true;
+      }
+      if (request.kind === 'timers') {
+        setSelectedDate(today);
+        setPage('today');
+        return true;
       }
       if (request.kind === 'statistics') {
         const day = dateKey(Date.now(), zone);
@@ -894,16 +1137,7 @@ export default function TimeFlowApp() {
         return true;
       }
       if (request.kind === 'manual') {
-        openEntry(
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          dateKey(Date.now(), zone),
-        );
+        openEntry(undefined, { recordDate: dateKey(Date.now(), zone) });
         return true;
       }
       if (request.kind === 'calendar' || request.kind === 'new-plan') {
@@ -931,6 +1165,7 @@ export default function TimeFlowApp() {
     },
     (error) => notify(localizeMessage(error), true),
     busy,
+    !!shortStop || entryEditor.editing !== undefined,
   );
   const categoryOptions = [
     { value: 'none', label: tr('未分类'), icon: <Folder size={16} /> },
@@ -960,20 +1195,12 @@ export default function TimeFlowApp() {
     setPage('records');
   }
   function openInterval(interval: TimeInterval) {
-    const clipped = wholeMinuteInterval({
-      ...interval,
-      end: Math.min(interval.end, now),
-    });
-    if (!clipped) {
-      notify(tr('这段时间还未发生，或不足一分钟'), true);
+    const clipped = { ...interval, end: Math.min(interval.end, Date.now()) };
+    if (clipped.end <= clipped.start) {
+      notify(tr('请选择已经发生的日期和时间'), true);
       return;
     }
-    openEntry(
-      undefined,
-      localInput(clipped.start, zone),
-      localInput(clipped.end, zone),
-      clipped,
-    );
+    openEntry(undefined, { interval: clipped });
   }
   usePageScroll(
     page,
@@ -1021,9 +1248,7 @@ export default function TimeFlowApp() {
     running: !!active && !demo,
     label:
       active && !demo
-        ? duration(
-            now - Date.parse(timer.displayStart || active.startedAt),
-          ) +
+        ? duration(now - Date.parse(timer.displayStart || active.startedAt)) +
           (active.description ? ' · ' + active.description : tr(' · 正在计时'))
         : tr('准备记录'),
     status: githubSync.status,
@@ -1060,18 +1285,16 @@ export default function TimeFlowApp() {
       await action(async () => {
         // A CLI operation may have changed the shared timer since the last
         // render. Stop the current timer while preserving any unsaved UI draft.
-        const current = await readState();
+        const current = await readRecordingView();
+        stateRef.current = current;
         setState(current);
-        if (command === 'start') await requestStart();
+        const entries = current.workspace.entries.filter(
+          (e) => !e.endedAt && !e.deletedAt,
+        );
+        if (command === 'start') await timer.begin(undefined, entries);
         if (command === 'stop') {
-          const entry = current.workspace.entries.find(
-            (e) =>
-              !e.deletedAt &&
-              !e.endedAt &&
-              e.createdOnDeviceId === current.deviceId,
-          );
-          if (!entry) throw new Error(tr('当前没有正在计时的记录'));
-          await stop(entry);
+          if (!entries.length) throw new Error(tr('当前没有正在计时的记录'));
+          await stop(undefined, Date.now(), entries);
         }
         if (command === 'sync') {
           await githubSync.syncNow(
@@ -1127,13 +1350,16 @@ export default function TimeFlowApp() {
             !/^\d{4}-\d{2}-\d{2}$/.test(input.to)
           )
             throw new Error(tr('日期格式为 YYYY-MM-DD'));
-          const ws = stateRef.current.workspace;
+          const snapshot = stateRef.current.workspace.entryWindow
+            ? await readState()
+            : stateRef.current;
+          const ws = snapshot.workspace;
           const reportZone =
             ws.preferences.timezoneMode === 'fixed'
               ? ws.preferences.fixedTimeZone
               : systemZone();
           const r = report(ws, input.from, input.to, reportZone, {
-            excludedIds: stateRef.current.conflicts
+            excludedIds: snapshot.conflicts
               .filter((c) => c.collection === 'entries')
               .map((c) => c.entityId),
           });
@@ -1176,6 +1402,9 @@ export default function TimeFlowApp() {
     }
     return () => controller.abort();
   }, [zone, tr]);
+  // Loading an archive must not unmount retained editors. A draft can
+  // outlive multiple transitions between a recent view and the full view.
+  const contentPage = needHistory ? null : page;
   if (!state || !w)
     return (
       <main className="loading-workspace">
@@ -1193,9 +1422,15 @@ export default function TimeFlowApp() {
             icon: RotateCcw,
             run: () =>
               void action(() =>
-                change((ws) => {
-                  updateEntry(ws, e.id, { deletedAt: null });
-                }, tr('记录已恢复')),
+                change(
+                  (ws) => {
+                    updateEntry(ws, e.id, { deletedAt: null });
+                  },
+                  tr('记录已恢复'),
+                  false,
+                  false,
+                  byEntryId(e),
+                ),
               ),
           },
         ]
@@ -1204,22 +1439,40 @@ export default function TimeFlowApp() {
             ? [
                 {
                   label: tr('再做一次'),
+                  repeat: true,
                   icon: Play,
                   run: () =>
                     void action(async () => {
                       const { repeatEntry } =
                         await import('@/lib/entry-organizer');
-                      await change((ws, local) => {
-                        repeatEntry(
-                          ws,
-                          e.id,
-                          local.deviceId,
-                          zone,
-                          new Date().toISOString(),
-                          local.conflicts,
-                        );
-                      }, tr('已开启新的计时，原记录保持不变'));
-                      setPage('today');
+                      await timer.begin(
+                        (ws, local, at, original) => {
+                          const source = original.entries.find(
+                            (row) => row.id === e.id,
+                          );
+                          if (!source || source.deletedAt || !source.endedAt)
+                            throw new Error(tr('记录不存在'));
+                          return repeatEntry(
+                            { ...ws, entries: [source] },
+                            e.id,
+                            local.deviceId,
+                            zone,
+                            at,
+                            local.conflicts,
+                          );
+                        },
+                        undefined,
+                        { ...byEntryId(e), running: true },
+                      );
+                    }),
+                },
+                {
+                  label: tr('保存为模板'),
+                  icon: Shapes,
+                  run: () =>
+                    setTemplateRequest({
+                      workspaceId: w.manifest.workspaceId,
+                      history: clone(e),
                     }),
                 },
                 {
@@ -1241,16 +1494,47 @@ export default function TimeFlowApp() {
             destructive: true,
             run: () =>
               void action(() =>
-                change((ws) => {
-                  updateEntry(ws, e.id, {
-                    deletedAt: new Date().toISOString(),
-                  });
-                }, tr('已移到回收站，可在所有记录中恢复')),
+                change(
+                  (ws) => {
+                    updateEntry(ws, e.id, {
+                      deletedAt: new Date().toISOString(),
+                    });
+                  },
+                  tr('已移到回收站，可在所有记录中恢复'),
+                  false,
+                  false,
+                  byEntryId(e),
+                ),
               ),
           },
         ];
   const rowActions = (e: Entry) => (
     <EntryActions disabled={busy} actions={entryActions(e)} />
+  );
+  const statusInHeader =
+    isMobile &&
+    (['today', 'analytics', 'notes', 'more'].includes(page) ||
+      mobileSection(page) === 'plan');
+  const mobileStatus = (
+    <button
+      className="mobile-sync-status"
+      onClick={() =>
+        state.conflicts.length ? openConflicts() : setPage('settings')
+      }
+    >
+      <RefreshCw size={12} className={syncing ? 'spin' : ''} />
+      {busy || draftId
+        ? tr('正在保存…')
+        : syncing
+          ? tr('同步中')
+          : state.conflicts.length
+            ? tr('有同步冲突')
+            : state.remote
+              ? dirty
+                ? tr('待同步')
+                : tr('已同步')
+              : tr('本机保存')}
+    </button>
   );
   return (
     <SidebarProvider
@@ -1380,6 +1664,8 @@ export default function TimeFlowApp() {
         className={
           'workspace' + (active || page === 'today' ? ' has-mobile-timer' : '')
         }
+        data-page={page}
+        data-compact-header={statusInHeader || undefined}
         data-platform={getPlatform().kind}
       >
         <header className="topbar">
@@ -1434,6 +1720,7 @@ export default function TimeFlowApp() {
                               ? tr('今天，专注当下')
                               : nav.find((n) => n.id === page)?.label}
               </h1>
+              {statusInHeader && mobileStatus}
             </div>
             <p className="muted">
               {page === 'today'
@@ -1466,12 +1753,16 @@ export default function TimeFlowApp() {
             </p>
           </div>
           <div className="top-actions">
+            {isMobile && page === 'today' && (
+              <div ref={setHomeToolbar} className="home-layout-action" />
+            )}
             <WorkspaceSearch
               key={'search:' + String(demo) + w.manifest.workspaceId}
               state={state}
               zone={zone}
               now={now}
               openRequest={searchRequest}
+              download={githubSync.download}
               onSelect={(result) => {
                 if (result.conflict) {
                   openConflicts(result.id);
@@ -1480,6 +1771,21 @@ export default function TimeFlowApp() {
                 if (result.kind === 'entry') {
                   const entry = w.entries.find((e) => e.id === result.id);
                   if (entry) openEntry(entry);
+                  else if (w.entryWindow)
+                    void action(async () => {
+                      const store = getPlatform().workspace;
+                      const found = store.entry
+                        ? await store.entry(state, result.id)
+                        : (
+                            await readState({
+                              withBaseline: false,
+                              withJoinBackups: false,
+                            })
+                          ).workspace.entries.find((e) => e.id === result.id);
+                      if (!found || stateRef.current !== state)
+                        throw new Error(tr('记录有变化，请重新搜索'));
+                      openEntry(found);
+                    });
                 } else if (result.kind === 'habit') {
                   setFocusedHabit(result.id);
                   setPage('habits');
@@ -1502,6 +1808,19 @@ export default function TimeFlowApp() {
             />
             <ReminderCenter
               openRequest={reminderRequest}
+              setWidgetPrivacy={async (privacy) => {
+                await change(
+                  (ws, local) => {
+                    if (ws.manifest.workspaceId !== w.manifest.workspaceId)
+                      throw new Error(tr('工作区已变化，请重新打开快捷记录'));
+                    local.widgetSettings = { ...local.widgetSettings, privacy };
+                  },
+                  undefined,
+                  false,
+                  false,
+                  {},
+                );
+              }}
               onPendingChange={setPendingReminders}
               completeReminder={async (request) => {
                 let completed = false;
@@ -1518,6 +1837,36 @@ export default function TimeFlowApp() {
               zone={zone}
               demo={demo}
               openPlan={(id) => openCalendar(undefined, id)}
+              onTimer={(item, command) =>
+                void action(async () => {
+                  const clicked = Date.now();
+                  await flushRunningDraft();
+                  const current = stateRef.current;
+                  if (
+                    !current ||
+                    current.workspace.manifest.workspaceId !==
+                      w.manifest.workspaceId
+                  )
+                    throw new Error(tr('当前计时已变化，请重新选择'));
+                  const target = overtimeTarget(
+                    current.workspace,
+                    current.conflicts,
+                    item,
+                  );
+                  if (command === 'edit')
+                    entryEditor.correctTime(target, clicked);
+                  else if (command === 'end') await stop(target, clicked);
+                  else {
+                    await timer.focusTimer(target.id);
+                    setPage('today');
+                    setPinnedDate(null);
+                  }
+                })
+              }
+              openReview={(date) => {
+                setSelectedDate(date);
+                setPage('day-review');
+              }}
               openHabit={(id) => {
                 setFocusedHabit(id);
                 setPage('habits');
@@ -1554,6 +1903,48 @@ export default function TimeFlowApp() {
             </Button>
           </div>
         </header>
+        {githubSync.download && (
+          <DownloadNotice
+            progress={githubSync.download}
+            running={syncing}
+            ready={!!state.historyProgress?.ready}
+          />
+        )}
+        {ahead && (
+          <section className="overlap-notice">
+            {tr(
+              '记录时间比本机快了一分钟以上，请检查设备时钟。可以手动修改起止时间。',
+            )}
+            <Button
+              variant="outline"
+              onClick={() =>
+                ahead.endedAt
+                  ? openEntry(ahead)
+                  : entryEditor.correctTime(ahead, Date.now())
+              }
+            >
+              {tr('修正时间')}
+            </Button>
+          </section>
+        )}
+        {state.historyRemaining &&
+        ['today', 'calendar', 'analytics'].includes(page) ? (
+          <p className="microcopy" aria-live="polite">
+            {tr('还有 {{count}} 条历史数据待同步，仅显示本机结果。', {
+              count: state.historyRemaining,
+            })}
+          </p>
+        ) : null}
+        {localDay.error && (
+          <p className="notice error" role="alert">
+            {localDay.error}
+          </p>
+        )}
+        {(needHistory || localDay.loading) && (
+          <p className="microcopy" aria-live="polite">
+            {tr('正在打开本机工作区…')}
+          </p>
+        )}
         {retainedPages.includes('quick') && (
           <div hidden={page !== 'quick'}>
             <QuickRecord
@@ -1589,7 +1980,7 @@ export default function TimeFlowApp() {
                 { id: 'calendar', label: tr('日历') },
                 { id: 'tasks', label: tr('待办导航') },
                 { id: 'projects', label: tr('长期任务') },
-                { id: 'habits', label: tr('习惯') },
+                { id: 'habits', label: tr('目标与习惯') },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -1623,25 +2014,7 @@ export default function TimeFlowApp() {
               </button>
             </fieldset>
           )}
-          <button
-            className="mobile-sync-status"
-            onClick={() =>
-              state.conflicts.length ? openConflicts() : setPage('settings')
-            }
-          >
-            <RefreshCw size={12} className={syncing ? 'spin' : ''} />
-            {busy || draftId
-              ? tr('正在保存…')
-              : syncing
-                ? tr('同步中')
-                : state.conflicts.length
-                  ? tr('有同步冲突')
-                  : state.remote
-                    ? dirty
-                      ? tr('待同步')
-                      : tr('已同步')
-                    : tr('本机保存')}
-          </button>
+          {!statusInHeader && mobileStatus}
         </div>
         {demo && (
           <div className="notice demo">
@@ -1660,6 +2033,8 @@ export default function TimeFlowApp() {
           </div>
         )}
         {notice &&
+          (!notice.segment ||
+            canCompleteSegment(w, notice.segment, state.conflicts)) &&
           createPortal(
             <div
               className={
@@ -1686,6 +2061,58 @@ export default function TimeFlowApp() {
                 <output aria-live="polite">
                   {localizeMessage(notice.text)}
                 </output>
+              )}
+              {notice.segment && (
+                <button
+                  type="button"
+                  className="complete-segment"
+                  disabled={busy}
+                  onClick={() => {
+                    const segment = notice.segment!;
+                    void action(() =>
+                      change((ws, s) => {
+                        completeSegment(ws, segment, s.conflicts);
+                      }, tr('本次日程已完成，实际计时保持独立')),
+                    );
+                  }}
+                >
+                  {tr('标记完成')}
+                </button>
+              )}
+              {notice.undo && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      await flushRunningDraft();
+                      const { undoEntryEdit } =
+                        await import('@/lib/entry-organizer');
+                      await change(
+                        (ws, s) => {
+                          if (
+                            !s.entryUndo ||
+                            s.entryUndo.at !== notice.undo?.at ||
+                            s.entryUndo.after[0]?.id !==
+                              notice.undo.after[0]?.id
+                          )
+                            throw new Error(
+                              tr(
+                                '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
+                              ),
+                            );
+                          undoEntryEdit(ws, s);
+                        },
+                        tr('已撤销保存'),
+                        false,
+                        false,
+                        undoScope(notice.undo),
+                      );
+                    })
+                  }
+                >
+                  {tr('撤销保存')}
+                </button>
               )}
               {notice.calendarDate && (
                 <button
@@ -1725,7 +2152,7 @@ export default function TimeFlowApp() {
             <button onClick={() => openConflicts()}>{tr('比较并解决')}</button>
           </div>
         )}
-        {page === 'conflicts' && (
+        {contentPage === 'conflicts' && (
           <ConflictList
             key={navigationScope + ':' + conflictRequest.request}
             conflicts={state.conflicts}
@@ -1744,7 +2171,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'more' && (
+        {contentPage === 'more' && (
           <MoreWorkspace
             demo={demo}
             conflictCount={conflictItems.length}
@@ -1755,7 +2182,7 @@ export default function TimeFlowApp() {
             toggleDemo={() => void toggleDemo()}
           />
         )}
-        {page === 'habits' && (
+        {contentPage === 'habits' && (
           <HabitsWorkspace
             key={navigationScope + ':' + (focusedHabit || '')}
             state={state}
@@ -1767,11 +2194,11 @@ export default function TimeFlowApp() {
             showConflicts={openConflicts}
             initialId={focusedHabit}
             schedule={setSchedulingHabit}
-            guardStart={confirmRemoteStart}
+            guardStart={timer.begin}
             displayStart={timer.displayStart}
           />
         )}
-        {page === 'projects' && (
+        {contentPage === 'projects' && (
           <ProjectsWorkspace
             key={focusedProject || 'all'}
             state={state}
@@ -1780,17 +2207,7 @@ export default function TimeFlowApp() {
             initialId={focusedProject}
             change={change}
             start={(id) => startProject(id)}
-            record={(id) =>
-              openEntry(
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                id,
-              )
-            }
+            record={(id) => openEntry(undefined, { projectId: id })}
             schedule={(id) => openCalendar(undefined, undefined, id)}
             newTask={(id) => openTask(undefined, id)}
             openTask={openTask}
@@ -1800,8 +2217,13 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'day-review' && (
+        {contentPage === 'day-review' && (
           <DailyReview
+            pending={{
+              change,
+              logPlan: recordCalendarPlan,
+              reschedule: setRescheduling,
+            }}
             state={state}
             date={selectedDate || today}
             today={today}
@@ -1825,7 +2247,7 @@ export default function TimeFlowApp() {
             }}
           />
         )}
-        {page === 'review' && (
+        {contentPage === 'review' && (
           <PlanReview
             state={state}
             zone={zone}
@@ -1836,7 +2258,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'calendar' && (
+        {contentPage === 'calendar' && (
           <CalendarWorkspace
             key={
               w.manifest.workspaceId +
@@ -1851,6 +2273,7 @@ export default function TimeFlowApp() {
             now={now}
             zone={zone}
             initialTaskId={calendarFocus.taskId}
+            initialStart={calendarFocus.start}
             initialPlanId={calendarFocus.planId}
             initialProjectId={calendarFocus.projectId}
             initialCreate={calendarFocus.create}
@@ -1863,6 +2286,24 @@ export default function TimeFlowApp() {
             addRecord={recordCalendarPlan}
             openEntry={(e) => openEntry(e)}
             showConflicts={openConflicts}
+          />
+        )}
+        {rescheduling && (
+          <CalendarWorkspace
+            key={navigationScope + ':reschedule:' + rescheduling.id}
+            editorOnly
+            reviewPlan={rescheduling}
+            state={state}
+            now={now}
+            zone={zone}
+            change={change}
+            startPlan={startCalendarPlan}
+            openTask={openTask}
+            addRecord={recordCalendarPlan}
+            openEntry={openEntry}
+            showConflicts={openConflicts}
+            onEditorClose={() => setRescheduling(null)}
+            onSaved={() => setRescheduling(null)}
           />
         )}
         {schedulingHabit && (
@@ -1928,7 +2369,7 @@ export default function TimeFlowApp() {
             />
           </div>
         )}
-        {page === 'tasks' && (
+        {contentPage === 'tasks' && (
           <TasksWorkspace
             key={taskRequest}
             scheduleTask={setSchedulingTask}
@@ -1945,15 +2386,22 @@ export default function TimeFlowApp() {
             startTask={startTask}
             stopTask={stop}
             openEntry={openEntry}
-            addRecord={(id) =>
-              openEntry(undefined, undefined, undefined, undefined, id)
-            }
+            addRecord={(id) => openEntry(undefined, { taskId: id })}
             openTasks={() => openTask()}
           />
         )}
-        {page === 'today' && (
+        {contentPage === 'today' && (
           <TodayWorkspace
-            state={state}
+            homeToolbar={homeToolbar}
+            homeDock={homeDock}
+            manageTemplates={() =>
+              setTemplateRequest({ workspaceId: w.manifest.workspaceId })
+            }
+            state={
+              localDay.workspace && localDay.workspace !== w
+                ? { ...state, workspace: localDay.workspace }
+                : state
+            }
             demo={demo}
             isMobile={isMobile}
             busy={busy}
@@ -1985,7 +2433,7 @@ export default function TimeFlowApp() {
             rowActions={rowActions}
           />
         )}
-        {page === 'records' && (
+        {contentPage === 'records' && (
           <RecordsWorkspace
             state={state}
             isMobile={isMobile}
@@ -2006,9 +2454,9 @@ export default function TimeFlowApp() {
             entryActions={entryActions}
           />
         )}
-        {page === 'analytics' && (
+        {contentPage === 'analytics' && (
           <AnalyticsWorkspace
-            workspace={w}
+            workspace={analyticsState.workspace ?? w}
             zone={zone}
             today={today}
             analytics={analyticsState}
@@ -2023,7 +2471,7 @@ export default function TimeFlowApp() {
             exportFile={exportFile}
           />
         )}
-        {page === 'categories' && (
+        {contentPage === 'categories' && (
           <CategoriesWorkspace
             workspace={w}
             onEditCategory={(category) =>
@@ -2057,7 +2505,7 @@ export default function TimeFlowApp() {
             }
           />
         )}
-        {page === 'settings' && (
+        {contentPage === 'settings' && (
           <SettingsWorkspace
             state={state}
             demo={demo}
@@ -2071,7 +2519,6 @@ export default function TimeFlowApp() {
             change={change}
             action={action}
             notify={notify}
-            setConfirm={setConfirm}
             exportFile={exportFile}
             openConflicts={() => openConflicts()}
             beforeReplace={flushRunningDraft}
@@ -2092,43 +2539,11 @@ export default function TimeFlowApp() {
             active={active}
             displayStart={timer.displayStart}
             clockFrozenAt={timer.clockFrozenAt}
-            count={active ? 1 : 0}
+            count={timer.running.length}
             description={description}
             busy={busy}
             stop={() => void action(finishCurrent)}
-            homeActions={
-              <div className="mobile-record-actions">
-                <Button
-                  className="mobile-record-primary"
-                  disabled={busy}
-                  aria-label={active ? tr('结束计时') : tr('开始计时')}
-                  onClick={() =>
-                    void action(active ? finishCurrent : requestStart)
-                  }
-                >
-                  {active ? (
-                    <Square size={16} fill="currentColor" />
-                  ) : (
-                    <Play size={16} fill="currentColor" />
-                  )}
-                  <span className="mobile-record-label">
-                    {active && (
-                      <small>
-                        <LiveDuration
-                          starts={[timer.displayStart || active.startedAt]}
-                          seconds
-                        />
-                      </small>
-                    )}
-                    <span>{active ? tr('结束计时') : tr('开始计时')}</span>
-                  </span>
-                </Button>
-                <Button variant="outline" onClick={() => openEntry()}>
-                  <Plus size={17} />
-                  {tr('补记')}
-                </Button>
-              </div>
-            }
+            homeActions={<div ref={setHomeDock} />}
           />
         )}
         {reviewConflict && (
@@ -2143,7 +2558,7 @@ export default function TimeFlowApp() {
                 (s) => {
                   resolved = applyConflict(s, id, decision, expected);
                 },
-                { forceBackup: true, withBaseline: true },
+                { withBaseline: true },
               );
               setState(latest);
               if (resolved)
@@ -2165,11 +2580,29 @@ export default function TimeFlowApp() {
             <DialogDescription>
               {tr('语言与外观偏好仅保存在此设备，不随工作区同步。')}
             </DialogDescription>
-            <LanguageSettings />
-            <ThemeSettings />
+            {languageOpen && <AppearanceSettings />}
           </DialogContent>
         </Dialog>
-        <EntryEditorDialog workspace={w} busy={busy} editor={entryEditor} />
+        {entryEditor.editing !== undefined && (
+          <EntryEditorDialog
+            workspace={localDay.workspace ?? w}
+            conflicts={state.conflicts}
+            busy={busy}
+            editor={entryEditor}
+          />
+        )}
+        {templateRequest &&
+          templateRequest.workspaceId === w.manifest.workspaceId && (
+            <TemplateManager
+              state={state}
+              begin={timer.begin}
+              zone={zone}
+              now={now}
+              change={change}
+              history={templateRequest.history}
+              onClose={() => setTemplateRequest(null)}
+            />
+          )}
         {organizer && organizer.workspaceId === w.manifest.workspaceId && (
           <EntryOrganizer
             key={organizer.entries.map((e) => e.id).join(',') + organizer.kind}
@@ -2180,6 +2613,19 @@ export default function TimeFlowApp() {
             onClose={() => setOrganizer(null)}
             onSave={async (edit, expected) => {
               const { organizeEntries } = await import('@/lib/entry-organizer');
+              if (
+                !demo &&
+                (edit.kind === 'bulk' ||
+                  (edit.kind === 'merge' && edit.ids.length > 2))
+              ) {
+                await timer.flushRunningDraft();
+                const original = await readState();
+                await githubSync.review({
+                  kind: 'organize',
+                  count: edit.ids.length,
+                  original,
+                });
+              }
               await change(
                 (ws, s) => {
                   if (ws.manifest.workspaceId !== organizer.workspaceId)
@@ -2187,17 +2633,24 @@ export default function TimeFlowApp() {
                   organizeEntries(ws, s, edit, expected);
                 },
                 tr('整理已保存，可撤销上次整理'),
-                true,
+                false,
+                false,
+                { ids: edit.ids },
               );
               recordsView.clearSelection();
             }}
           />
         )}
-        <CategoryEditorDialog
-          workspace={w}
-          busy={busy}
-          editor={categoryEditor}
-        />
+        {categoryEditor.categoryOpen && (
+          <CategoryEditorDialog
+            workspace={w}
+            busy={busy}
+            editor={categoryEditor}
+          />
+        )}
+        {githubSync.pending && (
+          <WorkspaceReviewDialog {...githubSync.pending} />
+        )}
         <AlertDialog
           open={!!confirm}
           onOpenChange={(open) => {
@@ -2218,25 +2671,37 @@ export default function TimeFlowApp() {
                   })
                 }
               >
-                {confirm?.actionLabel || tr('备份并继续')}
+                {confirm?.actionLabel || tr('确认')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        {(timer.composer || timer.selection) && (
+          <TimerDialogs
+            timer={timer}
+            state={state}
+            zone={zone}
+            busy={busy}
+            action={action}
+          />
+        )}
         <ShortTimerDialog
           request={shortStop}
+          title={shortStop ? timer.remoteEntryName(shortStop.entry) : ''}
+          deviceId={state.deviceId}
+          zone={zone}
           busy={busy}
           onKeep={timer.dismissShortStop}
           onDiscard={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              await stop(request.entry, 'discard', request.atMs);
+              await request.commit('discard');
             })
           }
-          onRoundUp={(request) =>
+          onSave={(request) =>
             void action(async () => {
               timer.dismissShortStop();
-              const ended = await stop(request.entry, 'round-up', request.atMs);
+              const ended = await request.commit('keep');
               if (isMobile && ended && !ended.description.trim())
                 openEntry(ended);
             })

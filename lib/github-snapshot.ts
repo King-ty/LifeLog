@@ -1,5 +1,31 @@
-import { fromFiles } from './core.ts';
+import {
+  recentFile,
+  prepareDownload,
+  type ReportDownload,
+} from './history-download.ts';
+import {
+  encodeDataFile,
+  workspaceFiles,
+  workspaceFromRows,
+  type Workspace,
+} from './core.ts';
+import {
+  runLocal,
+  batches,
+  BATCH_BYTES,
+  MAX_READ_BYTES,
+  initialWindow,
+} from './sync-batches.ts';
+import type { EntryLocations } from './entry-path.ts';
+import {
+  listDataTree,
+  validVersions,
+  type GitFile as Path,
+  type GitListing,
+  type TreeVersions,
+} from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
+import { budgetedBodies, SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
 
@@ -13,30 +39,59 @@ export type GitRef = { object: { sha: string } };
 export type GraphResult<T> = { data?: T; errors?: { message: string }[] };
 export const repoRoot = (c: RemoteConfig) =>
   '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo);
-export const CACHE_BYTES = 32 * 1024 * 1024;
-export const MAX_FILES = 60000,
-  MAX_BYTES = 64 * 1024 * 1024,
-  SYNC_CAPACITY_WARN_RATIO = 0.8;
+export const CACHE_BYTES = SYNC_CACHE_BYTES;
 export function syncCapacityFromFiles(files: Record<string, string>) {
   const encoder = new TextEncoder();
-  let bytes = 0;
-  for (const text of Object.values(files)) bytes += encoder.encode(text).length;
-  const count = Object.keys(files).length;
-  return {
-    files: count,
-    bytes,
-    fileLimit: MAX_FILES,
-    byteLimit: MAX_BYTES,
-    ratio: Math.max(count / MAX_FILES, bytes / MAX_BYTES),
-    exceeded: count > MAX_FILES || bytes > MAX_BYTES,
-    nearLimit:
-      count > MAX_FILES ||
-      bytes > MAX_BYTES ||
-      count >= MAX_FILES * SYNC_CAPACITY_WARN_RATIO ||
-      bytes >= MAX_BYTES * SYNC_CAPACITY_WARN_RATIO,
-  };
+  let bytes = 0,
+    count = 0;
+  for (const text of Object.values(files)) {
+    bytes += encoder.encode(text).length;
+    count++;
+  }
+  return { files: count, bytes };
 }
+export function workspaceSize(w: Workspace) {
+  const encoder = new TextEncoder();
+  let bytes = 0,
+    files = 0;
+  for (const [, entity] of workspaceFiles(w)) {
+    bytes += encoder.encode(encodeDataFile(entity)).length;
+    files++;
+  }
+  return { files, bytes };
+}
+let cacheGeneration = 0;
 let snapshotCache: { key: string; blobs: Map<string, string> } | null = null;
+// A confirmed workspace now supplies all reusable bodies locally. Keep the
+// much smaller tree inventory across syncs and explicit cache maintenance.
+export async function releaseSnapshotBodies() {
+  cacheGeneration++;
+  snapshotCache = null;
+  await getPlatform().syncCache.clearBodies();
+}
+export async function syncCacheBytes() {
+  const platform = getPlatform();
+  const [bodies, git] = await Promise.all([
+    platform.syncCache.bodyBytes(),
+    platform.git ? platform.git.bytes() : 0,
+  ]);
+  return bodies === null || git === null ? null : bodies + git;
+}
+
+// Only an explicit user action removes the bare repos. Neither the durable
+// workspace nor a pending publication depends on their objects or refs.
+export async function clearSyncCaches() {
+  const { git, syncLock } = getPlatform();
+  async function clear() {
+    const before = await syncCacheBytes();
+    if (before === null) return null;
+    await releaseSnapshotBodies();
+    if (git && !(await git.clear())) return null;
+    return (await syncCacheBytes()) === 0 ? before : null;
+  }
+  return git ? syncLock.run(async (lock) => (lock ? clear() : null)) : clear();
+}
+
 export async function digest(text: string, algorithm = 'SHA-256') {
   const hash = await crypto.subtle.digest(
     algorithm,
@@ -53,87 +108,162 @@ function decode(value: string) {
     Uint8Array.from(atob(value.replace(/\s/g, '')), (c) => c.charCodeAt(0)),
   );
 }
-type Path = { path: string; sha: string; size?: number };
+async function previousVersions(key: string): Promise<TreeVersions | null> {
+  const stored = await getPlatform().syncCache.versions();
+  if (
+    !stored ||
+    typeof stored.body !== 'string' ||
+    (await digest(stored.body)) !== stored.checksum
+  )
+    return null;
+  try {
+    const parsed = JSON.parse(stored.body);
+    return validVersions(parsed, key) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 async function cachedBlobs(key: string) {
-  if (snapshotCache?.key === key) return snapshotCache.blobs;
+  if (snapshotCache?.key === key) return new Map(snapshotCache.blobs);
   // Treat persistent content as untrusted: even parseable modified JSON must
   // not influence a merge. A corrupt item is a cache miss, not workspace loss.
   const stored = await getPlatform().syncCache.read();
   const blobs = new Map<string, string>();
   if (stored?.key === key && Array.isArray(stored.blobs)) {
-    let bytes = 0;
-    for (const item of stored.blobs) {
-      if (!Array.isArray(item) || item.length !== 2) continue;
-      const [sha, text] = item;
-      if (
-        typeof sha !== 'string' ||
-        !/^[a-f0-9]{40}$/.test(sha) ||
-        typeof text !== 'string'
-      )
-        continue;
-      bytes += text.length * 2;
-      if (bytes > CACHE_BYTES) break;
-      if ((await blobOid(text)) === sha) blobs.set(sha, text);
-    }
+    for (const page of batches(
+      budgetedBodies(stored.blobs),
+      (pair) => pair[1].length * 3,
+    ))
+      await Promise.all(
+        page.map(async ([sha, text]) => {
+          if (/^[a-f0-9]{40}$/.test(sha) && (await blobOid(text)) === sha)
+            blobs.set(sha, text);
+        }),
+      );
   }
   return blobs;
 }
+
+export type SnapshotBase = {
+  head: string | null;
+  workspace: Workspace | null;
+  locations?: EntryLocations;
+  download?: ReportDownload;
+  partialIds?: Set<string>;
+  duringHistory?: (
+    fetchHistory: () => Promise<void>,
+    head: string,
+  ) => Promise<void>;
+};
 
 export async function readSnapshot(
   config: RemoteConfig,
   request: GithubRequest,
   head: string,
   check: () => Promise<void>,
+  baseline?: SnapshotBase,
 ) {
-  const commit = await request<GitCommit>(
-    repoRoot(config) + '/git/commits/' + head,
-  );
-  const tree = await request<{
-    truncated?: boolean;
-    tree: (Path & { type: string })[];
-  }>(repoRoot(config) + '/git/trees/' + commit.tree.sha + '?recursive=1');
-  if (tree.truncated) throw new SyncError('sync.treeTruncated', 'blocked');
-  if (!Array.isArray(tree.tree))
-    throw new SyncError('sync.invalidSnapshot', 'blocked');
-  if (tree.tree.some((x: Path) => /^(conflicts|resolutions)\//.test(x.path)))
-    throw new Error(
-      '此仓库包含预览版尚不支持的远端冲突协议，请使用完整兼容客户端',
-    );
-  const paths: Path[] = tree.tree.filter(
-    (x: Path & { type: string }) =>
-      x.type === 'blob' &&
-      (x.path === 'manifest.json' ||
-        x.path === 'preferences.json' ||
-        /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs)\/[^/]+\.json$/.test(
-          x.path,
-        )),
-  );
-  if (
-    paths.length > MAX_FILES ||
-    paths.reduce((n, p) => n + (p.size || 0), 0) > MAX_BYTES
-  )
-    throw new SyncError('sync.capacity', 'blocked');
-  const key = remoteKey(config),
-    previous = await cachedBlobs(key);
-  const contents = new Map<string, string>();
-  const missing = [...new Map(paths.map((p) => [p.sha, p])).values()].filter(
-    (p) => {
-      const found = previous.get(p.sha);
-      if (found !== undefined) {
-        contents.set(p.sha, found);
-        return false;
+  const local = getPlatform().git?.objects(config);
+  const pinned =
+    local?.tip.head === head
+      ? { tree: { sha: local.tip.tree } }
+      : await local?.commit(head);
+  const commit =
+    pinned ??
+    (await request<GitCommit>(repoRoot(config) + '/git/commits/' + head));
+  const source = pinned ? local : undefined;
+  const key = remoteKey(config);
+  const known = await previousVersions(key);
+  const versions = await listDataTree(
+    key,
+    head,
+    commit.tree.sha,
+    async (oid, recursive) => {
+      if (source) {
+        const page = await source.tree(oid).catch(() => null);
+        if (page) return page;
       }
-      return true;
+      return request<GitListing>(
+        repoRoot(config) +
+          '/git/trees/' +
+          oid +
+          (recursive ? '?recursive=1' : ''),
+      );
     },
+    known,
+    !source,
   );
-  let bytes = [...contents.values()].reduce(
-    (n, v) => n + new TextEncoder().encode(v).length,
-    0,
-  );
-  const receive = (p: Path, text: string) => {
-    bytes += new TextEncoder().encode(text).length;
-    if (bytes > MAX_BYTES) throw new SyncError('sync.capacity', 'blocked');
+  // Start from the complete inventory. The partial pass includes every
+  // catalog, recent entries and *all* physical occurrences of touched IDs.
+  // Moving an ID across months must not look like a new record.
+  const ids = baseline?.partialIds,
+    recent = recentFile();
+  const paths = ids
+    ? versions.files.filter(
+        (p) =>
+          recent(p) || ids.has(p.path.slice(p.path.lastIndexOf('/') + 1, -5)),
+      )
+    : versions.files;
+  if (paths.some((p) => (p.size || 0) > MAX_READ_BYTES))
+    throw new SyncError('sync.capacity', 'blocked');
+  const previous = await cachedBlobs(key);
+  // Encode only candidates for reuse and keep the hash work bounded. Comparing
+  // a tree must never require building a second serialized workspace.
+  if (baseline?.workspace && paths.some((p) => !previous.has(p.sha))) {
+    const wanted = new Map(paths.map((p) => [p.path, p.sha]));
+    function* candidates(w: Workspace): Generator<[string, string]> {
+      for (const [path, item] of workspaceFiles(w, baseline?.locations)) {
+        const sha = wanted.get(path);
+        if (sha && !previous.has(sha)) yield [sha, encodeDataFile(item)];
+      }
+    }
+    for (const page of batches(
+      candidates(baseline.workspace),
+      (pair) => pair[1].length * 3,
+    )) {
+      await Promise.all(
+        page.map(async ([sha, body]) => {
+          if ((await blobOid(body)) === sha) previous.set(sha, body);
+        }),
+      );
+    }
+  }
+  const download =
+    baseline?.download && paths.length
+      ? await prepareDownload(
+          key,
+          head,
+          paths,
+          previous,
+          blobOid,
+          baseline.download,
+        )
+      : null;
+  const batch: [string, string][] = [];
+  const checkpoint = async (force = false) => {
+    if (!download) return;
+    await check();
+    await download.flush(batch.splice(0), force);
+  };
+  const contents = new Map<string, string>();
+  const missing = [
+    ...new Map((download?.ordered ?? paths).map((p) => [p.sha, p])).values(),
+  ].filter((p) => {
+    const found = previous.get(p.sha);
+    if (found !== undefined) {
+      contents.set(p.sha, found);
+      return false;
+    }
+    return true;
+  });
+  const localLimit = Math.min(40, initialWindow());
+  const receive = async (p: Path, text: string) => {
+    if ((await blobOid(text)) !== p.sha)
+      throw new SyncError('sync.invalidSnapshot', 'blocked');
+    if (new TextEncoder().encode(text).length > MAX_READ_BYTES)
+      throw new SyncError('sync.capacity', 'blocked');
     contents.set(p.sha, text);
+    if (download) batch.push([p.sha, text]);
   };
   const readBlob = async (p: Path) => {
     const blob = await request<{ encoding: string; content: string }>(
@@ -141,93 +271,144 @@ export async function readSnapshot(
     );
     if (blob.encoding !== 'base64' || typeof blob.content !== 'string')
       throw new SyncError('sync.invalidSnapshot', 'blocked');
-    receive(p, decode(blob.content));
+    await receive(p, decode(blob.content));
   };
   // Batch ordinary text blobs to avoid exhausting the REST quota on first join.
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
-  if (config.provider === 'github' && missing.length > 100) {
-    for (let offset = 0; offset < missing.length;) {
-      const group: Path[] = [];
-      let estimated = 0;
-      while (offset < missing.length && group.length < 40) {
-        const p = missing[offset];
-        if (group.length && estimated + (p.size || 0) > 512 * 1024) break;
-        if ((p.size || 0) > 512 * 1024) {
-          await readBlob(p);
-          offset++;
-          break;
+  const graphql = config.provider === 'github' && missing.length > 100;
+  const fetchBatch = async (missing: Path[]) => {
+    if (source) {
+      for (const group of batches(
+        missing,
+        (p) => p.size ?? BATCH_BYTES,
+        Math.min(initialWindow(), 128),
+      )) {
+        await check();
+        const rows = await source
+          .blobs(group.map((p) => p.sha))
+          .catch(() => null);
+        // A local cache miss can only fetch the same immutable objects.
+        if (!rows) {
+          for (const p of group) await readBlob(p);
+        } else {
+          await Promise.all(rows.map((row, i) => receive(group[i], row)));
         }
-        group.push(p);
-        estimated += p.size || 0;
-        offset++;
+        await checkpoint();
       }
-      if (!group.length) continue;
-      const fields = group
-        .map(
-          (p, i) =>
-            `b${i}: object(oid: ${JSON.stringify(p.sha)}) { ... on Blob { oid text isTruncated } }`,
-        )
-        .join('\n');
-      const data = await request<
-        GraphResult<{
-          repository?: Record<
-            string,
-            { oid: string; text: string; isTruncated: boolean }
-          >;
-        }>
-      >('/graphql', {
-        method: 'POST',
-        body: JSON.stringify({
-          query: `query TimeFlowBlobs($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { ${fields} } }`,
-          variables: { owner: config.owner, name: config.repo },
-        }),
-      });
-      if (data.errors?.length)
-        throw new SyncError('sync.readRejected', 'retry', 60000);
-      for (const [i, p] of group.entries()) {
-        const blob = data.data?.repository?.[`b${i}`];
-        if (
-          blob?.oid === p.sha &&
-          typeof blob.text === 'string' &&
-          blob.isTruncated === false
-        )
-          receive(p, blob.text);
-        else await readBlob(p);
+      return;
+    }
+    if (graphql) {
+      for (let offset = 0; offset < missing.length;) {
+        const group: Path[] = [];
+        let estimated = 0;
+        while (offset < missing.length && group.length < localLimit) {
+          const p = missing[offset];
+          if (group.length && estimated + (p.size ?? BATCH_BYTES) > BATCH_BYTES)
+            break;
+          if ((p.size || 0) > BATCH_BYTES) {
+            await readBlob(p);
+            offset++;
+            break;
+          }
+          group.push(p);
+          estimated += p.size ?? BATCH_BYTES;
+          offset++;
+        }
+        if (!group.length) {
+          await checkpoint();
+          continue;
+        }
+        const fields = group
+          .map(
+            (p, i) =>
+              `b${i}: object(oid: ${JSON.stringify(p.sha)}) { ... on Blob { oid text isTruncated } }`,
+          )
+          .join('\n');
+        const data = await request<
+          GraphResult<{
+            repository?: Record<
+              string,
+              { oid: string; text: string; isTruncated: boolean }
+            >;
+          }>
+        >('/graphql', {
+          method: 'POST',
+          body: JSON.stringify({
+            query: `query TimeFlowBlobs($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { ${fields} } }`,
+            variables: { owner: config.owner, name: config.repo },
+          }),
+        });
+        if (data.errors?.length)
+          throw new SyncError('sync.readRejected', 'retry', 60000);
+        for (const [i, p] of group.entries()) {
+          const blob = data.data?.repository?.[`b${i}`];
+          if (
+            blob?.oid === p.sha &&
+            typeof blob.text === 'string' &&
+            blob.isTruncated === false
+          )
+            await receive(p, blob.text);
+          else await readBlob(p);
+        }
+        await checkpoint();
+      }
+    } else {
+      // Leave connection slots for live commits while older blobs are pending.
+      for (const page of batches(
+        missing,
+        (p) => p.size ?? BATCH_BYTES,
+        baseline?.duringHistory ? 4 : 6,
+      )) {
+        const results = await Promise.allSettled(page.map(readBlob));
+        const rejected = results.find((r) => r.status === 'rejected');
+        if (rejected) throw rejected.reason;
+        await checkpoint();
       }
     }
-  } else {
-    for (let i = 0; i < missing.length; i += 6)
-      await Promise.all(missing.slice(i, i + 6).map(readBlob));
+  };
+  await checkpoint();
+  try {
+    if (download) {
+      await fetchBatch(missing.filter(download.first));
+      const history = missing.filter((p) => !download.first(p));
+      if (history.length && baseline?.duringHistory)
+        await baseline.duringHistory(() => fetchBatch(history), head);
+      else await fetchBatch(history);
+    } else await fetchBatch(missing);
+  } catch (error) {
+    if (download) await checkpoint(true);
+    throw error;
   }
   await check();
-  const files = Object.fromEntries(
-    paths.map((p) => [p.path, contents.get(p.sha)!]),
-  );
-  if (
-    Object.values(files).reduce(
-      (n, text) => n + new TextEncoder().encode(text).length,
-      0,
-    ) > MAX_BYTES
-  )
-    throw new SyncError('sync.capacity', 'blocked');
-  const workspace = fromFiles(files);
-  const next = new Map<string, string>();
-  let retained = 0;
-  if (workspace)
+  function* rows(): Generator<[string, string]> {
     for (const p of paths) {
-      const text = files[p.path];
-      if (
-        !next.has(p.sha) &&
-        /^[a-f0-9]{40}$/.test(p.sha) &&
-        retained + text.length * 2 <= CACHE_BYTES
-      ) {
-        next.set(p.sha, text);
-        retained += text.length * 2;
-      }
+      const body = contents.get(p.sha);
+      if (body === undefined)
+        throw new SyncError('sync.invalidSnapshot', 'blocked');
+      yield [p.path, body];
     }
+  }
+  const workspace = paths.some((p) => p.path === 'manifest.json')
+    ? await runLocal(workspaceFromRows(rows()))
+    : null;
+  if (ids) {
+    await check();
+    return workspace;
+  }
   // Only complete, validated snapshots replace the last cache; no credentials.
-  snapshotCache = { key, blobs: next };
-  await getPlatform().syncCache.write({ key, blobs: [...next] });
+  const body = JSON.stringify(versions);
+  await getPlatform().syncCache.saveVersions({
+    body,
+    checksum: await digest(body),
+  });
+  const generation = cacheGeneration;
+  const retained = await getPlatform().syncCache.write({
+    key,
+    blobs: workspace && !download ? [...contents] : [],
+  });
+  // A clear that finished during the await also invalidated this copy.
+  if (generation === cacheGeneration)
+    snapshotCache = { key, blobs: new Map(retained) };
   await check();
   return workspace;
 }

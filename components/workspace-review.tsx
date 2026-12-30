@@ -1,0 +1,172 @@
+'use client';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import type { ReviewRequest, WorkspaceReview } from '@/lib/workspace-review';
+import { saveBackupArchive } from '@/lib/backup-import';
+import { getPlatform } from '@/lib/platform';
+import { AppError } from '@/lib/errors';
+import { useI18n } from './i18n-provider';
+import { Button } from './ui/button';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from './ui/alert-dialog';
+
+type Pending = { request: ReviewRequest; finish: (ok: boolean) => void };
+export function useWorkspaceReview() {
+  const [pending, setPending] = useState<Pending>();
+  const active = useRef<Pending | undefined>(undefined);
+  useEffect(() => () => active.current?.finish(false), []);
+  const review = useCallback<WorkspaceReview>(
+    (request, signal) =>
+      new Promise<void>((resolve, reject) => {
+        if (active.current || signal?.aborted) {
+          reject(new AppError('sync.busy'));
+          return;
+        }
+        const release = new AbortController();
+        function finish(ok: boolean) {
+          if (release.signal.aborted) return;
+          release.abort();
+          active.current = undefined;
+          setPending(undefined);
+          if (ok) resolve();
+          else reject(new AppError('review.cancelled'));
+        }
+        active.current = { request, finish };
+        setPending(active.current);
+        signal?.addEventListener('abort', () => finish(false), {
+          once: true,
+          signal: release.signal,
+        });
+      }),
+    [],
+  );
+  return { pending, review };
+}
+
+export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
+  const { tr, message } = useI18n();
+  const [phase, setPhase] = useState<'ready' | 'saving' | 'confirm'>('ready');
+  const [error, setError] = useState('');
+  const target = 'target' in r ? r.target : undefined;
+  const visibility = 'visibility' in r ? r.visibility : undefined;
+  const title =
+    r.kind === 'merge'
+      ? tr('合并本机与这个仓库？')
+      : r.kind === 'upload'
+        ? tr('确认上传目标？')
+        : r.kind === 'replace'
+          ? tr('从仓库载入数据？')
+          : tr('批量修改记录？');
+  const text =
+    r.kind === 'merge'
+      ? tr(
+          '将合并两边已有的数据，并使用这个仓库继续同步。冲突时保留两个版本供你选择。',
+        )
+      : r.kind === 'upload'
+        ? tr('确认后将把本机记录上传到以下分支。')
+        : r.kind === 'replace'
+          ? tr('将用仓库内容替换本机数据。尚未上传的修改和冲突将被移除。')
+          : tr('将同时修改 {{count}} 条记录，建议先导出备份。', {
+              count: r.count,
+            });
+  async function protect() {
+    if (!('original' in r)) return;
+    setPhase('saving');
+    setError('');
+    try {
+      await saveBackupArchive('lifelog-before-change.zip', r.original);
+      if (getPlatform().kind === 'web') setPhase('confirm');
+      else finish(true);
+    } catch (e) {
+      setError(message(e));
+      setPhase('ready');
+    }
+  }
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && phase !== 'saving') finish(false);
+      }}
+    >
+      <AlertDialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto [overflow-wrap:anywhere]"
+        data-testid="workspace-review"
+      >
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{text}</AlertDialogDescription>
+        {target && (
+          <p className="text-sm font-medium">
+            {target.provider === 'github' ? 'GitHub' : 'Gitee'} · {target.owner}
+            /{target.repo} · {target.branch}
+            {visibility && (
+              <span>
+                {' '}
+                ·{' '}
+                {visibility === 'public'
+                  ? tr('公开')
+                  : visibility === 'private'
+                    ? tr('私有')
+                    : tr('可见性未确认')}
+              </span>
+            )}
+          </p>
+        )}
+        {visibility === 'public' && (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {tr('任何人都能读取上传到此公开仓库的记录和随记。')}
+          </p>
+        )}
+        {visibility === 'unknown' && (
+          <p className="text-sm">
+            {tr('无法核实仓库是否公开，请检查仓库权限后再决定是否上传。')}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {phase === 'confirm' && (
+          <p className="text-sm">
+            {tr('浏览器无法确认下载是否完成。请检查备份已保存，再继续。')}
+          </p>
+        )}
+        <AlertDialogFooter className="flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={phase === 'saving'}
+            onClick={() => finish(false)}
+          >
+            {tr('取消')}
+          </Button>
+          {phase === 'confirm' ? (
+            <Button onClick={() => finish(true)}>{tr('已保存，继续')}</Button>
+          ) : r.kind === 'upload' ? (
+            <Button onClick={() => finish(true)}>{tr('确认上传')}</Button>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                disabled={phase === 'saving'}
+                onClick={() => finish(true)}
+              >
+                {tr('直接继续')}
+              </Button>
+              <Button
+                disabled={phase === 'saving' || !!r.original.historyRemaining}
+                onClick={() => void protect()}
+              >
+                {phase === 'saving' ? tr('正在导出…') : tr('导出备份并继续')}
+              </Button>
+            </>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-void test('CLI previews, saves and reopens structural edits, backups and undo; grouped Git conflicts resolve atomically', async () => {
+void test('CLI previews, saves and reopens structural edits and undo without automatic snapshots; grouped Git conflicts resolve atomically', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-entry-edit-')),
     a = join(root, 'a'),
     b = join(root, 'b'),
@@ -55,7 +55,7 @@ void test('CLI previews, saves and reopens structural edits, backups and undo; g
       '--apply',
     ]);
     assert.equal(pieces.length, 2);
-    assert.ok(ok(a, ['backup', 'list']).length >= 2);
+    assert.deepEqual(ok(a, ['backup', 'list']), []);
     const merged = ok(a, [
       'merge',
       pieces.map((e) => e.id).join(','),
@@ -79,7 +79,7 @@ void test('CLI previews, saves and reopens structural edits, backups and undo; g
     assert.ok(ok(a, ['list']).every((e) => e.tagIds.length === 0));
     const timer = ok(a, ['repeat', pieces[0].id]);
     assert.equal(timer.endedAt, null);
-    ok(a, ['stop', '--round-up']);
+    ok(a, ['stop', '--keep']);
     ok(a, ['remote', 'set', remote, '--branch', 'main']);
     ok(a, ['sync']);
     ok(b, ['init']);

@@ -1,5 +1,7 @@
 # iOS 模拟器测试手册
 
+> 当前计时保留真实起止。短计时可继续、保留实际时长或放弃。下方早期记录里的整分钟对齐和补足一分钟只适用于当时版本。现行组件验收见[卡片机制](WIDGETS.zh-CN.md)。
+
 iOS 端不提供公开安装包，也不做真机自动化验收；日常回归以 iOS 模拟器为主，验证 WKWebView 宿主、原生存储、Keychain 与小组件扩展打包。共享逻辑见 [Web 端测试手册](WEB-TESTING.zh-CN.md)。
 
 ## 环境要求
@@ -38,7 +40,7 @@ xcrun simctl io "$U" screenshot /tmp/ios.png
 
 ## 自动化冒烟
 
-`scripts/smoke-ios.mjs` 会向调试版模拟器包注入 `src-tauri/ios-smoke.js`，分 `start`／`resume`／`verify` 三个阶段真实启动 App 并重启，覆盖 WKWebView 渲染、原生存储、Keychain 读写与清理、计时跨重启持久化、短计时补足、首页日期控件边界和原生同步锁。
+`scripts/smoke-ios.mjs` 会向调试版模拟器包注入 `src-tauri/ios-smoke.js`，分 `start`／`resume`／`verify` 三个阶段真实启动 App 并重启，覆盖 WKWebView 渲染、原生存储、Keychain 读写与清理、计时跨重启持久化、保留短计时的实际时长、首页日期控件边界和原生同步锁。
 
 要求：包必须是 **debug 模拟器构建**（冒烟代码受 `#[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]` 控制），且必须使用**名称以 `LifeLog QA` 开头的专用模拟器**，避免污染日常数据：
 
@@ -87,31 +89,22 @@ node scripts/smoke-ios.mjs "$U" src-tauri/gen/apple/build/arm64-sim/LifeLog.app 
 关键是**不要**把 UI 测试 target 挂进 Tauri 生成的 Xcode 工程：`Build Rust Code` 脚本阶段依赖 `tauri ios build` 运行期间才有的本地选项服务，单独 `xcodebuild test` 会失败。改为在仓库 `native/ios-uitests/` 维护一个**独立的 UI 测试包**，不依赖 App target，直接用 `XCUIApplication(bundleIdentifier: "app.timeflow.mobile")` 驱动模拟器里已安装的 App，几秒即可编完：
 
 ```bash
-node scripts/ios-uitest.mjs <模拟器 UDID>                    # 构建并运行
+node scripts/ios-uitest.mjs <模拟器 UDID>                    # 构建并运行，默认跳过覆盖工作区的导入测试
 node scripts/ios-uitest.mjs <模拟器 UDID> --without-building # 复用上次构建，断网时也能跑
 node scripts/ios-uitest.mjs <模拟器 UDID> --only testFiveTabsRender
 ```
 
 现有用例：`testFiveTabsRender`（五标签页渲染）、`testCreateTimerRecord`（真实 UI 创建计时记录，可配合断网测离线补传，备注文案由 `LIFELOG_UITEST_NOTE` 覆盖）、`testTimerSurvivesBackgroundSuspension`（切后台 70 秒后计时不冻结）、`testImportBackupFromFiles`（从「文件」导入备份，**会覆盖工作区**，只在一次性 QA 模拟器上用 `--only` 单独跑）。
 
+恢复测试只选择「我的 iPhone」中的 `LifeLog-UI-QA.json`。把全新离线工作区导出的单条合成记录备份命名为该文件，另录入不同数据后运行 `node scripts/ios-uitest.mjs <模拟器 UDID> --only testImportBackupFromFiles`。确认安全副本包含恢复前的所有记录，恢复后只剩样本，且未连接同步仓库。不要在这个测试容器中存放其他文件。
+
 SpringBoard 交互要点：用 `XCUIApplication(bundleIdentifier: "com.apple.springboard")` 操作主屏；长按空白处进入编辑模式后点「编辑 → 添加小组件」；小组件内容运行在扩展进程中，按 Home 返回后需等页面稳定再查找按钮（必要时跨页滑动查找）。
 
-**真离线测试**：`simctl` 没有断网开关（`status_bar` 只改状态栏图标，不切网络）。唯一可靠做法是短暂关闭宿主机 Wi-Fi（`networksetup -setairportpower en0 off`），因此必须把「断网 → 预编译好的 `test-without-building` 创建记录 → 开网 → 轮询远端」写进**同一个脚本**，并用 `trap 'networksetup -setairportpower en0 on' EXIT` 保证任何异常都能恢复网络。
+**离线与恢复**可用 [Web 测试中的模拟远端](WEB-TESTING.zh-CN.md) 验证断网、重新联网和补传。iOS 状态栏图标不能模拟真实断网。模拟器离线备份测试使用未连接同步仓库的独立应用容器。不要为了测试切断宿主机的网络。
 
-### 无鼠标驱动：直接向工作区写数据
+### 预置合成数据
 
-验证大数据量或预置场景时，不必点界面导入，直接写 App Group 容器即可（先备份，测完还原）：
-
-```bash
-U=<模拟器 UDID>
-G=$(xcrun simctl get_app_container "$U" app.timeflow.mobile groups 2>/dev/null || true)
-# 实际路径位于 Devices/<UDID>/data/Containers/Shared/AppGroup/<GROUP-UUID>/workspace
-xcrun simctl terminate "$U" app.timeflow.mobile
-cp -R "$G/workspace" /tmp/ios-ws-backup          # 备份
-# 写入 entries/<YYYY>/<MM>/<id>.json 与 categories/<id>.json
-# 若工作区已连同步远端，先把 .timeflow-local/state.json 的 autoSync 改为 false，避免压测数据被推到远端
-xcrun simctl launch "$U" app.timeflow.mobile
-```
+在全新、未配置个人账号的专用模拟器里创建工作区。通过 `xcrun simctl get_app_container "$U" app.timeflow.mobile groups` 查询 `group.app.timeflow.mobile`。写入合成场景前先停止该模拟器里的应用，核实路径属于本次模拟器，且工作区未连接远端。不要覆盖现有工作区，也不要用关闭自动同步代替隔离。工作区通过应用的备份接口导入，恢复前比较差异，恢复后核对条数和离线状态。
 
 ### 本次发现并修复的问题
 

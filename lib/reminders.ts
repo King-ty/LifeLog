@@ -1,4 +1,12 @@
 import {
+  allowsNotification,
+  type ReminderChannels,
+} from './reminder-policy.ts';
+import type { DisplayPrivacy } from './display-privacy.ts';
+import type { OvertimeSettings } from './overtime.ts';
+import { reviewReminders } from './review-reminders.ts';
+import { goalReminders } from './goal-reminders.ts';
+import {
   habitIndex,
   habitDay,
   habitPeriod,
@@ -16,13 +24,25 @@ import { taskReminderTime } from './task-time.ts';
 export type ReminderItem = {
   key: string;
   planId: string;
+  entryId?: string;
   taskId?: string;
   habitId?: string;
   seriesId?: string;
   title: string;
   due: number;
   startsAt: number;
-  basis?: 'planned' | 'deadline' | 'custom' | 'schedule' | 'habit';
+  basis?:
+    | 'planned'
+    | 'deadline'
+    | 'custom'
+    | 'schedule'
+    | 'habit'
+    | 'goal'
+    | 'overtime'
+    | 'review'
+    | 'limit';
+  reviewDate?: string;
+  sharedSchedule?: boolean;
   allDayDate?: string;
 };
 export type ReminderReceipt = {
@@ -33,6 +53,7 @@ export type ReminderReceipt = {
   // Accepted by the OS, not proof that a banner was seen. Retained after its
   // due time so reopening/waking does not also send the runtime notification.
   scheduledFor?: number;
+  scheduledPrivacy?: DisplayPrivacy;
   delivery?: { token: string; due: number; expiresAt: number };
   retryAt?: number;
 };
@@ -43,6 +64,9 @@ export type ClaimedReminder = ReminderItem & {
 export const DELIVERY_LEASE_MS = 120000;
 export const DELIVERY_RETRY_MS = 60000;
 export type ReminderLedger = {
+  privacy?: DisplayPrivacy;
+  channels?: ReminderChannels;
+  overtime?: OvertimeSettings;
   enabled: boolean;
   receipts: Record<string, ReminderReceipt>;
 };
@@ -52,6 +76,7 @@ export function reminderItems(
   zone: string,
   conflicts: Conflict[] = [],
   deviceZone = systemZone(),
+  includeReview = false,
 ): ReminderItem[] {
   const today = dateKey(now, zone);
   // A reminder may precede its plan by up to seven days.
@@ -81,8 +106,8 @@ export function reminderItems(
       },
     ];
   });
-  const taskTimes = new Set(
-    taskItems.map((item) => `${item.taskId}:${item.due}`),
+  const taskTimes = new Map<string, ReminderItem | null>(
+    taskItems.map((item) => [[item.taskId, item.due].join(':'), item]),
   );
   const planItems = expandedPlans(
     w,
@@ -119,9 +144,15 @@ export function reminderItems(
       due = startsAt - p.reminder.minutesBefore * 60000;
     // A linked block and its task can share an explicit reminder time.
     // Submit one system notification for that task/time pair.
-    if (p.taskId && taskTimes.has(`${p.taskId}:${due}`)) return [];
-    if (due < now - 30 * 86400000 || due > now + 8 * 86400000) return [];
-    if (p.taskId) taskTimes.add(`${p.taskId}:${due}`);
+    if (p.taskId) {
+      const key = [p.taskId, due].join(':');
+      if (taskTimes.has(key)) {
+        const shared = taskTimes.get(key);
+        if (shared) shared.sharedSchedule = true;
+        return [];
+      }
+      taskTimes.set(key, null);
+    }
     return [
       {
         // Keep acknowledgement/snooze identity when a point becomes a block.
@@ -188,9 +219,13 @@ export function reminderItems(
       }
     }
   }
-  return [...planItems, ...taskItems, ...habitItems].sort(
-    (a, b) => a.due - b.due || a.key.localeCompare(b.key),
-  );
+  return [
+    ...planItems,
+    ...taskItems,
+    ...habitItems,
+    ...goalReminders(w, now, zone, conflicts),
+    ...(includeReview ? reviewReminders(w, now, zone, conflicts) : []),
+  ].sort((a, b) => a.due - b.due || a.key.localeCompare(b.key));
 }
 export function pendingReminders(
   items: ReminderItem[],
@@ -241,6 +276,7 @@ export function claimNotifications(
     const receipt = ledger.receipts[r.key];
     const target = receipt?.snoozedUntil || r.due;
     return (
+      allowsNotification(ledger, r) &&
       receipt?.notifiedFor !== target &&
       receipt?.scheduledFor !== target &&
       (receipt?.retryAt || 0) <= now &&
@@ -267,7 +303,7 @@ export function ownsNotification(
 ) {
   const receipt = ledger.receipts[item.key];
   return (
-    ledger.enabled &&
+    allowsNotification(ledger, item) &&
     !receipt?.dismissed &&
     receipt?.delivery?.token === item.claimToken &&
     receipt.delivery.expiresAt > now &&

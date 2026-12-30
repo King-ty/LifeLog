@@ -1,5 +1,5 @@
 // Deliberately restricted to an SDK emulator with synthetic data. Never run on
-// a phone. Install the preview APK first; adb root is required for file checks.
+// a phone. Use the dedicated debug package seeded by check-android-habit-widgets.
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -15,7 +15,17 @@ const run = (...args) =>
     timeout: 15000,
   }).trim();
 assert.equal(run('shell', 'getprop', 'ro.kernel.qemu'), '1');
-const root = '/data/user/0/app.timeflow.mobile';
+const pkg = 'app.timeflow.mobile.habitwidgetqa65';
+const main = pkg + '/app.timeflow.mobile.MainActivity';
+const read = (path) => run('exec-out', 'run-as', pkg, 'cat', path);
+assert.equal(
+  JSON.parse(read('workspace/manifest.json')).name,
+  'LifeLog Habit Widget QA',
+);
+assert.equal(
+  JSON.parse(read('workspace/.timeflow-local/state.json')).remote,
+  null,
+);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const unescape = (s) =>
   s
@@ -27,32 +37,29 @@ const unescape = (s) =>
 const cache = () =>
   Object.fromEntries(
     [
-      ...run(
-        'shell',
-        'cat',
-        `${root}/shared_prefs/lifelog-widget.xml`,
-      ).matchAll(/<string name="([^"]+)">([\s\S]*?)<\/string>/g),
+      ...read('shared_prefs/lifelog-widget.xml').matchAll(
+        /<string name="([^"]+)">([\s\S]*?)<\/string>/g,
+      ),
     ].map(([, key, value]) => [key, unescape(value)]),
   );
 const view = () => JSON.parse(cache().view);
 const entries = () => {
-  assert.equal(
-    run('shell', `test -f ${root}/workspace/manifest.json && echo initialized`),
-    'initialized',
-  );
-  const paths = run(
+  // The QA fixture can be empty before its first entry.
+  const output = run(
     'shell',
-    `if [ -d ${root}/workspace/entries ]; then find ${root}/workspace/entries -name '*.json' -type f; fi`,
-  )
+    'run-as',
+    pkg,
+    'sh',
+    '-c',
+    "'if [ -d workspace/entries ]; then find workspace/entries -type f; fi'",
+  );
+  const paths = output
     .split('\n')
-    .filter(Boolean);
+    .filter((path) => path.endsWith('.json') && !path.includes('/.'));
   return Object.fromEntries(
     paths.map((path) => {
-      assert.match(
-        path,
-        /^\/data\/user\/0\/app\.timeflow\.mobile\/workspace\/entries\/[a-zA-Z0-9/_.-]+\.json$/,
-      );
-      const text = run('shell', 'cat', path);
+      assert.match(path, /^workspace\/entries\/[a-zA-Z0-9/_-]+\.json$/);
+      const text = read(path);
       return [JSON.parse(text).id, text];
     }),
   );
@@ -70,23 +77,15 @@ function launch(token) {
     'am',
     'start',
     '-n',
-    'app.timeflow.mobile/.MainActivity',
+    main,
     '-a',
     'app.timeflow.WIDGET',
     '-d',
     `lifelog-widget://action/${token}`,
   );
 }
-run(
-  'shell',
-  'am',
-  'start',
-  '-n',
-  'app.timeflow.mobile/.MainActivity',
-  '-a',
-  'app.timeflow.QUICK',
-);
-await until(() => cache().pending === '[]');
+run('shell', 'am', 'start', '-n', main, '-a', 'app.timeflow.QUICK');
+await until(() => cache().view && cache().pending === '[]');
 assert.equal(
   view().entryId,
   null,
@@ -95,10 +94,6 @@ assert.equal(
 const original = entries();
 const output = 'outputs/widget36-validation';
 await mkdir(output, { recursive: true });
-await writeFile(
-  join(output, 'original-entries.json'),
-  JSON.stringify(original, null, 2),
-);
 const startId = cache().token;
 launch(startId);
 launch(startId);
@@ -110,14 +105,15 @@ assert.equal(created.description, '');
 const stopId = cache().token;
 // The widget's persisted target survives a killed app. Its chronometer uses
 // elapsed time in the launcher, without the application writing every second.
-run('shell', 'am', 'force-stop', 'app.timeflow.mobile');
+run('shell', 'am', 'force-stop', pkg);
 assert.equal(view().startedAt, created.startedAt);
-await delay(1200);
+// A short stop now needs an explicit decision. This case tests cold save.
+await delay(61000);
 launch(stopId);
 await until(() => view().entryId === null && cache().pending === '[]');
 const stopped = JSON.parse(entries()[startId]);
 assert.equal(stopped.startedAt, created.startedAt);
-assert.ok(Date.parse(stopped.endedAt) > Date.parse(stopped.startedAt));
+assert.ok(Date.parse(stopped.endedAt) - Date.parse(stopped.startedAt) >= 60000);
 launch(startId); // stale card identity must not create a second record
 launch(stopId); // stale stop must not alter its end time
 await delay(600);
@@ -130,22 +126,12 @@ const shortcuts = run('shell', 'dumpsys', 'shortcut');
 assert.ok(
   shortcuts.includes('lifelog-quick') && shortcuts.includes('lifelog-note'),
 );
-run(
-  'shell',
-  'am',
-  'start',
-  '-n',
-  'app.timeflow.mobile/.MainActivity',
-  '-a',
-  'app.timeflow.NOTE',
-);
+run('shell', 'am', 'start', '-n', main, '-a', 'app.timeflow.NOTE');
 await until(() => cache().pending === '[]');
 const result = {
-  serial,
+  syntheticOnly: true,
   originalRecords: Object.keys(original).length,
-  addedId: startId,
-  startedAt: stopped.startedAt,
-  endedAt: stopped.endedAt,
+  elapsedMs: Date.parse(stopped.endedAt) - Date.parse(stopped.startedAt),
   repeatedTap: 'passed',
   coldStop: 'passed',
   staleIntents: 'passed',

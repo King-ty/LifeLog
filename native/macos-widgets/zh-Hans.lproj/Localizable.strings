@@ -23,3 +23,6 @@
 "widget.habits.description" = "三个常用习惯，直接打卡、增加数量或计时";
 "widget.habit.name" = "单个习惯";
 "widget.habit.description" = "专注一个习惯，查看进度和快速打卡";
+"widget.timers.name" = "进行中的计时";
+"widget.timers.description" = "查看置顶和其他设备同步的计时，单独结束指定计时";
+"Timer start" = "计时开始时间";

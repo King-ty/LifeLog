@@ -4,9 +4,13 @@ import android.app.NotificationManager
 import android.app.NotificationChannel
 import android.app.AlarmManager
 import android.app.Notification
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.timeflow.mobilehost.R
 import app.timeflow.mobilehost.ReminderCenter
 import app.timeflow.mobilehost.ReminderStore
 import app.timeflow.mobilehost.ReminderSettings
@@ -203,24 +207,49 @@ class NativeReminderTest {
         })
     }
 
+    // The emulator is really unlocked. A permission broadcast can arrive at
+    // any time with the real UserManager, so give BOTH halves of the simulated
+    // queue their own directories. Keep the system notification service real.
+    private class BootContext(base: Context, private val folder: String) : ContextWrapper(base) {
+        override fun getNoBackupFilesDir() = File(super.getNoBackupFilesDir(), folder)
+        override fun createDeviceProtectedStorageContext(): Context =
+            BootContext(super.createDeviceProtectedStorageContext(), folder)
+    }
+
     @Test fun lockedBootPostsGenericOnceAndUnlockDoesNotPostAgain() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = BootContext(app, "locked-test-" + UUID.randomUUID())
         val de = context.createDeviceProtectedStorageContext().noBackupFilesDir
         val store = ReminderStore(de, { context.noBackupFilesDir }, { true })
         val item = JSONObject().put("key", "qa-locked").put("due", System.currentTimeMillis() - 1000)
             .put("title", "Private locked title").put("body", "Private locked body")
         val id = ReminderCenter.reminderId(item)
-        store.replace(store.load(), JSONObject().put(id, item))
-        val locked = ReminderCenter(context, ReminderCenter.CHANNEL) { false }
-        locked.restore("locked_boot")
         val manager = context.getSystemService(NotificationManager::class.java)
-        val first = manager.activeNotifications.first { it.tag == id }
-        assertFalse(first.notification.extras.getString("android.title")!!.contains("Private"))
-        assertFalse(first.notification.extras.getString("android.text")!!.contains("Private"))
-        ReminderCenter(context).restore("boot")
-        locked.restore("locked_boot")
-        val second = manager.activeNotifications.first { it.tag == id }
-        assertEquals(first.postTime, second.postTime)
-        assertEquals(1, manager.activeNotifications.count { it.tag == id })
+        try {
+            store.replace(store.load(), JSONObject().put(id, item))
+            // Reproduce the interleaving that used to deliver the test item
+            // through the unlocked receiver before locked_boot got to it.
+            ReminderCenter(app).restore("permission")
+            val locked = ReminderCenter(context, ReminderCenter.CHANNEL) { false }
+            locked.restore("locked_boot")
+            val deadline = SystemClock.elapsedRealtime() + 3000
+            while (manager.activeNotifications.none { it.tag == id } &&
+                SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
+            val first = manager.activeNotifications.single { it.tag == id }
+            assertEquals(context.getString(R.string.reminder_locked_title), first.notification.extras.getString("android.title"))
+            assertEquals(context.getString(R.string.reminder_locked_body), first.notification.extras.getString("android.text"))
+            ReminderCenter(context).restore("boot")
+            locked.restore("locked_boot")
+            val second = manager.activeNotifications.single { it.tag == id }
+            assertEquals(first.postTime, second.postTime)
+            val events = locked.diagnosticReport().getJSONArray("events")
+            val submitted = (0 until events.length()).map { events.getJSONObject(it) }
+                .filter { it.optString("id") == id && it.optString("event") == "submitted" }
+            assertEquals("locked_boot", submitted.single().getString("source"))
+        } finally {
+            manager.cancel(id, 1)
+            context.noBackupFilesDir.deleteRecursively()
+            de.deleteRecursively()
+        }
     }
 }

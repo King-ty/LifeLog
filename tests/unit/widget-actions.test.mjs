@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { uid, clone, canonical, addEntry } from '../../lib/core.ts';
 import { initialState } from '../../lib/local-state.ts';
 import { applyWidgetRequest } from '../../lib/widget-actions.ts';
-import { createQuickEntry } from '../../lib/platform/quick-entry.ts';
+import {
+  createQuickEntry,
+  createWidgetInbox,
+} from '../../lib/platform/quick-entry.ts';
 
 const at = '2026-09-20T01:00:00.000Z';
 const request = (s, kind = 'start', entryId) => ({
@@ -96,4 +99,67 @@ void test('widget projections publish in order, and a failed publication does no
   await assert.rejects(first);
   await second;
   assert.deepEqual(events, ['first', 'second']);
+});
+
+void test('widget inbox serializes two confirmation dialogs and keeps the front stop durable', async () => {
+  const s = initialState();
+  const first = request(s, 'stop', uid());
+  const second = request(s, 'stop', uid());
+  const queue = [first, second],
+    confirmed = [],
+    opened = [];
+  const port = {
+    async peek() {
+      return queue[0] ?? null;
+    },
+    async acknowledge(id) {
+      assert.equal(id, queue[0].id);
+      confirmed.push(queue.shift().entryId);
+    },
+  };
+  const receive = createWidgetInbox();
+  const display = async (item) => {
+    opened.push(item.entryId);
+    return 'review';
+  };
+  await Promise.all([receive(port, display, true), receive(port, display)]);
+  await receive(port, display);
+  assert.deepEqual(opened, [first.entryId]);
+  assert.deepEqual(confirmed, []);
+  await receive(port, display, true);
+  assert.deepEqual(confirmed, [first.entryId]);
+  assert.deepEqual(opened, [first.entryId, second.entryId]);
+  assert.deepEqual(queue, [second]);
+  // Quit while the second dialog is open. It must still be available.
+  const restarted = createWidgetInbox();
+  await restarted(port, display, true);
+  await restarted(port, display, true);
+  assert.deepEqual(confirmed, [first.entryId, second.entryId]);
+  assert.equal(queue.length, 0);
+});
+void test('active editor and failed acknowledgement do not drop the pending stop', async () => {
+  const target = request(initialState(), 'stop', uid());
+  const queue = [target];
+  let fail = true;
+  const port = {
+    async peek() {
+      return queue[0] ?? null;
+    },
+    async acknowledge() {
+      if (fail) throw new Error('busy');
+      queue.shift();
+    },
+  };
+  const receive = createWidgetInbox();
+  await receive(port, async () => false);
+  assert.deepEqual(queue, [target]);
+  await receive(port, async () => 'review');
+  await assert.rejects(
+    receive(port, async () => true, true),
+    /busy/,
+  );
+  assert.deepEqual(queue, [target]);
+  fail = false;
+  await receive(port, async () => true, true);
+  assert.deepEqual(queue, []);
 });

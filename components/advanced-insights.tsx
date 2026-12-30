@@ -1,6 +1,8 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import type { LocalState } from '@/lib/local-state';
+import { useLocalRange } from '@/hooks/use-local-range';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,19 +25,7 @@ import {
 } from '@/lib/insight-series';
 import type { InsightReport } from '@/lib/insights';
 
-const point = (fraction: number, radius: number) => ({
-  x: 150 + Math.sin(fraction * Math.PI * 2) * radius,
-  y: 150 - Math.cos(fraction * Math.PI * 2) * radius,
-});
-function arc(from: number, to: number, radius: number) {
-  const a = point(from, radius),
-    b = point(to, radius);
-  if (to - from >= 0.999999) {
-    const mid = point(from + 0.5, radius);
-    return `M ${a.x} ${a.y} A ${radius} ${radius} 0 0 1 ${mid.x} ${mid.y} A ${radius} ${radius} 0 0 1 ${b.x} ${b.y}`;
-  }
-  return `M ${a.x} ${a.y} A ${radius} ${radius} 0 ${to - from > 0.5 ? 1 : 0} 1 ${b.x} ${b.y}`;
-}
+import { DayDial } from '@/components/day-dial';
 
 export function DayClock({
   current,
@@ -46,7 +36,7 @@ export function DayClock({
   date: string;
   openEntry: (entry: Entry) => void;
 }) {
-  const { tr, duration, axisDuration, dateTime } = useI18n();
+  const { tr, duration, dateTime } = useI18n();
   const day = useMemo(() => daySegments(current, date), [current, date]);
   const [limit, setLimit] = useState(25);
   const stamp = (at: number) =>
@@ -57,108 +47,13 @@ export function DayClock({
     });
   return (
     <>
-      <svg
-        viewBox="0 0 300 300"
-        className="insight-clock"
-        aria-label={tr('一天的活动时钟')}
-      >
-        {Array.from(
-          { length: Math.max(1, Math.min(day.laneCount, 6)) },
-          (_, lane) => (
-            <circle
-              key={lane}
-              cx="150"
-              cy="150"
-              r={110 - lane * 12}
-              fill="none"
-              stroke="var(--lifelog-track, #eeeef6)"
-              strokeWidth="9"
-            />
-          ),
-        )}
-        {day.ticks.map((tick, i) => {
-          const p = point(tick.fraction, 126),
-            a = point(tick.fraction, 117),
-            b = point(tick.fraction, 121);
-          return (
-            <g key={tick.at}>
-              <path d={`M ${a.x} ${a.y} L ${b.x} ${b.y}`} stroke="#a0a5b8" />
-              <title>{stamp(tick.at)}</title>
-              {i % 3 === 0 && (
-                <text
-                  x={p.x}
-                  y={p.y}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  className="clock-label"
-                >
-                  {day.hours === 24 ? tick.label.slice(0, 2) : tick.label}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {day.segments
-          .slice(0, 300)
-          .filter((s) => s.lane < 6)
-          .map((s) => (
-            <path
-              key={s.entry.id}
-              d={arc(
-                (s.start - day.start) / (day.end - day.start),
-                (s.end - day.start) / (day.end - day.start),
-                110 - s.lane * 12,
-              )}
-              fill="none"
-              stroke={s.color}
-              strokeWidth="9"
-              strokeLinecap="butt"
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- SVG marks provide keyboard activation; an HTML button is invalid inside svg.
-              role="button"
-              tabIndex={0}
-              aria-label={`${s.entry.description || tr('待补充内容')} · ${stamp(s.start)} — ${stamp(s.end)} · ${duration(s.end - s.start)}`}
-              onClick={() => openEntry(s.entry)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  openEntry(s.entry);
-                }
-              }}
-            >
-              <title>
-                {s.entry.description || tr('待补充内容')} · {stamp(s.start)} —{' '}
-                {stamp(s.end)}
-              </title>
-            </path>
-          ))}
-        <text x="150" y="148" textAnchor="middle" className="clock-total">
-          {axisDuration(day.totalMs)}
-        </text>
-        <text x="150" y="168" textAnchor="middle" className="clock-label">
-          {tr('累计投入')}
-        </text>
-      </svg>
-      <p className="microcopy">
-        {tr('从上方零点顺时针阅读；空白表示没有已结束记录，重叠活动分圈显示。')}
-      </p>
-      {day.hours !== 24 && (
-        <p className="insight-callout">
-          {tr(
-            '这一天实际有 {{hours}} 小时，刻度按真实时间展开，保留跳过或重复的小时。',
-            { hours: day.hours },
-          )}
-        </p>
-      )}
-      {day.segments.length > 300 && (
-        <p className="microcopy">
-          {tr('图形显示前 300 条，全部记录可在明细中查看。')}
-        </p>
-      )}
-      {day.laneCount > 6 && (
-        <p className="microcopy">
-          {tr('图中最多显示六层重叠，全部记录保留在下方明细。')}
-        </p>
-      )}
+      <DayDial
+        entries={day.segments.map((s) => s.entry)}
+        current={current}
+        date={date}
+        now={current.endAt}
+        openEntry={openEntry}
+      />
       {!day.segments.length && (
         <p className="muted">{tr('当前范围内没有可统计的记录')}</p>
       )}
@@ -553,7 +448,8 @@ export function AdvancedRangeChart({
 }
 
 export function AnnualInsights({
-  workspace,
+  source,
+  workspace: current,
   now,
   zone,
   category,
@@ -562,6 +458,7 @@ export function AnnualInsights({
   openDay,
   exportFile,
 }: {
+  source: LocalState | null;
   workspace: Workspace;
   now: number;
   zone: string;
@@ -577,6 +474,8 @@ export function AnnualInsights({
     [quarter, setQuarter] = useState(
       Math.floor((Number(dateKey(now, zone).slice(5, 7)) - 1) / 3),
     );
+  const local = useLocalRange(source, year + '-01-01', year + '-12-31', zone);
+  const workspace = local.workspace ?? current;
   const data = useMemo(() => {
     const from = `${year}-01-01`,
       to = `${year}-12-31`;
@@ -595,6 +494,9 @@ export function AnnualInsights({
       summary: annualSummary(selected, all, workspace.notes),
     };
   }, [workspace, now, zone, category, tag, excludedIds, year]);
+  if (local.loading)
+    return <p aria-live="polite">{tr('正在打开本机工作区…')}</p>;
+  if (local.error) return <p role="alert">{local.error}</p>;
   const r = data.report,
     summary = data.summary;
   const max = Math.max(1, ...r.daily.map((d) => d.totalMs));

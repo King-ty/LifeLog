@@ -78,14 +78,14 @@ void test('repeat starts a fresh segment, skips past plans and unavailable links
   assert.equal(first.endedAt, null);
   assert.equal(e.endedAt, '2025-01-02T01:00Z');
   assert.deepEqual(first.tagIds, e.tagIds);
-  assert.throws(() => repeatEntry(w, e.id, s.deviceId, 'UTC'), /本机已有/);
+  assert.notEqual(repeatEntry(w, e.id, s.deviceId, 'UTC').id, e.id);
   first.endedAt = '2025-02-01T01:00Z';
   first.endTimeZone = 'Asia/Shanghai';
   task.completedAt = project.archivedAt = new Date().toISOString();
   const next = repeatEntry(w, e.id, s.deviceId, 'UTC');
   assert.equal(next.projectId, null);
   assert.equal(next.taskId, null);
-  assert.equal(live(w).filter((e) => !e.endedAt).length, 2);
+  assert.equal(live(w).filter((e) => !e.endedAt).length, 3);
 });
 void test('split preserves endpoints, total duration, metadata and tombstones; native reopen can undo', () => {
   const { s, w, e } = fixture();

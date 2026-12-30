@@ -1,0 +1,156 @@
+import { SyncError } from './sync-error.ts';
+
+export type GitFile = { path: string; sha: string; size?: number };
+type GitNode = GitFile & { type: string };
+export type GitListing = { truncated?: boolean; tree: GitNode[] };
+export type TreeVersions = {
+  key: string;
+  head: string;
+  root: string;
+  folders: [string, string][];
+  files: GitFile[];
+};
+
+const directory =
+  /^(entries(\/\d{4}(\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)$/;
+export const dataPath = (path: string) =>
+  path === 'manifest.json' ||
+  path === 'preferences.json' ||
+  /^(entries\/\d{4}\/\d{2}|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)\/[^/]+\.json$/.test(
+    path,
+  );
+const validOid = (x: unknown): x is string =>
+  typeof x === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(x);
+function invalid(): never {
+  throw new SyncError('sync.invalidSnapshot', 'blocked');
+}
+function validateNode(node: GitNode, path: string) {
+  if (
+    !path ||
+    path.split('/').some((n) => n === '..' || n === '.' || !n) ||
+    !validOid(node.sha) ||
+    (node.size !== undefined &&
+      (!Number.isSafeInteger(node.size) || node.size < 0))
+  )
+    invalid();
+  if (/^(conflicts|resolutions)(\/|$)/.test(path))
+    throw new Error(
+      '此仓库包含预览版尚不支持的远端冲突协议，请使用完整兼容客户端',
+    );
+  if (
+    (directory.test(path) && node.type !== 'tree') ||
+    (dataPath(path) && node.type !== 'blob')
+  )
+    invalid();
+}
+
+export function validVersions(value: TreeVersions, key: string) {
+  if (
+    !value ||
+    value.key !== key ||
+    !validOid(value.head) ||
+    !validOid(value.root) ||
+    !Array.isArray(value.files) ||
+    !Array.isArray(value.folders)
+  )
+    return false;
+  const names = new Set<string>();
+  for (const { path, sha } of value.files) {
+    if (!dataPath(path) || !validOid(sha) || names.has(path)) return false;
+    names.add(path);
+  }
+  for (const [path, sha] of value.folders) {
+    if (!directory.test(path) || !validOid(sha) || names.has(path))
+      return false;
+    names.add(path);
+  }
+  return true;
+}
+
+/** Read the initial inventory in a single request. Subsequent inventories
+ * descend only into changed directories. A flat provider has no directory
+ * identities, so keep using its recursive result. Never infer removals from a
+ * truncated or ambiguous response. */
+export async function listDataTree(
+  key: string,
+  head: string,
+  root: string,
+  load: (oid: string, recursive: boolean) => Promise<GitListing>,
+  previous: TreeVersions | null,
+  recursiveFirst = true,
+): Promise<TreeVersions> {
+  if (!validOid(root) || !validOid(head)) invalid();
+  const prior = previous && validVersions(previous, key) ? previous : null;
+  if (prior?.root === root && prior.folders.length) return { ...prior, head };
+  const known = new Map(prior?.folders);
+  const result: TreeVersions = { key, head, root, files: [], folders: [] };
+  const seen = new Set<string>();
+  function accept(node: GitNode, path: string) {
+    if (seen.has(path)) invalid();
+    seen.add(path);
+    validateNode(node, path);
+    if (node.type === 'tree' && directory.test(path)) {
+      result.folders.push([path, node.sha]);
+      return true;
+    }
+    if (node.type === 'blob' && dataPath(path))
+      result.files.push({
+        path,
+        sha: node.sha,
+        ...(node.size === undefined ? {} : { size: node.size }),
+      });
+    return false;
+  }
+  const folders = new Map<string, [string, string][]>();
+  const files = new Map<string, GitFile[]>();
+  const parent = (name: string) =>
+    name.slice(0, Math.max(0, name.lastIndexOf('/')));
+  if (prior && known.size) {
+    for (const item of prior.folders) {
+      const prefix = parent(item[0]);
+      if (!folders.has(prefix)) folders.set(prefix, []);
+      folders.get(prefix)!.push(item);
+    }
+    for (const item of prior.files) {
+      const prefix = parent(item.path);
+      if (!files.has(prefix)) files.set(prefix, []);
+      files.get(prefix)!.push(item);
+    }
+  }
+  function reuse(path: string) {
+    for (const file of files.get(path) || [])
+      accept({ ...file, type: 'blob' }, file.path);
+    for (const [name, sha] of folders.get(path) || []) {
+      accept({ path: name, sha, type: 'tree' }, name);
+      reuse(name);
+    }
+  }
+  async function descend(
+    prefix: string,
+    oid: string,
+    recursive: boolean,
+  ): Promise<void> {
+    const tree = await load(oid, recursive);
+    if (!Array.isArray(tree?.tree)) invalid();
+    if (tree.truncated) {
+      if (recursive && tree.tree.some((e) => e?.type === 'tree'))
+        return descend('', oid, false);
+      throw new SyncError('sync.treeTruncated', 'blocked');
+    }
+    for (const node of tree.tree) {
+      if (
+        !node ||
+        typeof node.path !== 'string' ||
+        (!recursive && node.path.includes('/'))
+      )
+        invalid();
+      const path = prefix + node.path;
+      if (accept(node, path) && !recursive) {
+        if (known.get(path) === node.sha) reuse(path);
+        else await descend(path + '/', node.sha, false);
+      }
+    }
+  }
+  await descend('', root, recursiveFirst && !known.size);
+  return result;
+}

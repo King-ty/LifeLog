@@ -1,6 +1,7 @@
 import { clone, canonical, dateKey, shiftDate, validZone } from './core.ts';
 import {
   addHabitLog,
+  habitTimerInput,
   assertHabitEditable,
   undoHabitLogs,
   type HabitUndo,
@@ -14,6 +15,7 @@ import {
   habitWeek,
 } from './habit-progress.ts';
 import { applyQuickAction } from './quick-actions.ts';
+import { displayPrefix } from './display-text.ts';
 import type { LocalState } from './local-state.ts';
 import type { WidgetRequest } from './widget-actions.ts';
 import type { createI18n } from './i18n/index.ts';
@@ -41,6 +43,7 @@ export type WidgetHabitRow = {
   action: WidgetRequest['kind'];
   actionLabel: string;
   entryId: string | null;
+  expectedStart?: string;
   blocked: boolean;
   complete: boolean;
   status: string;
@@ -73,6 +76,7 @@ export function widgetHabits(
     habitWeek(date),
     shiftDate(habitWeek(date), 6),
     state.conflicts,
+    now,
   );
   const rows = (w.habits || [])
     .filter((h) => !h.deletedAt && !h.archivedAt)
@@ -91,13 +95,13 @@ export function widgetHabits(
       );
       const blocked =
         index.blocked.has(h.id) || (!running && !habitDue(h, date));
+      const quantityUnit =
+        h.unit === 'times' ? tr('次') : displayPrefix(h.unit, 20);
       const unit = goal?.daysPerWeek
         ? tr('天')
         : h.kind === 'duration'
           ? tr('分钟')
-          : h.unit === 'times'
-            ? tr('次')
-            : h.unit.slice(0, 20);
+          : quantityUnit;
       const number = (n: number) => String(Math.round(n * 100) / 100);
       const action: WidgetRequest['kind'] = running
         ? 'habit-stop'
@@ -134,7 +138,7 @@ export function widgetHabits(
                 : '';
       return {
         id: h.id,
-        name: h.name.slice(0, 80),
+        name: displayPrefix(h.name, 80),
         kind: h.kind,
         color: h.color,
         icon: h.icon,
@@ -142,7 +146,16 @@ export function widgetHabits(
         period: goal?.period || 'day',
         value: period.value,
         target: period.target,
-        progress: `${number(period.value)} / ${number(period.target)} ${unit}`,
+        progress:
+          number(period.value) +
+          ' / ' +
+          (goal?.daysPerWeek ? '' : goal?.bound === 'max' ? '≤ ' : '') +
+          number(period.target) +
+          (goal?.bound === 'range' && !goal.daysPerWeek
+            ? '–' + number(goal.upper!)
+            : '') +
+          ' ' +
+          unit,
         unit,
         action,
         actionLabel: running
@@ -153,8 +166,9 @@ export function widgetHabits(
               ? day.complete
                 ? tr('已打卡')
                 : tr('打卡')
-              : `+${number(h.step)} ${h.unit === 'times' ? tr('次') : h.unit.slice(0, 20)}`,
+              : `+${number(h.step)} ${quantityUnit}`,
         entryId: running?.id || null,
+        expectedStart: running?.startedAt,
         blocked: blocked || (h.kind === 'check' && day.complete),
         complete: period.complete,
         status,
@@ -233,6 +247,8 @@ export function applyHabitWidgetRequest(
       workspaceId: r.workspaceId!,
       kind: 'stop',
       entryId: e.id,
+      shortChoice: r.shortChoice,
+      expectedStart: r.expectedStart,
       at: r.at,
       timeZone: r.timeZone,
     });
@@ -252,18 +268,7 @@ export function applyHabitWidgetRequest(
           id: r.id,
           workspaceId: r.workspaceId!,
           kind: 'start',
-          input: {
-            startedAt: r.at,
-            endedAt: null,
-            timeZone: r.timeZone,
-            habitId: h.id,
-            description: h.name,
-            categoryId: h.categoryId,
-            projectId: h.projectId,
-            tags: h.tagIds
-              .map((id) => w.tags.find((t) => t.id === id)?.name || '')
-              .filter(Boolean),
-          },
+          input: habitTimerInput(w, h, r.timeZone, r.at),
         });
     } else if (
       (r.kind === 'habit-check' && h.kind === 'check') ||

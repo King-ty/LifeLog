@@ -1,4 +1,6 @@
-import { reminderDescription } from './reminder-presentation.ts';
+import { allowsNotification } from './reminder-policy.ts';
+import { displayPrivacy } from './display-privacy.ts';
+import { notificationText } from './reminder-presentation.ts';
 import type { Locale } from './i18n/locale.ts';
 import type { ReminderTransaction } from './reminder-delivery.ts';
 import type { ReminderItem, ReminderLedger } from './reminders.ts';
@@ -33,6 +35,7 @@ export function scheduledCandidates(
   if (!ledger.enabled) return [];
   return items
     .flatMap((item) => {
+      if (!allowsNotification(ledger, item)) return [];
       const receipt = ledger.receipts[item.key];
       const due = receipt?.snoozedUntil || item.due;
       if (receipt?.dismissed || due <= now || receipt?.notifiedFor === due)
@@ -40,9 +43,10 @@ export function scheduledCandidates(
       return [
         {
           key: item.key,
-          ...(item.taskId ? { taskId: item.taskId } : {}),
-          title: item.title,
-          body: reminderDescription(item, zone, locale),
+          ...(item.taskId && displayPrivacy(ledger.privacy) !== 'private'
+            ? { taskId: item.taskId }
+            : {}),
+          ...notificationText([item], zone, locale, ledger.privacy),
           due,
         },
       ];
@@ -66,28 +70,39 @@ export async function scheduleReminders(options: {
   if (!options.active()) return;
   const now = options.now || Date.now;
   const before = now();
-  const { candidates, enabled } = await options.transact((ledger) => ({
-    candidates: scheduledCandidates(
-      options.currentItems(),
-      ledger,
-      before,
-      options.zone,
-      options.locale,
-    ),
-    enabled: ledger.enabled,
-  }));
-  const retain = await options.transact((ledger) =>
-    !ledger.enabled
-      ? []
-      : options.currentItems().flatMap((item) => {
-          const receipt = ledger.receipts[item.key];
-          const due = receipt?.snoozedUntil || item.due;
-          return !receipt?.dismissed &&
-            receipt?.scheduledFor === due &&
-            due <= before
-            ? [{ key: item.key, due, title: item.title, body: '' }]
-            : [];
-        }),
+  const { candidates, enabled, retain, privacy } = await options.transact(
+    (ledger) => {
+      // Pending and previously handed-off items must see the same policy,
+      // even if a second tab toggles a channel during reconciliation.
+      const items = options.currentItems();
+      const candidates = scheduledCandidates(
+        items,
+        ledger,
+        before,
+        options.zone,
+        options.locale,
+      );
+      const privacy = displayPrivacy(ledger.privacy);
+      const retain = items.flatMap((item) => {
+        const receipt = ledger.receipts[item.key];
+        const due = receipt?.snoozedUntil || item.due;
+        return allowsNotification(ledger, item) &&
+          !receipt?.dismissed &&
+          receipt?.scheduledFor === due &&
+          displayPrivacy(receipt.scheduledPrivacy) === privacy &&
+          due <= before
+          ? [
+              {
+                key: item.key,
+                due,
+                title: privacy === 'full' ? item.title : 'LifeLog',
+                body: '',
+              },
+            ]
+          : [];
+      });
+      return { candidates, enabled: ledger.enabled, retain, privacy };
+    },
   );
   if (!options.active()) return;
   const selected = candidates.slice(0, 60);
@@ -107,8 +122,12 @@ export async function scheduleReminders(options: {
         delete receipt.scheduledFor;
     }
     for (const item of selected) {
-      if (accepted.has(item.key))
-        (ledger.receipts[item.key] ||= {}).scheduledFor = item.due;
+      if (accepted.has(item.key)) {
+        const receipt = (ledger.receipts[item.key] ||= {});
+        receipt.scheduledFor = item.due;
+        if (privacy === 'full') delete receipt.scheduledPrivacy;
+        else receipt.scheduledPrivacy = privacy;
+      }
     }
   });
   const queued = selected.filter((i) => accepted.has(i.key));

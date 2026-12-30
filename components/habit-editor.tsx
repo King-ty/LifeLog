@@ -70,6 +70,8 @@ export function HabitEditor({
   today,
   zone,
   change,
+  timeGoal = false,
+  onSaved,
   close,
 }: {
   habit: Habit | null;
@@ -77,6 +79,8 @@ export function HabitEditor({
   today: string;
   zone: string;
   change: HabitChange;
+  timeGoal?: boolean;
+  onSaved?: (kind: Habit['kind']) => void;
   close: () => void;
 }) {
   const { tr, message } = useI18n(),
@@ -85,9 +89,18 @@ export function HabitEditor({
     g = habit?.goals.at(-1);
   const [form, setForm] = useState({
     name: habit?.name || '',
-    kind: habit?.kind || 'check',
+    kind: habit?.kind || (timeGoal ? 'duration' : 'check'),
     unit: habit?.unit || '',
-    target: String(g?.target || 1),
+    target: String(g?.target || (timeGoal ? 30 : 1)),
+    bound: (g?.bound || 'min') as 'min' | 'max' | 'range',
+    upper: String(g?.upper || ''),
+    source: (g?.match?.by ?? 'direct') as 'direct' | 'category' | 'tag',
+    sourceCategory:
+      g?.match?.by === 'category' ? g.match.id : habit?.categoryId || 'none',
+    sourceTag:
+      g?.match?.by === 'tag'
+        ? w.tags.find((t) => t.id === g.match!.id)?.name || ''
+        : '',
     frequency: !g
       ? 'daily'
       : g.period === 'week'
@@ -112,6 +125,7 @@ export function HabitEditor({
         .filter(Boolean)
         .join(', ') || '',
     notes: habit?.notes || '',
+    progressReminder: habit?.progressReminder || false,
     reminder: habit?.reminder?.time || '',
     reminderMode: habit?.reminder?.mode || 'local',
   });
@@ -137,49 +151,81 @@ export function HabitEditor({
     setBusy(true);
     setError('');
     try {
-      await change((ws, s) => {
-        const goal = {
-          target: form.kind === 'check' ? 1 : Number(form.target),
-          period: form.frequency.startsWith('weekly')
-            ? ('week' as const)
-            : ('day' as const),
-          weekdays:
-            form.frequency === 'weekdays' ? form.weekdays : ALL_WEEKDAYS,
-          daysPerWeek:
-            form.frequency === 'weekly-days' ? Number(form.days) : null,
-        };
-        const input = {
-          name: form.name,
-          kind: form.kind,
-          unit: form.unit.trim() || 'times',
-          step: Number(form.step),
-          color: form.color,
-          icon: form.icon,
-          notes: form.notes,
-          timeOfDay: form.group,
-          categoryId: form.categoryId === 'none' ? null : form.categoryId,
-          projectId: form.projectId === 'none' ? null : form.projectId,
-          tagIds: ensureTags(ws, form.tags.split(/[,，]/)),
-          reminder: form.reminder
-            ? {
-                time: form.reminder,
-                mode: form.reminderMode,
-                timeZone: habit?.reminder?.timeZone || zone,
-              }
-            : null,
-        };
-        if (habit) {
-          const current = assertHabitEditable(ws, habit.id, s.conflicts);
-          if (canonical(current) !== canonical(habit))
-            throw new Error(tr('习惯已在其他位置修改，请重新打开'));
-          updateHabit(ws, habit.id, input, goal, today);
-        } else
-          addHabit(
-            ws,
-            { ...input, startDate: form.startDate, goal },
-            s.deviceId,
-          );
-      }, tr('习惯已保存'));
+      if (
+        form.kind === 'duration' &&
+        form.bound === 'range' &&
+        Number(form.upper) <= Number(form.target)
+      )
+        throw new Error(tr('上限必须大于下限'));
+      await change(
+        (ws, s) => {
+          const source = form.kind === 'duration' ? form.source : 'direct';
+          const ruleId =
+            source === 'tag'
+              ? ensureTags(ws, [form.sourceTag])[0]
+              : form.sourceCategory;
+          if (source !== 'direct' && (!ruleId || ruleId === 'none'))
+            throw new Error(tr('请指定要累计的分类或标签'));
+          const goal = {
+            ...(source !== 'direct'
+              ? { match: { by: source, id: ruleId } }
+              : {}),
+            target: form.kind === 'check' ? 1 : Number(form.target),
+            ...(form.kind === 'duration' && form.bound !== 'min'
+              ? {
+                  bound: form.bound,
+                  ...(form.bound === 'range'
+                    ? { upper: Number(form.upper) }
+                    : {}),
+                }
+              : {}),
+            period: form.frequency.startsWith('weekly')
+              ? ('week' as const)
+              : ('day' as const),
+            weekdays:
+              form.frequency === 'weekdays' ? form.weekdays : ALL_WEEKDAYS,
+            daysPerWeek:
+              form.frequency === 'weekly-days' ? Number(form.days) : null,
+          };
+          const input = {
+            name: form.name,
+            kind: form.kind,
+            unit: form.unit.trim() || 'times',
+            step: Number(form.step),
+            color: form.color,
+            icon: form.icon,
+            notes: form.notes,
+            timeOfDay: form.group,
+            categoryId: form.categoryId === 'none' ? null : form.categoryId,
+            projectId: form.projectId === 'none' ? null : form.projectId,
+            tagIds: ensureTags(ws, form.tags.split(/[,，]/)),
+            ...(form.kind === 'duration' &&
+            (form.progressReminder || habit?.progressReminder !== undefined)
+              ? { progressReminder: form.progressReminder }
+              : {}),
+            reminder: form.reminder
+              ? {
+                  time: form.reminder,
+                  mode: form.reminderMode,
+                  timeZone: habit?.reminder?.timeZone || zone,
+                }
+              : null,
+          };
+          if (habit) {
+            const current = assertHabitEditable(ws, habit.id, s.conflicts);
+            if (canonical(current) !== canonical(habit))
+              throw new Error(tr('习惯已在其他位置修改，请重新打开'));
+            updateHabit(ws, habit.id, input, goal, today);
+          } else
+            addHabit(
+              ws,
+              { ...input, startDate: form.startDate, goal },
+              s.deviceId,
+            );
+        },
+        form.kind === 'duration' ? tr('时间目标已保存') : tr('习惯已保存'),
+      );
+      onSaved?.(form.kind);
       close();
     } catch (e) {
       setError(message(e));
@@ -193,7 +239,15 @@ export function HabitEditor({
         closeLabel={tr('关闭')}
         className="editor-dialog habit-editor"
       >
-        <DialogTitle>{habit ? tr('编辑习惯') : tr('新建习惯')}</DialogTitle>
+        <DialogTitle>
+          {habit
+            ? habit.kind === 'duration'
+              ? tr('编辑时间目标')
+              : tr('编辑习惯')
+            : timeGoal
+              ? tr('新建时间目标')
+              : tr('新建习惯')}
+        </DialogTitle>
         <DialogDescription>
           {habit
             ? tr('目标调整从下个周期生效，过去的达标结果保留。')
@@ -206,7 +260,7 @@ export function HabitEditor({
           }}
         >
           <div className="form-stack">
-            {!habit && (
+            {!habit && !timeGoal && (
               <div className="habit-templates" aria-label={tr('习惯模板')}>
                 <Button
                   type="button"
@@ -270,7 +324,7 @@ export function HabitEditor({
                 onChange={(e) => patch({ name: e.target.value })}
               />
             </Field>
-            {!habit && (
+            {!habit && !timeGoal && (
               <Field label={tr('打卡方式')}>
                 <Picker
                   label={tr('打卡方式')}
@@ -306,6 +360,100 @@ export function HabitEditor({
                 />
               </Field>
             )}
+            {form.kind === 'duration' && (
+              <>
+                <Field label={tr('统计来源')}>
+                  <Picker
+                    label={tr('统计来源')}
+                    value={form.source}
+                    onChange={(source) =>
+                      patch({ source: source as typeof form.source })
+                    }
+                    options={[
+                      { value: 'direct', label: tr('直接关联') },
+                      { value: 'category', label: tr('按分类累计') },
+                      { value: 'tag', label: tr('按标签累计') },
+                    ]}
+                  />
+                </Field>
+                {form.source === 'category' && (
+                  <Field label={tr('目标分类')}>
+                    <Picker
+                      label={tr('目标分类')}
+                      value={form.sourceCategory}
+                      onChange={(sourceCategory) => patch({ sourceCategory })}
+                      onCreate={(name) =>
+                        requestQuickCategory(
+                          (id) => patch({ sourceCategory: id }),
+                          name,
+                        )
+                      }
+                      createLabel={tr('新建分类')}
+                      options={[
+                        { value: 'none', label: tr('选择分类') },
+                        ...w.categories
+                          .filter(
+                            (c) =>
+                              !c.archivedAt || c.id === form.sourceCategory,
+                          )
+                          .map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            icon: <CategoryIcon category={c} size={16} />,
+                          })),
+                      ]}
+                    />
+                  </Field>
+                )}
+                {form.source === 'tag' && (
+                  <Field label={tr('目标标签')}>
+                    <Input
+                      required
+                      list="habit-source-tags"
+                      value={form.sourceTag}
+                      onChange={(e) => patch({ sourceTag: e.target.value })}
+                    />
+                    <datalist id="habit-source-tags">
+                      {w.tags.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  </Field>
+                )}
+                <p className="muted">
+                  {form.source === 'direct'
+                    ? tr('累计直接关联这个目标的记录。')
+                    : form.source === 'category'
+                      ? tr(
+                          '累计该分类和子分类的记录，开始计时时自动使用这个分类。',
+                        )
+                      : tr('累计带有这个标签的记录，开始计时时自动添加标签。')}
+                </p>
+              </>
+            )}
+            {form.kind === 'duration' && (
+              <Field label={tr('目标范围')}>
+                <Picker
+                  label={tr('目标范围')}
+                  value={form.bound}
+                  onChange={(bound) =>
+                    patch({
+                      bound: bound as typeof form.bound,
+                      ...(bound === 'max' && form.frequency === 'weekly-days'
+                        ? { frequency: 'weekly-total' }
+                        : {}),
+                    })
+                  }
+                  options={[
+                    { value: 'min', label: tr('至少') },
+                    { value: 'max', label: tr('最多') },
+                    { value: 'range', label: tr('区间') },
+                  ]}
+                />
+              </Field>
+            )}
             <Field label={tr('频率')}>
               <Picker
                 label={tr('频率')}
@@ -315,7 +463,9 @@ export function HabitEditor({
                 options={[
                   { value: 'daily', label: tr('每天') },
                   { value: 'weekdays', label: tr('指定星期') },
-                  { value: 'weekly-days', label: tr('每周任选几天') },
+                  ...(form.kind === 'duration' && form.bound === 'max'
+                    ? []
+                    : [{ value: 'weekly-days', label: tr('每周任选几天') }]),
                   ...(form.kind === 'check'
                     ? []
                     : [{ value: 'weekly-total', label: tr('每周累计') }]),
@@ -370,9 +520,13 @@ export function HabitEditor({
               {form.kind !== 'check' && (
                 <Field
                   label={
-                    form.frequency === 'weekly-total'
-                      ? tr('每周目标量')
-                      : tr('每日目标量')
+                    form.kind === 'duration' && form.bound === 'range'
+                      ? tr('下限（分钟）')
+                      : form.kind === 'duration' && form.bound === 'max'
+                        ? tr('上限（分钟）')
+                        : form.frequency === 'weekly-total'
+                          ? tr('每周目标量')
+                          : tr('每日目标量')
                   }
                 >
                   <Input
@@ -382,6 +536,18 @@ export function HabitEditor({
                     required
                     value={form.target}
                     onChange={(e) => patch({ target: e.target.value })}
+                  />
+                </Field>
+              )}
+              {form.kind === 'duration' && form.bound === 'range' && (
+                <Field label={tr('上限（分钟）')}>
+                  <Input
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    required
+                    value={form.upper}
+                    onChange={(e) => patch({ upper: e.target.value })}
                   />
                 </Field>
               )}
@@ -400,6 +566,22 @@ export function HabitEditor({
               <p className="muted">
                 {tr('时长目标以分钟计，可直接计时或关联已有记录。')}
               </p>
+            )}
+            {form.kind === 'duration' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.progressReminder}
+                  onChange={(e) =>
+                    patch({ progressReminder: e.target.checked })
+                  }
+                />
+                {form.bound === 'max'
+                  ? tr('超限时提醒我')
+                  : form.bound === 'range'
+                    ? tr('达标和超限时提醒我')
+                    : tr('达标时提醒我')}
+              </label>
             )}
             <details className="habit-extra">
               <summary>{tr('更多选项')}</summary>
@@ -486,32 +668,34 @@ export function HabitEditor({
                     />
                   </Field>
                 )}
-                <Field label={tr('分类')}>
-                  <Picker
-                    label={tr('分类')}
-                    value={form.categoryId}
-                    onChange={(categoryId) => patch({ categoryId })}
-                    onCreate={(initialName) =>
-                      requestQuickCategory(
-                        (id) => patch({ categoryId: id }),
-                        initialName,
-                      )
-                    }
-                    createLabel={tr('新建分类')}
-                    options={[
-                      { value: 'none', label: tr('未分类') },
-                      ...w.categories
-                        .filter(
-                          (c) => !c.archivedAt || c.id === form.categoryId,
+                {!(form.kind === 'duration' && form.source === 'category') && (
+                  <Field label={tr('分类')}>
+                    <Picker
+                      label={tr('分类')}
+                      value={form.categoryId}
+                      onChange={(categoryId) => patch({ categoryId })}
+                      onCreate={(initialName) =>
+                        requestQuickCategory(
+                          (id) => patch({ categoryId: id }),
+                          initialName,
                         )
-                        .map((c) => ({
-                          value: c.id,
-                          label: c.name,
-                          icon: <CategoryIcon category={c} size={16} />,
-                        })),
-                    ]}
-                  />
-                </Field>
+                      }
+                      createLabel={tr('新建分类')}
+                      options={[
+                        { value: 'none', label: tr('未分类') },
+                        ...w.categories
+                          .filter(
+                            (c) => !c.archivedAt || c.id === form.categoryId,
+                          )
+                          .map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            icon: <CategoryIcon category={c} size={16} />,
+                          })),
+                      ]}
+                    />
+                  </Field>
+                )}
                 <Field label={tr('长期任务')}>
                   <ProjectPicker
                     workspace={w}
@@ -594,7 +778,7 @@ export function HabitEditor({
             <div className="form-actions">
               <EditorCancel disabled={busy} />
               <Button type="submit" disabled={busy}>
-                {tr('保存习惯')}
+                {form.kind === 'duration' ? tr('保存目标') : tr('保存习惯')}
               </Button>
             </div>
           </div>

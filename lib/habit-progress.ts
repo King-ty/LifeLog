@@ -7,6 +7,7 @@ import {
   type Conflict,
   type Entry,
 } from './core.ts';
+import { goalResult, timeGoalLookup } from './time-goals.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 export const habitWeek = (date: string) =>
   shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
@@ -39,6 +40,7 @@ export function habitIndex(
   from: string,
   to: string,
   conflicts: Conflict[] = [],
+  liveUntil?: number,
 ): HabitIndex {
   if (
     !validDate(from) ||
@@ -49,6 +51,7 @@ export function habitIndex(
     throw new Error('习惯统计范围须在一年以内');
   const days: HabitIndex['days'] = new Map(),
     blocked = new Set<string>();
+  const lookup = timeGoalLookup(w);
   const locked = new Set(conflicts.map((c) => `${c.collection}:${c.entityId}`));
   for (const c of conflicts) {
     if (c.collection === 'habits') blocked.add(c.entityId);
@@ -56,6 +59,9 @@ export function habitIndex(
       for (const v of [c.local, c.remote, c.base]) {
         const id = (v as { habitId?: string } | null)?.habitId;
         if (id) blocked.add(id);
+        if (c.collection === 'entries' && v)
+          for (const candidate of lookup.candidates(v as Entry))
+            blocked.add(candidate);
       }
   }
   const get = (id: string, date: string) => {
@@ -87,14 +93,16 @@ export function habitIndex(
   const bounds = new Map<string, { start: number; end: number }>();
   for (const e of w.entries) {
     if (
-      !e.habitId ||
       e.deletedAt ||
-      !e.endedAt ||
+      (!e.endedAt && liveUntil === undefined) ||
       locked.has('entries:' + e.id)
     )
       continue;
+    const candidates = lookup.candidates(e);
+    if (!candidates.length) continue;
     const start = Date.parse(e.startedAt),
-      end = Date.parse(e.endedAt);
+      end = e.endedAt ? Date.parse(e.endedAt) : liveUntil!;
+    if (end <= start) continue;
     const first = dateKey(start, e.startTimeZone),
       last = dateKey(end - 1, e.startTimeZone);
     if (last < from || first > to) continue;
@@ -111,8 +119,11 @@ export function habitIndex(
       }
       const amount =
         Math.max(0, Math.min(end, b.end) - Math.max(start, b.start)) / 60000;
-      if (amount > 0) {
-        const day = get(e.habitId, date);
+      if (amount <= 0) continue;
+      for (const id of candidates) {
+        const h = lookup.habits.get(id);
+        if (!h || !lookup.matches(e, h, habitGoal(h, date))) continue;
+        const day = get(id, date);
         day.recorded += amount;
         day.entries.push(e);
       }
@@ -132,9 +143,7 @@ export function habitDay(h: Habit, date: string, index: HabitIndex) {
     due = habitDue(h, date),
     amount = raw.manual + raw.recorded;
   const complete =
-    !!goal &&
-    !raw.skipped &&
-    (h.kind === 'check' ? amount >= 1 : amount + 1e-8 >= goal.target);
+    !!goal && !raw.skipped && goalResult(goal, amount) === 'within';
   return {
     ...raw,
     date,
@@ -197,7 +206,11 @@ export function habitPeriod(h: Habit, date: string, index: HabitIndex) {
     to,
     value,
     target,
-    complete: eligible > 0 && value + 1e-8 >= target,
+    complete:
+      eligible > 0 &&
+      (goal.daysPerWeek !== null
+        ? value >= target
+        : goalResult(goal, value) === 'within'),
     days,
     eligible,
   };
@@ -274,6 +287,10 @@ export function habitsCsv(
       'days_per_week',
       'status',
       'notes',
+      'bound',
+      'upper',
+      'source',
+      'source_id',
     ],
   ];
   for (const h of w.habits || []) {
@@ -297,6 +314,10 @@ export function habitsCsv(
           .map((l) => l.note)
           .filter(Boolean)
           .join('\n'),
+        d.goal.bound || 'min',
+        d.goal.upper ?? '',
+        d.goal.match?.by || 'direct',
+        d.goal.match?.id || '',
       ]);
     }
   }
@@ -312,4 +333,43 @@ export function habitsCsv(
   return (
     '\ufeff' + rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n'
   );
+}
+
+/** Only merge the active intervals. Reports, exports and corrections keep
+ * their shared immutable finished-only index. */
+export function withRunningTime(
+  index: HabitIndex,
+  active: Workspace,
+  from: string,
+  to: string,
+  conflicts: Conflict[],
+  now: number,
+): HabitIndex {
+  if (!active.entries.length) return index;
+  const live = habitIndex(
+    { ...active, habitLogs: [] },
+    from,
+    to,
+    conflicts,
+    now,
+  );
+  const days = new Map(index.days);
+  for (const [id, values] of live.days) {
+    const merged = new Map(days.get(id));
+    for (const [date, row] of values) {
+      const prior = merged.get(date);
+      merged.set(
+        date,
+        prior
+          ? {
+              ...prior,
+              recorded: prior.recorded + row.recorded,
+              entries: [...prior.entries, ...row.entries],
+            }
+          : row,
+      );
+    }
+    days.set(id, merged);
+  }
+  return { days, blocked: index.blocked };
 }

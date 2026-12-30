@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -18,30 +18,34 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Field, Picker } from '@/components/timeflow-controls';
-import type { ConfirmRequest } from '@/components/confirm-request';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
-import { LocalBackups } from '@/components/local-backups';
-import { LanguageSettings } from '@/components/language-settings';
-import { ThemeSettings } from '@/components/theme-settings';
+import { StorageUsage } from '@/components/storage-usage';
+import { RestoreDialog } from './restore-dialog';
+import {
+  previewRestore,
+  applyRestore,
+  type RestorePreview,
+} from '@/lib/restore-workspace';
+import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
 import {
-  backup,
   parseBackup,
   readState,
-  restoreBackupState,
   transact,
   type LocalState,
 } from '@/lib/browser-store';
-import { csv, toFiles, type Workspace } from '@/lib/core';
-import { syncCapacityFromFiles } from '@/lib/github-snapshot';
-import { readBackupImport } from '@/lib/backup-import';
+import { csv, type Workspace } from '@/lib/core';
+import { snapshotResult } from '@/lib/snapshot-result';
+import { workspaceSize } from '@/lib/github-snapshot';
+import { type ArchiveInput } from '@/lib/archive-backup';
+import { saveBackupArchive, readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
 
-async function download(name: string, contents: string, type?: string) {
-  return getPlatform().exportFile(name, contents, type);
-}
+const capacityOf = snapshotResult((workspace: Workspace) =>
+  workspaceSize(workspace),
+);
 
 export function SettingsWorkspace({
   state,
@@ -56,7 +60,6 @@ export function SettingsWorkspace({
   change,
   action,
   notify,
-  setConfirm,
   exportFile,
   openConflicts,
   beforeReplace,
@@ -77,7 +80,6 @@ export function SettingsWorkspace({
   ) => Promise<LocalState>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  setConfirm: (request: ConfirmRequest | null) => void;
   exportFile: (name: string, contents: string, type?: string) => void;
   openConflicts: () => void;
   beforeReplace: () => Promise<void>;
@@ -85,7 +87,7 @@ export function SettingsWorkspace({
 }) {
   const { tr, number, message: localizeMessage } = useI18n();
   const w = state.workspace;
-  const capacity = useMemo(() => syncCapacityFromFiles(toFiles(w)), [w]);
+  const capacity = capacityOf(w);
   const {
     token,
     setToken,
@@ -120,96 +122,54 @@ export function SettingsWorkspace({
   }, []);
   const importInput = useRef<HTMLInputElement>(null);
 
-  async function importFile(file: Pick<File, 'size' | 'text'>) {
+  const [preview, setPreview] = useState<RestorePreview>();
+  async function compare(
+    parsed: ReturnType<typeof parseBackup>,
+    fromFile: boolean,
+  ) {
+    if (demo)
+      throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
+    await beforeReplace();
+    setPreview(await previewRestore(parsed, fromFile));
+  }
+  async function importFile(file: ArchiveInput) {
     try {
-      if (demo)
-        throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
-      const parsed = await readBackupImport(file);
-      setConfirm({
-        title: tr('导入这个工作区？'),
-        text: tr(
-          '将载入 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。先保存当前数据备份，再替换本机工作区；仓库连接会断开。',
-          {
-            entries: parsed.workspace.entries.length,
-            tasks: parsed.workspace.tasks.length,
-            plans: parsed.workspace.plans.length,
-            notes: parsed.workspace.notes.length,
-            habits: parsed.workspace.habits.length,
-            habitLogs: parsed.workspace.habitLogs.length,
-          },
-        ),
-        run: async () => {
-          await beforeReplace();
-          const original = await readState();
-          await download(
-            'lifelog-real-before-import.json',
-            JSON.stringify(backup(original), null, 2),
-          );
-          const next = await transact(
-            (s) => {
-              if (s.syncOwner || s.revision !== original.revision)
-                throw new Error(tr('本机数据在导入期间变化，请重新备份后重试'));
-              restoreBackupState(s, {
-                format: 'timeflow-backup',
-                version: 1,
-                workspace: parsed.workspace,
-                recovery: parsed.recovery,
-              });
-            },
-            { forceBackup: true, withBaseline: true, withJoinBackups: true },
-          );
-          onReplaced(next, { exitDemo: true });
-          notify(tr('导入完成；请重新连接对应仓库'));
-        },
-      });
+      await compare(await readBackupImport(file), true);
     } catch (e) {
       notify(localizeMessage(e), true);
     }
   }
-
-  async function restoreLocalSnapshot(raw: string) {
-    if (demo) throw new Error(tr('请先返回我的数据'));
-    const parsed = parseBackup(JSON.parse(raw));
-    setConfirm({
-      title: tr('恢复这个历史版本？'),
-      text: tr(
-        '将恢复 {{entries}} 条记录、{{tasks}} 项任务、{{plans}} 项日程、{{notes}} 条随手记、{{habits}} 个习惯和 {{habitLogs}} 条打卡。当前数据会先保存为新的本机快照，恢复后需重新连接数据仓库。',
-        {
-          entries: parsed.workspace.entries.length,
-          tasks: parsed.workspace.tasks.length,
-          plans: parsed.workspace.plans.length,
-          notes: parsed.workspace.notes.length,
-          habits: parsed.workspace.habits.length,
-          habitLogs: parsed.workspace.habitLogs.length,
-        },
-      ),
-      run: async () => {
-        if (demo) throw new Error(tr('请先返回我的数据'));
-        await beforeReplace();
-        const original = await readState();
-        const next = await transact(
-          (s) => {
-            if (s.syncOwner || s.revision !== original.revision)
-              throw new Error(tr('本机记录在恢复期间变化，请重试'));
-            restoreBackupState(s, {
-              format: 'timeflow-backup',
-              version: 1,
-              workspace: parsed.workspace,
-              recovery: parsed.recovery,
-            });
-          },
-          { forceBackup: true, withBaseline: true, withJoinBackups: true },
-        );
-        onReplaced(next);
-        notify(
-          tr('已恢复历史版本；恢复前的数据也已保留为快照，请重新连接仓库'),
-        );
-      },
-    });
-  }
-
   return (
     <div className="settings-grid">
+      {preview && (
+        <RestoreDialog
+          preview={preview}
+          zone={zone}
+          busy={busy}
+          onClose={() => setPreview(undefined)}
+          onRefresh={() => compare(preview.parsed, preview.fromFile)}
+          web={getPlatform().kind === 'web'}
+          onApply={async (protect, confirm) => {
+            if (demo) throw new Error(tr('请先返回我的数据'));
+            await beforeReplace();
+            const next = await applyRestore(
+              preview,
+              protect
+                ? async (original) => {
+                    await saveBackupArchive(
+                      'lifelog-before-import.zip',
+                      original,
+                    );
+                    await confirm();
+                  }
+                : undefined,
+            );
+            setPreview(undefined);
+            onReplaced(next, { exitDemo: true });
+            notify(tr('已恢复备份，当前处于离线状态。'));
+          }}
+        />
+      )}
       <div className="analysis-stack">
         <section className="panel">
           <div className="panel-title">
@@ -227,7 +187,7 @@ export function SettingsWorkspace({
           </div>
           <p className="muted leading-7">
             {tr(
-              '连接已有分支的私有仓库，记录以独立 JSON 文件保存。首次连接会自动合并本机与仓库记录，并在本机保留合并前的恢复副本。',
+              '连接已有分支的仓库，记录以独立 JSON 文件保存。首次上传前会核对目标。建议使用私有仓库。',
             )}
           </p>
           {state.nativeRemoteUrl && (
@@ -457,27 +417,13 @@ export function SettingsWorkspace({
               </p>
             )}
           </div>
-          <p
-            className={
-              capacity.nearLimit ? 'microcopy text-amber-700' : 'microcopy'
-            }
-          >
-            {tr(
-              '同步数据约 {{files}} 个文件、{{size}} MB（网页端上限 {{fileLimit}} 个 / {{byteLimit}} MB）。',
-              {
-                files: number(capacity.files),
-                size: number(capacity.bytes / 1048576, {
-                  maximumFractionDigits: 1,
-                }),
-                fileLimit: number(capacity.fileLimit),
-                byteLimit: number(capacity.byteLimit / 1048576),
-              },
-            )}
-            {capacity.nearLimit &&
-              ' ' +
-                tr(
-                  '已接近上限，建议先导出完整 JSON 备份；超过后可使用 CLI 同步。',
-                )}
+          <p className="microcopy">
+            {tr('同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。', {
+              files: number(capacity.files),
+              size: number(capacity.bytes / 1048576, {
+                maximumFractionDigits: 1,
+              }),
+            })}
           </p>
           {state.autoBlocked &&
             /工作区|更换数据仓库/.test(state.autoBlocked) && (
@@ -485,67 +431,26 @@ export function SettingsWorkspace({
                 variant="outline"
                 disabled={demo || syncing}
                 onClick={() =>
-                  setConfirm({
-                    title: tr('合并本机与这个仓库？'),
-                    text: tr(
-                      '保留两边记录，以仓库身份继续同步。本机会自动保存合并前的恢复副本；同一条记录有冲突时保留两个版本供你选择。',
-                    ),
-                    run: async () => {
-                      await githubSync.syncNow(token, rememberToken, true);
-                      onReplaced(await readState());
-                      notify(tr('已合并并同步到仓库'));
-                    },
+                  void action(async () => {
+                    await beforeReplace();
+                    await githubSync.syncNow(token, rememberToken, true);
+                    onReplaced(await readState());
+                    notify(tr('已合并并同步到仓库'));
                   })
                 }
               >
                 {tr('合并本机与仓库')}
               </Button>
             )}
-          {!!state.joinBackups?.length && (
-            <Button
-              variant="link"
-              onClick={() => {
-                const snapshot = state.joinBackups!.at(-1)!;
-                exportFile(
-                  'lifelog-before-join.json',
-                  JSON.stringify(
-                    {
-                      format: 'timeflow-backup',
-                      version: 1,
-                      workspace: snapshot.workspace,
-                    },
-                    null,
-                    2,
-                  ),
-                );
-              }}
-            >
-              {tr('导出最近一次合并前的副本')}
-            </Button>
-          )}
           <Button
             variant="link"
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             disabled={demo || !state.remote || syncing}
             onClick={() =>
-              setConfirm({
-                title: tr('从仓库载入数据？'),
-                text: tr(
-                  '先下载当前完整备份，然后以仓库内容替换本机工作区。请确认已经保存正确的仓库配置。',
-                ),
-                run: async () => {
-                  onReplaced(
-                    await githubSync.loadRemote(
-                      token,
-                      rememberToken,
-                      (original) =>
-                        download(
-                          'lifelog-before-remote.json',
-                          JSON.stringify(backup(original), null, 2),
-                        ),
-                    ),
-                  );
-                  notify(tr('已载入远端工作区'));
-                },
+              void action(async () => {
+                await beforeReplace();
+                onReplaced(await githubSync.loadRemote(token, rememberToken));
+                notify(tr('已载入远端工作区'));
               })
             }
           >
@@ -565,13 +470,6 @@ export function SettingsWorkspace({
             <ChevronRight size={18} />
           </button>
         </section>
-        <LocalBackups
-          disabled={demo || busy || syncing}
-          demo={demo}
-          onRestore={restoreLocalSnapshot}
-          onExport={download}
-          onError={(message) => notify(message, true)}
-        />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('数据出口')}</h2>
@@ -579,21 +477,32 @@ export function SettingsWorkspace({
           </div>
           <p className="muted">
             {tr(
-              '完整备份包含日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
+              '完整备份包含活动模板、日程、随手记、任务、记录、长期任务、习惯与打卡、分类外观、标签、删除标记与冲突信息。CSV 用于表格分析。',
             )}
           </p>
           <div className="button-row">
             <Button
               variant="outline"
+              disabled={busy || !!state.historyRemaining}
               onClick={() =>
-                exportFile(
-                  'lifelog-backup-' + today + '.json',
-                  JSON.stringify(backup(state), null, 2),
-                )
+                void action(async () => {
+                  if (!demo) await beforeReplace();
+                  const source = demo
+                    ? state
+                    : await readState({
+                        withBaseline: true,
+                        withJoinBackups: true,
+                      });
+                  await saveBackupArchive(
+                    'lifelog-backup-' + today + '.zip',
+                    source,
+                  );
+                  notify(tr('备份已导出，可在本机离线恢复。'));
+                })
               }
             >
               <Download size={16} />
-              {tr('完整 JSON 备份')}
+              {tr('导出备份')}
             </Button>
             <Button
               variant="outline"
@@ -612,32 +521,33 @@ export function SettingsWorkspace({
               variant="outline"
               disabled={demo}
               onClick={() => {
-                const pick = getPlatform().importFile;
+                const pick = getPlatform().archives.choose;
                 if (!pick) {
                   importInput.current?.click();
                   return;
                 }
                 void action(async () => {
-                  const contents = await pick();
-                  if (contents !== null)
-                    await importFile({
-                      size: new Blob([contents]).size,
-                      text: async () => contents,
-                    });
+                  const selected = await pick();
+                  if (!selected) return;
+                  try {
+                    await importFile(selected.input);
+                  } finally {
+                    await selected.dispose();
+                  }
                 });
               }}
             >
               <Upload size={16} />
-              {tr('导入备份')}
+              {tr('恢复备份')}
             </Button>
             <input
               ref={importInput}
               className="hidden"
               type="file"
-              accept=".json,application/json"
+              accept=".zip,application/zip"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void importFile(file);
+                if (file) void action(() => importFile(file));
                 e.target.value = '';
               }}
             />
@@ -645,8 +555,7 @@ export function SettingsWorkspace({
         </section>
       </div>
       <aside className="analysis-stack">
-        <LanguageSettings />
-        <ThemeSettings />
+        <AppearanceSettings />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('时区与旅行')}</h2>
@@ -740,6 +649,13 @@ export function SettingsWorkspace({
             <h2>{tr('本地存储')}</h2>
             <CircleCheck size={19} />
           </div>
+          {!demo && (
+            <StorageUsage
+              workspaceBytes={capacity.bytes}
+              revision={state.revision}
+              disabled={syncing || busy}
+            />
+          )}
           <p className="muted leading-7">
             {getPlatform().navigation
               ? tr(
@@ -756,7 +672,7 @@ export function SettingsWorkspace({
           {getPlatform().kind === 'desktop' && (
             <p className="microcopy">
               {tr(
-                '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 JSON 备份。',
+                '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。',
               )}
             </p>
           )}
