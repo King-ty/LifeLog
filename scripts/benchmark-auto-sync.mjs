@@ -73,12 +73,26 @@ try {
             !input.fileChanges.deletions.length,
         );
         const { path: filename, contents } = input.fileChanges.additions[0];
-        const row = JSON.parse(
+        const day = JSON.parse(
           new TextDecoder().decode(
             Uint8Array.from(atob(contents), (x) => x.charCodeAt(0)),
           ),
         );
-        check(filename === 'entries/2026/09/' + row.id + '.json');
+        const row = day.find((e) =>
+          results.waiting
+            ? e.id === results.waiting
+            : !e.endedAt && !e.deletedAt,
+        );
+        check(
+          row &&
+            filename ===
+              'entries/' +
+                new Date(row.startedAt)
+                  .toISOString()
+                  .slice(0, 10)
+                  .replaceAll('-', '/') +
+                '.json',
+        );
         if (results.waiting)
           check(
             row.id === results.waiting &&

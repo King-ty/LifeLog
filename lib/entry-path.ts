@@ -1,76 +1,63 @@
-import type { Entry, Workspace } from './core.ts';
+import type { Entry } from './core.ts';
 import { AppError } from './errors.ts';
 
+// The physical unit is a UTC start day. Entity identity and conflict resolution
+// remain per record, including deleted records and intervals spanning midnight.
+export const DAY_FEATURE = 'entry-days-v1';
 type RecordTime = Pick<Entry, 'id' | 'startedAt'>;
-export type EntryLocations = Record<string, { month: string; folder: string }>;
-const observed = new WeakMap<Workspace, EntryLocations>();
-const folderPattern = /^\d{4}\/(0[1-9]|1[0-2])$/;
 const validId = /^[a-zA-Z0-9-]{8,80}$/;
+const invalid = () => new AppError('storage.entryDay');
 
-function utcMonth(entry: RecordTime) {
-  const ms = Date.parse(entry.startedAt);
-  if (!Number.isFinite(ms) || !validId.test(entry.id))
-    throw new AppError('storage.journal');
-  const month = new Date(ms).toISOString().slice(0, 7).replace('-', '/');
-  if (!folderPattern.test(month)) throw new AppError('storage.journal');
-  return month;
-}
-export function entryPath(entry: RecordTime, locations?: EntryLocations) {
-  const month = utcMonth(entry);
-  const prior =
-    locations && Object.hasOwn(locations, entry.id)
-      ? locations[entry.id]
-      : undefined;
-  if (
-    prior &&
-    (!folderPattern.test(prior.month) || !folderPattern.test(prior.folder))
-  )
-    throw new AppError('storage.journal');
-  return (
-    'entries/' +
-    (prior?.month === month ? prior.folder : month) +
-    '/' +
-    entry.id +
-    '.json'
-  );
+export function utcDay(time: number) {
+  if (!Number.isFinite(time) || Math.abs(time) > 8.64e15) throw invalid();
+  const day = new Date(time).toISOString().slice(0, 10).replaceAll('-', '/');
+  if (!/^\d{4}\/\d{2}\/\d{2}$/.test(day)) throw invalid();
+  return day;
 }
 
-// Paths belong to the observed file tree, never to the portable entity.
-// Only noncanonical locations need to be retained. Keep a legacy location
-// until an explicit migration or a change to this ID's UTC start month.
-export function observeEntryPath(
-  locations: EntryLocations,
-  path: string,
-  entry: Entry,
-) {
-  const match = /^entries\/(\d{4}\/\d{2})\/([^/]+)\.json$/.exec(path);
-  if (!match || !folderPattern.test(match[1]) || match[2] !== entry?.id)
-    throw new AppError('storage.journal');
-  const month = utcMonth(entry);
-  if (match[1] !== month) locations[entry.id] = { month, folder: match[1] };
+export function validDay(day: string) {
+  if (!/^\d{4}\/\d{2}\/\d{2}$/.test(day)) return false;
+  const ms = Date.parse(day.replaceAll('/', '-') + 'T00:00:00Z');
+  return Number.isFinite(ms) && utcDay(ms) === day;
 }
-export function locateWorkspace(w: Workspace, locations: EntryLocations) {
-  observed.set(w, locations);
-  return w;
-}
-export function locationsOf(w: Workspace | null) {
-  return w ? observed.get(w) : undefined;
-}
-export function retainedLocations(
-  previous: Workspace | null,
-  next: Workspace,
-): EntryLocations {
-  const locations = locationsOf(previous);
+
+export function entryPath(entry: RecordTime) {
   if (
-    !locations ||
-    previous?.manifest.workspaceId !== next.manifest.workspaceId ||
-    !Object.keys(locations).length
+    !entry ||
+    typeof entry.id !== 'string' ||
+    !validId.test(entry.id) ||
+    typeof entry.startedAt !== 'string' ||
+    // A floating local time would be filed differently on two devices.
+    !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(entry.startedAt)
   )
-    return {};
-  const kept: EntryLocations = {};
-  for (const e of next.entries) {
-    const old = Object.hasOwn(locations, e.id) ? locations[e.id] : undefined;
-    if (old && old.month === utcMonth(e)) kept[e.id] = old;
+    throw invalid();
+  return 'entries/' + utcDay(Date.parse(entry.startedAt)) + '.json';
+}
+
+export function entryDays(entries: Iterable<Entry>) {
+  const days = new Map<string, Entry[]>();
+  const ids = new Set<string>();
+  for (const entry of entries) {
+    const path = entryPath(entry);
+    if (ids.has(entry.id)) throw invalid();
+    ids.add(entry.id);
+    const rows = days.get(path);
+    if (rows) rows.push(entry);
+    else days.set(path, [entry]);
   }
-  return kept;
+  // Avoid locale-dependent collation and don't reorder the live workspace.
+  for (const rows of days.values())
+    rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return days;
+}
+
+export function readEntryDay(path: string, body: string): Entry[] {
+  const rows = JSON.parse(body);
+  if (!Array.isArray(rows) || !rows.length) throw invalid();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (entryPath(row) !== path || ids.has(row.id)) throw invalid();
+    ids.add(row.id);
+  }
+  return rows;
 }

@@ -5,15 +5,15 @@ import {
   type Entry,
   type Workspace,
 } from './core.ts';
-import { entryPath } from './entry-path.ts';
+import { entryDays, entryPath } from './entry-path.ts';
 import type { EntryChange } from './entry-upload.ts';
 
 // File clients can be edited outside the app. Before publishing one ID,
 // recheck the complete affected UTC months plus references against the
 // confirmed version. Other months contribute only their recorded sizes.
 // Private consistency metadata, never a Git object ID or authentication.
-const prefix = 'file-months-v1:';
-type Group = [files: number, bytes: number, mark: number];
+const prefix = 'file-months-v2:';
+type Group = [files: number, bytes: number, mark: number, records: number];
 type Groups = Map<string, Group>;
 const encoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
 function size(s: string) {
@@ -29,16 +29,16 @@ function mark(input: string, h = 2166136261) {
 function summarize(w: Workspace, entries: Entry[]) {
   const groups: Groups = new Map();
   const files = toFiles({ ...w, entries: [] });
-  const values: Group = [0, 0, 2166136261];
+  const values: Group = [0, 0, 2166136261, 0];
   groups.set('catalog', values);
   for (const path of Object.keys(files).sort()) add(values, path, files[path]);
-  for (const entry of [...entries].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  )) {
-    const path = entryPath(entry),
-      month = path.slice(8, 15);
-    const group: Group = groups.get(month) ?? [0, 0, 2166136261];
-    add(group, path, encodeDataFile(entry));
+  const days = entryDays(entries);
+  for (const path of [...days.keys()].sort()) {
+    const month = path.slice(8, 15),
+      rows = days.get(path)!;
+    const group: Group = groups.get(month) ?? [0, 0, 2166136261, 0];
+    add(group, path, encodeDataFile(rows));
+    group[3] += rows.length;
     groups.set(month, group);
   }
   return groups;
@@ -71,7 +71,7 @@ function parse(v: string) {
       if (
         (month !== 'catalog' && !/^\d{4}\/(0[1-9]|1[0-2])$/.test(month)) ||
         !Array.isArray(g) ||
-        g.length !== 3 ||
+        g.length !== 4 ||
         !g.every((k) => Number.isSafeInteger(k) && k >= 0) ||
         !g[0]
       )
@@ -122,11 +122,13 @@ export function nextFileVersion(
     else groups.delete(month);
   }
   let files = 0,
+    records = 0,
     bytes = 0;
-  for (const [n, b] of groups.values()) {
+  for (const [n, b, , rows] of groups.values()) {
+    records += rows;
     files += n;
     bytes += b;
   }
-  if (files - groups.get('catalog')![0] !== count) return null;
+  if (records !== count) return null;
   return { files, bytes, checksum: version(groups) };
 }

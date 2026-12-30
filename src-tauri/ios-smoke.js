@@ -30,7 +30,7 @@ void (async () => {
   const entries = (state) =>
     Object.entries(state.files)
       .filter(([name]) => name.startsWith('entries/'))
-      .map(([, value]) => JSON.parse(value));
+      .flatMap(([, value]) => JSON.parse(value));
   const credential = {
     key: 'github:ios-smoke/synthetic:main',
     token: 'synthetic-ios-smoke-only',

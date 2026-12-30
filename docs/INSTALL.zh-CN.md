@@ -21,7 +21,7 @@
 
 该版本**不包含系统小组件**（WidgetKit 扩展与 App Group 需要付费账号的签名），请改用应用内的「快捷小窗」。有 Xcode 的开发者可用自己的免费 Apple ID 在本机签名一份带小组件的版本自用，步骤见 [`native/macos-widgets/README.md`](../native/macos-widgets/README.md#sign-an-explicit-staging-app)。后续若提供经 Developer ID 签名并公证的版本，会在 Release 中单独标注。
 
-原 TimeFlow 改名后仍保留原应用身份和数据路径，不需要手动移动记录文件。
+原 TimeFlow 改名后仍保留原应用身份和数据目录。若工作区还使用逐条记录文件，请先按[日文件转换说明](ENTRY-PATHS.md)处理。
 
 ## Android
 

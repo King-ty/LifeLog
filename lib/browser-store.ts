@@ -1,5 +1,4 @@
 import { AppError } from './errors.ts';
-import { locationsOf } from './entry-path.ts';
 import { localBackup } from './local-backup.ts';
 import { parseBackup, restoredProgress } from './backup-format.ts';
 export { parseBackup };
@@ -117,7 +116,6 @@ export function integrate(
   remote: Workspace,
   head: string,
   confirmed: boolean,
-  locations = locationsOf(remote),
 ) {
   finishHistory(s);
   const next = mergeWorkspaces(captured, s.workspace, remote);
@@ -125,7 +123,6 @@ export function integrate(
   s.conflicts = combineConflicts(s.conflicts, next.conflicts);
   s.baseline = clone(remote);
   s.baselineHead = head;
-  s.baselineLocations = locations;
   s.linkedWorkspaceId = remote.manifest.workspaceId;
   s.linkedRemoteKey = remoteKey(s.remote);
   s.flight = null;
@@ -172,7 +169,6 @@ export function joinRemoteState(
   s.conflicts = combineConflicts(s.conflicts, joined.conflicts);
   s.baseline = clone(remote);
   s.baselineHead = head;
-  s.baselineLocations = locationsOf(remote);
   s.linkedWorkspaceId = remote.manifest.workspaceId;
   s.linkedRemoteKey = remoteKey(s.remote);
   delete s.dirty;
@@ -197,7 +193,6 @@ export function restoreBackupState(s: LocalState, value: unknown) {
   s.workspace = clone(parsed.workspace);
   s.entryUndo = null;
   Object.assign(s, restoredProgress(s.workspace, recovery));
-  delete s.baselineLocations;
   s.dirty = true;
   s.remote = null;
   delete s.approvedTarget;

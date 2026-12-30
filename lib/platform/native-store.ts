@@ -27,7 +27,7 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
         state,
         previous.meta,
         catalog
-          ? (entry, path) => indexEntryAt(catalog, entry, path.slice(8, 15))
+          ? (entry, path) => indexEntryAt(catalog, entry, path.slice(8, 18))
           : undefined,
       );
       const saved = await invoke<DesktopSnapshot | null>('workspace_commit', {

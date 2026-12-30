@@ -1,8 +1,11 @@
 import { clone, type Entry } from '../core.ts';
+import { utcDay } from '../entry-path.ts';
 import { sameContent } from '../content-equal.ts';
 import { AppError } from '../errors.ts';
 import {
   entryPatch,
+  includeDestinations,
+  includeSiblings,
   mismatchedMonths,
   recentEntryRange,
   selectFiles,
@@ -127,13 +130,20 @@ export function createFileEntries(
   ) {
     const current = bound.get(prior) ?? (await index());
     if (!current) throw stale();
-    const selection = selectFiles(current.catalog, scope);
-    const {
-      snapshot,
-      state,
-      stamp: selectedStamp,
-    } = await select(current, selection);
-    const previous = state.workspace;
+    let selection = selectFiles(
+      current.catalog,
+      scope,
+      prior.workspace.entries,
+    );
+    selection.write = true;
+    if (scope.running) {
+      const today = utcDay(Date.now());
+      if (!selection.days?.includes(today)) selection.days?.push(today);
+    }
+    const selected = await select(current, selection);
+    const { state } = selected;
+    let { snapshot, stamp: selectedStamp } = selected;
+    let previous = state.workspace;
     if (
       !selectionAgrees(current.catalog, selection, previous) ||
       prior.revision !== state.revision ||
@@ -153,7 +163,36 @@ export function createFileEntries(
       )
         throw new AppError('entryEdit.conflict');
     }
-    const patch = entryPatch(current.catalog, previous, state.workspace);
+    const expanded = includeDestinations(
+      selection,
+      current.catalog,
+      previous,
+      state.workspace,
+    );
+    if (expanded) {
+      const fresh = await select(current, expanded);
+      if (
+        fresh.state.revision !== prior.revision ||
+        !selectionAgrees(current.catalog, expanded, fresh.state.workspace)
+      )
+        throw stale();
+      includeSiblings(
+        snapshot.files,
+        fresh.snapshot.files,
+        state.workspace,
+        fresh.state.workspace,
+      );
+      previous = fresh.state.workspace;
+      snapshot = fresh.snapshot;
+      selectedStamp = fresh.stamp;
+      selection = expanded;
+    }
+    const patch = entryPatch(
+      current.catalog,
+      previous,
+      state.workspace,
+      snapshot.meta?.entryMonths,
+    );
     // Settings-only changes preserve even a hand-formatted JSON workspace.
     // The native journal still needs the original identity and preferences.
     if (!patch.modified) {
@@ -276,7 +315,10 @@ export function createFileEntries(
     const current = bound.get(prior);
     if (!current) throw stale();
     return (
-      await select(current, { ids: [id], folders: [] })
+      await select(
+        current,
+        selectFiles(current.catalog, { ids: [id] }, prior.workspace.entries),
+      )
     ).state.workspace.entries.find((e) => e.id === id);
   }
 

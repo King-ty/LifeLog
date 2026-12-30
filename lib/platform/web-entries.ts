@@ -12,16 +12,37 @@ import {
   type Entry,
   type Workspace,
 } from '../core.ts';
+import { entryPath } from '../entry-path.ts';
 import { recentEntryRange } from '../file-entries.ts';
 import { AppError } from '../errors.ts';
 import type { LocalState } from '../local-state.ts';
 import { sameContent } from '../content-equal.ts';
 
 export const STORES = ['state', 'entries', 'pending'];
-export function upgradeEntries(db: IDBDatabase) {
+export function upgradeEntries(
+  db: IDBDatabase,
+  upgrade: IDBTransaction | null,
+) {
+  if (db.objectStoreNames.contains('entries')) {
+    // Existing logical IndexedDB records have no physical file paths. Build
+    // the new derived key in the version transaction, including tombstones.
+    if (!upgrade) throw new AppError('storage.open');
+    const entries = upgrade.objectStore('entries');
+    entries.createIndex('byDay', 'day');
+    const request = entries.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const row = cursor.value;
+      cursor.update({ ...row, day: entryPath(row.entry) });
+      cursor.continue();
+    };
+    return;
+  }
   if (!db.objectStoreNames.contains('state')) db.createObjectStore('state');
   const entries = db.createObjectStore('entries', { keyPath: 'entry.id' });
   entries.createIndex('byEnd', 'end');
+  entries.createIndex('byDay', 'day');
   entries.createIndex('byMonth', 'months', { multiEntry: true });
   db.createObjectStore('pending');
 }
@@ -51,7 +72,7 @@ function indexed(entry: Entry, position: number) {
     last - first > 120
       ? ['long']
       : Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  return { entry, position, end, months };
+  return { entry, position, end, months, day: entryPath(entry) };
 }
 type Row = ReturnType<typeof indexed>;
 export type EntryQuery = { start: number; end: number };

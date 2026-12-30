@@ -1,3 +1,4 @@
+import { utcDay } from './entry-path.ts';
 import { clone } from './core.ts';
 import { decodeDesktopState, type DesktopSnapshot } from './desktop-state.ts';
 import { initialState } from './local-state.ts';
@@ -64,6 +65,13 @@ export function recordWidgetTimer(
         ? [request.id, ...(request.entryId ? [request.entryId] : [])]
         : [],
     });
+    if (request) {
+      selection.write = true;
+      if (request.kind === 'start') {
+        const day = utcDay(Date.parse(request.at));
+        if (!selection.days?.includes(day)) selection.days?.push(day);
+      }
+    }
     const snapshot = invoke<DesktopSnapshot | null>('select', {
       stamp: current.stamp,
       selection,
@@ -80,7 +88,12 @@ export function recordWidgetTimer(
     if (request) {
       s.workspace = clone(before);
       if (applyWidgetRequest(s, request)?.changed) {
-        const patch = entryPatch(catalog, before, s.workspace);
+        const patch = entryPatch(
+          catalog,
+          before,
+          s.workspace,
+          snapshot.meta.entryMonths,
+        );
         stageEntryChanges(s, patch);
         const stamp = invoke<string | null>('record', {
           patch: {

@@ -16,7 +16,6 @@ import {
   MAX_READ_BYTES,
   initialWindow,
 } from './sync-batches.ts';
-import type { EntryLocations } from './entry-path.ts';
 import {
   listDataTree,
   validVersions,
@@ -147,9 +146,8 @@ async function cachedBlobs(key: string) {
 export type SnapshotBase = {
   head: string | null;
   workspace: Workspace | null;
-  locations?: EntryLocations;
   download?: ReportDownload;
-  partialIds?: Set<string>;
+  partialDays?: Set<string>;
   duringHistory?: (
     fetchHistory: () => Promise<void>,
     head: string,
@@ -193,16 +191,17 @@ export async function readSnapshot(
     known,
     !source,
   );
-  // Start from the complete inventory. The partial pass includes every
-  // catalog, recent entries and *all* physical occurrences of touched IDs.
-  // Moving an ID across months must not look like a new record.
-  const ids = baseline?.partialIds,
+  if (
+    !versions.files.some((p) => p.path === 'manifest.json') &&
+    versions.files.some((p) => p.path.startsWith('entries/'))
+  )
+    throw new SyncError('sync.invalidSnapshot', 'blocked');
+  // A preview may publish only after loading complete days, including both
+  // sides of a move. Unrelated history keeps downloading independently.
+  const days = baseline?.partialDays,
     recent = recentFile();
-  const paths = ids
-    ? versions.files.filter(
-        (p) =>
-          recent(p) || ids.has(p.path.slice(p.path.lastIndexOf('/') + 1, -5)),
-      )
+  const paths = days
+    ? versions.files.filter((p) => recent(p) || days.has(p.path))
     : versions.files;
   if (paths.some((p) => (p.size || 0) > MAX_READ_BYTES))
     throw new SyncError('sync.capacity', 'blocked');
@@ -212,7 +211,7 @@ export async function readSnapshot(
   if (baseline?.workspace && paths.some((p) => !previous.has(p.sha))) {
     const wanted = new Map(paths.map((p) => [p.path, p.sha]));
     function* candidates(w: Workspace): Generator<[string, string]> {
-      for (const [path, item] of workspaceFiles(w, baseline?.locations)) {
+      for (const [path, item] of workspaceFiles(w)) {
         const sha = wanted.get(path);
         if (sha && !previous.has(sha)) yield [sha, encodeDataFile(item)];
       }
@@ -391,7 +390,7 @@ export async function readSnapshot(
   const workspace = paths.some((p) => p.path === 'manifest.json')
     ? await runLocal(workspaceFromRows(rows()))
     : null;
-  if (ids) {
+  if (days) {
     await check();
     return workspace;
   }

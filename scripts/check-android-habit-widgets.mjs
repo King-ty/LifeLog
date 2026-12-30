@@ -296,7 +296,7 @@ const entries = run(
   'f',
 ).split('\n');
 const entryText = entries
-  .map((name) => JSON.parse(read(name)))
+  .flatMap((name) => JSON.parse(read(name)))
   .find((e) => e.id === entry);
 assert.ok(
   entryText.endedAt &&

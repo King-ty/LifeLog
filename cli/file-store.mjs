@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readEntryDay, utcDay } from '../lib/entry-path.ts';
 import { readFileIndex } from '../lib/monthly-index.ts';
 import { clone } from '../lib/core.ts';
 import { AppError } from '../lib/errors.ts';
 import {
   entryPatch,
+  includeDestinations,
+  includeSiblings,
+  parseMonth,
   mismatchedMonths,
   selectFiles,
   selectedWorkspace,
@@ -158,7 +162,7 @@ export function fileStore({
       const files = {};
       let size = 0;
       let offset = args.offset;
-      const end = Math.min(names.length, offset + 256);
+      const end = Math.min(names.length, offset + 8);
       while (offset < end) {
         const batch = names.slice(offset, Math.min(end, offset + 16));
         const stats = await Promise.all(
@@ -186,41 +190,64 @@ export function fileStore({
 
   async function select(current, selection) {
     const files = {};
-    const prefixes = selection.prefixes;
-    for (const id of selection.ids) {
-      if (prefixes.includes(id)) continue;
-      const folder = selection.exceptions[id][0];
-      if (selection.folders.includes(folder)) continue;
-      const path = 'entries/' + folder + '/' + id + '.json';
+    const days = new Set(selection.days);
+    const shards = {};
+    for (const folder of current.folders) {
+      const month = folder.slice(8);
+      const all = selection.folders.includes(month);
+      if (
+        !all &&
+        !selection.prefixes.length &&
+        !selection.days.some((d) => d.startsWith(month + '/'))
+      )
+        continue;
+      const body = (await cached(monthStamp(current, month), month))?.body;
+      const part = body && parseMonth(body, month);
+      if (part) {
+        for (const [date, ids] of Object.entries(part.members))
+          if (
+            all ||
+            selection.prefixes.some((prefix) =>
+              ids.some((id) => id.startsWith(prefix)),
+            )
+          )
+            days.add(month + '/' + date);
+      } else if (all || selection.prefixes.length) {
+        // Only a missing shard needs a fallback. Prefixes must be unique
+        // across the whole workspace, even when a cache has been removed.
+        for (const name of await readdir(join(dir, folder))) {
+          const path = folder + '/' + name;
+          if (!dataPath(path)) continue;
+          const text = await readWorkspaceText(join(dir, path));
+          if (text === null) throw stale();
+          if (
+            all ||
+            readEntryDay(path, text).some((e) =>
+              selection.prefixes.some((id) => e.id.startsWith(id)),
+            )
+          )
+            files[path] = text;
+        }
+      }
+      if (part && [...days].some((d) => d.startsWith(month + '/')))
+        shards[month] = body;
+    }
+    for (const day of days) {
+      const path = 'entries/' + day + '.json';
       const text = await readWorkspaceText(join(dir, path));
       if (text !== null) files[path] = text;
-    }
-    for (const folder of current.folders) {
-      const all = selection.folders.includes(folder.slice(8));
-      if (!all && !prefixes.length) continue;
-      // CLI prefixes must remain unambiguous across *all* folders. File names
-      // can be listed without opening any unrelated entry body.
-      for (const name of await readdir(join(dir, folder))) {
-        const path = folder + '/' + name;
-        if (
-          !dataPath(path) ||
-          (!all && !prefixes.some((id) => name.slice(0, -5).startsWith(id)))
-        )
-          continue;
-        const text = await readWorkspaceText(join(dir, path));
-        if (text === null) throw stale();
-        files[path] = text;
-      }
     }
     const basic =
       selection.basic &&
       !Object.values(files).some((raw) => {
-        const e = JSON.parse(raw);
-        return !!(e.taskId || e.planId);
+        return JSON.parse(raw).some((e) => e.taskId || e.planId);
       });
     return {
-      ...(await scan(dir, '', basic ? 'basic' : 'references')),
-      ...files,
+      files: {
+        ...(await scan(dir, '', basic ? 'basic' : 'references')),
+        ...files,
+      },
+      shards,
     };
   }
 
@@ -236,9 +263,9 @@ export function fileStore({
         ...selectFiles(catalog, request),
         basic: request.basic,
         prefixes: request.ids || [],
-        exceptions: catalog.exceptions,
       };
-      const files = await select(current, selection);
+      if (request.running) selection.days.push(utcDay(Date.now()));
+      const { files, shards } = await select(current, selection);
       const workspace = selectedWorkspace(files);
       invalid = mismatchedMonths(catalog, selection, workspace);
       if (!invalid.size)
@@ -247,6 +274,7 @@ export function fileStore({
           meta: current.meta,
           catalog,
           files,
+          shards,
           current,
           selection,
         };
@@ -255,14 +283,33 @@ export function fileStore({
   }
 
   async function save(loaded, workspace, meta) {
-    const patch = entryPatch(loaded.catalog, loaded.workspace, workspace);
+    const expanded = includeDestinations(
+      loaded.selection,
+      loaded.catalog,
+      loaded.workspace,
+      workspace,
+    );
+    if (expanded) {
+      const more = await select(loaded.current, expanded);
+      const previous = selectedWorkspace(more.files);
+      if (mismatchedMonths(loaded.catalog, expanded, previous).size)
+        throw stale();
+      includeSiblings(loaded.files, more.files, workspace, previous);
+      loaded = { ...loaded, ...more, selection: expanded, workspace: previous };
+    }
+    const patch = entryPatch(
+      loaded.catalog,
+      loaded.workspace,
+      workspace,
+      loaded.shards,
+    );
     stageEntryChanges(meta, patch);
     const files = patch.files;
     // Re-read selected preimages and validate additions before journaling.
     // An unrelated in-place edit in a cold month is never overwritten.
     const current = await guard();
     if (!current || current.stamp !== loaded.current.stamp) throw stale();
-    const selected = await select(current, loaded.selection);
+    const { files: selected } = await select(current, loaded.selection);
     if (
       Object.keys(selected).length !== Object.keys(loaded.files).length ||
       Object.keys(selected).some(

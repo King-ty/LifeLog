@@ -52,10 +52,7 @@ impl Store {
         if base["kind"] != "timeflow-base-v1"
             || !base["checksum"]
                 .as_str()
-                .is_some_and(|v| v.starts_with("file-months-v1:"))
-            || !meta["baselineLocations"]
-                .as_object()
-                .is_some_and(|v| v.is_empty())
+                .is_some_and(|v| v.starts_with("file-months-v2:"))
             || meta["autoSync"] == false
             || meta["dirty"] != true
             || meta["recoveryPending"] == true
@@ -97,7 +94,6 @@ impl Store {
                     || !flight["captured"]["originals"]
                         .as_object()
                         .is_some_and(|v| v.is_empty())
-                    || flight["sentLocations"] != meta["baselineLocations"]
                 {
                     return Ok(Value::Null);
                 }

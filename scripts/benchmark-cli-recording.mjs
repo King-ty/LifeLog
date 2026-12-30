@@ -29,9 +29,14 @@ for (const count of sizes) {
           'entries',
           at.slice(0, 4),
           at.slice(5, 7),
-          a.value.id + '.json',
+          at.slice(8, 10) + '.json',
         );
-        assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), b.value);
+        assert.deepEqual(
+          JSON.parse(await readFile(path, 'utf8')).find(
+            (e) => e.id === b.value.id,
+          ),
+          b.value,
+        );
       }
       return { start, stop };
     },

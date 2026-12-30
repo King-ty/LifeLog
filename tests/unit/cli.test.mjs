@@ -26,28 +26,83 @@ function git(args) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
+void test('a local morning crosses the UTC file boundary without losing either day’s neighbours', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'timeflow-cli-day-'));
+  try {
+    const call = (...args) => JSON.parse(run(root, args).stdout);
+    const zone = ['--timezone', 'Asia/Shanghai'];
+    const add = (from, to) => call('add', '--from', from, '--to', to, ...zone);
+    const day = (d) => join(root, 'entries/2026/01/' + d + '.json');
+    const read = async (d) => JSON.parse(await readFile(day(d), 'utf8'));
+    call('init');
+    const before = add('2026-01-01T20:00', '2026-01-01T20:15');
+    const after = add('2026-01-02T10:00', '2026-01-02T10:15');
+    const entry = add('2026-01-02T00:30', '2026-01-02T09:00');
+    const original = await read('01');
+    assert.deepEqual(
+      original.find((e) => e.id === entry.id),
+      entry,
+    );
+    assert.deepEqual(await read('02'), [after]);
+    const local = call('list', '--date', '2026-01-02', ...zone);
+    assert.equal(local.length, 2);
+    assert.deepEqual(
+      new Set(local.map((e) => e.id)),
+      new Set([entry.id, after.id]),
+    );
+    const utc = call('report', '--date', '2026-01-01', '--timezone', 'UTC');
+    assert.equal(utc.totalMs, (15 + 450) * 60000);
+    assert.deepEqual(await read('01'), original);
+    assert.deepEqual(await read('02'), [after]);
+    const edited = call(
+      'edit',
+      entry.id,
+      '--from',
+      '2026-01-02T08:30',
+      ...zone,
+    );
+    assert.equal(edited.id, entry.id);
+    assert.deepEqual(await read('01'), [before]);
+    const target = await read('02');
+    assert.equal(target.length, 2);
+    assert.deepEqual(
+      target.find((e) => e.id === after.id),
+      after,
+    );
+    assert.deepEqual(
+      target.find((e) => e.id === entry.id),
+      edited,
+    );
+    assert.equal(
+      call('report', '--date', '2026-01-02', ...zone).totalMs,
+      45 * 60000,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 void test('CLI small edits preserve untouched files and recover an interrupted sparse native journal', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-cli-delta-'));
   try {
     run(root, ['init']);
-    const add = (text) =>
+    const add = (text, day) =>
       JSON.parse(
         run(root, [
           'add',
           '--from',
-          '2025-01-01T09:00:00Z',
+          '2025-01-' + day + 'T09:00:00Z',
           '--to',
-          '2025-01-01T10:00:00Z',
+          '2025-01-' + day + 'T10:00:00Z',
           '--text',
           text,
         ]).stdout,
       );
-    const a = add('kept'),
-      b = add('edited'),
-      c = add('unaffected');
+    const a = add('kept', '01'),
+      b = add('edited', '02'),
+      c = add('unaffected', '03');
     const path = (id) => {
       const entry = [a, b, c].find((item) => item.id === id);
-      return `entries/${entry.startedAt.slice(0, 4)}/${entry.startedAt.slice(5, 7)}/${id}.json`;
+      return `entries/${entry.startedAt.slice(0, 4)}/${entry.startedAt.slice(5, 7)}/${entry.startedAt.slice(8, 10)}.json`;
     };
     const untouched = await stat(join(root, path(a.id)));
     run(root, ['edit', b.id, '--text', 'only this file changes']);
@@ -65,7 +120,7 @@ void test('CLI small edits preserve untouched files and recover an interrupted s
         join(root, 'preferences.json'),
         'utf8',
       ),
-      [path(a.id)]: JSON.stringify(changed),
+      [path(a.id)]: JSON.stringify([changed]),
     };
     const journal = join(root, '.timeflow-local/transaction.json');
     await writeFile(
@@ -183,7 +238,7 @@ void test('CLI date filters keep timezone boundaries and combine with task filte
     await rm(root, { recursive: true, force: true });
   }
 });
-void test('two CLI clients merge distinct records and retain conflicting edits with a bare Git remote', async () => {
+void test('two CLI clients can share one Git day, edit different IDs and resolve a same-field conflict', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-git-'));
   try {
     const a = join(root, 'a'),
@@ -210,27 +265,42 @@ void test('two CLI clients merge distinct records and retain conflicting edits w
     run(b, ['import', backup, '--replace']);
     run(b, ['remote', 'set', remote]);
     run(b, ['sync']);
-    run(a, [
-      'add',
-      '--from',
-      '2025-01-02T09:00:00Z',
-      '--to',
-      '2025-01-02T10:00:00Z',
-      '--text',
-      'A新增',
-    ]);
-    run(b, [
-      'add',
-      '--from',
-      '2025-01-03T09:00:00Z',
-      '--to',
-      '2025-01-03T10:00:00Z',
-      '--text',
-      'B新增',
-    ]);
+    const add = (client, text) =>
+      JSON.parse(
+        run(client, [
+          'add',
+          '--from',
+          '2025-01-01T11:00:00Z',
+          '--to',
+          '2025-01-01T12:00:00Z',
+          '--text',
+          text,
+        ]).stdout,
+      );
+    const left = add(a, 'A新增'),
+      right = add(b, 'B新增');
     run(a, ['sync']);
     run(b, ['sync']);
     run(a, ['sync']);
+    const day = () =>
+      JSON.parse(
+        git(['--git-dir=' + remote, 'show', 'main:entries/2025/01/01.json']),
+      );
+    assert.deepEqual(
+      day().map((row) => row.id),
+      [e.id, left.id, right.id].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)),
+    );
+    run(a, ['edit', left.id, '--text', 'A编辑']);
+    run(b, ['edit', right.id, '--text', 'B编辑']);
+    run(a, ['sync']);
+    run(b, ['sync']);
+    run(a, ['sync']);
+    assert.deepEqual(
+      day()
+        .map((row) => row.description)
+        .sort(),
+      ['A编辑', 'B编辑', '原始'],
+    );
     assert.equal(JSON.parse(run(a, ['list']).stdout).length, 3);
     run(a, ['edit', e.id, '--text', '版本A']);
     run(b, ['edit', e.id, '--text', '版本B']);
@@ -248,6 +318,12 @@ void test('two CLI clients merge distinct records and retain conflicting edits w
       JSON.parse(run(a, ['list']).stdout).find((x) => x.id === e.id)
         .description,
       '版本B',
+    );
+    assert.deepEqual(
+      day()
+        .map((row) => row.description)
+        .sort(),
+      ['A编辑', 'B编辑', '版本B'],
     );
     // A separate user's Git index is never used by the sync transport.
     git(['init', a]);

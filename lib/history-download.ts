@@ -18,8 +18,11 @@ function month(path: string) {
 // records from a resumed checkpoint can be surfaced before their old month.
 function active(text: string) {
   try {
-    const entry = JSON.parse(text);
-    return entry.endedAt === null && !entry.deletedAt;
+    const rows = JSON.parse(text);
+    return (
+      Array.isArray(rows) &&
+      rows.some((entry) => entry.endedAt === null && !entry.deletedAt)
+    );
   } catch {
     // Full schema validation is still mandatory before any merge.
     return false;

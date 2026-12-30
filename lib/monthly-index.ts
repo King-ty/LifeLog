@@ -1,5 +1,5 @@
-import { storedEntryValidator, type Entry } from './core.ts';
-import { observeEntryPath, type EntryLocations } from './entry-path.ts';
+import { storedEntryValidator } from './core.ts';
+import { readEntryDay } from './entry-path.ts';
 import type { IndexProgress } from './entry-transaction.ts';
 import { AppError } from './errors.ts';
 import {
@@ -7,6 +7,7 @@ import {
   indexEntry,
   monthCatalogs,
   parseFileCatalog,
+  parseMonth,
   selectedWorkspace,
   validFolder,
   type FileCatalog,
@@ -46,13 +47,7 @@ export function* fileIndex(
   }
   const { files, months } = current.repair;
   const folders = Object.keys(months).sort().reverse();
-  // A verified pre-sharding catalog already has everything needed to
-  // populate monthly caches. Upgrading it must not open the entry files.
-  const legacy =
-    cached && Object.keys(cached.months).every((m) => Object.hasOwn(months, m))
-      ? monthCatalogs(cached, folders)
-      : {};
-  const combined = emptyCatalog();
+  const combined = emptyCatalog(false);
   const seen = new Set<string>();
   let validate = current.fresh
     ? storedEntryValidator(selectedWorkspace(files))
@@ -61,19 +56,18 @@ export function* fileIndex(
   for (const [done, month] of folders.entries()) {
     if (!validFolder(month)) throw corrupt();
     const { stamp, body } = months[month];
-    const raw = invalid.has(month) ? null : body || legacy[month];
-    let part = raw ? parseFileCatalog(raw) : null;
-    let save = raw !== body;
-    if (!part || Object.keys(part.months).some((name) => name !== month)) {
-      save = true;
+    const cachedPart =
+      body && !invalid.has(month) ? parseMonth(body, month) : null;
+    const part = cachedPart ?? emptyCatalog();
+    if (!cachedPart) {
       recovering = true;
       progress?.({ done, total: folders.length });
       validate ??= storedEntryValidator(selectedWorkspace(files));
-      part = emptyCatalog();
+      let offset = 0;
       for (;;) {
         const page = yield {
           operation: 'indexPage',
-          args: { stamp, month, offset: part.count },
+          args: { stamp, month, offset },
         };
         if (page === null) return null;
         if (
@@ -84,33 +78,36 @@ export function* fileIndex(
           throw corrupt();
         const batch = Object.entries(page.files);
         if (page.more && !batch.length) throw corrupt();
-        // Keep only interval exceptions and IDs across pages. Do not retain
-        // a workspace or a list of raw record bodies from previous pages.
-        const locations: EntryLocations = {};
+        // Offsets count physical files. One day can contain any number of rows.
+        offset += batch.length;
         for (const [path, text] of batch) {
           if (path.slice(8, 15) !== month) throw corrupt();
-          const entry: Entry = JSON.parse(text);
-          observeEntryPath(locations, path, entry);
-          validate(entry);
-          if (seen.has(entry.id)) throw corrupt();
-          seen.add(entry.id);
-          indexEntry(part, entry, locations);
+          for (const entry of readEntryDay(path, text)) {
+            validate(entry);
+            if (seen.has(entry.id)) throw corrupt();
+            seen.add(entry.id);
+            indexEntry(part, entry);
+          }
         }
         if (!page.more) break;
       }
     } else {
-      for (const id of Object.keys(part.exceptions)) {
-        if (seen.has(id)) throw corrupt();
-        seen.add(id);
-      }
+      for (const rows of Object.values(cachedPart.members))
+        for (const id of rows) {
+          if (seen.has(id)) throw corrupt();
+          seen.add(id);
+        }
     }
-    if (part.count) combined.months[month] = part.count;
+    if (part.count) {
+      combined.months[month] = part.count;
+      combined.counts[month] = part.counts[month];
+    }
     combined.count += part.count;
     Object.assign(combined.exceptions, part.exceptions);
-    if (save) {
+    if (!cachedPart) {
       const saved = yield {
         operation: 'index',
-        args: { stamp, month, body: JSON.stringify(part) },
+        args: { stamp, month, body: monthCatalogs(part, [month])[month] },
       };
       if (saved !== true) return null;
     }

@@ -122,13 +122,13 @@ void test('offline cleanup keeps the exact confirmed tree, pending tombstones an
   cli(['sync']);
   assert.equal(git(remote, ['rev-parse', 'main^']), head);
   assert.ok(
-    JSON.parse(
-      git(remote, ['show', 'main:entries/2012/03/' + item.id + '.json']),
+    JSON.parse(git(remote, ['show', 'main:entries/2012/03/01.json'])).find(
+      (e) => e.id === item.id,
     ).deletedAt,
   );
   assert.equal(
-    JSON.parse(
-      git(remote, ['show', 'main:entries/2025/10/' + newer.id + '.json']),
+    JSON.parse(git(remote, ['show', 'main:entries/2025/10/01.json'])).find(
+      (e) => e.id === newer.id,
     ).description,
     'pending',
   );

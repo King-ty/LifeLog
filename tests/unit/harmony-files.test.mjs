@@ -233,7 +233,7 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
         },
         state.deviceId,
       );
-    const old = entry('2018-04-01T10:00:00Z', '2018-04-01T11:00:00Z');
+    entry('2018-04-01T10:00:00Z', '2018-04-01T11:00:00Z');
     const active = entry('2020-03-10T10:00:00Z', null);
     const saved = {
       format: 1,
@@ -268,10 +268,10 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
     const cold = header().months['2018/04'];
     const coldBody = JSON.parse(
       fs.readFileSync(path.join(dir, 'timeflow/entry-objects', cold), 'utf8'),
-    )['entries/2018/04/' + old.id + '.json'];
+    )['entries/2018/04/01.json'];
     assert.equal(
-      reopen().read().files['entries/2018/04/' + old.id + '.json'],
-      saved.files['entries/2018/04/' + old.id + '.json'],
+      reopen().read().files['entries/2018/04/01.json'],
+      saved.files['entries/2018/04/01.json'],
     );
     assert.equal(store.catalog(false).repair, null);
     const selection = { folders: [], ids: [active.id] };
@@ -327,7 +327,7 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
     assert.equal(header().months['2018/04'], cold);
     assert.equal(store.catalog(false).repair, null);
     assert.equal(
-      reopen().read().files['entries/2018/04/' + old.id + '.json'],
-      saved.files['entries/2018/04/' + old.id + '.json'],
+      reopen().read().files['entries/2018/04/01.json'],
+      saved.files['entries/2018/04/01.json'],
     );
   }));

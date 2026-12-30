@@ -53,7 +53,6 @@ async function seed(count = 1) {
         approvedTarget: { key: remoteKey(config), visibility: 'unknown' },
         baseline: clone(w),
         baselineHead: api.head(),
-        baselineLocations: {},
         remote: config,
         linkedRemoteKey: remoteKey(config),
         linkedWorkspaceId: w.manifest.workspaceId,
@@ -113,6 +112,39 @@ async function check(api) {
   assert.equal(workspaceDirty(saved), false);
   return saved;
 }
+
+void test('Web transports both full days of a move, retaining concurrent sibling edits for the following push', async () => {
+  const { w, api } = await seed(63);
+  const [first, second, sibling] = w.entries;
+  const destination = {
+    startedAt: '2010-03-01T11:15:00+08:00',
+    endedAt: '2010-03-01T11:16:05+08:00',
+  };
+  await edit(first.id, destination);
+  await send();
+  await check(api);
+  await edit(second.id, destination);
+  api.beforeCommit = async () => {
+    api.beforeCommit = null;
+    await edit(sibling.id, { description: 'during upload' });
+  };
+  await send();
+  const inFlight = await readState();
+  assert(workspaceDirty(inFlight));
+  assert.equal(
+    inFlight.baseline.entries.find((e) => e.id === sibling.id).description,
+    sibling.description,
+  );
+  await send();
+  await check(api);
+  assert.equal(api.commits, 3);
+  const files = api.files();
+  const a = JSON.parse(files['entries/2010/02/12.json']);
+  const b = JSON.parse(files['entries/2010/03/01.json']);
+  assert.equal(a.length, 61);
+  assert.equal(a.find((e) => e.id === sibling.id).description, 'during upload');
+  assert.deepEqual(new Set(b.map((e) => e.id)), new Set([first.id, second.id]));
+});
 
 void test('a verified GitHub head uploads and acknowledges only the changed ID, including a restart and a due backup', async (t) => {
   const { w, api } = await seed(300);
@@ -196,8 +228,8 @@ void test('one small commit moves an edited month and preserves later tombstones
   };
   await send();
   assert.deepEqual(io, [['get', id]]);
-  assert.equal(actions[0].additions[0].path, 'entries/2008/11/' + id + '.json');
-  assert.equal(actions[0].deletions[0].path, 'entries/2010/02/' + id + '.json');
+  assert.equal(actions[0].additions[0].path, 'entries/2008/11/11.json');
+  assert.equal(actions[0].deletions[0].path, 'entries/2010/02/12.json');
   await edit(id, { deletedAt: new Date().toISOString() });
   await send();
   assert.equal(actions[1].deletions.length, 0);
@@ -418,31 +450,38 @@ void test('a local edit already queued when a metadata-only receipt lands still 
   );
 });
 
-void test('a noncanonical archived path becomes canonical on a move into that folder and is not reused on the next move', async () => {
-  const { w, api } = await seed();
-  const id = w.entries[0].id;
-  const before = api.files();
-  const path = 'entries/2010/02/' + id + '.json';
-  const archived = 'entries/2011/05/' + id + '.json';
-  before[archived] = before[path];
-  delete before[path];
-  await transact((s) => {
-    s.baselineLocations = { [id]: { month: '2010/02', folder: '2011/05' } };
-  });
-  await edit(id, {
+void test('two incremental moves retain siblings and tombstones on both days', async () => {
+  const { w, api } = await seed(4);
+  const [moving, other, deleted, retained] = w.entries;
+  const source = 'entries/2010/02/12.json',
+    target = 'entries/2011/05/01.json';
+  const shift = {
     startedAt: '2011-05-01T00:00:00Z',
     endedAt: '2011-05-01T01:00:00Z',
+  };
+  await edit(other.id, shift);
+  await edit(deleted.id, { deletedAt: '2015-01-01T00:00:00Z' });
+  await send();
+  await edit(moving.id, shift);
+  const changes = [];
+  api.beforeCommit = ({ fileChanges }) => {
+    changes.push(fileChanges);
+  };
+  await send();
+  assert.deepEqual(changes[0].deletions, []);
+  const records = (path) => JSON.parse(api.files()[path]);
+  const ids = (path) => records(path).map((e) => e.id);
+  assert.deepEqual(ids(source), [deleted.id, retained.id].sort());
+  assert.deepEqual(ids(target), [moving.id, other.id].sort());
+  assert.ok(records(source).find((e) => e.id === deleted.id).deletedAt);
+  await edit(moving.id, {
+    startedAt: moving.startedAt,
+    endedAt: moving.endedAt,
   });
   await send();
-  assert.deepEqual((await readState()).baselineLocations, {});
-  assert(api.files()[archived]);
-  await edit(id, {
-    startedAt: '2010-02-01T00:00:00Z',
-    endedAt: '2010-02-01T01:00:00Z',
-  });
-  await send();
-  assert.equal(api.files()[archived], undefined);
-  assert(api.files()[path]);
+  assert.deepEqual(ids(target), [other.id]);
+  assert.deepEqual(ids(source), [moving.id, deleted.id, retained.id].sort());
+  assert.deepEqual(changes[1].deletions, []);
   await check(api);
 });
 

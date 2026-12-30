@@ -38,7 +38,7 @@ addHabit(
   state.deviceId,
 );
 const habit = state.workspace.habits[0];
-const oldEntry = addEntry(
+addEntry(
   state.workspace,
   {
     startedAt: '2012-01-01T05:00:00Z',
@@ -70,7 +70,7 @@ await writeFile(
   join(output, 'fixture.json'),
   JSON.stringify({
     snapshot: encodeDesktopState(state, null),
-    archive: 'entries/2012/01/' + oldEntry.id + '.json',
+    archive: 'entries/2012/01/01.json',
     request: {
       id: uid(),
       workspaceId: state.workspace.manifest.workspaceId,
@@ -116,7 +116,7 @@ run(join(output, 'check'), [
   join(output, 'fixture.json'),
 ]);
 
-// Opt-in because the largest sample creates over 50,000 disposable files.
+// Opt in to measuring a disposable workspace with up to 50,000 entries.
 if (process.argv.includes('--benchmark')) {
   const { measureRecordingFiles } =
     await import('./fixtures/recording-files.mjs');

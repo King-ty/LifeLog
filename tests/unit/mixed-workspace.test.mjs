@@ -136,7 +136,10 @@ void test('10k upgrade, portable roundtrip and protected restore preserve runnin
     { ...snapshot, version: 'old-client-snapshot', path: '/synthetic' },
     initialState,
   );
-  assert.deepEqual(loaded.workspace.entries.at(-1), running);
+  assert.deepEqual(
+    loaded.workspace.entries.find((e) => e.id === running.id),
+    running,
+  );
   assert.equal(workspaceFingerprint(fromFiles(toFiles(w))), before);
   const e = loaded.workspace.entries[1];
   organizeEntries(loaded.workspace, loaded, {
@@ -155,7 +158,10 @@ void test('10k upgrade, portable roundtrip and protected restore preserve runnin
     initialState,
   );
   undoEntryEdit(loaded.workspace, loaded);
-  assert.deepEqual(loaded.workspace.entries.at(10000), running);
+  assert.deepEqual(
+    loaded.workspace.entries.find((e) => e.id === running.id),
+    running,
+  );
   const backup = localBackup(w, s),
     protection = localBackup(loaded.workspace, loaded);
   restoreBackupState(loaded, backup);

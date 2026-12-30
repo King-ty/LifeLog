@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { clone, fromFiles, toFiles } from '../lib/core.ts';
-import { locateWorkspace } from '../lib/entry-path.ts';
+import { DAY_FEATURE } from '../lib/entry-path.ts';
 import { AppError } from '../lib/errors.ts';
 import { dataPath } from '../lib/git-tree.ts';
 
@@ -57,15 +57,10 @@ export function remoteSnapshot(cache, head, git, previous, read = readBatch) {
   if (!head) return null;
   const base = previous?.baselineHead;
   const usable =
-    previous?.baseline && previous.baselineLocations && hasTree(cache, base);
-  if (usable && head === base)
-    return locateWorkspace(
-      clone(previous.baseline),
-      previous.baselineLocations,
-    );
-  const files = usable
-    ? toFiles(previous.baseline, previous.baselineLocations)
-    : {};
+    previous?.baseline?.manifest?.requiredFeatures?.includes(DAY_FEATURE) &&
+    hasTree(cache, base);
+  if (usable && head === base) return clone(previous.baseline);
+  const files = usable ? toFiles(previous.baseline) : {};
   const changes = new Map();
   function include(path, sha) {
     if (/^(conflicts|resolutions)\//.test(path))

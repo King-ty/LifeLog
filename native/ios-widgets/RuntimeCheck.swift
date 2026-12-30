@@ -63,8 +63,10 @@ func copy(_ cn: String, _ en: String) -> String { en }
                     stops.append(ms)
                 }
             }
-            let month = formatter.string(from: began).prefix(7).replacingOccurrences(of: "-", with: "/")
-            let saved = try IOSWidgetFiles.dictionary(root.appendingPathComponent("workspace/entries/\(month)/\(id).json"))
+            let day = formatter.string(from: began).prefix(10).replacingOccurrences(of: "-", with: "/")
+            let data = try Data(contentsOf: root.appendingPathComponent("workspace/entries/\(day).json"))
+            let records = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
+            let saved = records.first(where: { $0["id"] as? String == id })!
             try require(saved["id"] as? String == id && saved["startedAt"] as? String == formatter.string(from: began)
                 && saved["endedAt"] as? String == formatter.string(from: ends), "Saved timer differs from the intended interval")
         }
@@ -137,12 +139,19 @@ func copy(_ cn: String, _ en: String) -> String { en }
         var both = try store(path, ["operation": "read"]) as! [String: Any]
         var files = both["files"] as! [String: String]
         let firstId = firstView["entryId"] as! String
-        let name = files.keys.first(where: { $0.hasSuffix("/" + firstId + ".json") })!
-        var row = try JSONSerialization.jsonObject(with: Data(files[name]!.utf8)) as! [String: Any]
+        func dayName(_ instant: Date) -> String {
+            "entries/" + formatter.string(from: instant).prefix(10).replacingOccurrences(of: "-", with: "/") + ".json"
+        }
+        let name = dayName(started)
+        let initialRows = try JSONSerialization.jsonObject(with: Data(files[name]!.utf8)) as! [[String: Any]]
+        var row = initialRows.first(where: { $0["id"] as? String == firstId })!
         let remoteId = UUID().uuidString.lowercased()
-        let group = String(name.dropLast(firstId.count + 5))
         let remotePrefix = String(repeating: "活", count: 119)
-        func timerFile(_ id: String, _ remote: Bool) throws -> String {
+        func timerFile(_ id: String, _ remote: Bool) throws {
+            let at = started.addingTimeInterval(remote ? 0 : -30)
+            let path = dayName(at)
+            let previous = try JSONSerialization.jsonObject(with: Data((files[path] ?? "[]").utf8)) as! [[String: Any]]
+            var records = previous.filter { $0["id"] as? String != id }
             row["id"] = id
             row["description"] = remote ? remotePrefix + "🌅" : "Local"
             if remote { row["createdOnDeviceId"] = "another-device" }
@@ -150,10 +159,12 @@ func copy(_ cn: String, _ en: String) -> String { en }
             row["endedAt"] = NSNull()
             row["endTimeZone"] = NSNull()
             row["extensions"] = [String: String]()
-            return String(data: try JSONSerialization.data(withJSONObject: row), encoding: .utf8)!
+            records.append(row)
+            files[path] = String(data: try JSONSerialization.data(withJSONObject: records), encoding: .utf8)!
         }
-        files[name] = try timerFile(firstId, false)
-        files[group + remoteId + ".json"] = try timerFile(remoteId, true)
+        files[name] = nil
+        try timerFile(firstId, false)
+        try timerFile(remoteId, true)
         var twoMeta = both["meta"] as! [String: Any]
         var settings = twoMeta["widgetSettings"] as! [String: Any]
         var shortcuts = settings["shortcuts"] as! [String: Any]

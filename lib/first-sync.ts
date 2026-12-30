@@ -1,5 +1,4 @@
 import { mergeWorkspaces, type Workspace } from './core.ts';
-import { locationsOf } from './entry-path.ts';
 import type { DownloadProgress, LocalState } from './local-state.ts';
 import { joinRemoteState, remoteKey } from './browser-store.ts';
 import { SyncError } from './sync-error.ts';
@@ -47,7 +46,6 @@ export function downloadProgress(
         if (!next.conflicts.length) {
           s.workspace = next.workspace;
           s.baseline = partial;
-          s.baselineLocations = locationsOf(partial);
           s.linkedWorkspaceId = target;
           s.linkedRemoteKey = status.key;
           ready = true;

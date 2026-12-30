@@ -83,12 +83,17 @@ export async function inRepository(remote, git, run) {
       };
       git(cache, ['read-tree', head], { env });
       const patch = [];
-      for (const { from, to } of plan.moves) {
-        const { mode, sha } = blobs.get(from);
-        patch.push(
-          '0 ' + '0'.repeat(head.length) + '\t' + from + '\0',
-          mode + ' ' + sha + '\t' + to + '\0',
-        );
+      for (const from of blobs.keys())
+        if (!Object.hasOwn(plan.afterFiles, from))
+          patch.push('0 ' + '0'.repeat(head.length) + '\t' + from + '\0');
+      for (const [to, body] of Object.entries(plan.afterFiles)) {
+        if (files[to] === body) continue;
+        const mode = blobs.get(to)?.mode ?? '100644';
+        const sha = git(cache, ['hash-object', '-w', '--stdin'], {
+          env,
+          input: body,
+        });
+        patch.push(mode + ' ' + sha + '\t' + to + '\0');
       }
       git(cache, ['update-index', '-z', '--index-info'], {
         env,
@@ -98,7 +103,7 @@ export async function inRepository(remote, git, run) {
       verifyMigration(plan, readTree(git, cache, tree).files);
       const message = plan.migration.rollback
         ? 'LifeLog · Restore original entry locations'
-        : 'LifeLog · Archive entries by UTC start month';
+        : 'LifeLog · Group entries by UTC start day';
       const commit = git(
         cache,
         [

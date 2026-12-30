@@ -424,38 +424,33 @@ impl Store {
         if tx.removed.iter().any(|name| tx.files.contains_key(name)) {
             return Err("恢复事务同时写入和删除同一文件".into());
         }
-        if let Some(moves) = &tx.migration {
+        if let Some(before) = &tx.migration {
             let interrupted = "迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。";
-            if moves.len() != tx.removed.len()
-                || moves
-                    .values()
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .len()
-                    != tx.removed.len()
-            {
+            if before.len() != tx.removed.len() + tx.files.len() {
                 return Err(interrupted.into());
             }
-            let check = |name: &str, expected: &str| -> Result<(), String> {
-                if self
-                    .read_text(&self.root.join(name))?
-                    .is_some_and(|text| text != expected)
+            // A day replacement can have many sources. Every path must
+            // still contain its reviewed bytes or its exact completed state.
+            for name in tx.removed.iter().chain(tx.files.keys()) {
+                let hash = before.get(name).ok_or(interrupted)?;
+                let target = tx.files.get(name);
+                if (target.is_none() && (!name.starts_with("entries/") || hash.is_empty()))
+                    || (!hash.is_empty()
+                        && (hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit())))
                 {
                     return Err(interrupted.into());
                 }
-                Ok(())
-            };
-            for from in &tx.removed {
-                let to = moves.get(from).ok_or(interrupted)?;
-                if !from.starts_with("entries/")
-                    || !to.starts_with("entries/")
-                    || Path::new(from).file_name() != Path::new(to).file_name()
-                {
+                let current = self.read_text(&self.root.join(name))?;
+                let safe = match current {
+                    None => target.is_none() || hash.is_empty(),
+                    Some(body) => {
+                        target == Some(&body)
+                            || format!("{:x}", Sha256::digest(body.as_bytes())) == *hash
+                    }
+                };
+                if !safe {
                     return Err(interrupted.into());
                 }
-                check(from, tx.files.get(to).ok_or(interrupted)?)?;
-            }
-            for (name, text) in &tx.files {
-                check(name, text)?;
             }
         }
         // Child directories before parents. Keep the journal until both the
@@ -893,8 +888,8 @@ mod tests {
                 "{\"title\":\"测试任务\"}".into(),
             ),
             (
-                "entries/2026/09/test-record.json".into(),
-                "{\"description\":\"中文记录\"}".into(),
+                "entries/2026/09/01.json".into(),
+                r#"[{"id":"test-record","description":"中文记录"}]"#.into(),
             ),
         ])
     }
@@ -956,7 +951,7 @@ mod tests {
                 .unwrap()
                 .clone();
             let mut entry: Value = serde_json::from_str(&next[&path]).unwrap();
-            entry["description"] = json!(format!("synthetic disk edit {i}"));
+            entry[0]["description"] = json!(format!("synthetic disk edit {i}"));
             next.insert(path, serde_json::to_string(&entry).unwrap());
             let at = Instant::now();
             saved = store
@@ -1029,8 +1024,8 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut updated = files();
-        updated.remove("entries/2026/09/test-record.json");
-        let tx = json!({"files":updated,"removed":["entries/2026/09/test-record.json"],"meta":{"revision":2,"source":"cli"}});
+        updated.remove("entries/2026/09/01.json");
+        let tx = json!({"files":updated,"removed":["entries/2026/09/01.json"],"meta":{"revision":2,"source":"cli"}});
         fs::write(
             root.0.join(".timeflow-local/transaction.json"),
             tx.to_string(),
@@ -1038,7 +1033,7 @@ mod tests {
         .unwrap();
         let recovered = store.read().unwrap();
         assert_eq!(recovered.meta["source"], "cli");
-        assert!(!root.0.join("entries/2026/09/test-record.json").exists());
+        assert!(!root.0.join("entries/2026/09/01.json").exists());
         assert!(!root.0.join(".timeflow-local/transaction.json").exists());
     }
 
@@ -1051,13 +1046,17 @@ mod tests {
             .commit(&initial.version, files(), json!({"revision":1}))
             .unwrap()
             .unwrap();
-        let from = "entries/2026/09/test-record.json";
-        let to = "entries/2026/08/test-record.json";
+        let from = "entries/2026/09/01.json";
+        let to = "entries/2026/08/01.json";
         let mut target = files();
         let body = target.remove(from).unwrap();
         target.insert(to.into(), body.clone());
-        let tx =
-            json!({"files":target,"removed":[from],"migration":{(from):to},"meta":{"revision":2}});
+        let mut hashes: BTreeMap<_, _> = files()
+            .into_iter()
+            .map(|(path, raw)| (path, format!("{:x}", Sha256::digest(raw.as_bytes()))))
+            .collect();
+        hashes.insert(to.into(), String::new());
+        let tx = json!({"files":target,"removed":[from],"migration":hashes,"meta":{"revision":2}});
         let journal = root.0.join(".timeflow-local/transaction.json");
         fs::write(&journal, tx.to_string()).unwrap();
         fs::write(root.0.join(from), "{}").unwrap();
@@ -1090,7 +1089,7 @@ mod tests {
             "tasks/test-task.json".into(),
             "{\"title\":\"恢复任务\"}".into(),
         );
-        expected.remove("entries/2026/09/test-record.json");
+        expected.remove("entries/2026/09/01.json");
         let sparse: BTreeMap<String, String> = expected
             .iter()
             .filter(|(name, _)| {
@@ -1099,7 +1098,8 @@ mod tests {
             })
             .map(|(name, text)| (name.clone(), text.clone()))
             .collect();
-        let tx = json!({"files":sparse,"removed":["entries/2026/09/test-record.json"],"meta":{"revision":2}});
+        let tx =
+            json!({"files":sparse,"removed":["entries/2026/09/01.json"],"meta":{"revision":2}});
         fs::write(
             root.0.join(".timeflow-local/transaction.json"),
             tx.to_string(),
@@ -1343,8 +1343,8 @@ mod tests {
         store.create_backup().unwrap();
         let mut changed = files();
         changed.insert(
-            "entries/2026/09/test-record.json".into(),
-            json!({"description":"changed"}).to_string(),
+            "entries/2026/09/01.json".into(),
+            json!([{"id":"test-record","description":"changed"}]).to_string(),
         );
         let updated = store
             .commit(&initial.version, changed.clone(), json!({"revision":2}))
@@ -1389,7 +1389,7 @@ mod tests {
         let directory = store.local().join("backups");
         fs::write(&directory, "blocked").unwrap();
         let mut changed = files();
-        changed.remove("entries/2026/09/test-record.json");
+        changed.remove("entries/2026/09/01.json");
         assert!(store
             .commit_with_backup(&initial.version, changed.clone(), json!({}), true)
             .is_err());

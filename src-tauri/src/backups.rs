@@ -107,10 +107,22 @@ pub fn encode(
             .map(|name| parse(name))
             .collect()
     };
+    // The backup is a logical workspace. Never expose a nested day array
+    // or treat one daily document as one record in the recovery UI.
+    let mut entries = Vec::new();
+    for day in collection("entries/")? {
+        let Value::Array(mut rows) = day else {
+            return Err("storage.entryDay".into());
+        };
+        if rows.is_empty() {
+            return Err("storage.entryDay".into());
+        }
+        entries.append(&mut rows);
+    }
     let workspace = json!({
         "manifest": parse("manifest.json")?,
         "preferences": parse("preferences.json")?,
-        "entries": collection("entries/")?,
+        "entries": entries,
         "tasks": collection("tasks/")?,
         "notes": collection("notes/")?,
         "plans": collection("plans/")?,
@@ -296,8 +308,8 @@ mod tests {
                 json!({"timezoneMode":"auto"}).to_string(),
             ),
             (
-                "entries/2026/09/entry.json".into(),
-                json!({"id":"entry","description":"记录"}).to_string(),
+                "entries/2026/09/01.json".into(),
+                json!([{"id":"entry-one","description":"记录"},{"id":"entry-two","deletedAt":"2026-09-01T12:34:56Z"}]).to_string(),
             ),
             (
                 "tasks/repeat.json".into(),
@@ -340,7 +352,7 @@ mod tests {
         let meta = json!({"widgetSettings":{"shortcuts":{"boundTemplateId":"private-shortcut"}}, "token":"secret-marker", "remote":{"url":"private-remote"}, "deviceId":"private-device", "baselineHead":"commit", "conflicts":[], "flight":{"batchId":"flight","upload":{"secret":"secret-marker"}},"linkedRemoteKey":"git:private-remote", "joinBackups":[]});
         let (info, raw) = encode(&files, &meta, Utc::now().timestamp_millis()).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(info.entries, 1);
+        assert_eq!(info.entries, 2);
         assert_eq!(value["workspace"]["habits"][0]["name"], "Read");
         assert_eq!(value["workspace"]["habitLogs"][0]["amount"], 3);
         assert_eq!(value["workspace"]["templates"][0]["name"], "Review");

@@ -1,8 +1,18 @@
 use super::*;
 #[test]
 fn boundaries() {
-    assert!(allowed("entries/2026/01/entry-0001.json", true));
-    assert!(!allowed("entries/2026/13/entry-0001.json", false));
+    assert!(allowed("entries/2026/01/01.json", true));
+    assert!(allowed("entries/2024/02/29.json", false));
+    for path in [
+        "entries/2026/01/entry-0001.json",
+        "entries/2026/13/01.json",
+        "entries/2026/02/29.json",
+        "entries/2026/04/31.json",
+        "entries/2026/04/00.json",
+    ] {
+        assert!(!allowed(path, false));
+        assert!(!allowed(path, true));
+    }
     assert!(!allowed("entries/2026/01/../../a.json", false));
     assert!(!allowed(".git/config", false));
     assert!(!allowed("manifest.json", true));

@@ -100,6 +100,15 @@ impl Store {
             .map(|e| e.body)
     }
 
+    pub(super) fn month_body(&self, guard: &Guard, month: &str) -> Result<Option<String>, String> {
+        let folder = format!("entries/{month}");
+        let ns = guard.folders.get(&folder).ok_or("storage.path")?;
+        let stamp = month_stamp(&workspace_id(&guard.manifest)?, &folder, *ns);
+        Ok(self
+            .load_index(&self.month_path(month)?, &stamp)
+            .map(|e| e.body))
+    }
+
     pub(super) fn save_months(&self, guard: &Guard, parts: &BTreeMap<String, String>, reuse: bool) {
         let Ok(id) = workspace_id(&guard.manifest) else {
             return;
@@ -143,19 +152,8 @@ impl Store {
                     .map(|e| e.body);
                 months.insert(month.to_owned(), Month { stamp, body });
             }
-            // An interrupted checkout has not yet passed the cross-month ID
-            // check. Check filenames on resume: compact checkpoints do not
-            // keep ordinary IDs, and re-reading healthy bodies is unnecessary.
-            if guard.meta.is_null() && months.values().any(|m| m.body.is_some()) {
-                let mut names = std::collections::HashSet::new();
-                for folder in guard.folders.keys() {
-                    for name in self.list_month(folder)? {
-                        if !names.insert(name) {
-                            return Err("storage.journal".into());
-                        }
-                    }
-                }
-            }
+            // The shared planner checks all IDs across both checkpointed
+            // months and newly decoded days. File names repeat every month.
             let mut files = BTreeMap::new();
             self.scan(&self.root, "", &mut files, false)?;
             Some(Repair { files, months })
@@ -195,7 +193,7 @@ impl Store {
         Ok(Some(month_stamp(&workspace_id(&manifest)?, &folder, ns)))
     }
 
-    fn list_month(&self, folder: &str) -> Result<Vec<String>, String> {
+    pub(super) fn list_month(&self, folder: &str) -> Result<Vec<String>, String> {
         let mut names = Vec::new();
         for item in fs::read_dir(self.root.join(folder)).map_err(display)? {
             let name = item
@@ -205,7 +203,7 @@ impl Store {
                 .map_err(|_| "storage.path")?;
             let path = format!("{folder}/{name}");
             if data_path(&path) {
-                if file_id(&path).is_none() {
+                if !day_path(&path) {
                     return Err("storage.path".into());
                 }
                 names.push(name);
@@ -221,7 +219,7 @@ impl Store {
         month: &str,
         offset: usize,
     ) -> Result<Option<IndexPage>, String> {
-        const ROWS: usize = 256;
+        const DAYS: usize = 8;
         const BYTES: u64 = 1024 * 1024;
         let _lock = self.catalog_lock()?;
         if self.current_month(month)?.as_deref() != Some(stamp) {
@@ -250,7 +248,7 @@ impl Store {
         };
         let mut files = BTreeMap::new();
         let mut size = 0;
-        for name in names.iter().skip(offset).take(ROWS) {
+        for name in names.iter().skip(offset).take(DAYS) {
             let path = format!("{folder}/{name}");
             #[cfg(unix)]
             let mut file = open_entry(&directory, name)?;

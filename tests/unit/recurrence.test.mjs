@@ -378,7 +378,13 @@ void test('two devices materialize the same occurrence without conflicts and edi
   assert.equal(merged.conflicts.length, 0);
   assert.equal(planStats(merged.workspace, id).actualMs, 20 * 60000);
   editOccurrence(merged.workspace, id, { title: '整组更新' }, 'all');
-  assert.deepEqual(fromFiles(toFiles(merged.workspace)), merged.workspace);
+  const reopened = fromFiles(toFiles(merged.workspace));
+  assert.equal(
+    workspaceFingerprint(reopened),
+    workspaceFingerprint(merged.workspace),
+  );
+  assert.deepEqual(toFiles(reopened), toFiles(merged.workspace));
+  assert.equal(planStats(reopened, id).actualMs, 20 * 60000);
   const ordinary = addPlan(w, { title: '原始', schedule: timed() }, uid());
   editOccurrence(w, ordinary.id, { title: '修改后' });
   assert.deepEqual(fromFiles(toFiles(w)), w);

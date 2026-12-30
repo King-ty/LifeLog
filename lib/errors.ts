@@ -76,6 +76,8 @@ export const ERROR_MESSAGES = {
   'storage.busy': 'CLI 正在频繁修改记录，请稍后重试；本次操作尚未保存',
   'storage.locked': '工作区正在写入，请稍后重试；本次操作尚未保存',
   'storage.path': '工作区数据路径不是普通文件或目录，已停止操作：{{path}}',
+  'storage.entryDay':
+    '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件请先用 CLI 的 migrate-paths 命令转换。',
   'storage.journal': '未完成事务无效，本次未写入数据，恢复文件已保留',
   'backup.invalid': '备份 ID 无效',
   'backup.missing': '历史备份不存在',

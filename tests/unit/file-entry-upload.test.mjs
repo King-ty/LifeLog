@@ -42,12 +42,17 @@ const add = (w, start, text) =>
     },
     'synthetic-device',
   );
-function native(run, { unlinked = false } = {}) {
+function native(run, { unlinked = false, crowded = false } = {}) {
   return fixture(async ({ store, reads, failures, reopen, dir }) => {
     const state = initialState(),
       w = state.workspace;
     const cold = add(w, Date.UTC(2005, 6, 2), 'cold');
     const recent = add(w, Date.now() - 300000, 'before');
+    if (crowded) {
+      add(w, Date.parse(recent.startedAt), 'source sibling');
+      add(w, Date.parse(cold.startedAt), 'destination sibling');
+      add(w, Date.UTC(2011, 5, 2), 'untouched');
+    }
     w.manifest.requiredFeatures.sort();
     const api = server(clone(w));
     state.remote = config;
@@ -56,7 +61,6 @@ function native(run, { unlinked = false } = {}) {
         approvedTarget: { key: remoteKey(config), visibility: 'unknown' },
         baseline: clone(w),
         baselineHead: api.head(),
-        baselineLocations: {},
         linkedWorkspaceId: w.manifest.workspaceId,
         linkedRemoteKey: remoteKey(config),
         lastSyncedAt: new Date(Date.now() - 100000).toISOString(),
@@ -101,8 +105,7 @@ function native(run, { unlinked = false } = {}) {
     const header = join(dir, 'timeflow/workspace.json');
     const raw = () => JSON.parse(readFileSync(header, 'utf8'));
     const save = (obj) => writeFileSync(header, JSON.stringify(obj));
-    // Warm the normal write-before-change protection. An expired backup
-    // is measured separately and must include every cold entry.
+    // Seed an explicit backup to exercise storage with existing checkpoints.
     store.createBackup();
     const coldPage = raw().months['2005/07'];
     const coldObject = JSON.parse(
@@ -213,6 +216,75 @@ void test('a file upload proves recent months, commits only one change, retags t
     expandRecovery(persisted.workspace, meta);
     assert.deepEqual(toFiles(meta.baseline), api.files());
   }));
+void test('moving one ID between occupied days reads both under the same guard and only queues that ID', () =>
+  native(
+    async ({ recent, cold, ops, api, raw, restart }) => {
+      const initial = api.files();
+      let calls = 0;
+      const recording = await readRecordingView();
+      await mutateWorkspace(
+        (w) => {
+          calls++;
+          updateEntry(w, recent.id, {
+            startedAt: cold.startedAt,
+            endedAt: cold.endedAt,
+          });
+        },
+        { recording, scope: { ids: [recent.id] } },
+      );
+      assert.equal(calls, 1);
+      const state = raw().meta;
+      assert.deepEqual(Object.keys(state.pendingEntries), [recent.id]);
+      assert.deepEqual(Object.keys(state.baseline.originals), [
+        'entries/' + recent.id,
+      ]);
+      assert.deepEqual(
+        state.baseline.originals['entries/' + recent.id],
+        recent,
+      );
+      await send();
+      noFull(ops);
+      const current = api.files();
+      const left = entryPath(recent),
+        right = entryPath(cold);
+      assert.deepEqual(
+        Object.keys(initial)
+          .filter((p) => current[p] !== initial[p])
+          .sort(),
+        [right, left],
+      );
+      assert.deepEqual(
+        JSON.parse(current[left]),
+        JSON.parse(initial[left]).filter((e) => e.id !== recent.id),
+      );
+      assert.deepEqual(
+        JSON.parse(current[right]).filter((e) => e.id !== recent.id),
+        JSON.parse(initial[right]),
+      );
+      assert.equal(JSON.parse(current[right]).length, 3);
+      sameFiles(restart(), api);
+    },
+    { crowded: true },
+  ));
+
+void test('moving the last record out of a historical month retires its file without loading the entire workspace', () =>
+  native(async ({ recent, cold, ops, api, restart }) => {
+    const recording = await readRecordingView();
+    await mutateWorkspace(
+      (w) =>
+        updateEntry(w, cold.id, {
+          startedAt: recent.startedAt,
+          endedAt: recent.endedAt,
+        }),
+      { recording, scope: { ids: [cold.id] } },
+    );
+    await send();
+    noFull(ops);
+    assert.equal(api.files()[entryPath(cold)], undefined);
+    assert.equal(JSON.parse(api.files()[entryPath(recent)]).length, 2);
+    sameFiles(restart(), api);
+  }));
+
 void test('a second native edit during upload is rebased on the accepted value and still needs a separate push', () =>
   native(async ({ recent, api, restart }) => {
     const first = await edit(recent.id, 'first');
@@ -284,11 +356,11 @@ void test('a damaged original or mismatched month summary cannot authorize an in
     await send();
     sameFiles(await readState(), api);
   }));
-void test('a native change outside the selected folders uses the full verifier, and a different head keeps both candidates', () =>
+void test('a historic edit proves only its month, and a different head keeps both candidates', () =>
   native(async ({ cold, recent, api, ops, restart }) => {
     await edit(cold.id, 'past');
     await send();
-    assert.ok(ops.includes('workspace_read'));
+    noFull(ops);
     sameFiles(restart(), api);
     await edit(recent.id, 'here');
     const remote = api.current();

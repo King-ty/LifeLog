@@ -104,9 +104,13 @@ export async function measureRecordingFiles(count, samples, measure) {
       }),
     );
     assert.ok(verify.every(Boolean));
-    const backups = (await readdir(join(root, '.timeflow-local/backups')))
-      .length;
-    assert.ok(backups >= 1);
+    const backups = (
+      await readdir(join(root, '.timeflow-local/backups')).catch((error) => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      })
+    ).length;
+    assert.equal(backups, 0, 'Ordinary timers must not export a backup');
     const catalog = JSON.parse(
       JSON.parse(
         await readFile(
@@ -120,7 +124,7 @@ export async function measureRecordingFiles(count, samples, measure) {
       count,
       samples,
       unit: 'ms',
-      coldWithBackup: cold.ms,
+      coldWithIndex: cold.ms,
       ...(refreshMs !== undefined ? { refreshMs } : {}),
       start,
       stop,

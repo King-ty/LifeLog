@@ -57,10 +57,10 @@ const entries = () => {
     .split('\n')
     .filter((path) => path.endsWith('.json') && !path.includes('/.'));
   return Object.fromEntries(
-    paths.map((path) => {
+    paths.flatMap((path) => {
       assert.match(path, /^workspace\/entries\/[a-zA-Z0-9/_-]+\.json$/);
       const text = read(path);
-      return [JSON.parse(text).id, text];
+      return JSON.parse(text).map((e) => [e.id, JSON.stringify(e)]);
     }),
   );
 };

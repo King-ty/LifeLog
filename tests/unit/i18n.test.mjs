@@ -273,7 +273,7 @@ void test('CLI language flag overrides environment and leaves machine output and
       'entries',
       entry.startedAt.slice(0, 4),
       entry.startedAt.slice(5, 7),
-      entry.id + '.json',
+      entry.startedAt.slice(8, 10) + '.json',
     );
     const before = await readFile(path, 'utf8');
     assert.equal(

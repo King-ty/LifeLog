@@ -276,11 +276,12 @@ test('首次同步等待近期记录时开始，远端正在计时也不会被�
   await expect(approve).toBeVisible();
   await page.clock.fastForward(9000);
   const uploaded = () =>
-    [...remote.files().keys()].filter((path) => path.startsWith('entries/'));
+    [...remote.files()]
+      .filter(([path]) => path.startsWith('entries/'))
+      .flatMap(([, body]) => JSON.parse(body));
   expect(uploaded()).toHaveLength(1);
   await approve.click();
   await expect.poll(uploaded).toHaveLength(2);
   await expect(button(page, '查看计时')).toBeVisible();
-  for (const path of uploaded())
-    expect(JSON.parse(remote.files().get(path)!).endedAt).toBeNull();
+  for (const entry of uploaded()) expect(entry.endedAt).toBeNull();
 });

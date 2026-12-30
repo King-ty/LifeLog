@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { initialState } from '../lib/local-state.ts';
 import { createNativeStore } from '../lib/platform/native-store.ts';
-import { addEntry, toFiles, updateEntry } from '../lib/core.ts';
+import { addEntry, toFiles, updateEntry, encodeDataFile } from '../lib/core.ts';
 const years = Number(process.argv[2] || 1);
 assert(process.argv.length <= 3);
 assert(Number.isInteger(years) && years >= 1 && years <= 30);
@@ -69,20 +69,28 @@ async function request(command, args = {}) {
         (s, f) => s + Buffer.byteLength(f),
         0,
       );
-      assert(n <= 256 && (bytes <= 1024 * 1024 || n === 1));
-      stats.maxRows = Math.max(stats.maxRows, n);
+      assert(n <= 8 && (bytes <= 1024 * 1024 || n === 1));
+      const records = Object.values(data.files).reduce(
+        (n, s) => n + JSON.parse(s).length,
+        0,
+      );
+      stats.maxRows = Math.max(stats.maxRows, records);
       stats.maxBytes = Math.max(stats.maxBytes, bytes);
       stats.maxSerialized = Math.max(
         stats.maxSerialized,
         Buffer.byteLength(value),
       );
       stats.months.add(args.month);
-      stats.rows += n;
+      stats.rows += records;
       peak = Math.max(peak, process.memoryUsage().heapUsed);
     }
     if (command === 'workspace_select')
       stats.selected += Object.keys(data.files).filter((k) =>
         k.startsWith('entries/'),
+      ).length;
+    if (command === 'workspace_record')
+      stats.written += Object.keys(args.patch.files).filter((p) =>
+        p.startsWith('entries/'),
       ).length;
     if (command === 'workspace_index' && args.month && data) {
       completed++;
@@ -98,6 +106,7 @@ function start(phase) {
     commands: {},
     rows: 0,
     selected: 0,
+    written: 0,
     months: new Set(),
     maxRows: 0,
     maxBytes: 0,
@@ -156,12 +165,7 @@ try {
   let size = 0;
   const recordID = (date, i) =>
     'synthetic-' + date + '-' + String(i).padStart(2, '0');
-  const recordPath = (date, i) =>
-    'entries/' +
-    date.slice(0, 7).replace('-', '/') +
-    '/' +
-    recordID(date, i) +
-    '.json';
+  const recordPath = (date) => 'entries/' + date.replaceAll('-', '/') + '.json';
   for (let day = first; day < end; day += 86400000) {
     const date = new Date(day).toISOString().slice(0, 10),
       month = date.slice(0, 7);
@@ -173,10 +177,11 @@ try {
         console.error('Seeding', month);
       last = month;
     }
+    const name = recordPath(date),
+      rows = [];
     for (let i = 0; i < 30; i++) {
       const start = day + i * 1800000;
-      const name = recordPath(date, i),
-        id = recordID(date, i);
+      const id = recordID(date, i);
       const row = {
         ...base,
         id,
@@ -198,13 +203,14 @@ try {
         row.endedAt = new Date(
           Date.UTC(2020 - years, 1, 1, 0, 30),
         ).toISOString();
-      if (count === 3) probe = name;
-      const body = JSON.stringify(row, null, 2) + '\n';
-      size += Buffer.byteLength(body);
-      fingerprint.update(name).update(body);
-      fs.writeFileSync(join(root, name), body);
+      if (count === 33) probe = name;
+      rows.push(row);
       count++;
     }
+    const body = encodeDataFile(rows);
+    size += Buffer.byteLength(body);
+    fingerprint.update(name).update(body);
+    fs.writeFileSync(join(root, name), body);
   }
   const summary = { years, days: count / 30, count, size, months: years * 12 };
   console.log(JSON.stringify({ phase: 'seed', ...summary }));
@@ -299,18 +305,8 @@ try {
   assert.equal(finish().rows, 0);
   fs.writeFileSync(protectedFile, body);
   assert.equal(fs.readFileSync(meta, 'utf8'), initialMeta);
-  // The old cache did not include a marker, but has the same verified aggregate.
-  const legacy = readable(table);
-  delete legacy.monthly;
-  fs.writeFileSync(table, JSON.stringify(legacy));
-  fs.rmSync(shards, { recursive: true });
-  start('legacy upgrade');
-  await open().readView(true);
-  assert.equal(finish().rows, 0);
-  assert.equal(fs.readdirSync(shards).length, years * 12);
   fs.unlinkSync(table);
   fs.rmSync(shards, { recursive: true });
-
   start('all caches lost');
   progressMessages.length = 0;
   const restored = await open().readView(true, reportProgress);
@@ -325,10 +321,8 @@ try {
   const hash = createHash('sha256');
   for (let day = first; day < end; day += 86400000) {
     const date = new Date(day).toISOString().slice(0, 10);
-    for (let i = 0; i < 30; i++) {
-      const p = recordPath(date, i);
-      hash.update(p).update(fs.readFileSync(join(root, p)));
-    }
+    const p = recordPath(date);
+    hash.update(p).update(fs.readFileSync(join(root, p)));
   }
   assert.equal(hash.digest('hex'), fingerprint.digest('hex'));
   const client = open();
@@ -366,6 +360,64 @@ try {
   assert.equal(finish().rows, 0);
   assert(!Object.hasOwn(current().exceptions, moved));
   assert.equal(current().count, count);
+  // Exercise a real 31st entry and its later stop on an occupied day.
+  // Hold the historical clock fixed without changing the machine time.
+  const daily = open();
+  const lastDay = '2019-12-31';
+  const startMs = Date.parse(lastDay + 'T20:00:00Z');
+  const path = join(root, recordPath(lastDay));
+  const original = readable(path);
+  const opened = await daily.readView(true);
+  let id;
+  start('start on occupied day');
+  const running = await daily.record(
+    opened,
+    (s) => {
+      id = addEntry(
+        s.workspace,
+        {
+          startedAt: new Date(startMs).toISOString(),
+          endedAt: null,
+          timeZone: 'UTC',
+          source: 'timer',
+        },
+        s.deviceId,
+      ).id;
+    },
+    false,
+    { range: { start: startMs, end: startMs + 1 } },
+  );
+  const added = finish();
+  assert.equal(added.rows, 0);
+  assert.equal(added.selected, 2); // Includes the much older open timer.
+  assert.equal(added.written, 1);
+  assert.equal(readable(path).length, 31);
+  start('stop on occupied day');
+  await daily.record(
+    running,
+    (s) =>
+      updateEntry(s.workspace, id, {
+        endedAt: new Date(startMs + 61000).toISOString(),
+        endTimeZone: 'UTC',
+      }),
+    false,
+    { ids: [id] },
+  );
+  const stopped = finish();
+  assert.equal(stopped.rows, 0);
+  assert.equal(stopped.selected, 1);
+  assert.equal(stopped.written, 1);
+  assert.equal(current().count, count + 1);
+  const saved = readable(path);
+  assert.equal(saved.length, 31);
+  assert.deepEqual(
+    saved.filter((e) => e.id !== id),
+    original,
+  );
+  assert.equal(
+    Date.parse(saved.find((e) => e.id === id).endedAt),
+    startMs + 61000,
+  );
   console.log(
     JSON.stringify({
       ...summary,

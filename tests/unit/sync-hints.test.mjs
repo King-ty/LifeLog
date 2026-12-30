@@ -22,6 +22,10 @@ void test('workspace size is informational and does not block uploads above 60,0
   );
   w.entries = Array.from({ length: 60001 }, (_, i) => ({
     ...sample,
+    startedAt: new Date(
+      Date.parse(sample.startedAt) + i * 86400000,
+    ).toISOString(),
+    endedAt: new Date(Date.parse(sample.endedAt) + i * 86400000).toISOString(),
     id: 'entry-' + String(i).padStart(8, '0'),
   }));
   const changes = fileChangePlan(null, w).changes;

@@ -294,11 +294,18 @@ void test('Gitee retries stale changed files, preserves both conflict candidates
   };
   await syncGithub('synthetic-gitee-only');
   assert.equal((await readState()).workspace.entries.length, 2);
-  assert.deepEqual((await readState()).baseline, api.workspace());
+  assert.deepEqual(
+    toFiles((await readState()).baseline),
+    toFiles(api.workspace()),
+  );
 });
 void test('Gitee oversized writes stop before persisting a flight; reads never use GraphQL', async () => {
   const w = createWorkspace();
-  for (let i = 0; i < 1002; i++) makeEntry(w, String(i));
+  for (let i = 0; i < 1002; i++) {
+    const item = makeEntry(w, String(i));
+    item.startedAt = new Date(Date.UTC(2020, 0, i + 1, 10)).toISOString();
+    item.endedAt = new Date(Date.UTC(2020, 0, i + 1, 11)).toISOString();
+  }
   assert.throws(
     () => prepareGiteeUpload(remote, 'qa', fileChangePlan(null, w)),
     /Gitee/,

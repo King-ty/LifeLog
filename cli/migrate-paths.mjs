@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { exportBeforeChange } from './review-export.mjs';
 import { join } from 'node:path';
 import { AppError } from '../lib/errors.ts';
@@ -13,6 +14,7 @@ import {
   verifyMigration,
 } from './path-migration.mjs';
 import { inRepository } from './path-repository.mjs';
+import { convertLocalBase } from './path-baseline.mjs';
 
 // The regular read/write paths never invoke migration. A preview carries the
 // exact scope and tree version. Execution requires the same explicit target.
@@ -76,10 +78,14 @@ export async function migratePaths(flags, store) {
       rollback,
       backup: rollback ? await read(backupPath(rollback)) : null,
     });
+    const converted =
+      !publish && plan.changed
+        ? convertLocalBase(meta, plan.workspace, rollback)
+        : meta;
     if (!flags.apply) return publicPlan(plan);
     if (plan.blocked) throw new AppError('migration.duplicates');
     if (plan.version !== flags['expect-review']) changed();
-    if (!plan.moves.length)
+    if (!plan.changed)
       return {
         ...publicPlan(plan),
         preview: false,
@@ -102,7 +108,7 @@ export async function migratePaths(flags, store) {
     await exportBeforeChange(
       flags.backup,
       plan.workspace,
-      publish ? null : meta,
+      publish ? null : rollback ? meta : converted,
     );
     const protection = backupPath(plan.version);
     if ((await readWorkspaceText(protection)) === null) {
@@ -114,18 +120,27 @@ export async function migratePaths(flags, store) {
     if (publish) {
       commit = publish(plan);
     } else {
-      const writes = {
-        'manifest.json': files['manifest.json'],
-        'preferences.json': files['preferences.json'],
-      };
-      for (const { from, to } of plan.moves) writes[to] = files[from];
+      const writes = Object.fromEntries(
+        Object.entries(plan.afterFiles).filter(
+          ([path, body]) =>
+            path === 'manifest.json' ||
+            path === 'preferences.json' ||
+            files[path] !== body,
+        ),
+      );
+      const removed = Object.keys(files).filter(
+        (path) => !Object.hasOwn(plan.afterFiles, path),
+      );
+      const migration = {};
+      for (const path of [...removed, ...Object.keys(writes)])
+        migration[path] = Object.hasOwn(files, path)
+          ? createHash('sha256').update(files[path]).digest('hex')
+          : '';
       const tx = {
         files: writes,
-        migration: Object.fromEntries(
-          plan.moves.map(({ from, to }) => [from, to]),
-        ),
-        removed: plan.moves.map((m) => m.from),
-        meta: { ...meta, revision: (meta.revision || 0) + 1 },
+        migration,
+        removed,
+        meta: { ...converted, revision: (meta.revision || 0) + 1 },
       };
       // Reuse the desktop/CLI journal. Replay finishes an interrupted swap
       // before any reader can see both source and destination as two records.

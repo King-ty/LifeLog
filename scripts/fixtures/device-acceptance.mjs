@@ -36,6 +36,7 @@ export function deviceFixture(runId, dataset) {
       createdAt: FIXTURE_AT,
       requiredFeatures: [
         'entries-v1',
+        'entry-days-v1',
         'taxonomy-v1',
         'tasks-v1',
         'plans-v1',

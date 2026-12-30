@@ -97,7 +97,11 @@ void test('split preserves endpoints, total duration, metadata and tombstones; n
   assert.equal(pieces[0].endedAt, pieces[1].startedAt);
   assert.deepEqual(pieces[1].extensions.custom, { text: 'kept' });
   assert.ok(w.entries.find((x) => x.id === e.id).deletedAt);
-  assert.deepEqual(fromFiles(toFiles(w)), w);
+  const ordered = (workspace) => ({
+    ...workspace,
+    entries: [...workspace.entries].sort((a, b) => a.id.localeCompare(b.id)),
+  });
+  assert.deepEqual(ordered(fromFiles(toFiles(w))), ordered(w));
   const encoded = encodeDesktopState(s, null),
     reopened = decodeDesktopState(
       { ...encoded, version: '1', path: '/test' },

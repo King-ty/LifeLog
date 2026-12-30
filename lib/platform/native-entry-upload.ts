@@ -1,19 +1,15 @@
 import { nextFileVersion } from '../file-base-version.ts';
-import { locationsOf } from '../entry-path.ts';
 import {
   planEntries,
+  uploadDays,
   entryUploadLimit,
   type EntryChange,
   type EntryUploadStore,
 } from '../entry-upload.ts';
 import { sparse } from '../merge-base.ts';
 import { decodeDesktopState, type DesktopSnapshot } from '../desktop-state.ts';
-import {
-  recentEntryRange,
-  selectFiles,
-  selectionAgrees,
-  type FileCatalog,
-} from '../file-entries.ts';
+import { selectionAgrees, type FileCatalog } from '../file-entries.ts';
+import { entryPath } from '../entry-path.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import { announceWorkspace } from './workspace-events.ts';
 import type { NativeInvoke } from './native-store.ts';
@@ -40,14 +36,47 @@ export function fileUploads(
     async begin(claim, view) {
       const index = bound.get(view);
       if (!index) return null;
-      const selection = selectFiles(index.catalog, {
-        range: recentEntryRange(Date.now()),
-        running: true,
-      });
-      const projection = await invoke<Projection | null>(
-        'workspace_entry_sync',
-        { step: { action: 'read', selection, stamp: index.stamp } },
-      );
+      // Ask for the pending IDs under the same stamp first. A backdated
+      // edit must not force an unrelated recent (or full) workspace read.
+      const project = (folders: string[]) =>
+        invoke<Projection | null>('workspace_entry_sync', {
+          step: {
+            action: 'read',
+            selection: { folders, ids: [] },
+            stamp: index.stamp,
+          },
+        });
+      const header = await project([]);
+      if (!header || !sparse(header.base) || header.base.order) return null;
+      const missing = new Set(Object.keys(header.pending || {}));
+      if (!missing.size || missing.size > entryUploadLimit) return null;
+      const folders = new Set<string>();
+      const include = (entry: Entry) =>
+        folders.add(entryPath(entry).slice(8, 15));
+      for (const id of missing) {
+        const original = header.base.originals['entries/' + id];
+        if (original) include(original as Entry);
+      }
+      for (const entry of view.workspace.entries)
+        if (missing.delete(entry.id)) include(entry);
+      if (missing.size) {
+        // A cold edit may have moved since the last sync. Resolve its
+        // current day via the private monthly lists before proving both ends.
+        const located = await invoke<DesktopSnapshot | null>(
+          'workspace_select',
+          {
+            stamp: index.stamp,
+            selection: { ids: [...missing], folders: [] },
+          },
+        );
+        if (!located) return null;
+        for (const entry of decodeDesktopState(located, initialState).workspace
+          .entries)
+          if (missing.delete(entry.id)) include(entry);
+        if (missing.size) return null;
+      }
+      const selection = { folders: [...folders].sort(), ids: [] };
+      const projection = await project(selection.folders);
       if (!projection) return null;
       const { snapshot, base, pending, expected } = projection;
       const current = decodeDesktopState(snapshot, initialState);
@@ -64,7 +93,6 @@ export function fileUploads(
         current.linkedWorkspaceId !== base.id ||
         current.linkedRemoteKey !== claim.key ||
         current.autoSync === false ||
-        Object.keys(locationsOf(w) || {}).length ||
         !selectionAgrees(index.catalog, selection, w)
       )
         return null;
@@ -81,9 +109,7 @@ export function fileUploads(
       for (const id of ids) {
         const entry = local.get(id),
           original = base.originals['entries/' + id] as
-            | Entry
-            | null
-            | undefined;
+            Entry | null | undefined;
         if (
           !entry ||
           original === undefined ||
@@ -103,7 +129,9 @@ export function fileUploads(
         index.catalog.count,
       );
       if (!summary) return null;
-      const plan = planEntries(claim, w, base, {}, rows, summary);
+      const days = uploadDays(w.entries, rows);
+      if (!days) return null;
+      const plan = planEntries(claim, w, base, rows, days, summary);
       if (!plan) return null;
       claim.check(current);
       const { batchId, changes, flight } = plan;

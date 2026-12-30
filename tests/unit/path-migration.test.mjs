@@ -16,12 +16,14 @@ import {
   addEntry,
   updateEntry,
   workspaceFingerprint,
-  fromFiles,
+  encodeDataFile,
   toFiles,
   report,
 } from '../../lib/core.ts';
 import { addTask } from '../../lib/tasks.ts';
-import { entryPath } from '../../lib/entry-path.ts';
+import { DAY_FEATURE, entryPath } from '../../lib/entry-path.ts';
+import { compactBase } from '../../lib/merge-base.ts';
+import { readZip } from '../../cli/review-export.mjs';
 import { migratePaths } from '../../cli/migrate-paths.mjs';
 import { migrationPlan } from '../../cli/path-migration.mjs';
 import { inRepository } from '../../cli/path-repository.mjs';
@@ -84,12 +86,22 @@ async function fixture(t, withGit = false) {
   const deleted = make('2025-04-30T18:00:00.000Z', '2025-04-30T18:03:00.000Z');
   updateEntry(w, deleted.id, { deletedAt: '2025-05-03T00:00:00.000Z' });
   make('2025-05-01T11:00:00.000Z', null);
-  const files = toFiles(w);
+  w.manifest.requiredFeatures = [
+    ...w.manifest.requiredFeatures.filter((f) => f !== DAY_FEATURE),
+    DAY_FEATURE,
+  ];
+  // Only the explicit converter sees this synthetic per-record input.
+  if (withGit) cli(['remote', 'set', remote]);
+  const files = toFiles({ ...w, entries: [] });
+  files['manifest.json'] = encodeDataFile({
+    ...w.manifest,
+    requiredFeatures: w.manifest.requiredFeatures.filter(
+      (f) => f !== DAY_FEATURE,
+    ),
+  });
   const old = (e) => 'entries/2025/09/' + e.id + '.json';
   for (const e of w.entries) {
-    const p = entryPath(e);
-    files[old(e)] = files[p];
-    delete files[p];
+    files[old(e)] = encodeDataFile(e);
   }
   for (const [p, body] of Object.entries(files))
     await write(join(dir, p), body);
@@ -110,7 +122,6 @@ async function fixture(t, withGit = false) {
     const tree = git('write-tree');
     const head = git('commit-tree', tree, '-m', 'initial synthetic records');
     git('update-ref', 'refs/heads/main', head);
-    cli(['remote', 'set', remote]);
   }
   const base = ['migrate-paths', ...(withGit ? ['--git'] : [])];
   const preview = (...extra) => cli([...base, ...extra]);
@@ -135,7 +146,7 @@ async function fixture(t, withGit = false) {
   };
 }
 
-void test('local migration changes only paths, preserves time, links, running timers and tombstones, and supports a verified reversal', async (t) => {
+void test('explicit local conversion groups records, preserves time, links, running timers and tombstones, and supports a verified reversal', async (t) => {
   const { dir, local, w, item, old, preview, apply, undo, cli } =
     await fixture(t);
   const first = preview();
@@ -148,15 +159,19 @@ void test('local migration changes only paths, preserves time, links, running ti
   });
   assert.ok(
     first.moves.some(
-      (m) =>
-        m.from === old(item) && m.to === 'entries/2025/04/' + item.id + '.json',
+      (m) => m.from === old(item) && m.to === 'entries/2025/04/30.json',
     ),
   );
   const previous = await read(join(dir, old(item)));
   assert.equal(JSON.stringify(first).includes('synthetic task'), false);
   const result = apply(first.version);
   assert.equal(result.verified, true);
-  assert.equal(await read(join(dir, entryPath(item))), previous);
+  const day = JSON.parse(await read(join(dir, entryPath(item))));
+  assert.equal(day.length, 2);
+  assert.deepEqual(
+    day.find((e) => e.id === item.id),
+    JSON.parse(previous),
+  );
   await assert.rejects(stat(join(dir, old(item))), { code: 'ENOENT' });
   const protectedFile = JSON.parse(
     await read(join(local, 'path-backups', result.backup + '.json')),
@@ -181,7 +196,7 @@ void test('local migration changes only paths, preserves time, links, running ti
 
 void test('same-ID duplicates are reported separately from divergent versions, and neither is auto-selected', async (t) => {
   const { dir, files, item, old, preview, cli, base } = await fixture(t);
-  const p = join(dir, entryPath(item));
+  const p = join(dir, 'entries/2025/04/' + item.id + '.json');
   await write(p, files[old(item)]);
   const identical = preview();
   assert.equal(identical.blocked, true);
@@ -242,7 +257,12 @@ void test('a stale review, an interrupted journal and damaged or linked protecti
     migratePaths({ apply: true, 'expect-review': v }, commands),
     /power loss/,
   );
-  assert.equal(await read(join(dir, entryPath(item))), files[old(item)]);
+  assert.deepEqual(
+    JSON.parse(await read(join(dir, entryPath(item)))).find(
+      (e) => e.id === item.id,
+    ),
+    item,
+  );
   assert.equal(await read(join(dir, old(item))), files[old(item)]);
   await write(
     join(dir, old(item)),
@@ -259,7 +279,7 @@ void test('a stale review, an interrupted journal and damaged or linked protecti
   await assert.rejects(stat(join(dir, old(item))), { code: 'ENOENT' });
 });
 
-void test('Git migration is a normal child commit, preserving original blobs, unrelated files, history, and a separate local layout', async (t) => {
+void test('Git migration is a normal child commit, preserving logical records, unrelated files, history, and a separate local layout', async (t) => {
   const { git, dir, old, item, preview, apply, undo, cli } = await fixture(
     t,
     true,
@@ -271,9 +291,11 @@ void test('Git migration is a normal child commit, preserving original blobs, un
   const result = apply(plan.version);
   assert.equal(result.applied, 3);
   assert.equal(git('rev-parse', ref + '^'), before);
-  assert.equal(
-    git('rev-parse', ref + ':' + entryPath(item)),
-    git('rev-parse', before + ':' + old(item)),
+  const mergedDay = JSON.parse(git('show', ref + ':' + entryPath(item)));
+  assert.equal(mergedDay.length, 2);
+  assert.deepEqual(
+    mergedDay.find((e) => e.id === item.id),
+    JSON.parse(git('show', before + ':' + old(item))),
   );
   assert.equal(git('show', ref + ':README.md'), 'unchanged');
   assert.equal(git('rev-parse', ref), result.commit);
@@ -287,8 +309,62 @@ void test('Git migration is a normal child commit, preserving original blobs, un
     git('rev-parse', before + '^{tree}'),
   );
   assert.equal(git('rev-list', '--count', ref), '3');
-  cli(['sync']);
+  assert.ok(cli(['sync'], true));
   assert.equal(git('rev-parse', ref), reverted.commit);
+});
+
+void test('an old linked CLI base is verified and its unsent preimages survive conversion and backup', async (t) => {
+  const { w, item, local, temp, cli, preview, apply } = await fixture(t);
+  const state = join(local, 'state.json'),
+    meta = JSON.parse(await read(state));
+  const prior = structuredClone(w);
+  prior.manifest.requiredFeatures = prior.manifest.requiredFeatures.filter(
+    (f) => f !== DAY_FEATURE,
+  );
+  const base = structuredClone(prior);
+  updateEntry(base, item.id, { description: 'last confirmed' });
+  meta.baseline = compactBase(prior, base);
+  meta.baselineHead = 'old-head';
+  await write(
+    state,
+    JSON.stringify({
+      ...meta,
+      baseline: { ...meta.baseline, checksum: 'broken' },
+    }),
+  );
+  assert.ok(cli(['migrate-paths'], true));
+  await write(state, JSON.stringify(meta));
+  const zip = join(temp, 'checked.zip');
+  apply(preview().version, '--backup', zip);
+  const result = JSON.parse(await read(state));
+  assert.equal(result.baselineHead, null);
+  assert.deepEqual(Object.keys(result.pendingEntries), [item.id]);
+  const snapshot = await readZip(zip);
+  assert.equal(
+    snapshot.workspace.entries.find((e) => e.id === item.id).description,
+    item.description,
+  );
+  assert.equal(
+    snapshot.recovery.baseline.entries.find((e) => e.id === item.id)
+      .description,
+    'last confirmed',
+  );
+  assert.equal(cli(['export']).workspace.entries.length, 3);
+});
+
+void test('converting both copies allows a subsequent ordinary Git sync with intact daily siblings', async (t) => {
+  const { preview, apply, cli, git, item } = await fixture(t, true);
+  const remote = preview();
+  const local = cli(['migrate-paths']);
+  apply(remote.version);
+  cli(['migrate-paths', '--apply', '--expect-review', local.version]);
+  cli(['sync']);
+  cli(['edit', item.id, '--text', 'converted']);
+  cli(['sync']);
+  const rows = JSON.parse(git('show', 'main:entries/2025/04/30.json'));
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((e) => e.deletedAt).length, 1);
+  assert.equal(rows.find((e) => e.id === item.id).description, 'converted');
 });
 
 void test('a competing Git commit before publication wins, even with exactly the same workspace content', async (t) => {
@@ -314,7 +390,13 @@ void test('a competing Git commit before publication wins, even with exactly the
       intercepted,
       async ({ files, head, publish }) => {
         assert.equal(
-          workspaceFingerprint(fromFiles(files)),
+          workspaceFingerprint(
+            migrationPlan(files, {
+              workspaceId: w.manifest.workspaceId,
+              key: 'fixture',
+              head,
+            }).workspace,
+          ),
           workspaceFingerprint(w),
         );
         publish(

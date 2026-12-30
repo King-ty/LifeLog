@@ -104,7 +104,6 @@ export async function saveGithubConnection(
           delete s.recoveryPending;
         }
         s.baseline = null;
-        delete s.baselineLocations;
         s.baselineHead = null;
         s.lastSyncedAt = null;
       }

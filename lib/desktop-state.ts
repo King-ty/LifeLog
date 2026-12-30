@@ -1,8 +1,5 @@
 import { compactRecovery, expandRecovery } from './merge-base.ts';
 import { fileBaseVersion } from './file-base-version.ts';
-import { locationsOf, retainedLocations } from './entry-path.ts';
-import type { Workspace } from './core.ts';
-const localTrees = new WeakMap<LocalState, Workspace>();
 import { clone, fromFiles, toFiles, validateWorkspace } from './core.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
 
@@ -97,7 +94,6 @@ const SHARED_FIELDS = [
   'baseline',
   'baselineHead',
   'recoveryPending',
-  'baselineLocations',
   'conflicts',
   'lastSyncedAt',
   'flight',
@@ -123,8 +119,6 @@ export function decodeDesktopState(
   const workspace = fromFiles(snapshot.files);
   if (!workspace) throw new Error('本机工作区清单缺失，未覆盖现有记录');
   state.workspace = workspace;
-  if (Object.keys(locationsOf(workspace) || {}).length)
-    localTrees.set(state, workspace);
   // A cloned data repository intentionally excludes .timeflow-local. Attach
   // a new device identity while retaining all portable records verbatim.
   if (!snapshot.meta) return state;
@@ -154,7 +148,7 @@ export function decodeDesktopState(
 export function encodeDesktopState(
   state: LocalState,
   previousMeta: Metadata | null,
-  visitEntry?: Parameters<typeof toFiles>[2],
+  visitEntry?: Parameters<typeof toFiles>[1],
 ): { files: Record<string, string>; meta: Metadata } {
   validateWorkspace(state.workspace);
   const previous = previousMeta || {};
@@ -203,13 +197,8 @@ export function encodeDesktopState(
   )
     compactRecovery(state.workspace, meta, fileBaseVersion, 'by-id');
   else compactRecovery(state.workspace, meta);
-  const previousTree = localTrees.get(state);
   return {
-    files: toFiles(
-      state.workspace,
-      previousTree ? retainedLocations(previousTree, state.workspace) : {},
-      visitEntry,
-    ),
+    files: toFiles(state.workspace, visitEntry),
     meta,
   };
 }

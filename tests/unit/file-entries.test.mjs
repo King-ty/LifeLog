@@ -30,15 +30,12 @@ const add = (w, startedAt, endedAt) =>
     },
     'synthetic-device',
   );
-void test('the file index is per physical month and covers legacy paths and long spans without archiving tag text', () => {
+void test('the file index is per physical month and covers individual start days and long spans without archiving tag text', () => {
   const w = createWorkspace();
   const cold = add(w, '2010-12-01T00:00:00Z', '2010-12-02T00:00:00Z');
-  const bridge = add(w, '2014-12-01T00:00:00Z', '2020-03-02T01:00:00Z');
+  add(w, '2014-12-01T00:00:00Z', '2020-03-02T01:00:00Z');
   const open = add(w, '2000-03-01T00:00:00Z', null);
   const files = toFiles(w);
-  files['entries/2025/12/' + cold.id + '.json'] =
-    files['entries/2010/12/' + cold.id + '.json'];
-  delete files['entries/2010/12/' + cold.id + '.json'];
   const original = fromFiles(files);
   const index = buildFileCatalog(original);
   assert.deepEqual(parseFileCatalog(JSON.stringify(index)), index);
@@ -50,35 +47,43 @@ void test('the file index is per physical month and covers legacy paths and long
   );
   assert.deepEqual(selectFiles(index, { running: true }), {
     folders: [],
-    ids: [open.id],
+    days: ['2000/03/01'],
+    ids: [],
   });
   const today = { start: Date.UTC(2000, 2, 1), end: Date.UTC(2000, 2, 2) };
   assert.deepEqual(selectFiles(index, { range: today, running: true }), {
-    folders: ['2000/03'],
+    folders: [],
+    days: ['2000/03/01'],
     ids: [],
   });
   assert.deepEqual(
     selectFiles(index, { range: today, running: true, probes: [open.id] }),
-    { folders: ['2000/03'], ids: [open.id] },
+    { folders: [], days: ['2000/03/01'], ids: [open.id] },
   );
   const during = (iso) => {
     const start = Date.parse(iso);
     return selectFiles(index, {
       range: { start, end: start + 60000 },
-    }).ids.sort();
+    }).days.sort();
   };
-  assert.deepEqual(during('2010-12-01T10:00:00Z'), [open.id, cold.id].sort());
-  assert.deepEqual(during('2020-03-02T00:59:59Z'), [open.id, bridge.id].sort());
-  assert.deepEqual(during('2020-03-02T01:00:00Z'), [open.id]);
+  assert.deepEqual(during('2010-12-01T10:00:00Z'), [
+    '2000/03/01',
+    '2010/12/01',
+  ]);
+  assert.deepEqual(during('2020-03-02T00:59:59Z'), [
+    '2000/03/01',
+    '2014/12/01',
+  ]);
+  assert.deepEqual(during('2020-03-02T01:00:00Z'), ['2000/03/01']);
   const next = clone(original);
   updateEntry(next, cold.id, { description: 'synthetic note' });
   const first = entryPatch(index, original, next);
-  assert.ok(first.files['entries/2025/12/' + cold.id + '.json']);
+  assert.ok(first.files['entries/2010/12/01.json']);
   assert.deepEqual(first.removed, []);
   updateEntry(next, cold.id, { startedAt: '2010-11-30T23:00:00Z' });
   const move = entryPatch(index, original, next);
-  assert.deepEqual(move.removed, ['entries/2025/12/' + cold.id + '.json']);
-  assert.ok(move.files['entries/2010/11/' + cold.id + '.json']);
+  assert.deepEqual(move.removed, ['entries/2010/12/01.json']);
+  assert.ok(move.files['entries/2010/11/30.json']);
   assert.deepEqual(move.catalog, buildFileCatalog(next));
   assert.ok(!JSON.stringify(move.catalog).includes('synthetic note'));
   const missing = { ...next, entries: next.entries.slice(1) };
@@ -122,13 +127,14 @@ void test('native UI requests only active rows for stop and uses guarded, cancel
     if (command === 'workspace_catalog') return { stamp: version, body };
     if (command === 'workspace_select') {
       if (args.stamp !== version) return null;
-      const { ids, folders } = args.selection;
+      const { ids, folders, days = [] } = args.selection;
       const files = Object.fromEntries(
         Object.entries(disk.files).filter(
           ([path]) =>
             !path.startsWith('entries/') ||
             folders.includes(path.slice(8, 15)) ||
-            ids.includes(path.slice(16, -5)),
+            days.includes(path.slice(8, 18)) ||
+            JSON.parse(disk.files[path]).some((e) => ids.includes(e.id)),
         ),
       );
       selections.push(
@@ -169,7 +175,7 @@ void test('native UI requests only active rows for stop and uses guarded, cancel
     (await client.range(earlier, view)).map((e) => e.id),
     [cold.id],
   );
-  assert.deepEqual(selections.at(-1), ['entries/2010/02/' + cold.id + '.json']);
+  assert.deepEqual(selections.at(-1), ['entries/2010/02/05.json']);
   const persisted = await client.record(
     view,
     (s) => {
@@ -180,9 +186,7 @@ void test('native UI requests only active rows for stop and uses guarded, cancel
     },
     false,
   );
-  assert.deepEqual(selections.at(-1), [
-    'entries/2025/03/' + active.id + '.json',
-  ]);
+  assert.deepEqual(selections.at(-1), ['entries/2025/03/14.json']);
   assert.equal(
     persisted.workspace.entries[0].endedAt,
     new Date(now).toISOString(),
