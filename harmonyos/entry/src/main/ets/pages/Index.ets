@@ -8,6 +8,8 @@ import { HabitCardSettings } from '../cards/HabitCardSettings';
 if (!AppStorage.has('habitCardConfig')) AppStorage.setOrCreate('habitCardConfig', '');
 
 const privacyStore: string = 'lifelog_privacy';
+const appPage: string = 'https://timeflow.local/index.html';
+enum PageIssue { None, Unresponsive, Exited }
 const privacyVersionKey: string = 'acceptedVersion';
 // Matches the effective date in public/privacy.html; bump it when the policy
 // materially changes so existing installs are asked again.
@@ -24,6 +26,7 @@ const privacySummary: string =
 struct Index {
   @StorageLink('habitCardConfig') formId: string = '';
   @State privacyAccepted: boolean = false;
+  @State pageIssue: PageIssue = PageIssue.None;
   @State safeTop: number = 0;
   @State safeBottom: number = 0;
   private policyText: string = '';
@@ -43,6 +46,7 @@ struct Index {
   onBackPress(): boolean {
     if (!this.privacyAccepted) return false;
     if (this.formId) { this.formId = ''; return true; }
+    if (this.pageIssue !== PageIssue.None) return false;
     return this.host.back();
   }
 
@@ -80,6 +84,35 @@ struct Index {
   private enterApp(): void {
     this.host.attach(this.controller);
     this.privacyAccepted = true;
+  }
+
+  private reloadPage(): void {
+    if (!this.privacyAccepted || this.pageIssue === PageIssue.None) return;
+    // A busy page may recover with edits intact. Only reload on a user tap.
+    try { this.controller.loadUrl(appPage); } catch (_) {}
+  }
+
+  @Builder
+  pageRecovery() {
+    Column() {
+      Column({ space: 14 }) {
+        Text(this.pageIssue === PageIssue.Exited ?
+          $r('app.string.page_stopped') : $r('app.string.page_waiting'))
+          .fontSize(21).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.consent_title')).width('100%')
+        Text(this.pageIssue === PageIssue.Exited ?
+          $r('app.string.page_stopped_hint') : $r('app.string.page_waiting_hint'))
+          .fontSize(15).lineHeight(23).fontColor($r('app.color.card_text')).width('100%')
+        Button($r('app.string.page_reload'))
+          .width('100%').height(46).margin({ top: 6 })
+          .fontColor($r('app.color.card_on_accent'))
+          .backgroundColor($r('app.color.card_accent_fill'))
+          .onClick(() => { this.reloadPage(); })
+      }.width('100%').constraintSize({ maxWidth: 420 })
+    }
+    .width('100%').height('100%').justifyContent(FlexAlign.Center)
+    .padding({ top: this.safeTop, bottom: this.safeBottom, left: 28, right: 28 })
+    .backgroundColor($r('app.color.start_background'))
   }
 
   private async watchAvoidArea(): Promise<void> {
@@ -151,7 +184,7 @@ struct Index {
   build() {
     Stack() {
       if (this.privacyAccepted) {
-        Web({ src: 'https://timeflow.local/index.html', controller: this.controller })
+        Web({ src: appPage, controller: this.controller })
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .databaseAccess(true)
@@ -161,8 +194,19 @@ struct Index {
           .keyboardAvoidMode(WebKeyboardAvoidMode.RESIZE_CONTENT)
           .javaScriptProxy({ object: this.host, name: 'TimeFlowNative', methodList: [],
             asyncMethodList: ['postMessage'], controller: this.controller })
-          .onPageBegin(() => { this.host.newDocument(); this.injectSafeArea(); })
+          .onPageBegin(() => { this.host.invalidateDocument(); this.injectSafeArea(); })
           .onPageEnd(() => { this.injectSafeArea(); })
+          .onRenderExited(() => {
+            this.host.invalidateDocument();
+            this.pageIssue = PageIssue.Exited;
+          })
+          .onRenderProcessNotResponding(() => {
+            if (this.pageIssue === PageIssue.None) this.pageIssue = PageIssue.Unresponsive;
+          })
+          .onRenderProcessResponding(() => {
+            if (this.pageIssue === PageIssue.Unresponsive) this.pageIssue = PageIssue.None;
+          })
+          .onFirstContentfulPaint(() => { this.pageIssue = PageIssue.None; })
           .onLoadIntercept((event) => {
             if (!event) return true;
             return !/^https:\/\/timeflow\.local\/index\.html(?:#.*)?$/.test(event.data.getRequestUrl());
@@ -198,6 +242,7 @@ struct Index {
             return response;
           })
           .width('100%').height('100%')
+        if (this.pageIssue !== PageIssue.None) { this.pageRecovery() }
         if (this.formId) { HabitCardSettings().id(this.formId) }
       } else {
         this.privacyConsent()

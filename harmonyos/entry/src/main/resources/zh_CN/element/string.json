@@ -1,6 +1,26 @@
 {
   "string": [
     {
+      "name": "page_stopped",
+      "value": "页面已停止运行"
+    },
+    {
+      "name": "page_stopped_hint",
+      "value": "请重新加载页面。已保存的记录不受影响，未保存的修改可能已丢失。"
+    },
+    {
+      "name": "page_waiting",
+      "value": "页面暂时没有响应"
+    },
+    {
+      "name": "page_waiting_hint",
+      "value": "可以继续等待页面恢复。重新加载可能会丢失未保存的修改。"
+    },
+    {
+      "name": "page_reload",
+      "value": "重新加载页面"
+    },
+    {
       "name": "module_desc",
       "value": "本地优先的时间记录与日程管理"
     },
