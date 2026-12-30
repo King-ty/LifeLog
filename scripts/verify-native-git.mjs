@@ -218,6 +218,57 @@ try {
   console.log(
     'PASS lost acknowledgement, pending changes preserved after clear, re-clone, no duplicate',
   );
+  // The fresh shallow tip now belongs to a second device. Recovery needs the
+  // stored parent ID even when the parent object is absent from the cache.
+  stats.drop = true;
+  await record('before-peer');
+  await assert.rejects(sync(), (e) => e.code === 'sync.publishUncertain');
+  const missing = (await readState()).flight;
+  const accepted = head();
+  const peer = clone(missing.sent);
+  const originalFiles = toFiles(missing.sent);
+  add(peer, 'after-peer');
+  const peerFiles = Object.fromEntries(
+    Object.entries(toFiles(peer)).filter(([p]) => !(p in originalFiles)),
+  );
+  assert.equal(Object.keys(peerFiles).length, 1);
+  const latest = publish(accepted, peerFiles, 'another device');
+  const pushes = stats.receive;
+  await clearSyncCaches();
+  ops.length = 0;
+  // A failed lookup must preserve the flight and leave the remote untouched.
+  let lookups = 0;
+  globalThis.fetch = (url, init) => {
+    if (new URL(url).pathname.endsWith('/git/commits/' + accepted)) {
+      lookups++;
+      return Response.json({}, { status: 503 });
+    }
+    return server.api(url, init);
+  };
+  try {
+    await assert.rejects(
+      sync(),
+      (e) => e.code === 'sync.http' && e.kind === 'retry',
+    );
+  } finally {
+    globalThis.fetch = server.api;
+  }
+  assert.ok(lookups > 0);
+  assert.deepEqual((await readState()).flight, missing);
+  assert.equal(stats.receive, pushes);
+  assert.equal(head(), latest);
+  const refetched = ops.find((x) => x.op === 'fetch');
+  assert.ok(refetched.shallow && !refetched.parentPresent);
+  assert.equal(refetched.parentCount, 1);
+  await sync();
+  assert.equal(head(), latest);
+  assert.equal(stats.receive, pushes);
+  assert.equal(stats.mutations, 1);
+  expected.push('before-peer', 'after-peer');
+  await assertSynced(...expected);
+  console.log(
+    'PASS missing receipt below a new shallow tip, no duplicate push',
+  );
   unreachable = true;
   await record('fallback');
   await sync();
