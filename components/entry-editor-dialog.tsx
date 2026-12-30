@@ -132,6 +132,35 @@ export function EntryEditorDialog({
                     })
                   : tr('结束时间必须晚于开始时间')}
               </output>
+              {editor.previous && (
+                <label className="entry-link-boundary">
+                  <input
+                    type="checkbox"
+                    checked={entryForm.linkPrevious}
+                    onChange={(e) =>
+                      setEntryForm({
+                        ...entryForm,
+                        linkPrevious: e.target.checked,
+                      })
+                    }
+                  />
+                  {tr('同时调整上一条的结束时间')}
+                  <span>{editor.previous.description}</span>
+                </label>
+              )}
+              {editor.next && (
+                <label className="entry-link-boundary">
+                  <input
+                    type="checkbox"
+                    checked={entryForm.linkNext}
+                    onChange={(e) =>
+                      setEntryForm({ ...entryForm, linkNext: e.target.checked })
+                    }
+                  />
+                  {tr('同时调整下一条的开始时间')}
+                  <span>{editor.next.description}</span>
+                </label>
+              )}
               {editorOverlap.totalMs > 0 && (
                 <div
                   className="overlap-notice"

@@ -1812,6 +1812,8 @@ export const en = {
   '结束日期（含当天）': 'End date (inclusive)',
   结束时间: 'End time',
   结束时间必须晚于开始时间: 'End time must be after start time',
+  同时调整上一条的结束时间: 'Also change the previous entry’s end time',
+  同时调整下一条的开始时间: 'Also change the next entry’s start time',
   结束计时: 'Stop timer',
   '继续显示待办（已显示 ': 'Show more tasks (showing ',
   '继续显示记录（已显示 ': 'Show more entries (showing ',
