@@ -154,9 +154,13 @@ function fixture(t, lang) {
     const result = run(['agent', command], input, expected);
     assert.equal(result.protocol, 1);
     assert.equal(result.ok, !expected);
+    if (!expected && command === 'preview') assert.equal(result.applied, false);
+    if (!expected && ['apply', 'receipt'].includes(command))
+      assert.equal(result.applied, true);
     return result;
   }
   const capabilities = agent('help');
+  assert.match(capabilities.usage, /applied=false.*applied=true/);
   assert.equal(agent('context', undefined, 1).error.code, 'uninitialized');
   run(['init']);
   const context = () => agent('context');
@@ -224,13 +228,21 @@ for (const lang of ['zh-CN', 'en']) {
         assert.ok(err.choices.includes('keep'));
         item.short = 'keep';
       }
-      const { commit, overlaps } = f.preview([item]);
+      const { commit, overlaps, localTimes } = f.preview([item]);
       assert.deepEqual(overlaps, []);
       const saved = f.apply(commit);
       assert.equal(saved.replayed, false);
       const [first] = saved.results;
       assert.ok(first.id);
       assert.equal(first.op, op);
+      if (first.startedAt || op === 'plan.add') {
+        const [{ from, to }] = localTimes;
+        const start = first.startedAt ?? item.from + '+08:00';
+        const end = first.startedAt ? first.endedAt : item.to + '+08:00';
+        assert.equal(Date.parse(from), Date.parse(start));
+        if (end) assert.equal(Date.parse(to), Date.parse(end));
+        else assert.equal(to, null);
+      } else assert.equal(localTimes, undefined);
       const { id } = first;
       if (op === 'add') {
         assert.deepEqual(
@@ -304,6 +316,10 @@ void test('A corrected, partially approved backfill uses a fresh preview and one
   };
   const selected = { ...b, from: '2024-03-04T09:05' };
   const original = f.preview([a, b]);
+  assert.deepEqual(
+    original.localTimes.map((row) => row.durationMs),
+    [3600000, 2100000],
+  );
   assert.deepEqual(original.overlaps, [{ item: 1, otherItem: 0 }]);
   const revised = f.preview([selected]);
   assert.notEqual(revised.commit.requestId, original.commit.requestId);

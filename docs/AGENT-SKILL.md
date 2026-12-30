@@ -8,6 +8,8 @@
 
 **开始前**　把与你系统匹配的 LifeLog CLI 放进 Agent 能使用的 PATH。macOS 和 Linux 命名为 `timeflow`，Windows 为 `timeflow.exe`。需要支持[自动化接口](AGENT-CLI.md)的构建。桌面端默认与 CLI 共用本机工作区。自定义目录请在启动 Agent 前设置 `TIMEFLOW_DIR`，也可以每一步都指定相同的 `--path`。在远程容器里运行的 Agent 可能看不到你的本机文件。
 
+**从源码获取 CLI**　已有兼容版本可以跳过。安装 Node.js 和 Bun 后，在 LifeLog 根目录运行 `npm ci`，再执行 `npm run cli:build -- macos-arm64`。按操作系统与处理器替换最后一项，可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从 `outputs/releases/<版本>/cli/` 找到对应的可执行文件，按上面的命名放入 PATH。
+
 **安装**　从可信来源取完整的 [lifelog 目录](../skills/lifelog)，包括 `SKILL.md` 和 `references`。从 LifeLog 源码根目录执行下方适合系统的一组命令，或者直接把该目录复制到下表位置。个人安装一次即可在其他项目使用。仅限单个项目时用该项目的绝对路径替换命令中定义安装范围的 `$HOME`。同名目录已存在时先核对来源。不会因安装而自动打开或初始化记录。
 
 **自检**　在新的对话里说“使用 lifelog，只运行 timeflow agent help。告诉我协议版本，不读取数据”。应返回 `ok: true`、`protocol: 1` 和 `preview`、`apply`、`receipt` 等命令。再确认目标工作区，需要时单独授权“只查看 LifeLog 当前计时和时区”。此时才运行 `timeflow agent context`，核对返回值是否属于预期工作区。发现了 Skill、能调用命令和能访问数据是三个独立条件。若加载了其他同名指令，先检查当前项目和客户端专属目录。仅信任核查过的项目。缺少命令、权限或工作区时只保留草稿，更新 CLI 或检查路径后重试。
@@ -21,6 +23,8 @@
 From any project, try “Use LifeLog to log reading from 23:40 yesterday to 00:20 today.” Expect one 40-minute activity in the workspace zone, with 20 minutes on each day. For a read-only example, try “Show today's gaps in LifeLog without adding anything.”
 
 **Prerequisites.** Put a trusted [protocol-compatible CLI](AGENT-CLI.md) on the agent's PATH as `timeflow` on macOS or Linux, or `timeflow.exe` on Windows. The desktop app and CLI share the local workspace by default. Set `TIMEFLOW_DIR` before launching the client, or pass the same `--path` on each invocation. A remote agent may have no access to local files.
+
+**Build from source if needed.** With Node.js and Bun installed, run `npm ci` in the LifeLog root, followed by `npm run cli:build -- macos-arm64`. Select your target from `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. Find the executable under `outputs/releases/<version>/cli/` and put it on PATH using the name above.
 
 **Install.** Copy the entire [lifelog folder](../skills/lifelog), including `SKILL.md` and `references`. Use one set of commands below from the source root or copy the folder manually. A personal install works across projects. For one project, substitute its absolute path for `$HOME` in the scope assignment. Review any existing namesake before making changes. Installation never needs access to your data.
 

@@ -51,8 +51,8 @@ Send `{"workspace":"W","items":[ITEM]}` to `timeflow agent preview`. Replace `IT
 
 ## Review, save and recover · 确认、保存和恢复
 
-1. Show overlaps using local times. `item` and `otherItem` start at zero. Use a new preview for an approved subset. Never edit a returned `commit`. 预览的重叠项从 0 编号。只提交用户选中的条目，改动后重新预览并核实。
+1. Expect `applied: false` on preview. If missing, stop and upgrade. Check `localTimes` for entries and plans. Convert any UTC overlaps to the workspace zone. `item` and `otherItem` start at zero. Use a new preview for an approved subset. Never edit a returned `commit`. 预览尚未保存，缺少该字段时先升级。用 `localTimes` 核对记录和日程的当地时间。预览的重叠项从 0 编号。只提交用户选中的内容时重新预览。不得改写返回的 `commit`。
 2. For `short_timer` ask about `error.choices`. On an explicit choice preview again with `"short":"keep"` or `"short":"discard"`. Continuing is a no-op. 不足一分钟时只提供返回的选项，继续计时不写入，放弃须明确同意。
-3. For an authorized preview only, `timeflow agent apply` takes `{"confirmed":true,"commit":C}`. `C` is the entire returned object. Verify `ok`, `requestId` and `results`. 确认后原样提交，核实回执中的实际 ID。`replayed:true` 表示同一请求已生效。
+3. For an authorized preview only, `timeflow agent apply` takes `{"confirmed":true,"commit":C}`. `C` is the entire returned object. Verify `ok`, `applied: true`, `requestId` and `results`. 确认后原样提交，核实 `applied: true` 和回执中的实际 ID。`replayed:true` 表示同一请求已生效。
 4. If interrupted, `timeflow agent receipt` takes `{"workspace":"W","requestId":"R"}` using the original `commit.requestId`. For `busy` or `unknown_result` check the receipt and retry only the unchanged authorized commit in that same workspace. For `expired`, a restore or another device, verify records by ID and time. 最近 128 次成功提交的回执仅保存在本机。超窗、恢复或换设备后按 ID 和时间核实，不另建请求来试错。
 5. On `stale`, `ambiguous`, `invalid_time`, `running` or `not_found`, resolve the affected choice first. For `conflict`, `wrong_workspace`, `incomplete`, `storage` or `uninitialized` stop and ask the user to check LifeLog. 出错时按 `error.code` 和 `error.action` 处理。工作区有误、数据不全或存在冲突时停下核实，不猜测结果。
