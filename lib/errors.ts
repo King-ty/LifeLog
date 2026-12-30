@@ -109,6 +109,7 @@ export const ERROR_MESSAGES = {
   'sync.publishRejected':
     'GitHub 未允许发布，请检查 Contents 写入权限及分支规则，上传进度已保留',
   'sync.http': '仓库请求失败 ({{status}})',
+  'sync.conflictScope': '无法确认冲突影响范围，已暂停同步，请先解决冲突',
   'sync.conflicts':
     '发现 {{count}} 处修改冲突，双方内容已保存在本机，请选择保留版本',
   'sync.demo': '示例模式不连接仓库',
