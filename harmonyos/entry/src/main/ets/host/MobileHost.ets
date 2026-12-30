@@ -49,12 +49,17 @@ export class MobileHost {
     this.reminders = new Reminders(context);
   }
   attach(controller: webview.WebviewController): void { this.controller = controller; this.network.start(); }
-  detach(): void { this.archives.close(); this.network.stop(); this.controller = null; this.lease = ''; MobileHost.current = null; }
+  detach(): void { this.invalidateDocument(); this.network.stop(); this.controller = null; MobileHost.current = null; }
   private trusted(): boolean {
     try { return this.controller !== null && trustedPage.test(this.controller.getUrl()); }
     catch (_) { return false; }
   }
-  newDocument(): void { this.archives.close(); this.lease = ''; this.documentGeneration++; }
+  invalidateDocument(): void {
+    this.documentGeneration++;
+    this.archives.close();
+    this.lease = '';
+    this.backPending = false;
+  }
   back(): boolean {
     if (!this.trusted() || this.pickerOpen) return false;
     if (!this.backPending) void this.requestBack();
@@ -72,7 +77,9 @@ export class MobileHost {
         await this.context.moveAbilityToBackground();
     } catch (_) {
       // Keep the page and its unsaved UI intact if the bridge cannot respond.
-    } finally { this.backPending = false; }
+    } finally {
+      if (generation === this.documentGeneration) this.backPending = false;
+    }
   }
   notificationOpened(): void {
     this.openReminders = true;
@@ -116,15 +123,17 @@ export class MobileHost {
     let request: Request;
     try { request = JSON.parse(raw) as Request; } catch (_) { return; }
     if (!request || typeof request.id !== 'string' || !/^[0-9a-f-]{36}$/.test(request.id) || !request.args) return;
+    const generation = this.documentGeneration;
     this.execute(request).then((data: Object | null) => {
-      this.reply({ id: request.id, ok: true, data, code: '' });
+      this.reply(generation, { id: request.id, ok: true, data, code: '' });
     }).catch((error: Error) => {
       // Node-API rejects failed Git jobs with null. Every request still needs a reply.
       const code = error && allowedErrors.includes(error.message) ? error.message : 'mobile.operation';
-      this.reply({ id: request.id, ok: false, data: null, code });
+      this.reply(generation, { id: request.id, ok: false, data: null, code });
     });
   }
-  private reply(response: Response): void {
+  private reply(generation: number, response: Response): void {
+    if (generation !== this.documentGeneration) return;
     const json = JSON.stringify(response).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     this.emit("window.dispatchEvent(new CustomEvent('timeflow-native-result',{detail:" + json + '}))');
   }
@@ -196,10 +205,11 @@ export class MobileHost {
     if (this.pickerOpen || !/^[A-Za-z0-9_.-]+\.(json|csv|txt|zip)$/.test(name)) throw new Error('mobile.operation');
     this.pickerOpen = true;
     try {
+      const generation = this.documentGeneration;
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [name];
       const uris = await new picker.DocumentViewPicker(this.context).save(options);
-      if (!uris.length) throw new Error('file.cancelled');
+      if (generation !== this.documentGeneration || !uris.length) throw new Error('file.cancelled');
       if (archive) { await this.archives.save(archive, uris[0]); return null; }
       const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       try {
@@ -219,10 +229,11 @@ export class MobileHost {
     if (this.pickerOpen) throw new Error('mobile.operation');
     this.pickerOpen = true;
     try {
+      const generation = this.documentGeneration;
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 1;
       const uris = await new picker.DocumentViewPicker(this.context).select(options);
-      if (!uris.length) return null;
+      if (generation !== this.documentGeneration || !uris.length) return null;
       if (archive) return this.archives.open(uris[0]);
       const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
       try {

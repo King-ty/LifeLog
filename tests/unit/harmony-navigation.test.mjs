@@ -55,7 +55,26 @@ async function fixture(run) {
       };
     },
     WorkspaceFiles: class {},
+    picker: {
+      DocumentSelectOptions: class {},
+      DocumentSaveOptions: class {},
+      DocumentViewPicker: class {
+        select() {
+          return calls.pick.promise;
+        }
+        save() {
+          return calls.pick.promise;
+        }
+      },
+    },
     ArchiveIO: class {
+      open() {
+        calls.opened = true;
+        return null;
+      }
+      async save() {
+        calls.saved = true;
+      }
       close() {
         calls.archiveClosed = (calls.archiveClosed || 0) + 1;
       }
@@ -149,8 +168,81 @@ void test('a null Node-API rejection gets a sanitized response and leaves the br
 
 void test('replacing an app document invalidates its archive handles', async () =>
   fixture(async ({ host, calls }) => {
-    host.newDocument();
+    host.invalidateDocument();
     assert.equal(calls.archiveClosed, 1);
+  }));
+
+void test('a reloaded page never receives replies for the previous page', async () =>
+  fixture(async ({ host, calls }) => {
+    const replies = [];
+    window.addEventListener('timeflow-native-result', (event) =>
+      replies.push(event.detail),
+    );
+    const operation = { target: null, command: { op: 'size' } };
+    for (const reject of [false, true]) {
+      calls.rejectGit = reject;
+      host.postMessage(
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          command: 'git_cache',
+          args: { operation },
+        }),
+      );
+      host.invalidateDocument();
+      await settle();
+    }
+    assert.equal(replies.length, 0);
+    calls.rejectGit = false;
+    assert.equal(await invokeHarmony('git_cache', { operation }), 321);
+    assert.equal(replies.length, 1);
+  }));
+
+void test('a file picker opened before a reload cannot access the selected file afterwards', async () =>
+  fixture(async ({ host, calls }) => {
+    for (const command of ['archive_choose', 'archive_save']) {
+      calls.pick = Promise.withResolvers();
+      host.postMessage(
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          command,
+          args: { name: 'synthetic.zip', id: 'synthetic' },
+        }),
+      );
+      host.invalidateDocument();
+      calls.pick.resolve(['synthetic']);
+      await settle();
+    }
+    assert.equal(calls.opened, undefined);
+    assert.equal(calls.saved, undefined);
+    calls.pick = Promise.withResolvers();
+    calls.pick.resolve(['synthetic']);
+    await invokeHarmony('archive_choose', {});
+    assert.equal(calls.opened, true);
+  }));
+
+void test('a pending back press cannot block or release the next page’s back handler', async () =>
+  fixture(async ({ host, calls }) => {
+    const pending = [];
+    host.attach({
+      getUrl: () => calls.url,
+      runJavaScript() {
+        const request = Promise.withResolvers();
+        pending.push(request);
+        return request.promise;
+      },
+    });
+    host.back();
+    host.invalidateDocument();
+    host.back();
+    assert.equal(pending.length, 2);
+    pending[0].resolve('true');
+    await settle();
+    host.back();
+    assert.equal(pending.length, 2);
+    assert.equal(calls.background, 0);
+    pending[1].resolve('true');
+    await settle();
+    assert.equal(calls.background, 1);
   }));
 
 void test('native back consumes a handled overlay, then allows background without a page listener', async () =>
@@ -227,7 +319,7 @@ void test('untrusted or replaced documents cannot complete a stale back fallback
     assert.equal(host.back(), false);
     calls.url = 'https://timeflow.local/index.html';
     host.back();
-    host.newDocument();
+    host.invalidateDocument();
     await settle();
     assert.equal(calls.background, 0);
   }));
