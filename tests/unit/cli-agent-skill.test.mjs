@@ -156,7 +156,16 @@ function fixture(t, lang) {
     const result = run(['agent', command], input, expected);
     assert.equal(result.protocol, 1);
     assert.equal(result.ok, !expected);
-    if (!expected && command === 'preview') assert.equal(result.applied, false);
+    if (!expected && command === 'preview') {
+      assert.equal(result.applied, false);
+      assert.match(
+        result.message,
+        lang === 'en'
+          ? /Preview only.*Nothing saved.*Timers unchanged/
+          : /仅预览.*未保存.*计时器状态未变/,
+      );
+      assert.ok(!Object.hasOwn(result.commit, 'message'));
+    }
     if (!expected && ['apply', 'receipt'].includes(command))
       assert.equal(result.applied, true);
     return result;

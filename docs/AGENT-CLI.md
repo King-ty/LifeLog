@@ -28,9 +28,9 @@ Use `timeflow` on macOS and Linux or `timeflow.exe` on Windows. For a source che
 
 ## JSON
 
-预览的 `ok: true` 只表示检查通过，`applied: false` 表示还没写入。旧版本预览缺少该字段时，先保留草稿并升级 CLI。提交或回执成功时返回 `applied: true` 和实际结果。没有收到成功回执时，先核对原请求。仅凭失败或中断无法判断写入结果。
+预览的 `ok: true` 只表示检查通过，`applied: false` 表示还没写入。旧版本预览缺少该字段时，先保留草稿并升级 CLI。预览中的 `message` 供人阅读，程序用 `applied` 判断状态。提交或回执成功时返回 `applied: true` 和实际结果。没有收到成功回执时，先核对原请求。仅凭失败或中断无法判断写入结果。
 
-On a preview, `ok: true` means validation succeeded and `applied: false` means no write occurred. If the field is absent, keep a draft and upgrade the CLI before applying. A successful apply or receipt includes `applied: true` and the actual results. Errors and interruptions do not establish the outcome. Check the original receipt.
+On a preview, `ok: true` means validation succeeded and `applied: false` means no write occurred. If the field is absent, keep a draft and upgrade the CLI before applying. The preview `message` is for display. Use `applied` to check the state in code. A successful apply or receipt includes `applied: true` and the actual results. Errors and interruptions do not establish the outcome. Check the original receipt.
 
 记录和日程预览的 `localTimes` 与 `commit.items` 顺序相同。起止时间含工作区时区偏移量。`durationMs` 为真实经过的毫秒数。计时仍在进行时 `to` 为 `null`。这个显示字段不随提交传回，`commit` 内的时间仍为 UTC。
 

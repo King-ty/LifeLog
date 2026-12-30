@@ -217,6 +217,10 @@ export async function agentCommand({
       if (!commit)
         return success({
           applied: false,
+          message:
+            locale === 'en'
+              ? 'Preview only. Nothing saved. Timers unchanged. Only apply can save an authorized change.'
+              : '仅预览，未保存，计时器状态未变。只有通过 apply 提交获准的改动才会写入。',
           localTimes: localTimes(proposal, results),
           commit: { ...proposal, review },
           overlaps,
