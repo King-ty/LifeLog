@@ -101,10 +101,12 @@ function fixture(t, lang) {
   assert.ok(ref);
   const examples = readFileSync(join(skill, ref), 'utf8')
     .split(/\r?\n/)
-    .filter((line) => line.startsWith('|') && line.includes('`{'))
+    .filter((line) => line.startsWith('- ') && line.includes(' · '))
     .map((line) => {
-      const [, zh, en, example] = line.split('|').map((s) => s.trim());
-      const input = JSON.parse(example.slice(1, -1));
+      const match = line.match(/^- (.+?) · (.+?) `(\{.*\})`$/u);
+      assert.ok(match, line);
+      const [, zh, en, example] = match;
+      const input = JSON.parse(example);
       assert.match(zh, /\p{Script=Han}/u);
       assert.match(en, /[A-Za-z]/);
       const english = en.match(/“([^”]+)”/u)?.[1];
