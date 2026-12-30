@@ -44,9 +44,13 @@ async function fixture(run) {
     require(name) {
       assert.equal(name, 'liblifelog_git.so');
       return {
-        async execute(root, roots, request) {
-          calls.git = { root, roots, operation: JSON.parse(request) };
-          return JSON.stringify(321);
+        // ArkTS dynamic imports expose the Node-API object as the default export.
+        default: {
+          async execute(root, roots, request) {
+            calls.git = { root, roots, operation: JSON.parse(request) };
+            if (calls.rejectGit) return Promise.reject(null);
+            return JSON.stringify(321);
+          },
         },
       };
     },
@@ -129,6 +133,18 @@ void test('Git cache root and trust store come from the trusted host', async () 
       roots: '/synthetic/system',
       operation,
     });
+  }));
+
+void test('a null Node-API rejection gets a sanitized response and leaves the bridge usable', async () =>
+  fixture(async ({ calls }) => {
+    const operation = { target: null, command: { op: 'size' } };
+    calls.rejectGit = true;
+    await assert.rejects(invokeHarmony('git_cache', { operation }), {
+      code: 'mobile.operation',
+    });
+    assert.deepEqual(calls.git.operation, operation);
+    calls.rejectGit = false;
+    assert.equal(await invokeHarmony('git_cache', { operation }), 321);
   }));
 
 void test('replacing an app document invalidates its archive handles', async () =>

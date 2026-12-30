@@ -119,7 +119,8 @@ export class MobileHost {
     this.execute(request).then((data: Object | null) => {
       this.reply({ id: request.id, ok: true, data, code: '' });
     }).catch((error: Error) => {
-      const code = allowedErrors.includes(error.message) ? error.message : 'mobile.operation';
+      // Node-API rejects failed Git jobs with null. Every request still needs a reply.
+      const code = error && allowedErrors.includes(error.message) ? error.message : 'mobile.operation';
       this.reply({ id: request.id, ok: false, data: null, code });
     });
   }
@@ -179,7 +180,7 @@ export class MobileHost {
   private async gitCache(operation: Object): Promise<Object> {
     // Host-only paths. Older systems without the system CA directory keep
     // using the provider API, with normal certificate validation.
-    const git = await import('liblifelog_git.so');
+    const git = (await import('liblifelog_git.so')).default;
     let roots = '';
     if (deviceInfo.sdkApiVersion >= 18) {
       try {
