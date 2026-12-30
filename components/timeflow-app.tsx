@@ -35,6 +35,8 @@ import {
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { SidebarNavigationButton } from '@/components/sidebar-navigation-button';
+import { TemporaryTimer } from '@/components/temporary-timer';
+import { waitingForRecent } from '@/lib/temporary-timers';
 import { DownloadNotice } from '@/components/download-notice';
 import { WorkspaceReviewDialog } from './workspace-review';
 import { useGithubSync } from '@/hooks/use-github-sync';
@@ -448,6 +450,7 @@ export default function TimeFlowApp() {
   }>({ request: 0 });
   const [quickRequest, setQuickRequest] = useState(0);
   const [quickNoteFocus, setQuickNoteFocus] = useState(0);
+  const [restoring, setRestoring] = useState(false);
   const [indexProgress, setIndexProgress] = useState<IndexProgress>();
   const [state, setState] = useState<LocalState | null>(null),
     [page, setPage] = useState('today'),
@@ -531,21 +534,12 @@ export default function TimeFlowApp() {
   const [notice, setNotice] = useState<{
       text: string;
       error: boolean;
+      temporaryTimerId?: string;
       calendarDate?: string;
       segment?: SavedSegment;
       undo?: LocalState['entryUndo'];
     } | null>(null),
     [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!notice || notice.error || notice.calendarDate) return;
-    const timer = setTimeout(
-      () => {
-        setNotice((current) => (current === notice ? null : current));
-      },
-      notice.segment ? 15000 : 6000,
-    );
-    return () => clearTimeout(timer);
-  }, [notice]);
   const [pinnedDate, setPinnedDate] = useState<string | null>(null);
   const [recordsReturn, setRecordsReturn] = useState({
     page: 'today',
@@ -568,7 +562,23 @@ export default function TimeFlowApp() {
   function notify(text: string, error = false) {
     setNotice({ text, error });
   }
-  const githubSync = useGithubSync(state, demo, (text) => notify(text));
+  const githubSync = useGithubSync(state, demo, (text) => {
+    if (!notice?.temporaryTimerId) notify(text);
+  });
+  // A first upload may open a modal immediately after a temporary timer
+  // joins the workspace. Keep its action available after the review.
+  const waitingForReview = !!(notice?.temporaryTimerId && githubSync.pending);
+  useEffect(() => {
+    if (!notice || notice.error || notice.calendarDate || waitingForReview)
+      return;
+    const timer = setTimeout(
+      () => {
+        setNotice((current) => (current === notice ? null : current));
+      },
+      notice.segment ? 15000 : 6000,
+    );
+    return () => clearTimeout(timer);
+  }, [notice, waitingForReview]);
   const syncConnection = useSyncConnection({
     state,
     setState,
@@ -1438,8 +1448,10 @@ export default function TimeFlowApp() {
             max={indexProgress.total}
           />
         )}
+        {indexProgress && <TemporaryTimer />}
       </main>
     );
+  const waiting = waitingForRecent(state, syncing);
   const cat = (id: string | null) => w.categories.find((c) => c.id === id);
   const entryActions = (e: Entry): EntryAction[] =>
     e.deletedAt
@@ -1930,6 +1942,19 @@ export default function TimeFlowApp() {
             </Button>
           </div>
         </header>
+        {!demo && !compact && !restoring && (
+          <TemporaryTimer
+            key={waiting ? 'preparing' : w.manifest.workspaceId}
+            workspaceId={waiting ? undefined : w.manifest.workspaceId}
+            onParallel={(id) =>
+              setNotice({
+                text: tr('新计时与原有计时同时进行。'),
+                error: false,
+                temporaryTimerId: id,
+              })
+            }
+          />
+        )}
         {githubSync.download && (
           <DownloadNotice
             progress={githubSync.download}
@@ -2060,6 +2085,7 @@ export default function TimeFlowApp() {
           </div>
         )}
         {notice &&
+          !waitingForReview &&
           (!notice.segment ||
             canCompleteSegment(w, notice.segment, state.conflicts)) &&
           createPortal(
@@ -2088,6 +2114,24 @@ export default function TimeFlowApp() {
                 <output aria-live="polite">
                   {localizeMessage(notice.text)}
                 </output>
+              )}
+              {notice.temporaryTimerId && (
+                <button
+                  type="button"
+                  className="complete-segment"
+                  disabled={busy}
+                  onClick={() => {
+                    const id = notice.temporaryTimerId!;
+                    void action(async () => {
+                      await timer.focusTimer(id);
+                      setPage('today');
+                      setPinnedDate(null);
+                      setNotice(null);
+                    });
+                  }}
+                >
+                  {tr('查看计时')}
+                </button>
               )}
               {notice.segment && (
                 <button
@@ -2549,6 +2593,7 @@ export default function TimeFlowApp() {
             exportFile={exportFile}
             openConflicts={() => openConflicts()}
             beforeReplace={flushRunningDraft}
+            onRestoring={setRestoring}
             onReplaced={(next, options) => {
               if (options?.exitDemo) {
                 demoRef.current = false;

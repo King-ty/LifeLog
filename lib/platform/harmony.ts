@@ -4,6 +4,7 @@ import { createNativeStore } from './native-store.ts';
 import { createNativeCredentials } from './credentials.ts';
 import { createLifecycle } from './lifecycle.ts';
 import { observeWorkspace } from './workspace-events.ts';
+import { temporaryTimers } from './temporary-timers.ts';
 import { reminderTransaction } from './reminder-store.ts';
 import { syncCache } from './sync-cache.ts';
 import { invokeHarmony, harmonyFetch } from './harmony-bridge.ts';
@@ -43,6 +44,7 @@ export const harmonyPlatform: Platform = {
   archives: nativeArchives(invokeHarmony, true),
   credentials: createNativeCredentials(invokeHarmony, true),
   observeWorkspace,
+  temporaryTimers,
   reminderTransaction,
   syncCache,
   // No service worker or desktop tray. ArkWeb loads packaged resources.

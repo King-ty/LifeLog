@@ -6,6 +6,7 @@ import { readRecordingView } from '../lib/browser-store';
 import { createI18n } from '../lib/i18n';
 import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
+import { TemporaryTimer } from '../components/temporary-timer';
 import { AppError } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
 import { initTheme } from '../lib/theme';
@@ -25,7 +26,16 @@ async function main() {
   status.textContent = tr('正在打开手机工作区…');
   // Check the host before enabling writes, using the same bounded view as
   // the home screen. Its own refresh observes edits made during vault access.
+  let timer: ReturnType<typeof createRoot> | undefined;
   await readRecordingView(true, (progress) => {
+    if (!timer) {
+      timer = createRoot(document.getElementById('startup-timer')!);
+      timer.render(
+        <LanguageProvider>
+          <TemporaryTimer />
+        </LanguageProvider>,
+      );
+    }
     bar.max = progress.total;
     bar.value = progress.done;
     bar.hidden = false;
@@ -35,6 +45,7 @@ async function main() {
     );
   });
   await platform.credentials.bootstrap();
+  timer?.unmount();
   document.addEventListener('click', (event) => {
     const link = (event.target as Element | null)?.closest('a[href]');
     if (!link) return;
