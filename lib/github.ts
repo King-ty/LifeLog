@@ -1,3 +1,11 @@
+import {
+  hasUserData,
+  needsApproval,
+  repositoryVisibility,
+  guardReviewed,
+  type WorkspaceReview,
+  type UploadApproval,
+} from './workspace-review.ts';
 import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
 import type { ReportDownload } from './history-download.ts';
@@ -220,6 +228,7 @@ async function readAtHead(
   };
 }
 export type SyncOptions = {
+  review?: WorkspaceReview;
   automatic?: boolean;
   forceJoin?: boolean;
   requestedAt?: number;
@@ -230,6 +239,56 @@ export type SyncOptions = {
   onCaptured?: (w: Workspace) => void;
   onDownload?: (progress: import('./local-state.ts').DownloadProgress) => void;
 };
+// Authorization is local to the selected connection. Git and API writes
+// pass this gate before a flight is created, including resumed uploads.
+async function approveUpload(
+  token: string,
+  options: SyncOptions,
+  current: LocalState,
+  guard: (s: LocalState) => void,
+  merge = false,
+) {
+  const config = current.remote!;
+  const key = remoteKey(config);
+  const auth: Auth = {
+    token,
+    signal: options.signal,
+    check: async () => guard(await readRecordingView()),
+  };
+  const visibility = await providerRequest<unknown>(
+    root(config),
+    auth,
+    {},
+    config.provider,
+  ).then(repositoryVisibility, () => 'unknown' as const);
+  await auth.check();
+  const approval: UploadApproval = { key, visibility };
+  if (merge || needsApproval(current.approvedTarget, approval)) {
+    if (!options.review) throw new AppError('review.cancelled');
+    await options.review(
+      merge
+        ? { kind: 'merge', target: config, original: current, visibility }
+        : { kind: 'upload', target: config, visibility },
+      options.signal,
+    );
+    const now = await readRecordingView();
+    guard(now);
+    if (merge) guardReviewed(current, now);
+  }
+  if (
+    current.approvedTarget?.key !== key ||
+    current.approvedTarget.visibility !== visibility
+  ) {
+    await transact((s) => {
+      guard(s);
+      if (merge) guardReviewed(current, s);
+      s.approvedTarget = approval;
+    });
+    return approval;
+  }
+  return current.approvedTarget;
+}
+
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
@@ -333,6 +392,9 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           head === before.baselineHead &&
           current.baselineHead === head
         ) {
+          await approveUpload(token, options, current, ensureCurrent);
+          const approved = await readRecordingView();
+          ensureCurrent(approved);
           const result = await publishPending({
             config: before.remote,
             token,
@@ -340,7 +402,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
             owner,
             head,
             store: await incremental(),
-            current,
+            current: approved,
             ensureCurrent,
             ownership: (active) => {
               claimed = active;
@@ -551,6 +613,14 @@ async function syncUnlocked(
     )
       throw new Error('工作区或连接在同步期间变化，已停止应用旧结果');
   };
+  let approved = false,
+    reviewedMerge = false;
+  const reviewTarget = async (s: LocalState, merge = false) => {
+    if (approved && (!merge || reviewedMerge)) return;
+    await approveUpload(token, options, s, guard, merge);
+    if (merge) reviewedMerge = true;
+    approved = true;
+  };
   if (original.recoveryPending) {
     // Never use the imported baseline to satisfy readAtHead's cache shortcut.
     const live = await readRemote(config, auth);
@@ -559,7 +629,7 @@ async function syncUnlocked(
       live.workspace && live.workspace.manifest.workspaceId !== workspaceId;
     if (replaced && !options.forceJoin)
       throw new SyncError(
-        '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”，原始数据会自动保留恢复副本。',
+        '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”。',
         'blocked',
       );
     if (!live.workspace) throw new SyncError('backup.unverified', 'blocked');
@@ -577,9 +647,12 @@ async function syncUnlocked(
         live.workspace,
         confirmed,
       );
+    if (replaced && hasUserData(original.workspace))
+      await reviewTarget(original, true);
     await transact(
       (s) => {
         guard(s);
+        if (replaced) guardReviewed(original, s);
         if (!s.recoveryPending || s.baselineHead !== saved)
           throw new AppError('sync.connectionChanged');
         delete s.recoveryPending;
@@ -594,7 +667,7 @@ async function syncUnlocked(
           s.baselineLocations = locationsOf(confirmed);
         }
       },
-      { withBaseline: true, forceBackup: !!replaced },
+      { withBaseline: true },
     );
     original = await readState();
     observedHead = live.head;
@@ -619,6 +692,7 @@ async function syncUnlocked(
       current.head === original.flight.expectedHead
     ) {
       const flight = original.flight;
+      await reviewTarget(original);
       const oid = await uploadSnapshot(
         config,
         (path, init) => request(path, auth, init),
@@ -715,17 +789,40 @@ async function syncUnlocked(
   }
   let captured = clone(original.workspace),
     base = clone(original.baseline);
+  let previewReady = !!original.historyProgress?.ready;
   const report: ReportDownload = async (status, preview, persist) => {
     options.onDownload?.(status);
     if (!persist) return;
+    // Do not turn a populated local workspace into an incomplete one before
+    // the user has had the opportunity to export the pre-join revision.
+    const joining = !original.baseline && !previewReady;
+    if (joining && !reviewedMerge) {
+      if (!preview) return;
+      const current = await readState();
+      guard(current);
+      if (!current.historyProgress?.ready && !current.baseline) {
+        original = current;
+        if (hasUserData(current.workspace)) await reviewTarget(current, true);
+      }
+    }
     const saved = await transact(
       (s) => {
         guard(s);
+        if (
+          joining &&
+          !s.historyProgress?.ready &&
+          !s.baseline &&
+          hasUserData(s.workspace)
+        ) {
+          if (!reviewedMerge) throw new AppError('backup.staleReview');
+          if (!s.historyProgress) guardReviewed(original, s);
+        }
         downloadProgress(s, status, preview);
       },
       { withBaseline: true, withJoinBackups: true },
     );
     workspaceId = saved.workspace.manifest.workspaceId;
+    previewReady = !!saved.historyProgress?.ready;
   };
   for (let attempt = 0; attempt < 3; attempt++) {
     const initial =
@@ -746,6 +843,14 @@ async function syncUnlocked(
     if (initial) {
       const partial = await readState();
       guard(partial);
+      if (
+        !partial.historyRemaining &&
+        !base &&
+        partial.revision !== original.revision
+      ) {
+        original = partial;
+        captured = clone(partial.workspace);
+      }
       if (partial.historyRemaining) {
         if (!remote) throw new SyncError('sync.invalidSnapshot', 'blocked');
         // An interrupted first join may span hours or days. Recheck the
@@ -789,6 +894,18 @@ async function syncUnlocked(
     }
     if (!remote && base)
       throw new Error('远端工作区清单被移除，已停止同步，请恢复数据文件');
+    const needsJoin =
+      remote &&
+      (!base ||
+        movingRepository ||
+        remote.manifest.workspaceId !== captured.manifest.workspaceId);
+    if (
+      needsJoin &&
+      !original.historyProgress?.ready &&
+      hasUserData(original.workspace) &&
+      hasUserData(remote)
+    )
+      await reviewTarget(original, true);
     if (
       remote &&
       (remote.manifest.workspaceId !== captured.manifest.workspaceId ||
@@ -797,6 +914,13 @@ async function syncUnlocked(
       await transact(
         (s) => {
           guard(s);
+          if (
+            !base &&
+            !s.historyProgress &&
+            hasUserData(s.workspace) &&
+            hasUserData(remote)
+          )
+            guardReviewed(original, s);
           joinRemoteState(s, remote, head, options.forceJoin);
         },
         { withBaseline: true, withJoinBackups: true },
@@ -807,7 +931,7 @@ async function syncUnlocked(
       base = clone(original.baseline);
       if (original.conflicts.length)
         throw new SyncError(
-          '已合并两个工作区并保留恢复副本；有内容冲突需要选择版本',
+          '已合并两个工作区，有内容冲突需要选择版本',
           'blocked',
         );
     }
@@ -844,6 +968,7 @@ async function syncUnlocked(
         integrate(s, captured, merged.workspace, head, true, plan.locations);
       });
     }
+    await reviewTarget(original);
     const gitee =
       config.provider === 'gitee' ? await import('./gitee.ts') : null;
     const batchId = uid();
@@ -991,6 +1116,7 @@ export async function adoptRemote(
         guard(s);
         if (s.syncOwner !== owner) throw new Error('同步锁已变化，已取消载入');
         finishHistory(s);
+        delete s.approvedTarget;
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
         s.baselineLocations = locationsOf(remote.workspace);

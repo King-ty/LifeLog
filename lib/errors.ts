@@ -1,6 +1,10 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'sync.mergeReview':
+    '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
+  'backup.destination': '请用 --backup FILE.zip 指定新的备份文件。',
+  'review.cancelled': '已取消操作。要继续同步，请手动重试。',
   'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
   'template.feature': '工作区缺少活动模板的能力声明，请检查数据来源。',
   'template.changed': '活动模板已变更、删除或存在冲突，请重新选择。',
@@ -55,7 +59,7 @@ export const ERROR_MESSAGES = {
   'entryEdit.noChange': '所选记录已经是这些分类和标签，没有需要修改的内容',
   'entryEdit.noUndo': '当前工作区没有可撤销的整理',
   'entryEdit.undoChanged':
-    '整理后的记录已有修改或冲突，无法直接撤销；可查看本机历史备份',
+    '整理后的记录已有修改或冲突，无法直接撤销。请核对变更。',
   'widget.cache': '桌面卡片操作失败，请重新打开 App；本机记录已保留',
   'widget.unavailable': '此安装版本尚未启用系统桌面小组件',
   'mobile.bridge': '手机系统接口未就绪，请重新打开 App；不会改用浏览器存储',

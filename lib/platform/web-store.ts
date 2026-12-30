@@ -9,17 +9,10 @@ import {
 } from './web-checkpoints.ts';
 import { AppError } from '../errors.ts';
 import { announceWorkspace, broadcastWorkspace } from './workspace-events.ts';
-import {
-  clone,
-  uid,
-  validateWorkspace,
-  workspaceFingerprint,
-  type Workspace,
-} from '../core.ts';
+import { clone, uid, validateWorkspace, type Workspace } from '../core.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import {
   localBackup,
-  shouldCreateBackup,
   expiredBackupIds,
   isBackupId,
   nextBackupTimestamp,
@@ -212,7 +205,6 @@ function cloneWithSlots(ctx: LoadContext): LocalState {
 
 async function loadState(
   store: IDBObjectStore,
-  items: BackupInfo[],
   options: StoreReadOptions & { forceBackup?: boolean },
 ): Promise<LoadContext | null> {
   const raw = await request<Record<string, unknown> | undefined>(
@@ -229,12 +221,12 @@ async function loadState(
   }
   // Legacy records carried the cold bodies inline inside 'active'.
   const legacy = 'baseline' in raw || 'flight' in raw || 'joinBackups' in raw;
-  const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+  const due = options.forceBackup === true;
   const wantBaseline =
     legacy || !!options.withBaseline || due || !!raw.hasFlight;
-  // joinBackups only exists after a repository join and is rendered by
-  // Settings, so load it whenever present; only baseline is worth deferring.
-  const wantJoin = true;
+  // Earlier versions stored full pre-join copies. Keep them cold except
+  // when explicitly opening recovery data or an old checkpoint.
+  const wantJoin = legacy || !!options.withJoinBackups || due;
   const hasBaseline = legacy ? raw.baseline != null : !!raw.hasBaseline;
   const hasFlight = legacy ? raw.flight != null : !!raw.hasFlight;
   const hasJoin = legacy
@@ -436,7 +428,7 @@ export async function transact(
     const items: BackupInfo[] =
       (await request<BackupInfo[] | undefined>(store.get('backup-index'))) ||
       [];
-    const due = shouldCreateBackup(items, Date.now(), options.forceBackup);
+    const due = options.forceBackup === true;
     if (recording) {
       const prior = recording.prior.workspace.entryWindow
         ? recording.prior
@@ -469,7 +461,7 @@ export async function transact(
         );
     }
     if (!projection) {
-      const loaded = await loadState(store, items, {
+      const loaded = await loadState(store, {
         ...options,
         forceBackup: due,
         withBaseline: options.withBaseline || hasCheckpoints(items),
@@ -501,10 +493,8 @@ export async function transact(
       const previous = loaded?.split
         ? snapshotEntries(state.workspace)
         : undefined;
-      // Clone only when a snapshot is due; ordinary draft/sync writes stay cheap.
+      // Only the explicit local snapshot API writes a legacy checkpoint.
       const original = due ? cloneWithSlots(ctx) : null;
-      // Imports/replacements are forced by their caller; cross-workspace joins
-      // already carry their own recovery snapshot.
       if (recording) {
         if (
           state.revision !== recording.prior.revision ||
@@ -535,13 +525,7 @@ export async function transact(
           state.localRevision = (state.localRevision || 0) + 1;
       } else change(state);
       validateWorkspace(state.workspace);
-      if (
-        original &&
-        (options.forceBackup ||
-          oldId !== state.workspace.manifest.workspaceId ||
-          workspaceFingerprint(original.workspace) !==
-            workspaceFingerprint(state.workspace))
-      ) {
+      if (original) {
         const at = nextBackupTimestamp(items),
           id = `${String(at).padStart(13, '0')}-${uid()}.json`;
         const raw = JSON.stringify(
@@ -649,7 +633,7 @@ export async function readLocalBackup(id: string): Promise<string> {
   if (!value) throw new AppError('backup.missing');
   const items = await request<BackupInfo[]>(store.get('backup-index'));
   const info = items?.find((b) => b.id === id);
-  const context = await loadState(store, items, {
+  const context = await loadState(store, {
     withBaseline: true,
     withJoinBackups: true,
   });
@@ -667,7 +651,7 @@ export async function readState(
 ): Promise<LocalState> {
   const db = await database();
   const tx = db.transaction(STORES, 'readonly');
-  const loaded = await loadState(tx.objectStore('state'), [], options);
+  const loaded = await loadState(tx.objectStore('state'), options);
   if (loaded) {
     validateWorkspace(loaded.state.workspace);
     return loaded.state;

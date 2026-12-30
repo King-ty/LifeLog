@@ -91,16 +91,8 @@ impl Store {
         if before.version != expected {
             return Ok(None);
         }
-        if before.files.contains_key("manifest.json") && (before.files != files || force_backup) {
-            let identity = |source: &BTreeMap<String, String>| -> Option<Value> {
-                serde_json::from_str::<Value>(source.get("manifest.json")?)
-                    .ok()?
-                    .get("workspaceId")
-                    .cloned()
-            };
-            let force = force_backup || identity(&before.files) != identity(&files);
-            self.backup_locked(&before, force)
-                .map_err(|error| format!("未能保存恢复备份，本次修改尚未写入：{error}"))?;
+        if force_backup && before.files.contains_key("manifest.json") {
+            self.backup_locked(&before)?;
         }
         let removed = before
             .files
@@ -160,7 +152,7 @@ impl Store {
         self.prepare()?;
         let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
         self.recover()?;
-        self.backup_locked(&self.snapshot()?, true)?
+        self.backup_locked(&self.snapshot()?)?
             .ok_or("工作区尚未初始化".into())
     }
 
@@ -201,16 +193,11 @@ impl Store {
         Ok(snapshots)
     }
 
-    fn backup_locked(
-        &self,
-        snapshot: &Snapshot,
-        force: bool,
-    ) -> Result<Option<BackupInfo>, String> {
+    fn backup_locked(&self, snapshot: &Snapshot) -> Result<Option<BackupInfo>, String> {
         if !snapshot.files.contains_key("manifest.json") {
             return Ok(None);
         }
-        // The IDs already encode timestamps. Never parse 30 full workspaces
-        // on every keystroke merely to check the 15-minute throttle.
+        // Only manual snapshots use this index. IDs encode their timestamps.
         let mut snapshots: Vec<BackupInfo> = self
             .backup_ids_locked()?
             .into_iter()
@@ -221,9 +208,6 @@ impl Store {
                 bytes: 0,
             })
             .collect();
-        if !backups::due(&snapshots, chrono::Utc::now().timestamp_millis(), force) {
-            return Ok(None);
-        }
         let timestamp = backups::next_timestamp(&snapshots, chrono::Utc::now().timestamp_millis());
         let (info, raw) = backups::encode(&snapshot.files, &snapshot.meta, timestamp)?;
         let directory = self.local().join("backups");
@@ -1352,7 +1336,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_backup_is_before_write_throttled_and_restores_force_a_fresh_copy() {
+    fn only_explicit_snapshots_are_created_and_stale_writes_are_rejected() {
         let root = TestRoot::new();
         let store = root.store();
         let blank = store.read().unwrap();
@@ -1365,6 +1349,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(store.list_backups().unwrap().is_empty());
+        store.create_backup().unwrap();
         let mut changed = files();
         changed.insert(
             "entries/2026/09/test-record.json".into(),
@@ -1402,7 +1387,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_failure_aborts_before_journal_and_retention_does_not_delete_unknown_files() {
+    fn failed_explicit_snapshot_does_not_block_regular_writes_or_remove_unknown_files() {
         let root = TestRoot::new();
         let store = root.store();
         let blank = store.read().unwrap();
@@ -1415,11 +1400,14 @@ mod tests {
         let mut changed = files();
         changed.remove("entries/2026/09/test-record.json");
         assert!(store
-            .commit(&initial.version, changed, json!({}))
-            .unwrap_err()
-            .contains("本次修改尚未写入"));
+            .commit_with_backup(&initial.version, changed.clone(), json!({}), true)
+            .is_err());
         assert_eq!(store.read().unwrap().version, initial.version);
         assert!(!store.local().join("transaction.json").exists());
+        assert!(store
+            .commit(&initial.version, changed, json!({}))
+            .unwrap()
+            .is_some());
         fs::remove_file(&directory).unwrap();
         store.create_backup().unwrap();
         fs::write(directory.join("keep.txt"), "unrelated").unwrap();

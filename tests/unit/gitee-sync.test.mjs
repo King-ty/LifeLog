@@ -17,7 +17,7 @@ import {
   mutateWorkspace,
   remoteKey,
 } from '../../lib/browser-store.ts';
-import { syncGithub, readRemote } from '../../lib/github.ts';
+import { syncGithub, readRemote } from '../fixtures/approved-sync.mjs';
 import { githubRemoteFromKey } from '../../lib/github-connection.ts';
 import {
   githubRemote,

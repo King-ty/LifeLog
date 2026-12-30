@@ -16,7 +16,7 @@ import { addPlan, setPlanOutcome } from '../../lib/plans.ts';
 import { validateWorkspace } from '../../lib/core.ts';
 globalThis.window = new EventTarget();
 globalThis.BroadcastChannel = undefined;
-void test('browser snapshots are atomic, throttled, include every collection and restore with a fresh recovery copy', async () => {
+void test('ordinary edits create no snapshots and explicitly requested local snapshots remain atomic', async () => {
   await readState();
   assert.equal((await listLocalBackups()).length, 0);
   await mutateWorkspace((w, s) => {
@@ -45,7 +45,7 @@ void test('browser snapshots are atomic, throttled, include every collection and
     );
     setPlanOutcome(w, p.id, 'completed');
   });
-  assert.equal((await listLocalBackups()).length, 1);
+  assert.equal((await listLocalBackups()).length, 0);
   await createLocalBackup();
   const saved = (await listLocalBackups())[0],
     raw = JSON.parse(await readLocalBackup(saved.id));
@@ -56,7 +56,7 @@ void test('browser snapshots are atomic, throttled, include every collection and
   await mutateWorkspace((w) =>
     completeTask(w, w.tasks[0].id, '2026-09-16T02:00Z'),
   );
-  assert.equal((await listLocalBackups()).length, 2);
+  assert.equal((await listLocalBackups()).length, 1);
   await transact((s) => {
     s.remote = {
       provider: 'github',
@@ -69,7 +69,7 @@ void test('browser snapshots are atomic, throttled, include every collection and
   assert.equal((await readState()).workspace.tasks.length, 1);
   assert.equal((await readState()).remote, null);
   const items = await listLocalBackups();
-  assert.equal(items.length, 3);
+  assert.equal(items.length, 2);
   assert.ok(
     (await Promise.all(items.map((i) => readLocalBackup(i.id)))).some(
       (r) => JSON.parse(r).workspace.tasks.length === 2,
@@ -87,7 +87,7 @@ void test('browser snapshots are atomic, throttled, include every collection and
     /abort/,
   );
   assert.equal(JSON.stringify(await readState()), before);
-  assert.equal((await listLocalBackups()).length, 3);
+  assert.equal((await listLocalBackups()).length, 2);
   await assert.rejects(readLocalBackup('../active'), /ID/);
 });
 void test('browser retention is bounded and simultaneous manual backups serialize', async () => {

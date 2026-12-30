@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const INTERVAL_MS: i64 = 15 * 60 * 1000;
+#[cfg(test)]
+const INTERVAL_MS: i64 = 15 * 60 * 1000;
 pub const LIMIT: usize = 30;
 pub const DAILY_DAYS: i64 = 14;
 pub const WEEKLY_WEEKS: i64 = 8;
@@ -30,14 +31,6 @@ pub fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c) || c == b'-')
         && Uuid::parse_str(&id[14..50]).is_ok()
-}
-
-pub fn due(backups: &[BackupInfo], now: i64, force: bool) -> bool {
-    let latest = backups
-        .iter()
-        .filter_map(|b| b.id[..13].parse::<i64>().ok())
-        .max();
-    force || latest.is_none_or(|time| now < time || now - time >= INTERVAL_MS)
 }
 
 fn backup_time(id: &str) -> Option<i64> {
@@ -221,13 +214,8 @@ mod tests {
     }
 
     #[test]
-    fn hourly_retention_and_clock_correction() {
+    fn manual_retention_and_clock_correction() {
         let now = 1_800_000_000_000;
-        assert!(due(&[], now, false));
-        assert!(!due(&[info(now)], now + INTERVAL_MS - 1, false));
-        assert!(due(&[info(now)], now + INTERVAL_MS, false));
-        assert!(due(&[info(now)], now - 1, false));
-        assert!(due(&[info(now)], now, true));
         let backups: Vec<_> = (0..35).map(|i| info(now + i * INTERVAL_MS)).collect();
         assert_eq!(expired_ids(&backups).len(), 5);
         assert!(expired_ids(&backups).contains(&backups[0].id));

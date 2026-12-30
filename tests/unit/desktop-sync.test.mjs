@@ -20,7 +20,7 @@ import {
   decodeDesktopState,
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
-import { syncGithub, adoptRemote } from '../../lib/github.ts';
+import { syncGithub, adoptRemote } from '../fixtures/approved-sync.mjs';
 
 const config = {
   provider: 'github',

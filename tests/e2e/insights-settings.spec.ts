@@ -364,11 +364,6 @@ test.describe('分类标签、提醒与设置', () => {
         ?.extensions?.deviceName,
     ).toBe('测试Mac');
 
-    await button(page, '立即创建备份').click();
-    const restoreButton = page
-      .getByRole('button', { name: /^恢复 .+ 的备份$/ })
-      .first();
-    await expect(restoreButton).toBeVisible();
     await nav(page, '今天');
     await addManualEntry(page, {
       text: '备份后的记录',
@@ -376,13 +371,14 @@ test.describe('分类标签、提醒与设置', () => {
       end: todayAt('05:30'),
     });
     await nav(page, '数据与设置');
-    await page
-      .getByRole('button', { name: /^恢复 .+ 的备份$/ })
-      .first()
-      .click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'synthetic.zip',
+      mimeType: 'application/zip',
+      buffer: await readFile(await backupJson.path()),
+    });
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toBeVisible();
-    await confirm.getByRole('button').last().click();
+    await confirm.getByRole('button', { name: '直接恢复' }).click();
     await expect(confirm).toBeHidden();
     await nav(page, '所有记录');
     await expect(page.getByRole('row', { name: /备份前的记录/ })).toBeVisible();
@@ -412,6 +408,7 @@ test.describe('分类标签、提醒与设置', () => {
     try {
       await openApp(page);
       await nav(page, '数据与设置');
+      await page.getByRole('switch', { name: '自动同步' }).click();
       await page.getByLabel('仓库所有者').fill(remote.owner);
       await page.getByLabel('仓库名称').fill(remote.repo);
       await page.getByLabel('分支').fill(remote.branch);
@@ -432,7 +429,7 @@ test.describe('分类标签、提醒与设置', () => {
     }
   });
 
-  test('设置（移动端）：历史备份列表默认 5 份、可展开全部，且不锁内层滚动', async ({
+  test('设置（移动端）：保留 ZIP 导出和恢复入口，移除本机历史备份面板', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -442,25 +439,8 @@ test.describe('分类标签、提醒与设置', () => {
       .getByRole('button', { name: '更多' })
       .click();
     await page.getByRole('button', { name: /同步与数据/ }).click();
-    for (let i = 0; i < 6; i++) {
-      await button(page, '立即创建备份').click();
-      await page.clock.fastForward(1_000);
-    }
-    const restores = page.getByRole('button', { name: /^恢复 .+ 的备份$/ });
-    await expect(restores).toHaveCount(5);
-    const list = restores.first().locator('xpath=..').locator('xpath=..');
-    await expect
-      .poll(() =>
-        list.evaluate((el) => ({
-          overflowY: getComputedStyle(el).overflowY,
-          scrolls: el.scrollHeight > el.clientHeight + 1,
-        })),
-      )
-      .toEqual({ overflowY: 'visible', scrolls: false });
-
-    await button(page, '查看全部 6 份备份').click();
-    await expect(restores).toHaveCount(6);
-    await button(page, '收起').click();
-    await expect(restores).toHaveCount(5);
+    await expect(button(page, '立即创建备份')).toHaveCount(0);
+    await expect(button(page, '导出备份')).toBeVisible();
+    await expect(button(page, '恢复备份')).toBeVisible();
   });
 });

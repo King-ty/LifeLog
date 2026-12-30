@@ -296,12 +296,7 @@ export class WorkspaceFiles {
       if (input.meta['entryUndo'] === undefined) header.meta = without<Object>(header.meta, ['entryUndo']);
       const meta = header.meta!;
       if (Number(meta['revision']) + 1 !== input.meta['revision']) return null;
-      const ids = this.ids();
-      const newest = ids.length ? Number(ids[0].slice(0, 13)) : 0;
-      const now = Date.now();
-      const modified = input.removed.length > 0 || Object.keys(input.files).some((key: string) => input.files[key] !== header.files[key]);
-      if (input.forceBackup || (modified && (!newest || now < newest || now - newest >= 900000)))
-        this.backupLocked(this.expand(this.header()));
+      if (input.forceBackup) this.backupLocked(this.expand(this.header()));
       const changed: Record<string, string> = {};
       const pending = (meta['pendingEntries'] || {}) as Record<string, number>;
       const base = meta['baseline'] as Record<string, Object>;
@@ -376,15 +371,7 @@ export class WorkspaceFiles {
     // Serialize first; invalid/oversized input must not modify the workspace.
     const encoded = JSON.stringify(next);
     if (new util.TextEncoder().encodeInto(encoded).byteLength > maxBytes) throw new Error('storage.write');
-    if (previous.meta) {
-      const ids = this.ids();
-      const newest = ids.length ? Number(ids[0].slice(0, 13)) : 0;
-      const now = Date.now();
-      const before = JSON.parse(previous.files['manifest.json']) as Record<string, Object>;
-      const after = JSON.parse(next.files['manifest.json']) as Record<string, Object>;
-      if (input.forceBackup || before['workspaceId'] !== after['workspaceId'] || !newest || now < newest || now - newest >= 900000)
-        this.backupLocked(previous);
-    }
+    if (previous.meta && input.forceBackup) this.backupLocked(previous);
     this.atomic(this.file, encoded);
     // A full replacement has no references into older immutable pages.
     try { if (fs.accessSync(this.objects)) this.retire(fs.listFileSync(this.objects)); } catch (_) {}

@@ -30,7 +30,7 @@ import {
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
 import { localBackup } from '../../lib/local-backup.ts';
-import { syncGithub } from '../../lib/github.ts';
+import { syncGithub } from '../fixtures/approved-sync.mjs';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { createI18n } from '../../lib/i18n/index.ts';
 import { syntheticRepository } from '../fixtures/synthetic-repository.mjs';

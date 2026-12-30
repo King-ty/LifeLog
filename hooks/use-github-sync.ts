@@ -1,4 +1,5 @@
 'use client';
+import { useWorkspaceReview } from '@/components/workspace-review';
 import type { DownloadProgress } from '@/lib/local-state';
 import { useI18n } from '@/components/i18n-provider';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -51,6 +52,7 @@ export function useGithubSync(
     );
   });
 
+  const { review, pending } = useWorkspaceReview();
   const [download, setDownload] = useState<DownloadProgress>();
   const [online, setOnline] = useState(true);
   const [phase, setPhase] = useState<SyncPhase>({ phase: 'idle' });
@@ -106,6 +108,7 @@ export function useGithubSync(
         let captured = before.workspace;
         setDownload(undefined);
         const after = await syncGithub(c.token, {
+          review,
           onDownload: setDownload,
           onCaptured: (workspace) => {
             captured = workspace;
@@ -174,7 +177,7 @@ export function useGithubSync(
       queue.current = null;
       stopLifecycle();
     };
-  }, []);
+  }, [review]);
   useEffect(() => {
     if (demo) return;
     let disposed = false;
@@ -292,11 +295,7 @@ export function useGithubSync(
     await setCredential(token, remembered);
     await queue.current?.syncNow(forceJoin);
   }
-  async function loadRemote(
-    token: string,
-    remembered: boolean,
-    onBackup: (s: LocalState) => void | Promise<void>,
-  ) {
+  async function loadRemote(token: string, remembered: boolean) {
     if (latest.current.demo) throw new Error(tr('示例模式不连接仓库'));
     await setCredential(token, remembered);
     queue.current?.pause();
@@ -304,14 +303,22 @@ export function useGithubSync(
       c = credentialRef.current;
     try {
       const { adoptRemote } = await import('@/lib/github');
-      await adoptRemote(c.token, onBackup, {
-        expectedRemoteKey: c.key,
-        expectedConnectionRevision: before.connectionRevision || 0,
-        signal: credentialController.current?.signal,
-        credentialValid: () =>
-          credentialIsCurrent(c) &&
-          credentialRef.current.generation === c.generation,
-      });
+      await adoptRemote(
+        c.token,
+        (original) =>
+          review(
+            { kind: 'replace', target: original.remote!, original },
+            credentialController.current?.signal,
+          ),
+        {
+          expectedRemoteKey: c.key,
+          expectedConnectionRevision: before.connectionRevision || 0,
+          signal: credentialController.current?.signal,
+          credentialValid: () =>
+            credentialIsCurrent(c) &&
+            credentialRef.current.generation === c.generation,
+        },
+      );
       return await readState();
     } finally {
       queue.current?.reset();
@@ -368,6 +375,8 @@ export function useGithubSync(
                           : tr('自动同步已开启'));
   return {
     phase,
+    review,
+    pending,
     download:
       phase.phase === 'running' &&
       state?.historyProgress &&

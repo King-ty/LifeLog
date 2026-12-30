@@ -81,6 +81,7 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
   } finally {
     release();
   }
+  await button(page, '确认上传').click();
   await expect(status).toHaveCount(0);
   await expect.poll(() => remote.headSha()).not.toEqual(original);
   expect(

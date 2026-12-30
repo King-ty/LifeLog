@@ -421,7 +421,7 @@ export function EntryEditorDialog({
             {!!editing?.extensions?.['timeflow.entryEdit'] && (
               <span className="overlap-notice">
                 {tr(
-                  '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”或历史备份。',
+                  '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”。',
                 )}
               </span>
             )}

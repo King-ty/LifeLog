@@ -5,7 +5,6 @@ import type { LocalState } from './local-state.ts';
 import { AppError } from './errors.ts';
 
 /** Shared with src-tauri/src/backups.rs. Snapshots never enter the Git tree. */
-export const BACKUP_INTERVAL_MS = 15 * 60 * 1000;
 export const BACKUP_LIMIT = 30;
 export const BACKUP_DAILY_DAYS = 14;
 export const BACKUP_WEEKLY_WEEKS = 8;
@@ -44,24 +43,6 @@ export function nextBackupTimestamp(
   )
     throw new AppError('backup.invalid');
   return timestamp;
-}
-
-export function shouldCreateBackup(
-  backups: Pick<BackupInfo, 'id'>[],
-  timestamp: number,
-  force = false,
-) {
-  const latest = backups.reduce(
-    (time, snapshot) => Math.max(time, Number(snapshot.id.slice(0, 13))),
-    0,
-  );
-  // A corrected system clock must not disable backups indefinitely.
-  return (
-    force ||
-    !latest ||
-    timestamp < latest ||
-    timestamp - latest >= BACKUP_INTERVAL_MS
-  );
 }
 
 function backupTime(id: string) {

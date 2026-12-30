@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fromFiles, workspaceFingerprint } from '../lib/core.ts';
 import { entryPath, observeEntryPath } from '../lib/entry-path.ts';
-import { localBackup } from '../lib/local-backup.ts';
 import { parseBackup } from '../lib/backup-format.ts';
 import { AppError } from '../lib/errors.ts';
 
@@ -105,17 +104,19 @@ function versionOf({ scope, head, before, after, moves, rollback }) {
 }
 function checkedBackup(raw, version, scope) {
   if (!raw || !versionId(version)) invalid();
-  const parsed = parseBackup(raw);
+  const parsed =
+    raw.format === 'lifelog-path-receipt-v1' ? null : parseBackup(raw);
   const m = raw.migration;
   if (
     !m ||
     !Array.isArray(m.moves) ||
     m.scope !== scope ||
     versionOf(m) !== version ||
-    m.workspace !== hash(workspaceFingerprint(parsed.workspace))
+    !versionId(m.workspace) ||
+    (parsed && m.workspace !== hash(workspaceFingerprint(parsed.workspace)))
   )
     invalid();
-  return { m, workspace: parsed.workspace };
+  return { m, workspace: parsed?.workspace };
 }
 
 export function migrationPlan(
@@ -134,7 +135,9 @@ export function migrationPlan(
   if (rollback) {
     previous = checkedBackup(backup, rollback, scope);
     if (previous.m.after !== before) changed();
-    match(previous.workspace, workspace);
+    if (previous.workspace) match(previous.workspace, workspace);
+    if (previous.m.workspace !== hash(workspaceFingerprint(workspace)))
+      invalid();
     moves = previous.m.moves.map(({ from, to }) => ({ from: to, to: from }));
   }
   const afterFiles = movePaths(files, moves);
@@ -176,12 +179,17 @@ export function publicPlan(plan) {
   const { workspace: _, migration: __, ...result } = plan;
   return result;
 }
-export function migrationBackup(plan, meta) {
-  return { ...localBackup(plan.workspace, meta), migration: plan.migration };
+export function migrationReceipt(plan) {
+  return { format: 'lifelog-path-receipt-v1', migration: plan.migration };
 }
 export function verifyProtection(plan, file) {
-  const { workspace } = checkedBackup(file, plan.version, plan.migration.scope);
-  match(workspace, plan.workspace);
+  const { workspace, m } = checkedBackup(
+    file,
+    plan.version,
+    plan.migration.scope,
+  );
+  if (m.workspace !== plan.migration.workspace) invalid();
+  if (workspace) match(workspace, plan.workspace);
 }
 export function verifyMigration(plan, files) {
   if (fileVersion(files) !== plan.migration.after) invalid();

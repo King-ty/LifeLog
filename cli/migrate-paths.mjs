@@ -1,3 +1,4 @@
+import { exportBeforeChange } from './review-export.mjs';
 import { join } from 'node:path';
 import { AppError } from '../lib/errors.ts';
 import {
@@ -7,7 +8,7 @@ import {
   migrationPlan,
   publicPlan,
   versionId,
-  migrationBackup,
+  migrationReceipt,
   verifyProtection,
   verifyMigration,
 } from './path-migration.mjs';
@@ -98,12 +99,14 @@ export async function migratePaths(flags, store) {
         changed();
     };
     await assertUnchanged();
+    await exportBeforeChange(
+      flags.backup,
+      plan.workspace,
+      publish ? null : meta,
+    );
     const protection = backupPath(plan.version);
     if ((await readWorkspaceText(protection)) === null) {
-      await atomicWorkspace(
-        protection,
-        JSON.stringify(migrationBackup(plan, publish ? null : meta)),
-      );
+      await atomicWorkspace(protection, JSON.stringify(migrationReceipt(plan)));
     }
     verifyProtection(plan, await read(protection));
     await assertUnchanged();

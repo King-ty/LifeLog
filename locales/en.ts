@@ -1,5 +1,50 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '请指定 ZIP 或 JSON 文件': 'Specify a ZIP or JSON file.',
+  '在“访问令牌”中粘贴令牌，点击“保存连接”。默认开启自动同步。首次上传需要确认目标，两边都有数据时可以先导出备份再合并。':
+    'Paste the token in Access token and save the connection. Automatic sync is enabled by default. Confirm the destination before the first upload. When both sides contain data, you can export a backup before merging.',
+  '整理后的记录已有修改或冲突，无法直接撤销。请核对变更。':
+    'These records have changed or have conflicts. Review the changes before undoing.',
+  '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。':
+    'Both workspaces contain data. Confirm with sync --merge-workspace. Add --backup FILE.zip to export first.',
+  '请用 --backup FILE.zip 指定新的备份文件。':
+    'Specify a new ZIP file with --backup FILE.zip.',
+  '已更换数据仓库，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip':
+    'The repository changed. Confirm with sync --merge-workspace and optionally --backup FILE.zip.',
+  '已合并工作区，有冲突需运行 conflicts list 处理':
+    'Workspaces merged. Run conflicts list to review conflicts.',
+  '确认上传目标？': 'Confirm upload destination?',
+  '批量修改记录？': 'Update multiple records?',
+  '将合并两边已有的数据，并使用这个仓库继续同步。冲突时保留两个版本供你选择。':
+    'Merge existing data on both sides and keep syncing with this repository. Conflicting versions are kept for review.',
+  '确认后将把本机记录上传到以下分支。':
+    'Your local records will be uploaded to this branch after confirmation.',
+  '将用仓库内容替换本机数据。尚未上传的修改和冲突将被移除。':
+    'Replace local data with the repository contents. Pending edits and unresolved conflicts will be removed.',
+  '将同时修改 {{count}} 条记录，建议先导出备份。':
+    'This will update {{count}} records. Consider exporting a backup first.',
+  公开: 'Public',
+  私有: 'Private',
+  可见性未确认: 'Visibility unverified',
+  '任何人都能读取上传到此公开仓库的记录和随记。':
+    'Anyone can read entries and notes uploaded to this public repository.',
+  '无法核实仓库是否公开，请检查仓库权限后再决定是否上传。':
+    'Repository visibility could not be verified. Check access permissions before uploading.',
+  确认上传: 'Confirm upload',
+  直接继续: 'Continue directly',
+  导出备份并继续: 'Export backup and continue',
+  '已取消操作。要继续同步，请手动重试。':
+    'Operation canceled. Retry manually to resume sync.',
+  '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”。':
+    'The connected repository has a different workspace. Verify the repository, then choose “Merge device and repository”.',
+  '已合并两个工作区，有内容冲突需要选择版本':
+    'Workspaces merged. Choose a version for each conflict.',
+  '连接已有分支的仓库，记录以独立 JSON 文件保存。首次上传前会核对目标。建议使用私有仓库。':
+    'Select an existing branch. Records are saved as separate JSON files. Confirm the destination before uploading. A private repository is recommended.',
+  '请核对预览后保存。可在所有记录中撤销上次整理。':
+    'Check the preview before saving. You can undo the last change in All records.',
+  '此记录参与过拆分或合并，单独恢复可能与现有片段重叠。要恢复整组，请使用“撤销上次整理”。':
+    'This record was split or merged. Restoring it alone may cause overlaps. Use “Undo last change” to restore the full group.',
   '不足 1 秒': 'Under 1 second',
   开始活动: 'Start activity',
   '在小组件置顶「{{title}}」': 'Pin “{{title}}” on widgets',

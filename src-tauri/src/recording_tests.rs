@@ -99,12 +99,7 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
     assert_eq!(current.meta["pendingEntries"]["test-record"], json!(3));
     assert_eq!(current.meta["unknownField"], json!(42));
     assert_eq!(current.meta["baseline"], saved.meta["baseline"]);
-    let backup = store.list_backups().unwrap();
-    assert_eq!(backup.len(), 1);
-    assert!(store
-        .read_backup(&backup[0].id)
-        .unwrap()
-        .contains("external"));
+    assert!(store.list_backups().unwrap().is_empty());
     let invalid = FileSelection {
         folders: vec!["../../x".into()],
         ids: vec![],

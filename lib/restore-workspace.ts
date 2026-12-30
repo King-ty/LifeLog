@@ -34,15 +34,12 @@ export async function applyRestore(
   }
   // Native stores verify the file version again when they write the journal.
   // IndexedDB rechecks the preview inside the replacement transaction.
-  return transact(
-    (s) => {
-      guardRestore(original, s);
-      restoreBackupState(s, {
-        format: 'timeflow-backup',
-        version: 1,
-        ...parsed,
-      });
-    },
-    { forceBackup: !fromFile, ...full },
-  );
+  return transact((s) => {
+    guardRestore(original, s);
+    restoreBackupState(s, {
+      format: 'timeflow-backup',
+      version: 1,
+      ...parsed,
+    });
+  }, full);
 }

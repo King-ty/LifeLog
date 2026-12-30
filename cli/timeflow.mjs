@@ -33,6 +33,8 @@ import {
 import { fileStore, commandScope } from './file-store.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { createHash } from 'node:crypto';
+import { exportBeforeChange, readZip } from './review-export.mjs';
+import { hasUserData } from '../lib/workspace-review.ts';
 import { migratePaths } from './migrate-paths.mjs';
 import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
 import { conflictDifferences } from '../lib/conflict-list.ts';
@@ -137,7 +139,6 @@ import { effortIndex } from '../lib/effort.ts';
 import {
   localBackup,
   isBackupId,
-  shouldCreateBackup,
   expiredBackupIds,
   nextBackupTimestamp,
 } from '../lib/local-backup.ts';
@@ -243,19 +244,20 @@ task arrange ID --from TIME --to TIME [--remind 分钟|none]
 task start ID                         从任务开始计时，继承标题、分类、标签
 start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
-export --output FILE [--format json|csv]
-import FILE [--replace]                导入同格式 JSON；替换前自动备份
+export --output FILE [--format json|csv|zip]
+import FILE [--replace]                导入 ZIP 或工作区 JSON，可预览后确认替换
 migrate-paths [--git] [--rollback ID] 预览本地或已连接的 Git 分支路径调整
-  加 --apply --expect-review 版本值，先验证保护副本，再执行同一计划
+  加 --apply --expect-review 版本值执行同一计划，保留反向路径记录
 cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
 backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工作区
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
-backup restore ID                     恢复快照；先保存当前数据并断开远端
+backup restore ID                     恢复快照并断开远端
   整体恢复支持 --preview [--details] 预览，确认时带 --expect-review 版本值
 remote set URL [--branch main]         配置 GitHub、Gitee 或本地 Git 远端
-sync                                  通过标准 Git 同步；首次连接自动合并
-     [--merge-workspace]               确认迁入另一个已有工作区，自动留副本
+sync                                  通过标准 Git 同步
+     [--merge-workspace]               确认迁入另一个已有工作区
+  导入、恢复、合并、批量修改和迁移时可加 --backup FILE.zip 先导出，否则直接继续
 conflicts list                        查看保留的本机／远端冲突候选
 conflicts resolve ID --use local|remote
 
@@ -439,12 +441,11 @@ async function listLocalBackups() {
   for (const id of ids) snapshots.push((await readLocalBackup(id)).info);
   return snapshots;
 }
-async function createLocalBackup(workspace, meta, force = false) {
+async function createLocalBackup(workspace, meta) {
   const snapshots = (await readdir(await backupDirectory()))
     .filter(isBackupId)
     .map((id) => ({ id }));
   const now = Date.now();
-  if (!shouldCreateBackup(snapshots, now, force)) return null;
   const timestamp = nextBackupTimestamp(snapshots, now);
   const id = `${String(timestamp).padStart(13, '0')}-${uid()}.json`;
   const contents = JSON.stringify(
@@ -509,11 +510,7 @@ const incremental = fileStore({
   readWorkspaceText,
   atomicWorkspace,
   dataPath,
-  backupDirectory,
-  createLocalBackup,
   recover,
-  tr,
-  localizeMessage,
 });
 async function selected(scope) {
   return (scope && (await incremental.read(scope))) || load();
@@ -714,7 +711,7 @@ async function lock(fn) {
     await release();
   }
 }
-async function save(workspace, meta, { forceBackup = false } = {}) {
+async function save(workspace, meta) {
   validateWorkspace(workspace);
   const previous = (await exists(join(dir, 'manifest.json')))
     ? await scan()
@@ -724,30 +721,6 @@ async function save(workspace, meta, { forceBackup = false } = {}) {
     workspace,
     retainedLocations(previousWorkspace, workspace),
   );
-  if (previousWorkspace) {
-    if (
-      forceBackup ||
-      workspaceFingerprint(previousWorkspace) !==
-        workspaceFingerprint(workspace)
-    ) {
-      const previousText = await readWorkspaceText(statePath);
-      const previousMeta =
-        previousText === null ? null : JSON.parse(previousText);
-      await createLocalBackup(
-        previousWorkspace,
-        previousMeta,
-        forceBackup ||
-          previousWorkspace.manifest.workspaceId !==
-            workspace.manifest.workspaceId,
-      ).catch((error) => {
-        throw new Error(
-          tr('未能保存恢复备份，本次修改尚未写入：{{value0}}', {
-            value0: localizeMessage(error),
-          }),
-        );
-      });
-    }
-  }
   const tx = {
     // Both CLI and native recovery apply listed writes and explicit removals.
     // Retain the root pair required by older native journal validators.
@@ -1138,7 +1111,7 @@ function categoryId(w) {
 function inputTime(value) {
   return zonedInputToISO(String(value), zone);
 }
-async function mutate(fn, options = {}) {
+async function mutate(fn) {
   const apply = (w, meta, before) => {
     const result = fn(w, meta);
     if (pos[0] !== 'conflicts')
@@ -1154,17 +1127,18 @@ async function mutate(fn, options = {}) {
   };
   return lock(async () => {
     const scope = commandScope(pos, flags);
-    if (scope) {
-      const saved = await incremental.mutate(scope, apply, options);
+    if (scope && flags.backup === undefined) {
+      const saved = await incremental.mutate(scope, apply);
       if (saved) return saved.result;
     }
     const { workspace: w, meta } = await load();
+    await exportBeforeChange(flags.backup, w, meta);
     const before = clone(w);
     const result = apply(w, meta, before);
     meta.revision++;
     if (workspaceFingerprint(before) !== workspaceFingerprint(w))
       meta.localRevision = (meta.localRevision || 0) + 1;
-    await save(w, meta, options);
+    await save(w, meta);
     return result;
   });
 }
@@ -1261,7 +1235,7 @@ async function syncLocked() {
     : !!meta.linkedRemote && meta.linkedRemote !== selectedRemote;
   if (movingRepository && !flags['merge-workspace'])
     throw new Error(
-      '已更换数据仓库，请确认后运行 sync --merge-workspace，合并前副本会自动保留',
+      '已更换数据仓库，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip',
     );
   if (meta.conflicts?.length)
     throw Object.assign(new Error('请先使用 conflicts resolve 处理冲突'), {
@@ -1290,6 +1264,17 @@ async function syncLocked() {
     });
     if (r.status !== 0) throw new Error('无效分支名称');
     git(cache, ['config', 'remote.origin.url', meta.remote.url]);
+    let protectedRevision;
+    async function protectJoin(current) {
+      if (flags.backup === undefined) return;
+      const rev = current.meta.localRevision ?? 0;
+      if (protectedRevision !== undefined) {
+        if (rev !== protectedRevision) throw new AppError('backup.staleReview');
+        return;
+      }
+      await exportBeforeChange(flags.backup, current.workspace, current.meta);
+      protectedRevision = rev;
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
       const advertised = git(cache, [
         'ls-remote',
@@ -1323,13 +1308,14 @@ async function syncLocked() {
         captured = await lock(async () => {
           const current = await load();
           guard(current);
+          await protectJoin(current);
           current.meta.baseline = null;
           current.meta.baselineHead = null;
           current.meta.flight = null;
           delete current.meta.baselineLocations;
           delete current.meta.recoveryPending;
           current.meta.revision++;
-          await save(current.workspace, current.meta, { forceBackup: true });
+          await save(current.workspace, current.meta);
           return current;
         });
         meta = captured.meta;
@@ -1381,17 +1367,14 @@ async function syncLocked() {
             throw new Error(
               '已连接的仓库工作区发生变化，请确认后运行 sync --merge-workspace',
             );
+          if (
+            hasUserData(remote) &&
+            hasUserData(current.workspace) &&
+            !flags['merge-workspace']
+          )
+            throw new AppError('sync.mergeReview');
+          await protectJoin(current);
           const joined = joinWorkspace(current.workspace, remote);
-          current.meta.joinBackups = [
-            ...(current.meta.joinBackups || []),
-            {
-              id: uid(),
-              createdAt: now(),
-              workspace: clone(current.workspace),
-              baseline: clone(current.meta.baseline),
-              targetWorkspaceId: remote.manifest.workspaceId,
-            },
-          ];
           current.meta.baseline = clone(remote);
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
@@ -1411,7 +1394,7 @@ async function syncLocked() {
         meta = captured.meta;
         if (meta.conflicts.length)
           throw Object.assign(
-            new Error('已自动合并工作区，有冲突需运行 conflicts list 处理'),
+            new Error('已合并工作区，有冲突需运行 conflicts list 处理'),
             { code: 6 },
           );
       }
@@ -2231,7 +2214,7 @@ try {
           !w.manifest.requiredFeatures.includes('entry-organization-v1'),
       };
     };
-    if (flags.apply) out(await mutate(run, { forceBackup: true }));
+    if (flags.apply) out(await mutate(run));
     else {
       const { workspace, meta } = await lock(() =>
         selected(commandScope(pos, flags)),
@@ -2240,13 +2223,10 @@ try {
     }
   } else if (cmd === 'undo-entry-edit')
     out(
-      await mutate(
-        (w, m) => {
-          undoEntryEdit(w, m);
-          return { undone: true };
-        },
-        { forceBackup: true },
-      ),
+      await mutate((w, m) => {
+        undoEntryEdit(w, m);
+        return { undone: true };
+      }),
     );
   else if (cmd === 'start')
     out(
@@ -2440,29 +2420,35 @@ try {
   else if (cmd === 'export') {
     const { workspace, meta } = await lock(load);
     if (meta.historyRemaining) throw new AppError('storage.incomplete');
-    const content =
-      flags.format === 'csv'
-        ? csv(workspace, undefined, zone)
-        : JSON.stringify(
-            localBackup(
-              workspace,
-              {
-                ...meta,
-                linkedRemoteKey:
-                  meta.linkedRemoteKey ||
-                  (meta.baseline || meta.flight
-                    ? remoteKey(meta.remote)
-                    : null),
-              },
-              now(),
-            ),
-            null,
-            2,
-          );
-    if (flags.output) {
-      await atomic(resolve(String(flags.output)), content);
-      out({ exported: String(flags.output) });
-    } else console.log(content);
+    if (flags.format === 'zip') {
+      if (!flags.output) throw new AppError('backup.destination');
+      await exportBeforeChange(flags.output, workspace, meta);
+      out({ exported: flags.output });
+    } else {
+      const content =
+        flags.format === 'csv'
+          ? csv(workspace, undefined, zone)
+          : JSON.stringify(
+              localBackup(
+                workspace,
+                {
+                  ...meta,
+                  linkedRemoteKey:
+                    meta.linkedRemoteKey ||
+                    (meta.baseline || meta.flight
+                      ? remoteKey(meta.remote)
+                      : null),
+                },
+                now(),
+              ),
+              null,
+              2,
+            );
+      if (flags.output) {
+        await atomic(resolve(String(flags.output)), content);
+        out({ exported: String(flags.output) });
+      } else console.log(content);
+    }
   } else if (cmd === 'cache') out(await inspectCache(sub));
   else if (cmd === 'backup' && sub === 'compact') {
     // Large legacy exports contain indentation for the workspace, baseline
@@ -2502,7 +2488,7 @@ try {
         await lock(async () => {
           const { workspace, meta } = await load();
           if (meta.historyRemaining) throw new AppError('storage.incomplete');
-          return createLocalBackup(workspace, meta, true);
+          return createLocalBackup(workspace, meta);
         }),
       );
     else if (sub === 'export') {
@@ -2516,14 +2502,18 @@ try {
         '用法：backup list / create / export ID --output FILE / restore ID',
       );
   } else if (cmd === 'import' || (cmd === 'backup' && sub === 'restore')) {
-    if (!sub) throw new Error('请指定 JSON 文件');
+    if (!sub) throw new Error('请指定 ZIP 或 JSON 文件');
     const restoringSnapshot = cmd === 'backup';
-    const raw = JSON.parse(
-      restoringSnapshot
-        ? (await lock(() => readLocalBackup(arg))).text
-        : await readFile(resolve(sub), 'utf8'),
-    );
-    const { workspace: incoming, recovery } = parseBackup(raw);
+    const { workspace: incoming, recovery } =
+      !restoringSnapshot && sub.toLowerCase().endsWith('.zip')
+        ? await readZip(resolve(sub))
+        : parseBackup(
+            JSON.parse(
+              restoringSnapshot
+                ? (await lock(() => readLocalBackup(arg))).text
+                : await readFile(resolve(sub), 'utf8'),
+            ),
+          );
     out(
       await lock(async () => {
         const current = await load();
@@ -2570,6 +2560,12 @@ try {
           if (current.meta.historyRemaining)
             throw new AppError('storage.incomplete');
           if (current.meta.syncOwner) throw new AppError('sync.busy');
+          await exportBeforeChange(
+            flags.backup,
+            current.workspace,
+            current.meta,
+          );
+          delete current.meta.approvedTarget;
           Object.assign(current.meta, restoredProgress(incoming, recovery));
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
@@ -2595,8 +2591,13 @@ try {
           current.meta.conflicts = recovery?.conflicts || [];
           current.meta.revision++;
           current.meta.localRevision = (current.meta.localRevision || 0) + 1;
-          await save(incoming, current.meta, { forceBackup: true });
+          await save(incoming, current.meta);
         } else {
+          await exportBeforeChange(
+            flags.backup,
+            current.workspace,
+            current.meta,
+          );
           const merged = mergeWorkspaces(null, current.workspace, incoming);
           current.meta.conflicts = combineConflicts(
             current.meta.conflicts || [],
@@ -2618,12 +2619,12 @@ try {
       throw new Error(
         '不要将令牌或密码放在仓库 URL 中，请使用 Git 凭证助手或 SSH',
       );
-    const options = {};
     out(
       await mutate((w, m) => {
         const next = { url: arg, branch: String(flags.branch || 'main') };
         if (JSON.stringify(next) !== JSON.stringify(m.remote)) {
           requireConfirmedFlight(m);
+          delete m.approvedTarget;
           if (m.historyProgress && m.historyProgress.key !== remoteKey(next))
             throw new AppError('storage.incomplete');
           if (!m.recoveryPending || m.linkedRemoteKey !== remoteKey(next)) {
@@ -2633,7 +2634,6 @@ try {
               m.linkedRemoteKey ||= remoteKey(m.remote);
             }
             if (m.recoveryPending) {
-              options.forceBackup = true;
               delete m.recoveryPending;
               m.flight = null;
             }
@@ -2649,7 +2649,7 @@ try {
         }
         m.remote = next;
         return { remote: m.remote };
-      }, options),
+      }),
     );
   } else if (cmd === 'sync') out(await sync());
   else if (cmd === 'conflicts' && sub === 'list') {

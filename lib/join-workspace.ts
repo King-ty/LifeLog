@@ -111,8 +111,7 @@ export function joinWorkspace(local: Workspace, remote: Workspace) {
       ...remote.manifest.requiredFeatures,
     ]),
   ].sort();
-  // Workspace preferences follow the repository. The complete pre-join copy
-  // is retained locally by callers, including former preferences and IDs.
+  // Workspace preferences follow the repository after pre-join review.
   incoming.preferences = clone(remote.preferences);
   return {
     ...mergeWorkspaces(null, incoming, remote),

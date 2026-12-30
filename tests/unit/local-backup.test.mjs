@@ -14,10 +14,8 @@ import { spawnSync } from 'node:child_process';
 import { createWorkspace } from '../../lib/core.ts';
 import {
   localBackup,
-  shouldCreateBackup,
   expiredBackupIds,
   isBackupId,
-  BACKUP_INTERVAL_MS,
 } from '../../lib/local-backup.ts';
 
 const id = (time) => `${time}-00000000-0000-0000-0000-000000000000.json`;
@@ -32,14 +30,9 @@ function run(path, args, ok = true) {
   return result;
 }
 
-void test('backup policy is every 15 minutes, bounded, strict about IDs and robust to corrected clocks', () => {
-  const now = 1_800_000_000_000,
-    list = [{ id: id(now) }];
-  assert.equal(shouldCreateBackup([], now), true);
-  assert.equal(shouldCreateBackup(list, now + BACKUP_INTERVAL_MS - 1), false);
-  assert.equal(shouldCreateBackup(list, now + BACKUP_INTERVAL_MS), true);
-  assert.equal(shouldCreateBackup(list, now - 1), true);
-  assert.equal(shouldCreateBackup(list, now, true), true);
+const BACKUP_INTERVAL_MS = 15 * 60 * 1000;
+void test('manual snapshot retention is bounded, strict about IDs and robust to corrected clocks', () => {
+  const now = 1_800_000_000_000;
   const snapshots = Array.from({ length: 35 }, (_, i) => ({
     id: id(now + i * BACKUP_INTERVAL_MS),
   }));
@@ -112,7 +105,7 @@ void test('portable snapshot has independent data and recovery without native me
   assert.notEqual(snapshot.workspace.categories[0].name, 'changed');
 });
 
-void test('CLI automatically snapshots before change, throttles, exports and restores with a new recovery point', async () => {
+void test('CLI only saves explicitly requested snapshots and an optional ZIP before replacement', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-backup-'));
   try {
     run(root, ['init']);
@@ -129,10 +122,9 @@ void test('CLI automatically snapshots before change, throttles, exports and res
       ]).stdout,
     );
     const first = JSON.parse(run(root, ['backup', 'list']).stdout);
-    assert.equal(first.length, 1);
-    assert.equal(first[0].entries, 0);
+    assert.equal(first.length, 0);
     run(root, ['edit', entry.id, '--text', 'second']);
-    assert.equal(JSON.parse(run(root, ['backup', 'list']).stdout).length, 1);
+    assert.equal(JSON.parse(run(root, ['backup', 'list']).stdout).length, 0);
     const saved = JSON.parse(run(root, ['backup', 'create']).stdout);
     assert.equal(saved.entries, 1);
     const exported = join(root, 'exported.json');
@@ -144,7 +136,20 @@ void test('CLI automatically snapshots before change, throttles, exports and res
     );
     run(root, ['edit', entry.id, '--text', 'third']);
     run(root, ['remote', 'set', 'https://github.com/example/data.git']);
-    run(root, ['backup', 'restore', saved.id]);
+    const path = join(root, 'before.zip');
+    await writeFile(path, 'existing');
+    assert.notEqual(
+      run(root, ['backup', 'restore', saved.id, '--backup', path], false)
+        .status,
+      0,
+    );
+    assert.equal(await readFile(path, 'utf8'), 'existing');
+    assert.equal(
+      JSON.parse(run(root, ['list']).stdout)[0].description,
+      'third',
+    );
+    await rm(path);
+    run(root, ['backup', 'restore', saved.id, '--backup', path]);
     assert.equal(
       JSON.parse(run(root, ['list']).stdout)[0].description,
       'second',
@@ -155,14 +160,22 @@ void test('CLI automatically snapshots before change, throttles, exports and res
     assert.equal(meta.remote, null);
     assert.equal(meta.baseline, null);
     const after = JSON.parse(run(root, ['backup', 'list']).stdout);
-    assert.equal(after.length, 3);
-    const recovery = JSON.parse(
-      await readFile(
-        join(root, '.timeflow-local', 'backups', after[0].id),
-        'utf8',
-      ),
-    );
+    assert.equal(after.length, 1);
+    const { readArchive } = await import('../../lib/archive-backup.ts');
+    const recovery = await readArchive(new Blob([await readFile(path)]));
     assert.equal(recovery.workspace.entries[0].description, 'third');
+    const second = join(root, 'second.zip');
+    run(root, ['export', '--format', 'zip', '--output', second]);
+    run(root, ['import', path, '--replace']);
+    assert.equal(
+      JSON.parse(run(root, ['list']).stdout)[0].description,
+      'third',
+    );
+    run(root, ['import', second, '--replace']);
+    assert.equal(
+      JSON.parse(run(root, ['list']).stdout)[0].description,
+      'second',
+    );
     assert.equal(
       run(
         root,
@@ -177,24 +190,18 @@ void test('CLI automatically snapshots before change, throttles, exports and res
   }
 });
 
-void test('failed backup blocks the mutation before journaling and symlink directories are refused', async () => {
+void test('unavailable legacy backup storage does not block ordinary recording and symlink directories are refused', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-backup-failure-'));
   try {
     run(root, ['init']);
     const backupPath = join(root, '.timeflow-local', 'backups');
     await writeFile(backupPath, 'blocked');
-    const before = await readFile(
-      join(root, '.timeflow-local', 'state.json'),
-      'utf8',
-    );
-    const result = run(root, ['start', '--text', 'must not persist'], false);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /本次修改尚未写入/);
+    run(root, ['start', '--text', 'offline']);
+    assert.notEqual(run(root, ['backup', 'create'], false).status, 0);
     assert.equal(
-      await readFile(join(root, '.timeflow-local', 'state.json'), 'utf8'),
-      before,
+      JSON.parse(run(root, ['list']).stdout)[0].description,
+      'offline',
     );
-    assert.deepEqual(JSON.parse(run(root, ['list']).stdout), []);
     assert.ok(
       !(await readdir(join(root, '.timeflow-local'))).includes(
         'transaction.json',
@@ -203,8 +210,8 @@ void test('failed backup blocks the mutation before journaling and symlink direc
     if (process.platform !== 'win32') {
       await rm(backupPath);
       await symlink(tmpdir(), backupPath);
-      assert.notEqual(run(root, ['start'], false).status, 0);
-      assert.deepEqual(JSON.parse(run(root, ['list']).stdout), []);
+      assert.notEqual(run(root, ['backup', 'create'], false).status, 0);
+      assert.equal(JSON.parse(run(root, ['list']).stdout).length, 1);
     }
   } finally {
     await rm(root, { recursive: true, force: true });
