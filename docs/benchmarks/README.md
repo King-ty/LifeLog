@@ -117,6 +117,22 @@ cp "$CARGO_TARGET_DIR/release/examples/recording_sync" work/lifelog-goal/pre-nat
 | 10,000 | 169 | 116 / 239 | 119 / 146 |
 | 50,000 | 88 | 119 / 145 | 118 / 126 |
 
+## 备份批量恢复
+
+[批量恢复脚本](../../scripts/benchmark-bulk-restore.mjs) 使用一个合成 ZIP，包含正在计时、跨月和软删除记录。每轮在新的临时目录调用实际的恢复和 Rust 存储逻辑。退出后删除临时工作区。三个数字依次表示月份数、每月记录数和轮数。
+
+```sh
+cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --release --example recording_sync --target-dir work/recording-sync-target
+node --experimental-strip-types scripts/benchmark-bulk-restore.mjs 12 90 3
+node --experimental-strip-types scripts/benchmark-bulk-restore.mjs 36 270 3
+```
+
+需要对比两个版本时，将基线版本的 `recording_sync` 用相同参数构建到独立的 `work/recording-sync-baseline`，在三个数字之后加 `--compare`。脚本将同一份备份交给两版存储，逐轮互换运行顺序，前端逻辑保持一致。
+
+- `commitMs` 从确认恢复开始，到本机事务和索引提交返回为止。含进程间通信，排除生成备份、解压预览、网络和界面。
+- `reopenMs` 统计重建客户端后第一次读取近期视图。该视图应只选取一条仍在计时的历史记录，不需要全量读取或分页重建索引。
+- 计时结束后核对每个月的索引、所有文件内容和本机状态，验证旧版本提交被拒绝、再次读取结果不变。使用多轮中位数，模拟器数据与真机结果分开记录。
+
 ## 月索引专项测试
 
 使用 Node.js 客户端通过本机管道调用原生文件存储。Rust 驱动只创建临时工作区，退出后清理。测试使用每个 UTC 自然日 30 条合成记录，包含最早月份的运行中计时、跨月记录和删除标记。默认 1 年，参数 `30` 对应 1990 至 2019 年共 360 个月、328,710 个独立记录文件，运行前请预留足够的磁盘空间和时间。
