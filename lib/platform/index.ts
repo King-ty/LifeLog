@@ -33,7 +33,7 @@ export type StoreReadOptions = {
 import type { EntryUploadStore } from '../entry-upload.ts';
 export type WorkspaceStore = {
   entryUploads?: () => Promise<EntryUploadStore>;
-  readView?(): Promise<LocalState>;
+  readView?(todayFirst?: boolean): Promise<LocalState>;
   entry?(
     prior: LocalState,
     id: string,
@@ -42,10 +42,13 @@ export type WorkspaceStore = {
     prior: LocalState,
     signal: AbortSignal,
   ): AsyncIterable<import('../core.ts').Entry[]>;
-  range?(range: {
-    start: number;
-    end: number;
-  }): Promise<import('../core.ts').Entry[]>;
+  range?(
+    range: {
+      start: number;
+      end: number;
+    },
+    prior?: LocalState,
+  ): Promise<import('../core.ts').Entry[]>;
   record?(
     prior: LocalState,
     change: (state: LocalState) => void,

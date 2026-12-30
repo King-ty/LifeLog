@@ -158,6 +158,9 @@ export function AnalyticsWorkspace({
           {tr('导出分析')}
         </Button>
       </div>
+      {analytics.loading && (
+        <p aria-live="polite">{tr('正在打开本机工作区…')}</p>
+      )}
       {error ? (
         <div className="notice error">{error}</div>
       ) : (
@@ -165,6 +168,7 @@ export function AnalyticsWorkspace({
           <>
             {view !== 'year' && <StatCards report={current} />}
             <InsightCharts
+              source={analytics.source}
               basis={basis}
               setBasis={setBasis}
               view={view}

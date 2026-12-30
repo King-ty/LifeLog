@@ -117,6 +117,7 @@ import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
 import type { TimeInterval } from '@/lib/entry-intervals';
 import { clockAhead, floorMinute, selectedDay } from '@/lib/entry-time';
+import { useLocalRange, whenIdle } from '@/hooks/use-local-range';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useSyncConnection } from '@/hooks/use-sync-connection';
 import type { ConfirmRequest } from '@/components/confirm-request';
@@ -575,11 +576,18 @@ export default function TimeFlowApp() {
   );
   // Replacing a full settings view with a timer projection unmounts the
   // comparison dialog. Keep the current reader across external refreshes.
-  const archivePage = !['today', 'quick', 'notes', 'more'].includes(page);
+  const archivePage = ![
+    'today',
+    'quick',
+    'notes',
+    'more',
+    'calendar',
+    'analytics',
+  ].includes(page);
   const needsArchive = useEffectEvent(() => archivePage);
   useEffect(() => {
     const loader = workspaceRefresh(
-      () => (needsArchive() ? readState() : readRecordingView()),
+      () => (needsArchive() ? readState() : readRecordingView(true)),
       (s) => {
         if (!demoRef.current) setState(s);
       },
@@ -660,34 +668,24 @@ export default function TimeFlowApp() {
     () => w?.entries.find((e) => !e.deletedAt && clockAhead(e, now)),
     [w?.entries, now],
   );
-  // Notes use the catalog. The dashboard and quick recorder only need the
-  // running set and the chosen day. Load the archive for full reports.
-  const needHistory =
-    !!w?.entryWindow &&
-    (archivePage ||
-      (page === 'today' && selectedDate <= dateKey(w.entryWindow.from, zone)) ||
-      (page === 'today' && today <= dateKey(w.entryWindow.from, zone)));
+  const homeDay = page === 'today' ? selectedDate : '';
+  const localDay = useLocalRange(state, homeDay, homeDay, zone, true);
+  const needHistory = !!w?.entryWindow && archivePage;
   useEffect(() => {
     if (!state || demo) return;
-    // Drop the archive when returning from a report or a full-state write.
-    // Don't swap a historical day or a newer transaction out from under it.
+    // Keep the authoritative state bound to its storage revision. Screens
+    // compose older rows separately, never as the base of a write.
     if (
       !needHistory &&
-      (state.workspace.entryWindow ||
-        page !== 'today' ||
-        selectedDate !== today ||
+      (archivePage ||
+        state.workspace.entryWindow ||
         !getPlatform().workspace.readView)
     )
       return;
     let stale = false;
-    void (needHistory ? readState() : readRecordingView()).then(
+    void (needHistory ? readState() : readRecordingView(true)).then(
       (next) => {
-        if (
-          !needHistory &&
-          (!next.workspace.entryWindow ||
-            today <= dateKey(next.workspace.entryWindow.from, zone))
-        )
-          return;
+        if (!needHistory && !next.workspace.entryWindow) return;
         if (!stale) setState((current) => (current === state ? next : current));
       },
       (error) => {
@@ -697,7 +695,40 @@ export default function TimeFlowApp() {
     return () => {
       stale = true;
     };
-  }, [state, needHistory, page, today, selectedDate, zone, demo]);
+  }, [state, needHistory, archivePage, demo]);
+  useEffect(() => {
+    const recent = state?.workspace.entryWindow;
+    if (
+      !recent ||
+      demo ||
+      page !== 'today' ||
+      selectedDate !== today ||
+      recent.from <= Date.now() - 30 * 86400000
+    )
+      return;
+    // Enrich the first paint once for recent suggestions. Entry-only writes
+    // then update this bounded set in place, without re-reading the month.
+    let stale = false;
+    const cancel = whenIdle(() => {
+      void readRecordingView().then(
+        (next) => {
+          if (
+            !stale &&
+            next.workspace.entryWindow &&
+            next.workspace.entryWindow.from < recent.from
+          )
+            setState((current) => (current === state ? next : current));
+        },
+        (error) => {
+          if (!stale) reportWorkspaceError(error);
+        },
+      );
+    });
+    return () => {
+      stale = true;
+      cancel();
+    };
+  }, [state, demo, page, selectedDate, today]);
   const recordsView = useRecordsView({
     workspace: w,
     conflicts: state?.conflicts,
@@ -706,7 +737,7 @@ export default function TimeFlowApp() {
     navigationScope,
   });
   const analyticsState = useAnalytics({
-    workspace: w,
+    state,
     conflicts: state?.conflicts,
     zone,
     today,
@@ -794,7 +825,7 @@ export default function TimeFlowApp() {
     startProject,
   } = timer;
   const entryEditor = useEntryEditor({
-    workspace: w,
+    workspace: localDay.workspace,
     zone,
     today,
     now,
@@ -1895,7 +1926,20 @@ export default function TimeFlowApp() {
             </Button>
           </section>
         )}
-        {needHistory && (
+        {state.historyRemaining &&
+        ['today', 'calendar', 'analytics'].includes(page) ? (
+          <p className="microcopy" aria-live="polite">
+            {tr('还有 {{count}} 条历史数据待同步，仅显示本机结果。', {
+              count: state.historyRemaining,
+            })}
+          </p>
+        ) : null}
+        {localDay.error && (
+          <p className="notice error" role="alert">
+            {localDay.error}
+          </p>
+        )}
+        {(needHistory || localDay.loading) && (
           <p className="microcopy" aria-live="polite">
             {tr('正在打开本机工作区…')}
           </p>
@@ -2352,7 +2396,11 @@ export default function TimeFlowApp() {
             manageTemplates={() =>
               setTemplateRequest({ workspaceId: w.manifest.workspaceId })
             }
-            state={state}
+            state={
+              localDay.workspace && localDay.workspace !== w
+                ? { ...state, workspace: localDay.workspace }
+                : state
+            }
             demo={demo}
             isMobile={isMobile}
             busy={busy}
@@ -2407,7 +2455,7 @@ export default function TimeFlowApp() {
         )}
         {contentPage === 'analytics' && (
           <AnalyticsWorkspace
-            workspace={w}
+            workspace={analyticsState.workspace ?? w}
             zone={zone}
             today={today}
             analytics={analyticsState}
@@ -2537,7 +2585,7 @@ export default function TimeFlowApp() {
         </Dialog>
         {entryEditor.editing !== undefined && (
           <EntryEditorDialog
-            workspace={w}
+            workspace={localDay.workspace ?? w}
             conflicts={state.conflicts}
             busy={busy}
             editor={entryEditor}

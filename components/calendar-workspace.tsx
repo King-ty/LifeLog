@@ -2,6 +2,7 @@
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { ProjectPicker } from '@/components/project-picker';
 import { DateTimeField } from '@/components/date-time-field';
+import { useLocalRange } from '@/hooks/use-local-range';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
 import {
@@ -316,12 +317,19 @@ export function CalendarWorkspace({
   const dragging = useRef<{ plan: Plan } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const dates = useMemo(() => calendarDates(date, view), [date, view]);
+  const local = useLocalRange(
+    state,
+    editorOnly ? '' : dates[0],
+    dates.at(-1)!,
+    zone,
+  );
+  const panel = local.workspace ?? raw;
   const w = useMemo(
     () => ({
-      ...raw,
+      ...panel,
       plans: expandedPlans(raw, dates[0], dates.at(-1)!, zone),
     }),
-    [raw, dates, zone],
+    [raw, panel, dates, zone],
   );
   const axis = useMemo(() => {
     try {
@@ -759,7 +767,9 @@ export function CalendarWorkspace({
     );
   }
   return (
-    <div className="calendar-workspace">
+    <div className="calendar-workspace" aria-busy={local.loading}>
+      {local.loading && <p aria-live="polite">{tr('正在打开本机工作区…')}</p>}
+      {local.error && <p role="alert">{local.error}</p>}
       {!editorOnly && (
         <>
           <div className="calendar-toolbar">

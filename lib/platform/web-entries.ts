@@ -213,11 +213,15 @@ function view(
   views.set(result, { stamp: storage.stamp, catalog });
   return result;
 }
-export async function readView(tx: IDBTransaction, now: number) {
+export async function readView(
+  tx: IDBTransaction,
+  now: number,
+  todayFirst = false,
+) {
   const store = tx.objectStore('state');
   const header = await request<Header | undefined>(store.get('active'));
   if (!header?.storage || header.storage.index !== INDEX_VERSION) return null;
-  const from = recentEntryRange(now).start;
+  const from = recentEntryRange(now, todayFirst).start;
   const bodies = tx.objectStore('entries');
   const [catalog, rows, count] = await Promise.all([
     request<Workspace>(store.get(CATALOG)),
@@ -236,6 +240,21 @@ export async function readView(tx: IDBTransaction, now: number) {
   const validate = storedEntryValidator(state.workspace);
   for (const entry of state.workspace.entries) validate(entry);
   return state;
+}
+
+export async function readViewRange(
+  tx: IDBTransaction,
+  prior: LocalState,
+  range: EntryQuery,
+) {
+  const current = views.get(prior);
+  const header = await request<Header>(tx.objectStore('state').get('active'));
+  if (!current || !matches(header, current.stamp, prior.revision))
+    throw new AppError('entryEdit.changed');
+  const entries = await rangeRows(tx.objectStore('entries'), range);
+  const validate = storedEntryValidator(prior.workspace);
+  for (const e of entries) validate(e);
+  return entries;
 }
 
 export async function readViewEntry(
