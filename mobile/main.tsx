@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import TimeFlowApp from '../components/timeflow-app';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
+import { readRecordingView } from '../lib/browser-store';
 import { createI18n } from '../lib/i18n';
 import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
@@ -22,8 +23,9 @@ async function main() {
   document.getElementById('startup-status')!.textContent = tr(
     '正在打开手机工作区…',
   );
-  // Fail closed before rendering any write controls if the host is absent.
-  await platform.workspace.read();
+  // Check the host before enabling writes, using the same bounded view as
+  // the home screen. Its own refresh observes edits made during vault access.
+  await readRecordingView(true);
   await platform.credentials.bootstrap();
   document.addEventListener('click', (event) => {
     const link = (event.target as Element | null)?.closest('a[href]');
