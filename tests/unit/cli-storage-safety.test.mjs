@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   mkdtemp,
   mkdir,
@@ -108,6 +109,69 @@ void test('CLI validates the whole recovery journal before writing and preserves
         await rm(f.parent, { recursive: true, force: true });
       }
     });
+});
+
+void test('CLI finishes a native batch interrupted after a rename and removes only its own temporary files', async () => {
+  const f = await fixture();
+  const local = join(f.root, '.timeflow-local');
+  const journal = join(local, 'transaction.json');
+  const list = ['list', '--date', '2020-03-04', '--timezone', 'UTC'];
+  try {
+    const entry = JSON.parse(
+      run(f.root, [
+        'add',
+        '--timezone',
+        'UTC',
+        '--from',
+        '2020-03-04T05:00',
+        '--to',
+        '2020-03-04T05:15',
+      ]).stdout,
+    );
+    const tx = f.transaction();
+    const first = 'entries/2020/03/' + entry.id + '.json';
+    const second = 'entries/2020/03/second-record.json';
+    // The first rename and a removal are visible, but not yet acknowledged.
+    tx.files[first] = await readFile(join(f.root, first), 'utf8');
+    tx.files[second] = JSON.stringify({
+      ...JSON.parse(tx.files[first]),
+      id: 'second-record',
+      description: 'restored',
+    });
+    tx.removed = [
+      'entries/2020/03/removed.json',
+      'entries/1997/01/missing.json',
+    ];
+    const raw = JSON.stringify(tx);
+    const tag = createHash('sha256').update(raw).digest('hex').slice(0, 32);
+    const pending = join(f.root, second + '.tmp-ll-' + tag);
+    const other = join(f.root, second + '.tmp-ll-unrelated');
+    await writeFile(journal, raw);
+    await writeFile(other, 'keep');
+    await mkdir(pending);
+    assert.notEqual(run(f.root, list, false).status, 0);
+    assert.equal(await readFile(journal, 'utf8'), raw);
+    await rm(pending, { recursive: true });
+    await writeFile(pending, 'partial write');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const entries = JSON.parse(run(f.root, list).stdout);
+      assert.equal(entries.length, 2);
+      assert.equal(
+        entries.find((e) => e.id === 'second-record').description,
+        'restored',
+      );
+    }
+    assert.equal(await readFile(other, 'utf8'), 'keep');
+    for (const path of [journal, pending])
+      await assert.rejects(readFile(path), { code: 'ENOENT' });
+    assert.equal(await readFile(join(f.root, first), 'utf8'), tx.files[first]);
+    assert.equal(
+      await readFile(join(f.root, second), 'utf8'),
+      tx.files[second],
+    );
+  } finally {
+    await rm(f.parent, { recursive: true, force: true });
+  }
 });
 
 void test('CLI refuses unexpected data path types instead of exporting an incomplete workspace', async () => {

@@ -285,11 +285,11 @@ async function exists(p) {
     return false;
   }
 }
-async function atomic(p, text) {
+async function atomic(p, text, batch) {
   await createDirectoriesSynced(dirname(p));
-  const tmp = p + '.tmp-' + uid();
+  const tmp = p + '.tmp-' + (batch?.tag ?? uid());
+  const file = await open(tmp, 'wx', 0o600);
   try {
-    const file = await open(tmp, 'wx', 0o600);
     try {
       await file.writeFile(text);
       await file.sync();
@@ -297,9 +297,10 @@ async function atomic(p, text) {
       await file.close();
     }
     await rename(tmp, p);
-    await syncDirectory(dirname(p));
-  } finally {
+    if (!batch) await syncDirectory(dirname(p));
+  } catch (error) {
     await rm(tmp, { force: true });
+    throw error;
   }
 }
 async function statIfPresent(path) {
@@ -360,11 +361,11 @@ async function readWorkspaceText(path) {
     throw error;
   }
 }
-async function atomicWorkspace(path, text) {
+async function atomicWorkspace(path, text, batch) {
   await checkWorkspacePath(path);
   await createDirectoriesSynced(dirname(path));
   await checkWorkspacePath(path);
-  await atomic(path, text);
+  await atomic(path, text, batch);
 }
 function dataDirectory(path) {
   return /^(?:entries(?:\/\d{4}(?:\/\d{2})?)?|categories|tags|tasks|notes|plans|plan-series|projects|project-budgets|habits|habit-logs|templates)$/.test(
@@ -594,19 +595,52 @@ async function recover() {
       for (const [name, text] of Object.entries(tx.files))
         await verifyExisting(name, text);
     }
-    for (const [name, text] of Object.entries(tx.files)) {
+    // Match the native journal. An interrupted replay can already have
+    // published a file (or removed one) without syncing its directory.
+    const writes = Object.entries(tx.files);
+    const batch =
+      writes.length > 3 || tx.removed.length > 1
+        ? {
+            dirs: new Set(),
+            tag:
+              'll-' +
+              createHash('sha256').update(contents).digest('hex').slice(0, 32),
+          }
+        : undefined;
+    for (const [name, text] of writes) {
       const path = join(dir, name);
-      if ((await readWorkspaceText(path)) !== text)
-        await atomicWorkspace(path, text);
+      const current = await readWorkspaceText(path);
+      if (batch) {
+        batch.dirs.add(dirname(path));
+        const tmp = path + '.tmp-' + batch.tag;
+        const kind = await statIfPresent(tmp);
+        if (kind && !kind.isFile())
+          throw new AppError('storage.path', { path: name });
+        if (kind) await rm(tmp);
+      }
+      if (current !== text) await atomicWorkspace(path, text, batch);
     }
     for (const name of tx.removed) {
       const path = join(dir, name);
       await checkWorkspacePath(path);
       try {
         await rm(path);
-        await syncDirectory(dirname(path));
+        if (batch) batch.dirs.add(dirname(path));
+        else await syncDirectory(dirname(path));
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
+        if (batch && (await statIfPresent(dirname(path))))
+          batch.dirs.add(dirname(path));
+      }
+    }
+    if (batch) {
+      const { dirs } = batch;
+      // A previous writer may have stopped just after creating a parent.
+      // Set iteration visits the ancestors added here, up to the workspace.
+      for (const path of dirs) if (path !== dir) dirs.add(dirname(path));
+      for (const path of [...dirs].sort((a, b) => b.length - a.length)) {
+        await checkWorkspacePath(path, true);
+        await syncDirectory(path);
       }
     }
     await atomicWorkspace(statePath, JSON.stringify(tx.meta, null, 2));

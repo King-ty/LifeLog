@@ -4,6 +4,8 @@
 //! replay the same journal. A hash of the complete snapshot makes a frontend
 //! transaction retry when the CLI changed any data or local sync metadata.
 
+#[path = "journal_files.rs"]
+mod journal_files;
 #[path = "recording.rs"]
 mod recording;
 pub use recording::{CatalogRead, EntryPatch, FileSelection, IndexPage};
@@ -456,20 +458,11 @@ impl Store {
                 check(name, text)?;
             }
         }
-        for (name, text) in &tx.files {
-            let target = self.root.join(name);
-            if self.read_text(&target)?.as_deref() != Some(text.as_str()) {
-                self.atomic(&target, text)?;
-            }
-        }
-        for name in &tx.removed {
-            let target = self.root.join(name);
-            self.check_components(&target)?;
-            match fs::remove_file(&target) {
-                Ok(()) => sync_directory(target.parent().ok_or("无效数据路径")?)?,
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(display(e)),
-            }
+        // Child directories before parents. Keep the journal until both the
+        // portable files and the corresponding local state are durable.
+        for dir in self.replace_journal_files(&tx, &text)?.into_iter().rev() {
+            self.check_components(&dir)?;
+            sync_directory(&dir)?;
         }
         self.atomic(
             &self.local().join("state.json"),
@@ -529,36 +522,6 @@ impl Store {
             }
         }
         Ok(())
-    }
-
-    fn atomic(&self, path: &Path, text: &str) -> Result<(), String> {
-        self.check_components(path)?;
-        let parent = path.parent().ok_or("无效文件路径")?;
-        create_dirs_synced(parent)?;
-        self.check_components(path)?;
-        let tmp = parent.join(format!(
-            "{}.tmp-{}",
-            path.file_name().ok_or("无效文件名")?.to_string_lossy(),
-            Uuid::new_v4()
-        ));
-        let result = (|| {
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-            }
-            let mut file = options.open(&tmp).map_err(display)?;
-            file.write_all(text.as_bytes()).map_err(display)?;
-            file.sync_all().map_err(display)?;
-            fs::rename(&tmp, path).map_err(display)?;
-            sync_directory(parent)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
     }
 }
 
@@ -888,6 +851,7 @@ mod tests {
     use serde_json::json;
 
     include!("recording_tests.rs");
+    include!("journal_tests.rs");
     struct TestRoot(PathBuf);
     impl TestRoot {
         fn new() -> Self {
