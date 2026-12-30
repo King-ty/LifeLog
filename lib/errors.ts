@@ -101,7 +101,7 @@ export const ERROR_MESSAGES = {
     '本机缺少可靠的共同版本，已暂停同步。请先备份并核对仓库。',
   'sync.invalidSnapshot': '仓库返回的数据不完整，已停止同步，本机记录已保留',
   'sync.capacity':
-    '同步数据超过本机安全处理范围，本机记录已保留，可使用 CLI 同步',
+    '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留',
   'sync.readRejected': 'GitHub 暂未完成批量读取，稍后自动重试',
   'sync.uploadInvalid': '上传进度无法核对，已保留本机记录，请检查连接与备份',
   'sync.publishUncertain':

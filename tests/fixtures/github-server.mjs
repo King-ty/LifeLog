@@ -174,6 +174,7 @@ export function server(workspace) {
           type: 'blob',
           path,
           sha: blobSha(content),
+          size: Buffer.byteLength(content),
         })),
       });
     }

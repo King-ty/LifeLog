@@ -36,6 +36,7 @@ import {
   rangeRows,
   rebuildEntries,
   intersects,
+  type Header,
   type StorageVersion,
   type EntryQuery,
 } from './web-entries.ts';
@@ -259,6 +260,7 @@ async function loadState(
   delete hot.hasBaseline;
   delete hot.sparseBase;
   delete hot.hasFlight;
+  delete hot.uploadCheckpoint;
   delete hot.hasJoinBackups;
   const state = hot as unknown as LocalState;
   if (state.workspace.templates === undefined) state.workspace.templates = [];
@@ -279,6 +281,13 @@ async function loadState(
     baselineValue.templates = [];
   if (state.flight)
     state.flight = expandFlight(state.flight, baselineValue, checkEntryBase);
+  const checkpoint = raw.uploadCheckpoint as Header['uploadCheckpoint'];
+  if (
+    checkpoint &&
+    state.flight?.batchId === checkpoint.batchId &&
+    state.flight.upload
+  )
+    state.flight.upload = checkpoint.progress;
   const joinLoaded = legacy || !hasJoin || (wantJoin && hasJoin);
   const joinValue: LocalState['joinBackups'] = legacy
     ? (raw.joinBackups as LocalState['joinBackups'])
@@ -375,6 +384,11 @@ async function saveState(
     : ctx.storedHasBaseline;
   hot.sparseBase = baselineSlot.loaded ? !!baseline : !!ctx.sparseBase;
   hot.hasFlight = !!state.flight;
+  if (state.flight?.upload)
+    hot.uploadCheckpoint = {
+      batchId: state.flight.batchId,
+      progress: state.flight.upload,
+    };
   hot.hasJoinBackups = joinSlot.loaded
     ? !!joinBackups?.length
     : ctx.storedHasJoin;
@@ -699,6 +713,30 @@ export async function rebuildEntryIndex() {
   broadcastWorkspace();
 }
 export const webStore = {
+  async saveUploadProgress(
+    batchId: string,
+    progress: import('../github-upload.ts').UploadProgress,
+    guard: (s: LocalState) => void,
+  ) {
+    const db = await database();
+    const tx = db.transaction(STORES, 'readwrite');
+    const store = tx.objectStore('state');
+    const header = await request<Header | undefined>(store.get(ACTIVE));
+    if (!header?.hasFlight || header.uploadCheckpoint?.batchId !== batchId)
+      return false;
+    const current = await readView(tx, Date.now(), true);
+    if (!current) return false;
+    guard(current);
+    // The immutable flight and entry bodies never change during staging.
+    // Only acknowledge this checkpoint after the entire transaction commits.
+    header.uploadCheckpoint = { batchId, progress };
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error || new AppError('storage.journal'));
+      store.put(header, ACTIVE);
+    });
+    return true;
+  },
   async entryUploads() {
     const { entryUploads } = await import('./web-entry-upload.ts');
     return entryUploads(database);

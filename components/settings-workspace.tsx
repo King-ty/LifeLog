@@ -34,9 +34,9 @@ import {
   transact,
   type LocalState,
 } from '@/lib/browser-store';
-import { csv, toFiles, type Workspace } from '@/lib/core';
+import { csv, type Workspace } from '@/lib/core';
 import { snapshotResult } from '@/lib/snapshot-result';
-import { syncCapacityFromFiles } from '@/lib/github-snapshot';
+import { workspaceSize } from '@/lib/github-snapshot';
 import { type ArchiveInput } from '@/lib/archive-backup';
 import { saveBackupArchive, readBackupImport } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
@@ -44,7 +44,7 @@ import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
 
 const capacityOf = snapshotResult((workspace: Workspace) =>
-  syncCapacityFromFiles(toFiles(workspace)),
+  workspaceSize(workspace),
 );
 
 export function SettingsWorkspace({
@@ -417,27 +417,13 @@ export function SettingsWorkspace({
               </p>
             )}
           </div>
-          <p
-            className={
-              capacity.nearLimit ? 'microcopy text-amber-700' : 'microcopy'
-            }
-          >
-            {tr(
-              '同步数据约 {{files}} 个文件、{{size}} MB（网页端上限 {{fileLimit}} 个 / {{byteLimit}} MB）。',
-              {
-                files: number(capacity.files),
-                size: number(capacity.bytes / 1048576, {
-                  maximumFractionDigits: 1,
-                }),
-                fileLimit: number(capacity.fileLimit),
-                byteLimit: number(capacity.byteLimit / 1048576),
-              },
-            )}
-            {capacity.nearLimit &&
-              ' ' +
-                tr(
-                  '已接近上限，建议先导出完整 ZIP 备份；超过后可使用 CLI 同步。',
-                )}
+          <p className="microcopy">
+            {tr('同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。', {
+              files: number(capacity.files),
+              size: number(capacity.bytes / 1048576, {
+                maximumFractionDigits: 1,
+              }),
+            })}
           </p>
           {state.autoBlocked &&
             /工作区|更换数据仓库/.test(state.autoBlocked) && (

@@ -1,5 +1,9 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。':
+    'About {{files}} files ({{size}} MiB), processed in batches.',
+  '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留':
+    'A sync object exceeds its size limit (64 MiB read, 16 MiB staged upload). Your local records are safe.',
   '请指定 ZIP 或 JSON 文件': 'Specify a ZIP or JSON file.',
   '在“访问令牌”中粘贴令牌，点击“保存连接”。默认开启自动同步。首次上传需要确认目标，两边都有数据时可以先导出备份再合并。':
     'Paste the token in Access token and save the connection. Automatic sync is enabled by default. Confirm the destination before the first upload. When both sides contain data, you can export a backup before merging.',

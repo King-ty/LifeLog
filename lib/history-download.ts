@@ -1,4 +1,5 @@
-import { fromFiles, type Workspace } from './core.ts';
+import { runLocal, batches, MAX_READ_BYTES } from './sync-batches.ts';
+import { workspaceFromRows, type Workspace } from './core.ts';
 import type { GitFile } from './git-tree.ts';
 import type { DownloadProgress } from './local-state.ts';
 import { getPlatform } from './platform/index.ts';
@@ -55,16 +56,16 @@ export async function prepareDownload(
     if (at) outstanding.set(at, (outstanding.get(at) ?? 0) + 1);
   }
   const cache = getPlatform().syncCache;
-  const rows = await cache.download(key);
-  for (let i = 0; i < rows.length; i += 64) {
+  for await (const rows of cache.downloadPages(key)) {
     await Promise.all(
-      rows.slice(i, i + 64).map(async (row) => {
+      rows.map(async (row) => {
         if (!Array.isArray(row) || row.length !== 2) return;
         const [sha, text] = row;
         if (
           byId.has(sha) &&
           !known.has(sha) &&
           typeof text === 'string' &&
+          new TextEncoder().encode(text).length <= MAX_READ_BYTES &&
           (await oid(text)) === sha
         )
           known.set(sha, text);
@@ -100,12 +101,17 @@ export async function prepareDownload(
     if (text !== undefined) account(sha, text);
   }
   const total = ordered.length;
+  let durable = true;
   const flush = async (batch: [string, string][], force = false) => {
     if (batch.length) {
-      await cache.stage(key, batch);
+      // If persistence is unavailable, a final atomic import is still safe.
+      // Never advertise progress past a failed checkpoint.
+      for (const rows of batches(batch, (r) => r[1].length * 3))
+        if (!(await cache.stage(key, rows))) durable = false;
+      if (!durable) return;
       for (const [sha, text] of batch) account(sha, text);
     }
-    if (downloaded === total) return;
+    if (!durable || downloaded === total) return;
     const prepare = !needed && (!preview || newTimer);
     // Store exact per-object checkpoints. UI progress can be coalesced to
     // avoid rewriting the application header for every six network reads.
@@ -117,7 +123,9 @@ export async function prepareDownload(
     )
       return;
     const months = [...outstanding.keys()].sort();
-    const snapshot = prepare ? fromFiles(recent) : null;
+    const snapshot = prepare
+      ? await runLocal(workspaceFromRows(Object.entries(recent)))
+      : null;
     if (snapshot) {
       preview = true;
       newTimer = false;

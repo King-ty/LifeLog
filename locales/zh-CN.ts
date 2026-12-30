@@ -1,5 +1,9 @@
 // Source-language keys keep fallback text readable. Never translate stored user content.
 export const zhCN = {
+  '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。':
+    '同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。',
+  '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留':
+    '单个同步对象超出大小限制（读取 64 MiB、暂存上传 16 MiB），本机记录已保留',
   '请指定 ZIP 或 JSON 文件': '请指定 ZIP 或 JSON 文件',
   '在“访问令牌”中粘贴令牌，点击“保存连接”。默认开启自动同步。首次上传需要确认目标，两边都有数据时可以先导出备份再合并。':
     '在“访问令牌”中粘贴令牌，点击“保存连接”。默认开启自动同步。首次上传需要确认目标，两边都有数据时可以先导出备份再合并。',

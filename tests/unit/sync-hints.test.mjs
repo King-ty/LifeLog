@@ -3,49 +3,32 @@ import assert from 'node:assert/strict';
 import { addEntry, createWorkspace, toFiles, uid } from '../../lib/core.ts';
 import { countOverlappingEntries } from '../../lib/entry-intervals.ts';
 import { fileChangePlan } from '../../lib/github-upload.ts';
-import { MAX_FILES, syncCapacityFromFiles } from '../../lib/github-snapshot.ts';
+import {
+  workspaceSize,
+  syncCapacityFromFiles,
+} from '../../lib/github-snapshot.ts';
 
-void test('syncCapacityFromFiles matches upload limits and warns at 80 percent', () => {
+void test('workspace size is informational and does not block uploads above 60,000 files', () => {
   const w = createWorkspace();
-  const normal = syncCapacityFromFiles(toFiles(w));
-  assert.equal(normal.exceeded, false);
-  assert.equal(normal.nearLimit, false);
-  assert.ok(normal.files >= 2 + w.categories.length);
-
-  const near = Object.fromEntries(
-    Array.from({ length: Math.ceil(MAX_FILES * 0.8) }, (_, i) => [
-      `entries/2026/01/${String(i).padStart(8, '0')}.json`,
-      '{}',
-    ]),
-  );
-  const status = syncCapacityFromFiles(near);
-  assert.equal(status.files, 48000);
-  assert.equal(status.nearLimit, true);
-  assert.equal(status.exceeded, false);
-
-  const tooMany = { ...near, extra: '{}' };
-  for (let i = 0; i <= MAX_FILES - status.files; i++) tooMany['f' + i] = '{}';
-  const over = syncCapacityFromFiles(tooMany);
-  assert.equal(over.exceeded, true);
-  assert.throws(
-    () => {
-      const big = createWorkspace(),
-        template = addEntry(
-          big,
-          {
-            startedAt: '2026-01-01T00:00:00Z',
-            endedAt: '2026-01-01T00:01:00Z',
-            timeZone: 'UTC',
-          },
-          'd',
-        );
-      big.entries = Array.from({ length: MAX_FILES }, (_, i) => ({
-        ...template,
-        id: 'entry-' + String(i).padStart(8, '0'),
-      }));
-      fileChangePlan(null, big);
+  assert.deepEqual(workspaceSize(w), syncCapacityFromFiles(toFiles(w)));
+  const sample = addEntry(
+    w,
+    {
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:01:00Z',
+      timeZone: 'UTC',
     },
-    (error) => error?.code === 'sync.capacity',
+    'd',
+  );
+  w.entries = Array.from({ length: 60001 }, (_, i) => ({
+    ...sample,
+    id: 'entry-' + String(i).padStart(8, '0'),
+  }));
+  const changes = fileChangePlan(null, w).changes;
+  assert(changes.length > 60001);
+  assert.equal(
+    fileChangePlan(w, { ...w, entries: w.entries.slice(1) }).changes.length,
+    1,
   );
 });
 

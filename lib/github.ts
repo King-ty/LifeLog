@@ -6,6 +6,7 @@ import {
   type WorkspaceReview,
   type UploadApproval,
 } from './workspace-review.ts';
+import { runLocal } from './sync-batches.ts';
 import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
 import type { ReportDownload } from './history-download.ts';
@@ -16,6 +17,7 @@ import {
 } from './entry-path.ts';
 import {
   clone,
+  mergeWorkspaceSteps,
   mergeWorkspaces,
   uid,
   combineConflicts,
@@ -39,13 +41,11 @@ import {
   repoRoot as root,
   type GitCommit,
   type GitRef,
-  MAX_BYTES,
-  MAX_FILES,
 } from './github-snapshot.ts';
 import {
   commitFiles,
   commitRejection,
-  fileChangePlan,
+  planChanges,
   needsStaging,
   newUpload,
   uploadSnapshot,
@@ -510,8 +510,7 @@ async function publishPending({
     key: remoteKey(config),
     head,
     check: ensureCurrent,
-    fits: (changes: Change[], files: number, bytes: number) =>
-      files <= MAX_FILES && bytes <= MAX_BYTES && !needsStaging(changes),
+    fits: (changes: Change[]) => !needsStaging(changes),
   };
   const batch = await store.begin(claim, current);
   if (!batch) return;
@@ -673,6 +672,14 @@ async function syncUnlocked(
     observedHead = live.head;
   }
   const saveUpload = (batchId: string) => async (progress: UploadProgress) => {
+    if (
+      await getPlatform().workspace.saveUploadProgress?.(
+        batchId,
+        progress,
+        guard,
+      )
+    )
+      return;
     await transact((s) => {
       guard(s);
       if (s.flight?.batchId !== batchId)
@@ -936,7 +943,7 @@ async function syncUnlocked(
         );
     }
     const merged = remote
-      ? mergeWorkspaces(base, captured, remote)
+      ? await runLocal(mergeWorkspaceSteps(base, captured, remote))
       : { workspace: captured, conflicts: [] };
     if (merged.conflicts.length) {
       await transact((s) => {
@@ -960,7 +967,7 @@ async function syncUnlocked(
       });
       throw new AppError('sync.conflicts', { count: merged.conflicts.length });
     }
-    const plan = fileChangePlan(remote, merged.workspace);
+    const plan = await planChanges(remote, merged.workspace);
     const { changes } = plan;
     if (!changes.length) {
       return transact((s) => {
