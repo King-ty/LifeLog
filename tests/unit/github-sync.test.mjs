@@ -368,6 +368,48 @@ void test('an accepted commit followed by a timeout is confirmed before retrying
   assert.equal((await readState()).flight, null);
   assert.equal(workspaceDirty(await readState()), false);
 });
+void test('lost acknowledgements resume across long histories without publishing twice', async () => {
+  const w = createWorkspace();
+  entry(w, 'sent');
+  const api = server(null);
+  await reset(w);
+  api.afterCommit = async () => {
+    api.afterCommit = null;
+    throw new TypeError('response lost');
+  };
+  await assert.rejects(syncGithub('test-token'), /待确认/);
+  const batch = (await readState()).flight;
+  assert.ok(batch);
+  const peer = api.current();
+  entry(peer, 'peer');
+  api.advance(peer);
+  for (let i = 1; i < 100; i++) api.advanceFiles(api.files());
+  await mutateWorkspace((workspace) => {
+    entry(workspace, 'offline');
+  });
+  const blobs = api.blobs;
+  await assert.rejects(
+    syncGithub('test-token'),
+    (e) => e.code === 'sync.publishUncertain' && e.kind === 'retry',
+  );
+  const waiting = await readState();
+  assert.deepEqual(waiting.flight, batch);
+  assert.ok(!waiting.autoBlocked);
+  assert.equal(api.commits, 1);
+  assert.equal(api.blobs, blobs);
+  api.advanceFiles(api.files());
+  await syncGithub('test-token');
+  const saved = await readState();
+  assert.equal(saved.flight, null);
+  assert.equal(api.commits, 2);
+  assert.equal(workspaceDirty(saved), false);
+  for (const copy of [saved.workspace, api.current()])
+    assert.deepEqual(copy.entries.map((e) => e.description).sort(), [
+      'offline',
+      'peer',
+      'sent',
+    ]);
+});
 void test('unchanged heads reuse the baseline and automatic tab wakeups do not repeat full sync', async () => {
   const w = createWorkspace(),
     api = server(w);
