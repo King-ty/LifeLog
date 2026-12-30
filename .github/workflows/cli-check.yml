@@ -6,6 +6,7 @@ on:
       - '.github/workflows/cli-check.yml'
       - 'cli/**'
       - 'scripts/*cli*.mjs'
+      - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - '.github/workflows/cli-check.yml'
       - 'cli/**'
       - 'scripts/*cli*.mjs'
+      - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
 
 permissions:
@@ -32,7 +34,7 @@ jobs:
             target: linux-x64
           - os: windows-2022
             target: windows-x64
-          - os: macos-15
+          - os: macos-26
             target: macos-arm64
           - os: macos-15-intel
             target: macos-x64
@@ -55,6 +57,7 @@ jobs:
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
           target='${{ matrix.target }}'
+          test "$(node -p 'process.arch')" = "${target##*-}"
           node scripts/build-cli.mjs "$target"
           binary="outputs/releases/$version/cli/timeflow-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
