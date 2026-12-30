@@ -1409,6 +1409,7 @@ export default function TimeFlowApp() {
             ? [
                 {
                   label: tr('再做一次'),
+                  repeat: true,
                   icon: Play,
                   run: () =>
                     void action(async () => {

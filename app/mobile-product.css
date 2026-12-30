@@ -648,8 +648,43 @@
   .workspace .gap-list button {
     min-height: 44px;
   }
+  .workspace .timeline-row {
+    display: grid;
+    grid-template-columns: 46px 10px minmax(0, 1fr) auto;
+    column-gap: 9px;
+    row-gap: 2px;
+    padding: 10px 0;
+  }
+  .workspace .timeline-row .timeline-detail {
+    min-width: 0;
+  }
+  .workspace .timeline-row .timeline-time,
+  .workspace .timeline-row .timeline-point {
+    align-self: start;
+    padding-top: 0;
+    margin-top: 11px;
+  }
+  .workspace .timeline-row .timeline-point {
+    margin-top: 17px;
+    width: 10px;
+    height: 10px;
+  }
   .workspace .timeline-row .row-actions {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+  .workspace .timeline-row .row-actions button:not([data-repeat]) {
     display: none;
+  }
+  .workspace .timeline-row [data-repeat] {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+  }
+  .workspace .timeline-row [data-repeat] svg {
+    fill: currentColor;
   }
   .workspace .timeline-open-entry {
     min-height: 44px;
@@ -659,6 +694,12 @@
   }
   .workspace .timeline-row .entry-duration {
     min-height: 28px;
+    grid-column: 3;
+    padding-left: 0;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    text-align: left;
   }
   .workspace .notice {
     font-size: 12px;
