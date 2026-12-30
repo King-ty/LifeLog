@@ -20,12 +20,20 @@ async function startupI18n() {
 async function main() {
   const { tr } = await startupI18n();
   const platform = getPlatform();
-  document.getElementById('startup-status')!.textContent = tr(
-    '正在打开手机工作区…',
-  );
+  const status = document.getElementById('startup-status')!;
+  const bar = document.getElementById('index-progress') as HTMLProgressElement;
+  status.textContent = tr('正在打开手机工作区…');
   // Check the host before enabling writes, using the same bounded view as
   // the home screen. Its own refresh observes edits made during vault access.
-  await readRecordingView(true);
+  await readRecordingView(true, (progress) => {
+    bar.max = progress.total;
+    bar.value = progress.done;
+    bar.hidden = false;
+    status.textContent = tr(
+      '正在检查本机记录… 已完成 {{done}} / {{total}} 个月',
+      progress,
+    );
+  });
   await platform.credentials.bootstrap();
   document.addEventListener('click', (event) => {
     const link = (event.target as Element | null)?.closest('a[href]');
@@ -45,6 +53,7 @@ async function main() {
 }
 void main().catch(async (error) => {
   const { tr, message } = await startupI18n();
+  document.getElementById('index-progress')!.hidden = true;
   document.getElementById('startup-status')!.textContent =
     error instanceof AppError
       ? message(error)

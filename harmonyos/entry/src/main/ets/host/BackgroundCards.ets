@@ -2,14 +2,14 @@ import { util, url } from '@kit.ArkTS';
 import { i18n } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import * as runtime from '../generated/widget-runtime';
-import { WorkspaceFiles, Commit, EntryPatch, EntrySelection, Catalog, Snapshot } from './WorkspaceFiles';
+import { WorkspaceFiles, Commit, EntryPatch, EntrySelection, Catalog, Snapshot, IndexPage } from './WorkspaceFiles';
 import { QuickCards, WidgetView, CardRequest } from './QuickCards';
 
 interface TimerCall {
-  operation: string; rebuild: boolean; stamp: string; version: string; body: string;
+  operation: string; rebuild: boolean; stamp: string; month: string; offset: number; body: string;
   selection: EntrySelection; patch: EntryPatch;
 }
-interface TimerReply { value: Catalog | Snapshot | string | boolean | null; }
+interface TimerReply { value: Catalog | IndexPage | Snapshot | string | boolean | null; }
 interface TimerResult { view?: WidgetView; error?: string; review?: boolean; }
 interface HabitCommit extends Commit { review?: boolean; }
 
@@ -29,10 +29,11 @@ export class BackgroundCards {
   }
   private fileCall(raw: string): string {
     const input = JSON.parse(raw) as TimerCall;
-    let value: Catalog | Snapshot | string | boolean | null = null;
+    let value: Catalog | IndexPage | Snapshot | string | boolean | null = null;
     switch (input.operation) {
       case 'catalog': value = this.store.catalog(input.rebuild); break;
-      case 'index': value = this.store.index(input.stamp, input.version, input.body); break;
+      case 'indexPage': value = this.store.indexPage(input.stamp, input.month, input.offset); break;
+      case 'index': value = this.store.index(input.stamp, input.month, input.body); break;
       case 'select': value = this.store.select(input.stamp, input.selection); break;
       case 'record': value = this.store.record(input.patch); break;
       default: throw new Error('storage.write');

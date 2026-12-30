@@ -120,7 +120,8 @@ async function measure(count) {
       if (
         command === 'workspace_read' ||
         command === 'workspace_commit' ||
-        (command === 'workspace_catalog' && data?.snapshot) ||
+        (command === 'workspace_catalog' && data?.repair) ||
+        command === 'workspace_index_page' ||
         command === 'workspace_index'
       )
         stats.full++;

@@ -1887,6 +1887,8 @@ textarea:focus-visible {
   height: 48px;
 }
 .loading-workspace {
+  padding: 24px;
+  text-align: center;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1901,6 +1903,11 @@ textarea:focus-visible {
 .loading-workspace p {
   color: var(--muted-foreground);
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.loading-workspace progress {
+  width: min(100%, 240px);
+  appearance: none;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -3390,20 +3397,29 @@ textarea:focus-visible {
 }
 .project-budget progress {
   width: 100%;
+  display: block;
+  margin: 12px 0 6px;
+}
+.loading-workspace progress,
+.project-budget progress {
   height: 8px;
   border: 0;
   border-radius: 8px;
   overflow: hidden;
   accent-color: var(--primary);
-  display: block;
-  margin: 12px 0 6px;
   background: var(--surface-subtle);
 }
+.loading-workspace progress::-webkit-progress-bar,
 .project-budget progress::-webkit-progress-bar {
   background: var(--surface-subtle);
   border-radius: 8px;
 }
+.loading-workspace progress::-webkit-progress-value,
 .project-budget progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 8px;
+}
+.loading-workspace progress::-moz-progress-bar {
   background: var(--primary);
   border-radius: 8px;
 }

@@ -197,3 +197,57 @@ void test(
     }
   },
 );
+
+void test('CLI reuses healthy months, repairs only missing ones and moves a stable ID across month boundaries', async () => {
+  const { root, parent } = await fixture();
+  const local = join(root, '.timeflow-local');
+  const table = join(local, 'entry-catalog.json');
+  const shard = (name) => join(local, 'entry-months', name + '.json');
+  const read = async (path) =>
+    JSON.parse(JSON.parse(await readFile(path, 'utf8')).body);
+  const invoke = (...args) =>
+    JSON.parse(run(root, ['--timezone', 'UTC', ...args]).stdout);
+  try {
+    const old = invoke(
+      'add',
+      '--from',
+      '2002-01-04T09:00',
+      '--to',
+      '2002-01-04T10:00',
+    );
+    const recent = invoke(
+      'add',
+      '--from',
+      '2018-03-01T00:00',
+      '--to',
+      '2018-03-01T01:00',
+    );
+    const path = join(root, 'entries/2002/01', old.id + '.json');
+    const original = await readFile(path);
+    const checkpoint = await readFile(shard('2002-01'));
+    // Preserve the directory generation while making a full scan fail.
+    await writeFile(path, 'unreadable synthetic entry');
+    await writeFile(shard('2018-03'), 'truncated');
+    await rm(table);
+    assert.equal(invoke('list', '--date', '2018-03-01')[0].id, recent.id);
+    assert.equal((await read(table)).count, 2);
+    assert.equal((await read(shard('2018-03'))).count, 1);
+    assert.deepEqual(await readFile(shard('2002-01')), checkpoint);
+    const moved = invoke('edit', recent.id, '--from', '2018-02-28T23:55');
+    assert.equal(moved.id, recent.id);
+    assert.equal(
+      (await read(shard('2018-02'))).exceptions[recent.id][0],
+      '2018/02',
+    );
+    assert.equal((await read(shard('2018-03'))).count, 0);
+    assert.deepEqual(await readFile(shard('2002-01')), checkpoint);
+    await writeFile(path, original);
+    await rm(table);
+    await rm(join(local, 'entry-months'), { recursive: true });
+    assert.equal(invoke('list', '--date', '2018-03-01')[0].id, recent.id);
+    assert.equal((await read(table)).count, 2);
+    assert.deepEqual(await readFile(path), original);
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});

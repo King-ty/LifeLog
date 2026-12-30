@@ -81,8 +81,10 @@ function native(run, { unlinked = false } = {}) {
           return disk.commit(args);
         case 'workspace_catalog':
           return disk.catalog(args.rebuild);
+        case 'workspace_index_page':
+          return disk.indexPage(args.stamp, args.month, args.offset);
         case 'workspace_index':
-          return disk.index(args.stamp, args.version, args.body);
+          return disk.index(args.stamp, args.month, args.body);
         case 'workspace_select':
           return disk.select(args.stamp, args.selection);
         case 'workspace_record':

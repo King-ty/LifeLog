@@ -34,9 +34,17 @@ fn request(store: &Store, mut call: Value) -> Result<Value, String> {
                 store.catalog(args["rebuild"].as_bool().unwrap_or(false))?;
             json!(data)
         }
+        "workspace_index_page" => {
+            let page: Option<storage::IndexPage> = store.index_page(
+                args["stamp"].as_str().ok_or("stamp")?,
+                args["month"].as_str().ok_or("month")?,
+                args["offset"].as_u64().ok_or("offset")? as usize,
+            )?;
+            json!(page)
+        }
         "workspace_index" => json!(store.cache_catalog(
             args["stamp"].as_str().ok_or("stamp")?,
-            args["version"].as_str().ok_or("version")?,
+            args["month"].as_str().ok_or("month")?,
             args["body"].as_str().ok_or("body")?,
         )?),
         "workspace_select" => {

@@ -147,6 +147,7 @@ pub fn run() {
             crate::workspace_path,
             crate::workspace_catalog,
             crate::workspace_index,
+            crate::workspace_index_page,
             crate::workspace_select,
             crate::workspace_record,
             crate::workspace_entry_sync,

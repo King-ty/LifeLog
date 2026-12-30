@@ -20,21 +20,33 @@ const entry = ts.transpileModule(
   },
 ).outputText;
 
-async function start(t, failure) {
+async function start(t, failure, rebuilding = false) {
   const platform = getPlatform();
   const steps = [];
   t.mock.method(platform.workspace, 'read', async () => {
     steps.push('full');
     throw new Error('unexpected full read');
   });
-  t.mock.method(platform.workspace, 'readView', async (todayFirst) => {
-    steps.push(todayFirst ? 'today' : 'recent');
-    if (failure) throw new AppError(failure);
-  });
+  const bar = { hidden: true };
+  const status = {};
+  t.mock.method(
+    platform.workspace,
+    'readView',
+    async (todayFirst, progress) => {
+      steps.push(todayFirst ? 'today' : 'recent');
+      assert.equal(bar.hidden, true);
+      if (rebuilding) {
+        progress({ done: 2, total: 12 });
+        assert.deepEqual(bar, { hidden: false, value: 2, max: 12 });
+        assert.match(status.textContent, /正在检查本机记录/);
+        assert.deepEqual(steps, ['today']);
+      }
+      if (failure) throw new AppError(failure);
+    },
+  );
   t.mock.method(platform.credentials, 'bootstrap', async () => {
     steps.push('credentials');
   });
-  const status = {};
   const modules = {
     '../lib/theme': { initTheme() {} },
     '../lib/i18n/locale': { browserLanguage: () => ({ locale: 'en' }) },
@@ -57,9 +69,13 @@ async function start(t, failure) {
   vm.runInNewContext(entry, {
     exports: {},
     require: (name) => modules[name] ?? {},
-    document: { getElementById: () => status, addEventListener() {} },
+    document: {
+      getElementById: (name) => (name === 'index-progress' ? bar : status),
+      addEventListener() {},
+    },
   });
   await new Promise((resolve) => setImmediate(resolve));
+  if (failure || !rebuilding) assert.equal(bar.hidden, true);
   return { steps, status: status.textContent };
 }
 
@@ -69,6 +85,13 @@ void test('mobile startup checks the first recording window before credentials a
 
 void test('mobile startup keeps write controls closed on a failed window read without a full retry', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt'), {
+    steps: ['today'],
+    status: 'mobile.corrupt',
+  });
+});
+
+void test('mobile recovery reports progress before credentials and clears it on failure', async (t) => {
+  assert.deepEqual(await start(t, 'mobile.corrupt', true), {
     steps: ['today'],
     status: 'mobile.corrupt',
   });

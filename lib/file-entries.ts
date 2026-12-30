@@ -43,11 +43,12 @@ const month = (time: number) =>
 const folderOf = (entry: Entry, locations?: EntryLocations) =>
   entryPath(entry, locations).slice(8, 15);
 const own = (value: object, key: string) => Object.hasOwn(value, key);
-const validFolder = (value: string) => /^\d{4}\/(0[1-9]|1[012])$/.test(value);
+export const validFolder = (value: string) =>
+  /^\d{4}\/(0[1-9]|1[012])$/.test(value);
 const validId = (id: string) => /^[A-Za-z0-9-]{8,80}$/.test(id);
 const changed = () => new AppError('entryEdit.changed');
 
-function indexEntry(
+export function indexEntry(
   catalog: FileCatalog,
   entry: Entry,
   locations?: EntryLocations,
@@ -66,14 +67,13 @@ function indexEntry(
     ];
 }
 
+export function emptyCatalog(): FileCatalog {
+  return { version: 1, count: 0, months: {}, exceptions: {} };
+}
+
 export function buildFileCatalog(workspace: Workspace): FileCatalog {
   if (workspace.entryWindow) throw new AppError('storage.incomplete');
-  const result: FileCatalog = {
-    version: 1,
-    count: 0,
-    months: {},
-    exceptions: {},
-  };
+  const result = emptyCatalog();
   for (const entry of workspace.entries)
     indexEntry(result, entry, locationsOf(workspace));
   return result;
@@ -100,11 +100,14 @@ export function parseFileCatalog(body: string): FileCatalog | null {
       count += n;
     }
     if (count !== value.count) return null;
+    const remaining = { ...value.months };
     for (const [id, row] of Object.entries(value.exceptions)) {
       if (!validId(id) || !Array.isArray(row) || row.length !== 4) return null;
       const [folder, start, end, active] = row;
       if (
-        !own(value.months, folder) ||
+        typeof folder !== 'string' ||
+        !own(remaining, folder) ||
+        --remaining[folder] < 0 ||
         !Number.isFinite(start) ||
         (end !== null && (!Number.isFinite(end) || end <= start)) ||
         typeof active !== 'boolean' ||
@@ -167,21 +170,63 @@ export function recentEntryRange(now: number, todayFirst = false) {
 
 /** A selected file can have been edited in place by another program without
  * changing the enclosing directory. Never write through a stale selection. */
-export function selectionAgrees(
+export function mismatchedMonths(
   catalog: FileCatalog,
   selection: FileSelection,
   workspace: Workspace,
 ) {
   const rows = buildFileCatalog(workspace);
+  const invalid = new Set<string>();
   for (const folder of selection.folders)
     if ((rows.months[folder] ?? 0) !== (catalog.months[folder] ?? 0))
-      return false;
+      invalid.add(folder);
   const present = new Set(workspace.entries.map((e) => e.id));
-  for (const id of selection.ids)
-    if (own(catalog.exceptions, id) && !present.has(id)) return false;
-  for (const id of present)
-    if (!sameContent(catalog.exceptions[id], rows.exceptions[id])) return false;
-  return true;
+  const selected = new Set(selection.ids);
+  for (const [id, [folder]] of Object.entries(catalog.exceptions))
+    if (
+      (selected.has(id) || selection.folders.includes(folder)) &&
+      !present.has(id)
+    )
+      invalid.add(folder);
+  for (const entry of workspace.entries) {
+    const prior = own(catalog.exceptions, entry.id)
+      ? catalog.exceptions[entry.id]
+      : undefined;
+    const current = own(rows.exceptions, entry.id)
+      ? rows.exceptions[entry.id]
+      : undefined;
+    if (sameContent(prior, current)) continue;
+    if (prior) invalid.add(prior[0]);
+    invalid.add(folderOf(entry, locationsOf(workspace)));
+  }
+  return invalid;
+}
+
+export function selectionAgrees(
+  catalog: FileCatalog,
+  selection: FileSelection,
+  workspace: Workspace,
+) {
+  return mismatchedMonths(catalog, selection, workspace).size === 0;
+}
+
+// Split only the affected counters and interval exceptions. An empty source
+// month after a move is a valid checkpoint, even if its directory remains.
+export function monthCatalogs(catalog: FileCatalog, months: Iterable<string>) {
+  const parts: Record<string, FileCatalog> = {};
+  for (const month of months) {
+    if (!validFolder(month)) throw new AppError('storage.journal');
+    const part = emptyCatalog();
+    const count = catalog.months[month];
+    if (count) part.count = part.months[month] = count;
+    parts[month] = part;
+  }
+  for (const [id, row] of Object.entries(catalog.exceptions)) {
+    if (own(parts, row[0])) parts[row[0]].exceptions[id] = row;
+  }
+  return Object.fromEntries(
+    Object.entries(parts).map(([k, v]) => [k, JSON.stringify(v)]),
+  );
 }
 
 export function selectedWorkspace(files: Record<string, string>) {
@@ -231,10 +276,17 @@ export function entryPatch(
   }
   const removed = Object.keys(before).filter((p) => !own(after, p));
   if (removed.some((p) => !p.startsWith('entries/'))) throw changed();
+  const months = new Set(
+    Object.keys(files)
+      .concat(removed)
+      .filter((path) => path.startsWith('entries/'))
+      .map((path) => path.slice(8, 15)),
+  );
   return {
     files,
     removed,
     catalog: index,
+    monthCatalogs: monthCatalogs(index, months),
     changedIds,
     originals: originalChanges(next, previous),
     modified: modified || !!removed.length,

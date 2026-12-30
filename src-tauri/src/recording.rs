@@ -6,24 +6,15 @@ mod entry_upload;
 use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
-#[derive(Serialize)]
-pub struct CatalogRead {
-    pub stamp: String,
-    pub body: Option<String>,
-    pub snapshot: Option<Snapshot>,
-}
-
-#[derive(Deserialize, Serialize)]
-struct Envelope {
-    body: String,
-    sha: String,
-}
+#[path = "monthly_index.rs"]
+mod monthly_index;
+pub use monthly_index::{CatalogRead, IndexPage};
 
 struct Guard {
     stamp: String,
     manifest: String,
     directories: String,
-    folders: Vec<String>,
+    folders: BTreeMap<String, u128>,
     meta: Value,
 }
 
@@ -43,6 +34,8 @@ pub struct EntryPatch {
     pub removed: Vec<String>,
     pub meta: Value,
     pub catalog: String,
+    #[serde(default)]
+    pub month_catalogs: BTreeMap<String, String>,
     pub force_backup: bool,
 }
 
@@ -83,7 +76,7 @@ impl Store {
         path: &str,
         depth: u8,
         stamps: &mut Vec<String>,
-        folders: &mut Vec<String>,
+        folders: &mut BTreeMap<String, u128>,
     ) -> Result<(), String> {
         let dir = self.root.join(path);
         let stat = match fs::symlink_metadata(&dir) {
@@ -102,7 +95,7 @@ impl Store {
             .as_nanos();
         stamps.push(format!("{path}:{ns}\n"));
         if depth == 2 {
-            folders.push(path.to_string());
+            folders.insert(path.to_string(), ns);
             return Ok(());
         }
         for child in fs::read_dir(dir).map_err(display)? {
@@ -119,77 +112,42 @@ impl Store {
     }
 
     fn file_guard(&self) -> Result<Option<Guard>, String> {
-        let Some(state) = self.read_text(&self.local().join("state.json"))? else {
-            return Ok(None);
+        Ok(self.index_guard()?.filter(|guard| !guard.meta.is_null()))
+    }
+
+    // A fresh data-only checkout has a manifest but no device identity yet.
+    // It may be inspected for indexing, never selected or edited as a device.
+    fn index_guard(&self) -> Result<Option<Guard>, String> {
+        let state = self.read_text(&self.local().join("state.json"))?;
+        let meta = match state.as_deref() {
+            Some(raw) => {
+                let parsed: Value = serde_json::from_str(raw).map_err(display)?;
+                if !parsed.is_object() {
+                    return Err("storage.journal".into());
+                }
+                parsed
+            }
+            None => Value::Null,
         };
         let Some(manifest) = self.read_text(&self.root.join("manifest.json"))? else {
             return Ok(None);
         };
         let mut stamps = Vec::new();
-        let mut folders = Vec::new();
+        let mut folders = BTreeMap::new();
         self.directory_stamps("entries", 0, &mut stamps, &mut folders)?;
         stamps.sort();
-        folders.sort();
         let directories = stamps.concat();
         Ok(Some(Guard {
-            stamp: digest(&[&state, &manifest, &directories]),
+            stamp: digest(&[
+                state.as_deref().unwrap_or_default(),
+                &manifest,
+                &directories,
+            ]),
             manifest,
             directories,
             folders,
-            meta: serde_json::from_str(&state).map_err(display)?,
+            meta,
         }))
-    }
-
-    fn save_catalog(&self, stamp: &str, body: &str) -> Result<(), String> {
-        let raw = serde_json::to_string(&Envelope {
-            body: body.into(),
-            sha: digest(&[stamp, body]),
-        })
-        .map_err(display)?;
-        self.atomic(&self.local().join("entry-catalog.json"), &raw)
-    }
-
-    fn cached_body(&self, stamp: &str) -> Result<Option<String>, String> {
-        Ok(self
-            .read_text(&self.local().join("entry-catalog.json"))?
-            .and_then(|text| serde_json::from_str::<Envelope>(&text).ok())
-            .filter(|e| e.sha == digest(&[stamp, &e.body]))
-            .map(|e| e.body))
-    }
-
-    pub fn catalog(&self, rebuild: bool) -> Result<Option<CatalogRead>, String> {
-        let _lock = self.catalog_lock()?;
-        let Some(guard) = self.file_guard()? else {
-            return Ok(None);
-        };
-        let body = if rebuild {
-            None
-        } else {
-            self.cached_body(&guard.stamp)?
-        };
-        let snapshot = if body.is_none() {
-            Some(self.snapshot()?)
-        } else {
-            None
-        };
-        Ok(Some(CatalogRead {
-            stamp: guard.stamp,
-            body,
-            snapshot,
-        }))
-    }
-
-    pub fn cache_catalog(&self, stamp: &str, version: &str, body: &str) -> Result<bool, String> {
-        let _lock = self.catalog_lock()?;
-        let Some(guard) = self.file_guard()? else {
-            return Ok(false);
-        };
-        if guard.stamp != stamp || self.snapshot()?.version != version {
-            return Ok(false);
-        }
-        // A failed cache write must not prevent reading the authoritative data.
-        let _ = self.save_catalog(stamp, body);
-        Ok(true)
     }
 
     fn selected_locked(
@@ -209,7 +167,7 @@ impl Store {
         }
         let folders: BTreeSet<_> = selection.folders.iter().map(|s| s.as_str()).collect();
         let ids: BTreeSet<_> = selection.ids.iter().collect();
-        for folder in &guard.folders {
+        for folder in guard.folders.keys() {
             if folders.contains(&folder[8..]) {
                 self.scan(&self.root.join(folder), folder, &mut files, true)?;
             } else {
@@ -364,6 +322,7 @@ impl Store {
         self.recover()?;
         // Once the journal is durable a cache problem is not a failed write.
         if let Ok(Some(next)) = self.file_guard() {
+            self.save_months(&next, &patch.month_catalogs);
             let _ = self.save_catalog(&next.stamp, &patch.catalog);
             Ok(Some(next.stamp))
         } else {

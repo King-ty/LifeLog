@@ -62,9 +62,14 @@ enum Request {
     Catalog {
         rebuild: bool,
     },
+    IndexPage {
+        stamp: String,
+        month: String,
+        offset: usize,
+    },
     Index {
         stamp: String,
-        version: String,
+        month: String,
         body: String,
     },
     Select {
@@ -101,11 +106,16 @@ pub unsafe extern "C" fn lifelog_widget_store(
             Request::Catalog { rebuild } => {
                 encode_reply::<Option<storage::CatalogRead>>(&store.catalog(rebuild)?)
             }
-            Request::Index {
+            Request::IndexPage {
                 stamp,
-                version,
-                body,
-            } => encode_reply(&store.cache_catalog(&stamp, &version, &body)?),
+                month,
+                offset,
+            } => encode_reply::<Option<storage::IndexPage>>(
+                &store.index_page(&stamp, &month, offset)?,
+            ),
+            Request::Index { stamp, month, body } => {
+                encode_reply(&store.cache_catalog(&stamp, &month, &body)?)
+            }
             Request::Select { stamp, selection } => {
                 encode_reply(&store.select_entries(&stamp, &selection)?)
             }
