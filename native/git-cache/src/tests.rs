@@ -38,6 +38,51 @@ fn clearing_never_follows_links_or_removes_adjacent_files() {
     assert_eq!(fs::read(root.path().join("workspace")).unwrap(), b"local");
 }
 
+#[test]
+fn shallow_commit_reports_stored_parents_without_fetching_them() {
+    let root = tempfile::tempdir().unwrap();
+    let target = Target {
+        provider: "github".into(),
+        owner: "example".into(),
+        repo: "synthetic".into(),
+        branch: "main".into(),
+    };
+    let endpoint = target.endpoint().unwrap();
+    let path = location(root.path(), &endpoint);
+    let first = "1".repeat(40);
+    let second = "2".repeat(40);
+    let author = "Test <test@example.invalid> 1700000000 +0000";
+    let make_commit = |parents: &str| {
+        let repo = Repository::init_bare(&path).unwrap();
+        let tree = repo.treebuilder(None).unwrap().write().unwrap();
+        let raw = format!(
+            "tree {tree}\n{parents}author {author}\ncommitter {author}\n\nparent {first}\n"
+        );
+        let id = repo
+            .odb()
+            .unwrap()
+            .write(ObjectType::Commit, raw.as_bytes())
+            .unwrap();
+        fs::write(path.join("shallow"), format!("{id}\n")).unwrap();
+        run(
+            root.path(),
+            &endpoint,
+            Operation::Commit {
+                oid: id.to_string(),
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(make_commit("")["parents"], json!([]));
+    let merge = make_commit(&format!("parent {first}\nparent {second}\n"));
+    assert_eq!(merge["parents"], json!([{"sha":first},{"sha":second}]));
+    let repo = Repository::open(path).unwrap();
+    assert!(repo.is_shallow());
+    for id in [&first, &second] {
+        assert!(repo.find_commit(oid(id).unwrap()).is_err());
+    }
+}
+
 // Opt-in loopback harness for scripts/verify-native-git.mjs. No local endpoint
 // override or stdin command interpreter is compiled into the application.
 #[test]
@@ -68,8 +113,10 @@ fn bridge() {
                 let repo = Repository::open(location(root.path(), &endpoint))?;
                 let commit = repo.find_commit(oid(head)?)?;
                 let mut body = value;
+                let parents = stored_parents(&commit)?;
                 body["parentPresent"] =
-                    json!(commit.parent_ids().any(|id| repo.find_commit(id).is_ok()));
+                    json!(parents.iter().any(|id| repo.find_commit(*id).is_ok()));
+                body["parentCount"] = json!(parents.len());
                 return Ok(body);
             }
             Ok(value)

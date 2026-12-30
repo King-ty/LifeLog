@@ -272,6 +272,20 @@ fn location(root: &Path, endpoint: &Endpoint<'_>) -> PathBuf {
     let key = Sha256::digest(format!("{}\n{}", endpoint.url, endpoint.target.branch).as_bytes());
     root.join(format!("{key:x}.git"))
 }
+
+// libgit2 hides parents at a shallow boundary when walking history. Receipt
+// recovery needs the IDs recorded in the commit, even without their objects.
+// Git places all parent headers immediately after the tree, in merge order.
+fn stored_parents(commit: &git2::Commit<'_>) -> Result<Vec<Oid>> {
+    commit
+        .raw_header_bytes()
+        .split(|b| *b == b'\n')
+        .skip(1)
+        .map_while(|line| line.strip_prefix(b"parent "))
+        .map(|raw| oid(std::str::from_utf8(raw)?))
+        .collect()
+}
+
 fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
     let path = location(root, endpoint);
     if path.is_symlink() {
@@ -296,8 +310,8 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
         Operation::Fetch { token } => endpoint.fetch(&repo, &token),
         Operation::Commit { oid: raw } => {
             let c = repo.find_commit(oid(&raw)?)?;
-            let parents: Vec<_> = c
-                .parent_ids()
+            let parents: Vec<_> = stored_parents(&c)?
+                .into_iter()
                 .map(|id| json!({"sha":id.to_string()}))
                 .collect();
             Ok(
