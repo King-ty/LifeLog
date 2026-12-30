@@ -9,7 +9,12 @@ export interface Snapshot {
   version: string;
   path: string;
 }
+interface ImportIndex {
+  catalog: string;
+  monthCatalogs: Record<string, string>;
+}
 export interface Commit {
+  entryIndex?: ImportIndex;
   expected: string;
   files: Record<string, string>;
   meta: Record<string, Object>;
@@ -456,8 +461,22 @@ export class WorkspaceFiles {
     const encoded = JSON.stringify(next);
     if (new util.TextEncoder().encodeInto(encoded).byteLength > maxBytes) throw new Error('storage.write');
     if (previous.meta && input.forceBackup) this.backupLocked(previous);
-    if (header.format === 2) this.paged(next, header as PageHeader, previous.files);
-    else this.paged(next);
+    const stored = header.format === 2 ? this.paged(next, header as PageHeader, previous.files) : this.paged(next);
+    // The new immutable month references exist only after publication. Index
+    // persistence is optional and must not change the result of the commit.
+    const index = input.entryIndex;
+    if (index) {
+      try {
+        const months = Object.keys(stored.months);
+        for (let i = 0; i < months.length; i++) {
+          const month = months[i];
+          const stamp = stored.months[month];
+          const body = index.monthCatalogs[month];
+          if (body && this.cached(month, stamp) !== body) this.saveIndex(month, stamp, body);
+        }
+        this.saveIndex('', JSON.stringify(stored.months), index.catalog);
+      } catch (_) {}
+    }
     return next;
   }
   private ids(): string[] {

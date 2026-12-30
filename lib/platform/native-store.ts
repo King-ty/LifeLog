@@ -1,7 +1,7 @@
 import { createFileEntries } from './native-entries.ts';
 import { AppError } from '../errors.ts';
 import { announceWorkspace } from './workspace-events.ts';
-import { validateWorkspace } from '../core.ts';
+import { emptyCatalog, indexEntryAt, monthCatalogs } from '../file-entries.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import { isBackupId, type BackupInfo } from '../local-backup.ts';
 import { invokeDesktop, type DesktopSnapshot } from './native-bridge.ts';
@@ -20,12 +20,26 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
       const previous = await invoke<DesktopSnapshot>('workspace_read');
       const state = decodeDesktopState(previous, initialState);
       change(state);
-      validateWorkspace(state.workspace);
-      const next = encodeDesktopState(state, previous.meta);
+      // Accumulate the index during the existing validated serialization.
+      // A rejected version discards both the payload and this attempt's index.
+      const catalog = fileEntries ? emptyCatalog() : undefined;
+      const next = encodeDesktopState(
+        state,
+        previous.meta,
+        catalog
+          ? (entry, path) => indexEntryAt(catalog, entry, path.slice(8, 15))
+          : undefined,
+      );
       const saved = await invoke<DesktopSnapshot | null>('workspace_commit', {
         expected: previous.version,
         forceBackup: options.forceBackup === true,
         ...next,
+        ...(catalog && {
+          entryIndex: {
+            catalog: JSON.stringify(catalog),
+            monthCatalogs: monthCatalogs(catalog, Object.keys(catalog.months)),
+          },
+        }),
       });
       if (saved) {
         const committed = decodeDesktopState(saved, initialState);

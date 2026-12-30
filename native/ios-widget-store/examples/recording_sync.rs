@@ -22,11 +22,12 @@ fn request(store: &Store, mut call: Value) -> Result<Value, String> {
             Value::Null
         }
         "workspace_read" => json!(store.read()?),
-        "workspace_commit" => json!(store.commit_with_backup(
+        "workspace_commit" => json!(store.commit_indexed(
             &args["expected"].as_str().ok_or("version")?.to_owned(),
             serde_json::from_value(args["files"].take()).map_err(decode_error)?,
             args["meta"].take(),
             args["forceBackup"].as_bool().unwrap_or(false),
+            serde_json::from_value(args["entryIndex"].take()).map_err(decode_error)?,
         )?),
         "workspace_entry_sync" => store.entry_sync(args["step"].take())?,
         "workspace_catalog" => {
