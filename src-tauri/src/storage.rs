@@ -6,7 +6,7 @@
 
 #[path = "recording.rs"]
 mod recording;
-pub use recording::{CatalogRead, EntryPatch, FileSelection};
+pub use recording::{CatalogRead, EntryPatch, FileSelection, IndexPage};
 
 use crate::backups::{self, BackupInfo};
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,8 @@ struct Transaction {
 pub struct Store {
     root: PathBuf,
     sync: Mutex<Option<DirectoryLock>>,
+    // At most one unfinished month of file names. Record bodies never live here.
+    index_paths: Mutex<Option<(String, Vec<String>)>>,
 }
 
 impl Store {
@@ -55,6 +57,7 @@ impl Store {
         Self {
             root,
             sync: Mutex::new(None),
+            index_paths: Mutex::new(None),
         }
     }
 

@@ -35,8 +35,13 @@ export const transact = (
   change: (state: LocalState) => void,
   options: StoreTransactOptions = {},
 ): Promise<LocalState> => getPlatform().workspace.transact(change, options);
-export function readRecordingView(todayFirst = false): Promise<LocalState> {
-  return getPlatform().workspace.readView?.(todayFirst) ?? readState();
+export function readRecordingView(
+  todayFirst = false,
+  progress?: (value: import('./entry-transaction.ts').IndexProgress) => void,
+): Promise<LocalState> {
+  return (
+    getPlatform().workspace.readView?.(todayFirst, progress) ?? readState()
+  );
 }
 export const listLocalBackups = () => getPlatform().workspace.backups.list();
 export const readLocalBackup = (id: string) =>

@@ -1042,6 +1042,8 @@ export const en = {
     'Records are stored in this app’s sandbox files. Uninstalling removes local data; sync or export a full backup regularly.',
   '手机与电脑 CLI 通过同一数据仓库同步，支持查询、导出和分析。':
     'Sync your phone and desktop CLI through the same data repository, with querying, export and analysis.',
+  '正在检查本机记录… 已完成 {{done}} / {{total}} 个月':
+    'Checking local records… {{done}} of {{total}} months complete',
   '正在打开手机工作区…': 'Opening the mobile workspace…',
   '手机接口尚未就绪。请重新打开 LifeLog；现有记录不会被覆盖。':
     'The mobile interface is not ready. Reopen LifeLog; existing records will not be overwritten.',

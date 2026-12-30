@@ -4,22 +4,19 @@ import { initialState } from './local-state.ts';
 import { AppError } from './errors.ts';
 import { applyWidgetRequest, type WidgetRequest } from './widget-actions.ts';
 import {
-  buildFileCatalog,
-  parseFileCatalog,
-  selectedWorkspace,
   entryPatch,
-  selectionAgrees,
+  mismatchedMonths,
   selectFiles,
   stageEntryChanges,
 } from './file-entries.ts';
+import { fileIndex, type CatalogRead } from './monthly-index.ts';
 import { widgetSnapshot } from './widget-snapshot.ts';
 import { createI18n } from './i18n/index.ts';
 import type { Locale } from './i18n/locale.ts';
 
 // The offline hosts (JavaScriptCore, ArkJS and an Android worker) expose the
-// same four synchronous file operations. They use the ordinary workspace
+// same synchronous file operations. They use the ordinary workspace
 // lock, catalog, preimage journal and CAS, never a second record database.
-type CatalogRead = { stamp: string; body?: string; snapshot?: DesktopSnapshot };
 export type WidgetFileCall = (input: string) => string;
 
 export function recordWidgetTimer(
@@ -41,26 +38,21 @@ export function recordWidgetTimer(
     }
     throw new AppError('storage.busy');
   }
+  let invalid = new Set<string>();
   let rebuild = false;
   for (let attempt = 0; attempt < 8; attempt++) {
     const current = invoke<CatalogRead | null>('catalog', { rebuild });
-    if (!current) throw new AppError('timer.stale');
-    let catalog = current.body ? parseFileCatalog(current.body) : null;
+    if (!current || current.fresh) throw new AppError('timer.stale');
+    const plan = fileIndex(current, invalid);
+    let step = plan.next();
+    while (!step.done) {
+      const { operation, args } = step.value;
+      step = plan.next(invoke(operation, args));
+    }
+    const catalog = step.value;
     if (!catalog) {
-      if (!current.snapshot) {
-        if (rebuild) throw new AppError('storage.journal');
-        rebuild = true;
-        continue;
-      }
-      catalog = buildFileCatalog(selectedWorkspace(current.snapshot.files));
-      if (
-        !invoke<boolean>('index', {
-          stamp: current.stamp,
-          version: current.snapshot.version,
-          body: JSON.stringify(catalog),
-        })
-      )
-        continue;
+      rebuild = true;
+      continue;
     }
     const now = Date.now();
     // The widget shows today's distribution and this week's goals. Keep
@@ -80,8 +72,8 @@ export function recordWidgetTimer(
     if (!snapshot.meta) throw new AppError('storage.journal');
     const s = decodeDesktopState(snapshot, initialState);
     const before = s.workspace;
-    if (!selectionAgrees(catalog, selection, before)) {
-      if (rebuild) throw new AppError('storage.journal');
+    invalid = mismatchedMonths(catalog, selection, before);
+    if (invalid.size) {
       rebuild = true;
       continue;
     }
@@ -98,6 +90,7 @@ export function recordWidgetTimer(
             files: patch.files,
             removed: patch.removed,
             catalog: JSON.stringify(patch.catalog),
+            monthCatalogs: patch.monthCatalogs,
             meta: {
               revision: s.revision,
               localRevision: s.localRevision,

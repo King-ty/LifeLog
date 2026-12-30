@@ -36,6 +36,7 @@ export type StoreReadOptions = {
   withBaseline?: boolean;
   withJoinBackups?: boolean;
 };
+import type { IndexProgress } from '../entry-transaction.ts';
 import type { EntryUploadStore } from '../entry-upload.ts';
 export type WorkspaceStore = {
   saveUploadProgress?(
@@ -44,7 +45,10 @@ export type WorkspaceStore = {
     guard: (s: LocalState) => void,
   ): Promise<boolean>;
   entryUploads?: () => Promise<EntryUploadStore>;
-  readView?(todayFirst?: boolean): Promise<LocalState>;
+  readView?(
+    todayFirst?: boolean,
+    progress?: (value: IndexProgress) => void,
+  ): Promise<LocalState>;
   entry?(
     prior: LocalState,
     id: string,

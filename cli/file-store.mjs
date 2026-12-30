@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { clone, fromFiles } from '../lib/core.ts';
+import { readFileIndex } from '../lib/monthly-index.ts';
+import { clone } from '../lib/core.ts';
 import { AppError } from '../lib/errors.ts';
 import {
-  buildFileCatalog,
   entryPatch,
-  parseFileCatalog,
+  mismatchedMonths,
   selectFiles,
   selectedWorkspace,
-  selectionAgrees,
+  validFolder,
   stageEntryChanges,
 } from '../lib/file-entries.ts';
 
@@ -32,6 +32,7 @@ export function fileStore({
   async function directories() {
     const stamps = [];
     const folders = [];
+    const times = new Map();
     async function list(path, depth) {
       let info;
       try {
@@ -45,6 +46,7 @@ export function fileStore({
       stamps.push(path + ':' + info.mtimeNs + '\n');
       if (depth === 2) {
         folders.push(path);
+        times.set(path, info.mtimeNs);
         return;
       }
       const names = await readdir(join(dir, path));
@@ -57,6 +59,7 @@ export function fileStore({
     await list('entries', 0);
     return {
       folders: folders.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      times,
       layout: stamps.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(''),
     };
   }
@@ -71,30 +74,114 @@ export function fileStore({
       stamp: hash(state + '\0' + manifest + '\0' + layout.layout),
       meta: JSON.parse(state),
       folders: layout.folders,
+      times: layout.times,
+      workspace: JSON.parse(manifest).workspaceId,
     };
   }
-  async function cache(catalog, current) {
-    if (!current) return;
-    const body = JSON.stringify(catalog);
+  function indexFile(month) {
+    if (!month) return indexPath;
+    if (!validFolder(month))
+      throw new AppError('storage.path', { path: month });
+    return join(local, 'entry-months', month.replace('/', '-') + '.json');
+  }
+  function monthStamp(current, month) {
+    const folder = 'entries/' + month;
+    return hash(
+      [
+        'entry-month-v1',
+        current.workspace,
+        folder,
+        current.times.get(folder),
+      ].join('\0'),
+    );
+  }
+  async function cache(stamp, month, body) {
     const raw = JSON.stringify({
       body,
-      sha: hash(current.stamp + '\0' + body),
+      sha: hash(stamp + '\0' + body),
+      monthly: true,
     });
     // A cache or quota failure never changes the status of a committed write.
-    // Old stamps will fail validation on the next open.
-    await atomicWorkspace(indexPath, raw).catch(() => {});
+    await atomicWorkspace(indexFile(month), raw).catch(() => {});
   }
-  async function cached(current) {
-    const raw = await readWorkspaceText(indexPath);
+  async function cached(stamp, month) {
+    const raw = await readWorkspaceText(indexFile(month)).catch(() => null);
     if (!raw) return null;
     try {
-      const { sha, body } = JSON.parse(raw);
-      if (typeof body === 'string' && hash(current.stamp + '\0' + body) === sha)
-        return parseFileCatalog(body);
+      const value = JSON.parse(raw);
+      if (
+        typeof value?.body === 'string' &&
+        hash(stamp + '\0' + value.body) === value.sha
+      )
+        return value;
     } catch {
       /* corrupt derived file, rebuild below */
     }
     return null;
+  }
+  async function index(current, invalid, rebuild) {
+    const { stamp } = current;
+    const global = rebuild ? null : await cached(stamp, '');
+    const data = { stamp, body: global?.body };
+    if (!global?.monthly) {
+      const months = {};
+      for (let i = 0; i < current.folders.length; i += 16) {
+        await Promise.all(
+          current.folders.slice(i, i + 16).map(async (folder) => {
+            const month = folder.slice(8);
+            const key = monthStamp(current, month);
+            months[month] = {
+              stamp: key,
+              body: (await cached(key, month))?.body,
+            };
+          }),
+        );
+      }
+      data.repair = { files: await scan(dir, '', 'references'), months };
+    }
+    // The caller holds the workspace lock until the command finishes. List
+    // names once per damaged month, keep at most one page of entry bodies.
+    let names = [];
+    return readFileIndex(data, invalid, async ({ operation, args }) => {
+      const { month } = args;
+      if (operation === 'index') {
+        if (!month && (await guard())?.stamp !== stamp) throw stale();
+        await cache(args.stamp, month, args.body);
+        return true;
+      }
+      const folder = 'entries/' + month;
+      if (!args.offset)
+        names = (await readdir(join(dir, folder)))
+          .map((name) => folder + '/' + name)
+          .filter(dataPath)
+          .sort();
+      const files = {};
+      let size = 0;
+      let offset = args.offset;
+      const end = Math.min(names.length, offset + 256);
+      while (offset < end) {
+        const batch = names.slice(offset, Math.min(end, offset + 16));
+        const stats = await Promise.all(
+          batch.map((name) => lstat(join(dir, name))),
+        );
+        let count = 0;
+        for (const stat of stats) {
+          if (size && size + stat.size > 1024 * 1024) break;
+          size += stat.size;
+          count++;
+        }
+        await Promise.all(
+          batch.slice(0, count).map(async (name) => {
+            const text = await readWorkspaceText(join(dir, name));
+            if (text === null) throw stale();
+            files[name] = text;
+          }),
+        );
+        offset += count;
+        if (count < batch.length) break;
+      }
+      return { files, more: offset < names.length };
+    });
   }
 
   async function select(current, selection) {
@@ -106,8 +193,7 @@ export function fileStore({
       if (selection.folders.includes(folder)) continue;
       const path = 'entries/' + folder + '/' + id + '.json';
       const text = await readWorkspaceText(join(dir, path));
-      if (text === null) throw stale();
-      files[path] = text;
+      if (text !== null) files[path] = text;
     }
     for (const folder of current.folders) {
       const all = selection.folders.includes(folder.slice(8));
@@ -142,18 +228,20 @@ export function fileStore({
     const current = await guard();
     if (!current) return null;
     const request = typeof scope === 'function' ? scope(current.meta) : scope;
-    let catalog = await cached(current),
-      files;
-    if (catalog) {
+    let invalid = new Set();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const catalog = await index(current, invalid, attempt > 0);
+      if (!catalog) continue;
       const selection = {
         ...selectFiles(catalog, request),
         basic: request.basic,
         prefixes: request.ids || [],
         exceptions: catalog.exceptions,
       };
-      files = await select(current, selection);
+      const files = await select(current, selection);
       const workspace = selectedWorkspace(files);
-      if (selectionAgrees(catalog, selection, workspace))
+      invalid = mismatchedMonths(catalog, selection, workspace);
+      if (!invalid.size)
         return {
           workspace,
           meta: current.meta,
@@ -163,28 +251,7 @@ export function fileStore({
           selection,
         };
     }
-    files = await scan();
-    const full = fromFiles(files);
-    if (!full) throw new AppError('storage.journal');
-    catalog = buildFileCatalog(full);
-    if ((await guard())?.stamp !== current.stamp) throw stale();
-    await cache(catalog, current);
-    const selection = {
-      ...selectFiles(catalog, request),
-      basic: request.basic,
-      prefixes: request.ids || [],
-      exceptions: catalog.exceptions,
-    };
-    const subset = await select(current, selection);
-    return {
-      workspace: selectedWorkspace(subset),
-      meta: current.meta,
-      catalog,
-      files: subset,
-      current,
-      selection,
-      full,
-    };
+    throw stale();
   }
 
   async function save(loaded, workspace, meta) {
@@ -214,7 +281,11 @@ export function fileStore({
       JSON.stringify({ files, removed: patch.removed, meta }),
     );
     await recover();
-    await cache(patch.catalog, await guard()).catch(() => {});
+    const next = await guard().catch(() => null);
+    if (!next) return;
+    for (const [month, body] of Object.entries(patch.monthCatalogs))
+      await cache(monthStamp(next, month), month, body);
+    await cache(next.stamp, '', JSON.stringify(patch.catalog));
   }
 
   return {

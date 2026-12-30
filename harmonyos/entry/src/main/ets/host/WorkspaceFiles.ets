@@ -49,8 +49,13 @@ export interface EntryPatch extends Commit {
   selection: EntrySelection;
   removed: string[];
   catalog: string;
+  monthCatalogs: Record<string, string>;
 }
-export interface Catalog { stamp: string; body: string; snapshot: Snapshot | null; }
+interface CachedMonth { stamp: string; body: string; }
+interface Repair { files: Record<string, string>; months: Record<string, CachedMonth>; }
+interface Envelope extends CachedMonth { checksum: string; }
+export interface Catalog { stamp: string; body: string; repair: Repair | null; }
+export interface IndexPage { files: Record<string, string>; more: boolean; }
 interface PageHeader extends Snapshot {
   months: Record<string, string>;
   catalog: string;
@@ -62,6 +67,7 @@ function without<T>(source: Record<string, T>, excluded: string[]): Record<strin
   return kept;
 }
 const objectName = /^[0-9a-f-]{36}\.json$/;
+const monthName = /^\d{4}\/(0[1-9]|1[0-2])$/;
 const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/[a-zA-Z0-9-]{8,80}\.json$/;
 export interface BackupInfo { id: string; createdAt: string; entries: number; bytes: number; }
 const backupPattern = /^\d{13}-[0-9a-f-]{36}\.json$/;
@@ -120,7 +126,7 @@ export class WorkspaceFiles {
   private expand(value: Snapshot, selection?: EntrySelection): Snapshot {
     if (value.format === 1) return value;
     const header = value as PageHeader;
-    const files = value.files;
+    const files = without<string>(value.files, []);
     const months = Object.keys(header.months);
     const ids = new Set<string>(selection ? selection.ids : []);
     for (let i = 0; i < months.length; i++) {
@@ -139,6 +145,8 @@ export class WorkspaceFiles {
   read(): Snapshot {
     const header = this.header();
     if (header.format === 1) return header;
+    // An empty page map is self-contained, as the old format was.
+    if (!Object.keys((header as PageHeader).months).length) return this.expand(header);
     return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header()));
   }
   private storeObject(text: string, created: string[]): string {
@@ -163,6 +171,7 @@ export class WorkspaceFiles {
     const retired: string[] = [];
     const pages = new Map<string, Record<string, string>>();
     try {
+      const deleted = new Set<string>(removed);
       const names = Object.keys(changes).concat(removed);
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
@@ -174,9 +183,8 @@ export class WorkspaceFiles {
           retired.push(page[name]);
           header.entryBytes -= this.entrySize(name, this.object(page[name]));
         }
-        if (removed.includes(name)) {
+        if (deleted.has(name)) {
           if (!page[name] || changes[name]) throw new Error('mobile.corrupt');
-          pages.set(month, without<string>(page, [name]));
         } else {
           page[name] = this.storeObject(changes[name], created);
           header.entryBytes += this.entrySize(name, changes[name]);
@@ -184,7 +192,9 @@ export class WorkspaceFiles {
       }
       pages.forEach((page: Record<string, string>, month: string) => {
         if (header.months[month]) retired.push(header.months[month]);
-        if (Object.keys(page).length) header.months[month] = this.storeObject(JSON.stringify(page), created);
+        const next: Record<string, string> = {};
+        Object.keys(page).forEach((name: string) => { if (!deleted.has(name)) next[name] = page[name]; });
+        if (Object.keys(next).length) header.months[month] = this.storeObject(JSON.stringify(next), created);
         else header.months = without<string>(header.months, [month]);
       });
       const raw = JSON.stringify(header);
@@ -197,33 +207,101 @@ export class WorkspaceFiles {
     }
     this.retire(retired);
   }
+  // A legacy single-file snapshot must be decoded once. All later full
+  // commits keep unchanged immutable pages, including their index tokens.
+  private paged(value: Snapshot, prior?: PageHeader, before?: Record<string, string>): PageHeader {
+    const files: Record<string, string> = {};
+    const changes: Record<string, string> = {};
+    Object.keys(value.files).forEach((key: string) => {
+      if (!key.startsWith('entries/')) files[key] = value.files[key];
+      else if (!before || before[key] !== value.files[key]) changes[key] = value.files[key];
+    });
+    const removed = before ? Object.keys(before).filter((key: string) =>
+      key.startsWith('entries/') && value.files[key] === undefined) : [];
+    const header: PageHeader = { format: 2, files, meta: value.meta, path: this.root, version: value.version,
+      catalog: '', entryBytes: prior ? prior.entryBytes : 0, months: prior ? prior.months : {} };
+    this.publish(header, changes, removed);
+    return header;
+  }
+  private indexPath(month: string): string {
+    if (!month) return this.root + '/entry-catalog.json';
+    if (!monthName.test(month)) throw new Error('mobile.corrupt');
+    return this.root + '/entry-months/' + month.replace('/', '-') + '.json';
+  }
+  private checksum(stamp: string, body: string): string {
+    const fields: Record<string, string> = {};
+    fields['stamp'] = stamp;
+    fields['body'] = body;
+    return projectionVersion(fields);
+  }
+  private cached(month: string, stamp: string): string {
+    const path = this.indexPath(month);
+    try {
+      if (!fs.accessSync(path) || fs.statSync(path).size > maxBytes) return '';
+      const entry = JSON.parse(fs.readTextSync(path)) as Envelope;
+      if (entry.stamp === stamp && typeof entry.body === 'string' &&
+        entry.checksum === this.checksum(stamp, entry.body)) return entry.body;
+    } catch (_) {}
+    return '';
+  }
+  private saveIndex(month: string, stamp: string, body: string): void {
+    // A failed cache write cannot turn a committed record into a failed one.
+    try {
+      const folder = this.root + '/entry-months';
+      if (month && !fs.accessSync(folder)) fs.mkdirSync(folder, true);
+      const value: Envelope = { stamp, body, checksum: this.checksum(stamp, body) };
+      this.atomic(this.indexPath(month), JSON.stringify(value));
+    } catch (_) {}
+  }
   catalog(rebuild: boolean): Catalog | null {
     return withFileLock(this.root + '/workspace.lock', (): Catalog | null => {
       const value = this.header();
       if (!value.meta) return null;
-      const body = value.format === 2 && !rebuild ? (value as PageHeader).catalog : '';
-      return { stamp: value.version, body, snapshot: body ? null : this.expand(value) };
+      const header = value.format === 2 ? value as PageHeader : this.paged(value);
+      const body = rebuild ? '' : this.cached('', JSON.stringify(header.months));
+      if (body) return { stamp: header.version, body, repair: null };
+      const months: Record<string, CachedMonth> = {};
+      Object.keys(header.months).forEach((key: string) => {
+        const stamp = header.months[key];
+        if (!objectName.test(stamp)) throw new Error('mobile.corrupt');
+        months[key] = { stamp, body: this.cached(key, stamp) };
+      });
+      const repair: Repair = { files: header.files, months };
+      return { stamp: header.version, body: rebuild ? '' : header.catalog, repair };
     });
   }
-  index(stamp: string, version: string, body: string): boolean {
-    return withFileLock(this.root + '/workspace.lock', (): boolean => {
-      const value = this.header();
-      if (!value.meta || value.version !== stamp || version !== stamp) return false;
-      if (value.format === 2) {
-        const prior = value as PageHeader;
-        prior.catalog = body;
-        this.atomic(this.file, JSON.stringify(prior));
-        return true;
-      }
+  indexPage(stamp: string, month: string, offset: number): IndexPage | null {
+    return withFileLock(this.root + '/workspace.lock', (): IndexPage | null => {
+      if (!monthName.test(month) || !Number.isSafeInteger(offset) || offset < 0) throw new Error('mobile.corrupt');
+      const header = this.header() as PageHeader;
+      if (header.format !== 2 || !header.meta || header.months[month] !== stamp) return null;
+      const page = this.page(header, month);
+      const names = Object.keys(page).sort();
+      if (offset > names.length) return null;
       const files: Record<string, string> = {};
-      const changes: Record<string, string> = {};
-      Object.keys(value.files).forEach((key: string) => {
-        if (key.startsWith('entries/')) changes[key] = value.files[key];
-        else files[key] = value.files[key];
-      });
-      const header: PageHeader = { format: 2, files, meta: value.meta, path: this.root, version,
-        catalog: body, entryBytes: 0, months: {} };
-      this.publish(header, changes, []);
+      let size = 0;
+      let i = offset;
+      for (; i < names.length && i < offset + 256; i++) {
+        const key = page[names[i]];
+        const length = fs.statSync(this.objects + '/' + key).size;
+        if (i > offset && size + length > 1024 * 1024) break;
+        files[names[i]] = this.object(key);
+        size += length;
+      }
+      return { files, more: i < names.length };
+    });
+  }
+  index(stamp: string, month: string, body: string): boolean {
+    return withFileLock(this.root + '/workspace.lock', (): boolean => {
+      const header = this.header() as PageHeader;
+      if (header.format !== 2 || !header.meta) return false;
+      if (month) {
+        if (!monthName.test(month) || header.months[month] !== stamp) return false;
+        this.saveIndex(month, stamp, body);
+      } else {
+        if (header.version !== stamp) return false;
+        this.saveIndex('', JSON.stringify(header.months), body);
+      }
       return true;
     });
   }
@@ -331,8 +409,13 @@ export class WorkspaceFiles {
       });
       meta['pendingEntries'] = pending;
       header.version = util.generateRandomUUID(true);
-      header.catalog = input.catalog;
+      header.catalog = '';
       this.publish(header, changed, input.removed);
+      const parts = input.monthCatalogs;
+      if (parts) Object.keys(parts).forEach((month: string) => {
+        if (header.months[month]) this.saveIndex(month, header.months[month], parts[month]);
+      });
+      this.saveIndex('', JSON.stringify(header.months), input.catalog);
       return header.version;
     });
   }
@@ -363,8 +446,9 @@ export class WorkspaceFiles {
     catch (error) { if ((error as Error).message === 'storage.busy') return null; throw error as Error; }
   }
   private commitLocked(input: Commit): Snapshot | null {
-    const previous = this.expand(this.header());
-    if (previous.version !== input.expected) return null;
+    const header = this.header();
+    if (header.version !== input.expected) return null;
+    const previous = this.expand(header);
     if (!input.files || !input.files['manifest.json'] || !input.meta) throw new Error('mobile.corrupt');
     const next: Snapshot = { format: 1, files: input.files, meta: input.meta,
       version: util.generateRandomUUID(true), path: this.root };
@@ -372,9 +456,8 @@ export class WorkspaceFiles {
     const encoded = JSON.stringify(next);
     if (new util.TextEncoder().encodeInto(encoded).byteLength > maxBytes) throw new Error('storage.write');
     if (previous.meta && input.forceBackup) this.backupLocked(previous);
-    this.atomic(this.file, encoded);
-    // A full replacement has no references into older immutable pages.
-    try { if (fs.accessSync(this.objects)) this.retire(fs.listFileSync(this.objects)); } catch (_) {}
+    if (header.format === 2) this.paged(next, header as PageHeader, previous.files);
+    else this.paged(next);
     return next;
   }
   private ids(): string[] {

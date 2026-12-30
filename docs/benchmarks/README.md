@@ -68,6 +68,8 @@ cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --releas
 node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-native-sync.mjs 1000 5 --require-delta
 ```
 
+如需测量月索引恢复，请使用下文的[月索引专项测试](#月索引专项测试)。
+
 对照组使用启用文件端增量上传前的应用代码。沿用上面的存储驱动程序，旧客户端只调用原有接口。
 
 ```sh
@@ -114,3 +116,17 @@ cp "$CARGO_TARGET_DIR/release/examples/recording_sync" work/lifelog-goal/pre-nat
 | 1,000 | 189 | 120 / 138 | 119 / 146 |
 | 10,000 | 169 | 116 / 239 | 119 / 146 |
 | 50,000 | 88 | 119 / 145 | 118 / 126 |
+
+## 月索引专项测试
+
+使用 Node.js 客户端通过本机管道调用原生文件存储。Rust 驱动只创建临时工作区，退出后清理。测试使用每个 UTC 自然日 30 条合成记录，包含最早月份的运行中计时、跨月记录和删除标记。默认 1 年，参数 `30` 对应 1990 至 2019 年共 360 个月、328,710 个独立记录文件，运行前请预留足够的磁盘空间和时间。
+
+```sh
+export CARGO_TARGET_DIR="$PWD/work/recording-sync-target"
+cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --release --example recording_sync
+node --max-old-space-size=256 --experimental-strip-types scripts/benchmark-index-repair.mjs 1
+```
+
+- 首次建立月索引时，在第三个月落盘后模拟中断，重新创建客户端，核实已完成月份未重复读。随后分别验证正常启动、仅损坏总索引、损坏单月及总索引、拆分旧索引、全部丢失、跨月编辑和 CLI 互读。
+- 输出中 `rows` 表示索引重建期间读取的记录数，`selected` 单列返回给视图或编辑的记录数。`maxBytes` 只统计每批原始正文，`maxSerialized` 包含 JSON 回复的转义和封装。每批至多 256 条，超过 1 MiB 的单条记录单独处理。
+- `ms` 是该阶段的本机端到端耗时，含进程间通信，不包含造数、网络和图形界面。`peakHeapMiB` 为分页返回时抽样的 Node.js 已用堆空间最大值，不含原生进程、磁盘缓存等开销。脚本在跨月编辑前验证所有原始记录及本机状态未改变。

@@ -17,9 +17,14 @@ enum Request {
     Catalog {
         rebuild: bool,
     },
+    IndexPage {
+        stamp: String,
+        month: String,
+        offset: usize,
+    },
     Index {
         stamp: String,
-        version: String,
+        month: String,
         body: String,
     },
     Select {
@@ -41,11 +46,14 @@ fn execute(root: String, input: String) -> Result<Value, String> {
         Request::Catalog { rebuild } => {
             serde_json::to_value(store.catalog(rebuild)?).map_err(|e| e.to_string())
         }
-        Request::Index {
+        Request::IndexPage {
             stamp,
-            version,
-            body,
-        } => Ok(json!(store.cache_catalog(&stamp, &version, &body)?)),
+            month,
+            offset,
+        } => Ok(json!(store.index_page(&stamp, &month, offset)?)),
+        Request::Index { stamp, month, body } => {
+            Ok(json!(store.cache_catalog(&stamp, &month, &body)?))
+        }
         Request::Select { stamp, selection } => {
             serde_json::to_value(store.select_entries(&stamp, &selection)?)
                 .map_err(|e| e.to_string())

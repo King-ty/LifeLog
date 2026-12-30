@@ -21,9 +21,9 @@ loopback. Only the test build accepts this endpoint. Use a blank simulator
 for app tests.
 
 Some ARM64 emulator images report SVE2 without supporting the SVE probe in
-OpenSSL. If the emulator stops with SIGILL on the first Git request, use the
-portable build below for debugging. It uses the same locked OpenSSL source
-and system certificates. Set `NDK_HOME` first. The example uses Bash on a Mac.
+OpenSSL. If an emulator stops with SIGILL in the OpenSSL CPU probe while
+loading the app or on its first Git request, use the portable build below
+for debugging. It uses the same locked OpenSSL source and system certificates. Set `NDK_HOME` first. The example uses Bash on a Mac.
 
 ```bash
 set -eu

@@ -1,6 +1,7 @@
 import type { Entry, Workspace } from './core.ts';
 import type { LocalState } from './local-state.ts';
 
+export type IndexProgress = { done: number; total: number };
 /** The platform fetches these authoritative rows under its write lock.
  * Running timers are implicit for an unqualified timer operation. */
 export type EntryScope = {

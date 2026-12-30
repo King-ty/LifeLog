@@ -579,7 +579,14 @@ export function validateEntry(e: Entry, w: Workspace) {
 /** Use only for a single pass over an unchanged catalog, including its history pages. */
 export function storedEntryValidator(w: Workspace) {
   const refs = referencesFor(w);
-  return (entry: Entry) => validateStoredEntry(entry, w, refs);
+  const organized = w.manifest.requiredFeatures.includes(
+    'entry-organization-v1',
+  );
+  return (entry: Entry) => {
+    validateStoredEntry(entry, w, refs);
+    if (!organized && entryEditMarker(entry))
+      throw new Error('记录整理数据缺少 entry-organization-v1 能力声明');
+  };
 }
 
 // Clock drift is not structural corruption. All data read from disk or Git

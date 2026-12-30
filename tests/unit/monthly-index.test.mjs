@@ -1,0 +1,408 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join } from 'node:path';
+import {
+  addEntry,
+  clone,
+  fromFiles,
+  toFiles,
+  updateEntry,
+} from '../../lib/core.ts';
+import {
+  buildFileCatalog,
+  entryPatch,
+  monthCatalogs,
+} from '../../lib/file-entries.ts';
+import { initialState } from '../../lib/local-state.ts';
+import { encodeDesktopState } from '../../lib/desktop-state.ts';
+import { readFileIndex } from '../../lib/monthly-index.ts';
+import { createNativeStore } from '../../lib/platform/native-store.ts';
+import { fixture } from '../fixtures/harmony-files.mjs';
+
+function sample() {
+  const s = initialState();
+  const add = (start, end) =>
+    addEntry(
+      s.workspace,
+      {
+        startedAt: start,
+        endedAt: end,
+        source: end ? 'manual' : 'timer',
+        timeZone: 'UTC',
+        description: 'Synthetic private text',
+      },
+      s.deviceId,
+    );
+  const active = add('2001-01-01T00:00:00Z', null);
+  const crossing = add('2010-08-31T23:30:00Z', '2010-09-01T00:30:00Z');
+  const closed = add('2015-12-10T08:00:00Z', '2015-12-10T08:15:00Z');
+  const deleted = add('2018-02-01T00:00:00Z', null);
+  deleted.deletedAt = '2018-02-01T00:05:00Z';
+  return { s, active, crossing, closed, deleted };
+}
+
+function connection(store, log = []) {
+  return createNativeStore(async (command, args) => {
+    switch (command) {
+      case 'workspace_catalog':
+        return store.catalog(args.rebuild);
+      case 'workspace_index_page': {
+        const page = store.indexPage(args.stamp, args.month, args.offset);
+        if (page)
+          log.push([args.month, args.offset, Object.keys(page.files).length]);
+        return page;
+      }
+      case 'workspace_index':
+        return store.index(args.stamp, args.month, args.body);
+      case 'workspace_select':
+        return store.select(args.stamp, args.selection);
+      default:
+        assert.fail('Unexpected full read or write: ' + command);
+    }
+  }, true);
+}
+
+void test('legacy summaries split without opening records, and a move updates both physical months', async () => {
+  const { s, closed } = sample();
+  const files = toFiles(s.workspace);
+  const key = 'entries/2015/12/' + closed.id + '.json';
+  files[key.replace('2015/12', '2016/01')] = files[key];
+  delete files[key];
+  const original = fromFiles(files);
+  const catalog = buildFileCatalog(original);
+  const months = Object.fromEntries(
+    Object.keys(catalog.months).map((month) => [month, { stamp: month }]),
+  );
+  const saved = {};
+  const result = await readFileIndex(
+    {
+      stamp: 'initial',
+      body: JSON.stringify(catalog),
+      repair: { files: {}, months },
+    },
+    new Set(),
+    async ({ operation, args }) => {
+      assert.equal(operation, 'index');
+      assert.doesNotMatch(args.body, /Synthetic private text/);
+      saved[args.month] = args.body;
+      return true;
+    },
+  );
+  assert.deepEqual(result, catalog);
+  assert.deepEqual(JSON.parse(saved['']), catalog);
+  const next = clone(original);
+  updateEntry(next, closed.id, { startedAt: '2015-11-30T23:59:59Z' });
+  const delta = entryPatch(catalog, original, next);
+  assert.deepEqual(Object.keys(delta.monthCatalogs).sort(), [
+    '2015/11',
+    '2016/01',
+  ]);
+  assert.equal(JSON.parse(delta.monthCatalogs['2016/01']).count, 0);
+  assert.equal(
+    JSON.parse(delta.monthCatalogs['2015/11']).exceptions[closed.id][0],
+    '2015/11',
+  );
+  assert.deepEqual(delta.catalog, buildFileCatalog(next));
+});
+
+void test('a range repairs an externally edited interval even with an unchanged directory token', () =>
+  fixture(async ({ store, dir, reopen }) => {
+    const { s, closed, active } = sample();
+    store.commit({
+      expected: 'empty',
+      ...encodeDesktopState(s, null),
+      forceBackup: false,
+    });
+    const log = [];
+    const client = connection(store, log);
+    const prior = await client.readView(true);
+    const directory = join(dir, 'timeflow/entry-objects');
+    const read = (path) => JSON.parse(fs.readFileSync(path, 'utf8'));
+    const header = read(join(dir, 'timeflow/workspace.json'));
+    const page = read(join(directory, header.months['2015/12']));
+    const file = join(
+      directory,
+      page['entries/2015/12/' + closed.id + '.json'],
+    );
+    const entry = {
+      ...read(file),
+      source: 'timer',
+      endedAt: null,
+      endTimeZone: null,
+    };
+    fs.writeFileSync(file, JSON.stringify(entry));
+    log.length = 0;
+    const rows = await client.range(
+      {
+        start: Date.UTC(2015, 11, 10),
+        end: Date.UTC(2015, 11, 11),
+      },
+      prior,
+    );
+    assert.ok(rows.some((e) => e.id === closed.id && !e.endedAt));
+    assert.deepEqual(log, [['2015/12', 0, 1]]);
+    const after = await connection(reopen(), log).readView(true);
+    assert.deepEqual(
+      after.workspace.entries.map((e) => e.id).sort(),
+      [closed.id, active.id].sort(),
+    );
+    assert.equal(log.length, 1);
+  }));
+
+void test('cache write failure preserves selected data, and a racing change retries from the new guard', () =>
+  fixture(async ({ store, dir, reopen }) => {
+    const { s, closed } = sample();
+    const saved = store.commit({
+      expected: 'empty',
+      ...encodeDesktopState(s, null),
+      forceBackup: false,
+    });
+    const local = join(dir, 'timeflow');
+    const target = join(local, 'entry-months');
+    // Block the optional cache directory, never an authoritative object.
+    fs.writeFileSync(target, 'not a directory');
+    fs.mkdirSync(join(local, 'entry-catalog.json'));
+    const view = await connection(store).readView(true);
+    assert.equal(view.workspace.entryWindow.total, 4);
+    assert.equal(reopen().read().version, saved.version);
+    fs.rmSync(target);
+    fs.rmdirSync(join(local, 'entry-catalog.json'));
+    const concurrent = reopen();
+    const original = store.indexPage.bind(store);
+    let writes = 0;
+    store.indexPage = (stamp, month, offset) => {
+      if (month === '2015/12' && !writes) {
+        updateEntry(s.workspace, closed.id, {
+          description: 'Concurrent replacement',
+        });
+        s.revision++;
+        assert.ok(
+          concurrent.commit({
+            expected: saved.version,
+            ...encodeDesktopState(s, null),
+            forceBackup: false,
+          }),
+        );
+        writes++;
+      }
+      return original(stamp, month, offset);
+    };
+    const client = connection(store);
+    const latest = await client.readView(true);
+    assert.equal(writes, 1);
+    assert.equal(latest.revision, s.revision);
+    assert.equal(
+      (await client.entry(latest, closed.id)).description,
+      'Concurrent replacement',
+    );
+  }));
+
+void test('bounded recovery resumes after the last complete month and retains old timers, tombstones and cross-month rows', () =>
+  fixture(async ({ store, reopen, dir, reads }) => {
+    const { s, active, crossing, closed, deleted } = sample();
+    for (let i = 0; i < 256; i++)
+      s.workspace.entries.push({
+        ...closed,
+        id: 'synthetic-' + String(i).padStart(5, '0'),
+      });
+    const saved = store.commit({
+      expected: 'empty',
+      ...encodeDesktopState(s, null),
+      forceBackup: false,
+    });
+    const header = JSON.parse(
+      fs.readFileSync(join(dir, 'timeflow/workspace.json')),
+    );
+    const index = join(dir, 'timeflow/entry-catalog.json');
+    const shard = (month) =>
+      join(dir, 'timeflow/entry-months', month + '.json');
+    const first = store.catalog(false);
+    assert.equal(first.stamp, saved.version);
+    assert.equal(
+      Object.keys(first.repair.files).some((p) => p.startsWith('entries/')),
+      false,
+    );
+    const order = [];
+    const cancelled = await readFileIndex(
+      first,
+      new Set(),
+      async ({ operation, args }) => {
+        if (operation === 'index')
+          return store.index(args.stamp, args.month, args.body);
+        order.push([args.month, args.offset]);
+        if (args.offset) return null;
+        return store.indexPage(args.stamp, args.month, args.offset);
+      },
+    );
+    assert.equal(cancelled, null);
+    assert.deepEqual(order, [
+      ['2018/02', 0],
+      ['2015/12', 0],
+      ['2015/12', 256],
+    ]);
+    assert.ok(fs.existsSync(shard('2018-02')));
+    assert.ok(!fs.existsSync(shard('2015-12')));
+    assert.ok(!fs.existsSync(index));
+    const log = [];
+    const progress = [];
+    const view = await connection(reopen(), log).readView(true, (value) =>
+      progress.push(value),
+    );
+    assert.deepEqual(
+      progress.map((p) => [p.done, p.total]),
+      [
+        [1, 4],
+        [2, 4],
+        [3, 4],
+        [4, 4],
+      ],
+    );
+    await connection(reopen(), log).readView(true, () =>
+      assert.fail('Warm open showed repair progress'),
+    );
+    assert.deepEqual(log, [
+      ['2015/12', 0, 256],
+      ['2015/12', 256, 1],
+      ['2010/08', 0, 1],
+      ['2001/01', 0, 1],
+    ]);
+    assert.equal(view.workspace.entryWindow.total, 260);
+    assert.deepEqual(
+      view.workspace.entries.map((e) => e.id),
+      [active.id],
+    );
+    const expected = buildFileCatalog(s.workspace);
+    assert.equal(expected.exceptions[deleted.id][3], false);
+    assert.deepEqual(JSON.parse(store.catalog(false).body), expected);
+    assert.ok(expected.exceptions[crossing.id]);
+    log.length = 0;
+    fs.writeFileSync(index, 'bad');
+    await connection(reopen(), log).readView(true);
+    assert.deepEqual(log, []);
+    const untouched = fs.statSync(shard('2015-12'), { bigint: true }).ino;
+    fs.writeFileSync(shard('2010-08'), 'truncated');
+    fs.unlinkSync(index);
+    const cold = JSON.parse(
+      fs.readFileSync(
+        join(dir, 'timeflow/entry-objects', header.months['2015/12']),
+      ),
+    );
+    reads.length = 0;
+    await connection(reopen(), log).readView(true);
+    assert.deepEqual(log, [['2010/08', 0, 1]]);
+    assert.ok(!Object.values(cold).some((name) => reads.includes(name)));
+    assert.equal(
+      fs.statSync(shard('2015-12'), { bigint: true }).ino,
+      untouched,
+    );
+    assert.deepEqual(JSON.parse(store.catalog(false).body), expected);
+    assert.equal(store.read().version, saved.version);
+  }));
+
+void test('a whole-workspace change keeps unchanged pages and invalidates stale recovery checkpoints', () =>
+  fixture(async ({ store, reopen }) => {
+    const { s, closed } = sample();
+    const saved = store.commit({
+      expected: 'empty',
+      ...encodeDesktopState(s, null),
+      forceBackup: false,
+    });
+    const stale = store.catalog(false);
+    const key = stale.repair.months['2015/12'].stamp;
+    await connection(store).readView(true);
+    updateEntry(s.workspace, closed.id, { description: 'New value' });
+    const next = store.commit({
+      expected: saved.version,
+      ...encodeDesktopState(s, null),
+      forceBackup: false,
+    });
+    assert.equal(store.indexPage(key, '2015/12', 0), null);
+    assert.equal(store.index(key, '2015/12', 'stale'), false);
+    assert.equal(store.index(stale.stamp, '', 'stale'), false);
+    const log = [];
+    await connection(reopen(), log).readView(true);
+    assert.deepEqual(log, [['2015/12', 0, 1]]);
+    assert.equal(store.read().version, next.version);
+    assert.deepEqual(
+      JSON.parse(store.catalog(false).body),
+      buildFileCatalog(s.workspace),
+    );
+  }));
+
+void test('invalid page contents, missing progress, mismatched paths and duplicate IDs cannot publish an aggregate', async () => {
+  const { s, closed } = sample();
+  const files = toFiles({ ...s.workspace, entries: [] });
+  const months = { '2015/12': { stamp: 'a' }, '2016/01': { stamp: 'b' } };
+  for (const problem of [
+    'path',
+    'invalid',
+    'stuck',
+    'duplicate',
+    'reference',
+  ]) {
+    let published = false;
+    await assert.rejects(
+      readFileIndex(
+        { stamp: 'test', repair: { files, months } },
+        new Set(),
+        async ({ operation, args }) => {
+          if (operation === 'index') {
+            if (!args.month) published = true;
+            return true;
+          }
+          if (problem === 'stuck') return { files: {}, more: true };
+          const path =
+            'entries/' +
+            args.month +
+            '/' +
+            (problem === 'path' ? 'wrong-file' : closed.id) +
+            '.json';
+          const row =
+            problem === 'reference'
+              ? { ...closed, categoryId: 'missing-id' }
+              : closed;
+          return {
+            files: {
+              [path]: problem === 'invalid' ? '{' : JSON.stringify(row),
+            },
+            more: false,
+          };
+        },
+      ),
+    );
+    assert.equal(published, false);
+  }
+  const catalog = buildFileCatalog(s.workspace);
+  const parts = monthCatalogs(catalog, Object.keys(catalog.months));
+  const repaired = [];
+  const result = await readFileIndex(
+    {
+      stamp: 'test',
+      repair: {
+        files,
+        months: Object.fromEntries(
+          Object.entries(parts).map(([k, body]) => [
+            k,
+            { stamp: k, body: k === '2015/12' ? parts['2001/01'] : body },
+          ]),
+        ),
+      },
+    },
+    new Set(['2018/02']),
+    async ({ operation, args }) => {
+      if (operation === 'index') return !!args.month;
+      repaired.push(args.month);
+      return {
+        files: Object.fromEntries(
+          Object.entries(toFiles(s.workspace)).filter(([path]) =>
+            path.startsWith('entries/' + args.month + '/'),
+          ),
+        ),
+        more: false,
+      };
+    },
+  );
+  assert.deepEqual(repaired, ['2018/02', '2015/12']);
+  assert.equal(result, null);
+});

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fixture } from '../fixtures/harmony-files.mjs';
 import { buildFileCatalog, entryPatch } from '../../lib/file-entries.ts';
+import { readFileIndex } from '../../lib/monthly-index.ts';
 import { initialState } from '../../lib/local-state.ts';
 import { addEntry, clone } from '../../lib/core.ts';
 import { addTask } from '../../lib/tasks.ts';
@@ -218,7 +219,7 @@ void test('Harmony newest recovery snapshot survives retention with equal or rev
   }));
 
 void test('Harmony upgrades a full snapshot, atomically changes one body, keeps a cold page and rolls back interrupted publication', () =>
-  fixture(({ store, reopen, dir, failures, reads }) => {
+  fixture(async ({ store, reopen, dir, failures, reads }) => {
     const state = initialState(),
       w = state.workspace;
     const entry = (startedAt, endedAt) =>
@@ -234,16 +235,30 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       );
     const old = entry('2018-04-01T10:00:00Z', '2018-04-01T11:00:00Z');
     const active = entry('2020-03-10T10:00:00Z', null);
-    const saved = store.commit({
-      expected: 'empty',
+    const saved = {
+      format: 1,
+      version: 'legacy',
       ...encodeDesktopState(state, null),
-      forceBackup: false,
-    });
+    };
+    fs.writeFileSync(
+      path.join(dir, 'timeflow/workspace.json'),
+      JSON.stringify(saved),
+    );
     const index = buildFileCatalog(w);
-    assert.equal(store.catalog(false).snapshot.version, saved.version);
-    assert.equal(
-      store.index(saved.version, saved.version, JSON.stringify(index)),
-      true,
+    const first = store.catalog(false);
+    assert.equal(first.stamp, saved.version);
+    assert.ok(
+      !Object.keys(first.repair.files).some((key) =>
+        key.startsWith('entries/'),
+      ),
+    );
+    assert.deepEqual(
+      await readFileIndex(first, new Set(), async ({ operation, args }) =>
+        operation === 'indexPage'
+          ? store.indexPage(args.stamp, args.month, args.offset)
+          : store.index(args.stamp, args.month, args.body),
+      ),
+      index,
     );
     const header = () =>
       JSON.parse(
@@ -258,7 +273,7 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       reopen().read().files['entries/2018/04/' + old.id + '.json'],
       saved.files['entries/2018/04/' + old.id + '.json'],
     );
-    assert.equal(store.catalog(false).snapshot, null);
+    assert.equal(store.catalog(false).repair, null);
     const selection = { folders: [], ids: [active.id] };
     reads.length = 0;
     const partial = store.select(saved.version, selection);
@@ -281,6 +296,7 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       removed: delta.removed,
       meta: { revision: 1, localRevision: 1, dirty: true },
       catalog: JSON.stringify(delta.catalog),
+      monthCatalogs: delta.monthCatalogs,
       forceBackup: false,
     };
     failures.phase = 'rename';
@@ -308,6 +324,8 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       }).format,
       1,
     );
+    assert.equal(header().months['2018/04'], cold);
+    assert.equal(store.catalog(false).repair, null);
     assert.equal(
       reopen().read().files['entries/2018/04/' + old.id + '.json'],
       saved.files['entries/2018/04/' + old.id + '.json'],

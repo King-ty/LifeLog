@@ -2,24 +2,22 @@ import { clone, type Entry } from '../core.ts';
 import { sameContent } from '../content-equal.ts';
 import { AppError } from '../errors.ts';
 import {
-  buildFileCatalog,
   entryPatch,
-  parseFileCatalog,
+  mismatchedMonths,
   recentEntryRange,
   selectFiles,
-  selectedWorkspace,
   selectionAgrees,
   stageEntryChanges,
   type FileCatalog,
   type FileSelection,
 } from '../file-entries.ts';
-import type { EntryScope } from '../entry-transaction.ts';
+import { readFileIndex, type CatalogRead } from '../monthly-index.ts';
+import type { EntryScope, IndexProgress } from '../entry-transaction.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import { decodeDesktopState, type DesktopSnapshot } from '../desktop-state.ts';
 import { announceWorkspace } from './workspace-events.ts';
 import type { NativeInvoke } from './native-store.ts';
 
-type CatalogRead = { stamp: string; body?: string; snapshot?: DesktopSnapshot };
 type Index = { stamp: string; catalog: FileCatalog };
 const stale = () => new AppError('entryEdit.changed');
 const after = (e: Entry, from: number) =>
@@ -43,27 +41,32 @@ export function createFileEntries(
     if (retagged.size > 4) retagged.delete(retagged.keys().next().value!);
   }
   const latestStamp = (stamp: string) => retagged.get(stamp) ?? stamp;
-  async function index(rebuild = false): Promise<Index | undefined> {
-    const data = await invoke<CatalogRead | null>('workspace_catalog', {
-      rebuild,
-    });
-    if (!data) return;
-    if (data.body) {
-      const catalog = parseFileCatalog(data.body);
-      if (catalog) return { stamp: data.stamp, catalog };
-      if (!rebuild) return index(true);
+  async function index(
+    invalid = new Set<string>(),
+    progress?: (value: IndexProgress) => void,
+  ): Promise<Index | undefined> {
+    let rebuild = invalid.size > 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const data = await invoke<CatalogRead | null>('workspace_catalog', {
+        rebuild,
+      });
+      if (!data) return;
+      const catalog = await readFileIndex(
+        data,
+        invalid,
+        ({ operation, args }) =>
+          invoke(
+            operation === 'indexPage'
+              ? 'workspace_index_page'
+              : 'workspace_index',
+            args,
+          ),
+        progress,
+      );
+      if (catalog && !data.fresh) return { stamp: data.stamp, catalog };
+      rebuild = !catalog;
     }
-    if (!data.snapshot) throw new AppError('storage.journal');
-    const catalog = buildFileCatalog(selectedWorkspace(data.snapshot.files));
-    if (
-      !(await invoke<boolean>('workspace_index', {
-        stamp: data.stamp,
-        version: data.snapshot.version,
-        body: JSON.stringify(catalog),
-      }))
-    )
-      throw stale();
-    return { stamp: data.stamp, catalog };
+    throw stale();
   }
   async function select(current: Index, selection: FileSelection) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -82,15 +85,27 @@ export function createFileEntries(
     throw stale();
   }
 
-  async function readView(todayFirst = false): Promise<LocalState> {
+  async function readView(
+    todayFirst = false,
+    progress?: (value: IndexProgress) => void,
+  ): Promise<LocalState> {
+    let invalid = new Set<string>();
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await index(attempt > 0);
+      const current = await index(invalid, progress);
       if (!current) return readState();
       const range = recentEntryRange(Date.now(), todayFirst);
       const selection = selectFiles(current.catalog, { range, running: true });
-      const { state } = await select(current, selection);
-      if (!selectionAgrees(current.catalog, selection, state.workspace))
-        continue;
+      const selected = await select(current, selection).catch(
+        (error: unknown) => {
+          if (error instanceof AppError && error.code === 'entryEdit.changed')
+            return null;
+          throw error;
+        },
+      );
+      if (!selected) continue;
+      const { state } = selected;
+      invalid = mismatchedMonths(current.catalog, selection, state.workspace);
+      if (invalid.size) continue;
       state.workspace.entries = state.workspace.entries.filter((e) =>
         after(e, range.start),
       );
@@ -180,6 +195,7 @@ export function createFileEntries(
           files: patch.files,
           removed: patch.removed,
           catalog: JSON.stringify(patch.catalog),
+          monthCatalogs: patch.monthCatalogs,
           meta: {
             revision: state.revision,
             localRevision: state.localRevision,
@@ -228,18 +244,33 @@ export function createFileEntries(
     query: { start: number; end: number },
     prior?: LocalState,
   ) {
-    const current = prior ? bound.get(prior) : await index();
+    let current = prior ? bound.get(prior) : await index();
     if (!current) throw stale();
-    const selection = selectFiles(current.catalog, { range: query });
-    const { state } = await select(current, selection);
-    if (!selectionAgrees(current.catalog, selection, state.workspace))
-      throw stale();
-    return state.workspace.entries.filter(
-      (e) =>
-        !e.deletedAt &&
-        Date.parse(e.startedAt) < query.end &&
-        after(e, query.start),
-    );
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const selection = selectFiles(current.catalog, { range: query });
+      const { state, stamp } = await select(current, selection);
+      const invalid = mismatchedMonths(
+        current.catalog,
+        selection,
+        state.workspace,
+      );
+      if (!invalid.size) {
+        if (prior) bound.set(prior, current);
+        return state.workspace.entries.filter(
+          (e) =>
+            !e.deletedAt &&
+            Date.parse(e.startedAt) < query.end &&
+            after(e, query.start),
+        );
+      }
+      // An in-place edit can invalidate interval keys without moving a file.
+      // Never bind this view to a different revision during that repair.
+      if (attempt) break;
+      const repaired = await index(invalid);
+      if (!repaired || repaired.stamp !== stamp) throw stale();
+      current = repaired;
+    }
+    throw stale();
   }
   async function entry(prior: LocalState, id: string) {
     const current = bound.get(prior);
@@ -257,7 +288,13 @@ export function createFileEntries(
       if (signal.aborted || seen.size === current.catalog.count) return;
       const { state } = await select(current, { folders: [folder], ids: [] });
       if (signal.aborted) return;
-      if (state.workspace.entries.length !== current.catalog.months[folder])
+      if (
+        !selectionAgrees(
+          current.catalog,
+          { folders: [folder], ids: [] },
+          state.workspace,
+        )
+      )
         throw stale();
       const rows = state.workspace.entries.filter((e) => !seen.has(e.id));
       for (const row of rows) seen.add(row.id);

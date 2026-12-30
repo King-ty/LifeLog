@@ -106,7 +106,12 @@ import {
   type Entry,
 } from '@/lib/core';
 import { CategoryIcon } from '@/components/category-icon';
-import { byEntryId, undoScope, type EntryWrite } from '@/lib/entry-transaction';
+import {
+  byEntryId,
+  undoScope,
+  type EntryWrite,
+  type IndexProgress,
+} from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
 import type { Plan } from '@/lib/core';
 import type { CalendarNavigation } from '@/components/calendar-workspace';
@@ -443,6 +448,7 @@ export default function TimeFlowApp() {
   }>({ request: 0 });
   const [quickRequest, setQuickRequest] = useState(0);
   const [quickNoteFocus, setQuickNoteFocus] = useState(0);
+  const [indexProgress, setIndexProgress] = useState<IndexProgress>();
   const [state, setState] = useState<LocalState | null>(null),
     [page, setPage] = useState('today'),
     [focusedTask, setFocusedTask] = useState<string | null>(null),
@@ -588,7 +594,13 @@ export default function TimeFlowApp() {
   const needsArchive = useEffectEvent(() => archivePage);
   useEffect(() => {
     const loader = workspaceRefresh(
-      () => (needsArchive() ? readState() : readRecordingView(true)),
+      () =>
+        needsArchive()
+          ? readState()
+          : readRecordingView(
+              true,
+              stateRef.current ? undefined : setIndexProgress,
+            ),
       (s) => {
         if (!demoRef.current) setState(s);
       },
@@ -1410,7 +1422,22 @@ export default function TimeFlowApp() {
       <main className="loading-workspace">
         <BrandMark size={48} />
         <h1>LifeLog</h1>
-        <p>{notice?.text || tr('正在打开本机工作区…')}</p>
+        <p id="loading-workspace-status" aria-live="polite">
+          {notice?.text ||
+            (indexProgress
+              ? tr(
+                  '正在检查本机记录… 已完成 {{done}} / {{total}} 个月',
+                  indexProgress,
+                )
+              : tr('正在打开本机工作区…'))}
+        </p>
+        {!notice?.text && indexProgress && (
+          <progress
+            aria-labelledby="loading-workspace-status"
+            value={indexProgress.done}
+            max={indexProgress.total}
+          />
+        )}
       </main>
     );
   const cat = (id: string | null) => w.categories.find((c) => c.id === id);

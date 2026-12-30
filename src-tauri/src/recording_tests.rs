@@ -36,9 +36,31 @@ fn draft_entry(store: &Store, path: &str, label: &str) -> EntryPatch {
         files,
         removed: vec![],
         meta: json!({"revision":snapshot.meta["revision"].as_u64().unwrap()+1,"dirty":true}),
+        month_catalogs: BTreeMap::new(),
         catalog: header.body.unwrap_or_else(|| "{}".to_owned()),
         force_backup: false,
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn index_rejects_symlink_entries_and_cached_parent_replacements() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let dir = root.0.join("entries/2001/01");
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = root.0.join("manifest.json");
+    fs::write(&manifest, r#"{"workspaceId":"test-workspace"}"#).unwrap();
+    std::os::unix::fs::symlink(&manifest, dir.join("test-data.json")).unwrap();
+    let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
+    let key = &repair.months["2001/01"].stamp;
+    assert!(store.index_page(key, "2001/01", 0).is_err());
+    let retired = root.0.join("retired");
+    fs::rename(&dir, &retired).unwrap();
+    std::os::unix::fs::symlink(retired, dir).unwrap();
+    assert!(store.index_page(key, "2001/01", 0).is_err());
+    assert!(store.cache_catalog(key, "2001/01", "ignored").is_err());
+    assert!(!store.local().join("entry-months").exists());
 }
 
 #[test]
@@ -66,9 +88,7 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
         .unwrap()
         .unwrap();
     let guard = store.catalog(false).unwrap().unwrap();
-    assert!(store
-        .cache_catalog(&guard.stamp, &saved.version, "{}")
-        .unwrap());
+    assert!(store.cache_catalog(&guard.stamp, "", "{}").unwrap());
     let draft = draft_entry(&store, path, "discarded");
     let selected = store
         .select_entries(&draft.stamp, &draft.selection)
@@ -106,9 +126,134 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
     };
     let guard = store.catalog(false).unwrap().unwrap();
     assert!(store.select_entries(&guard.stamp, &invalid).is_err());
-    assert!(guard.snapshot.is_none());
+    assert!(guard.repair.is_none());
     fs::write(store.local().join("entry-catalog.json"), "corrupt").unwrap();
-    assert!(store.catalog(false).unwrap().unwrap().snapshot.is_some());
+    assert!(store.catalog(false).unwrap().unwrap().repair.is_some());
+}
+
+#[test]
+fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let dir = root.0.join("entries/2023/12");
+    let old = root.0.join("entries/2001/02");
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&old).unwrap();
+    fs::write(
+        root.0.join("manifest.json"),
+        r#"{"workspaceId":"test-workspace"}"#,
+    )
+    .unwrap();
+    fs::write(root.0.join("preferences.json"), "{}").unwrap();
+    // An invalid body outside the requested page would fail any eager read.
+    fs::write(old.join("old-entry.json"), [0xff]).unwrap();
+    for n in 0..258 {
+        fs::write(dir.join(format!("synthetic-{n:03}.json")), "{}").unwrap();
+    }
+    let data = store.catalog(false).unwrap().unwrap();
+    assert!(data.fresh);
+    let repair = data.repair.unwrap();
+    let key = &repair.months["2023/12"].stamp;
+    let page = store.index_page(key, "2023/12", 0).unwrap().unwrap();
+    assert!(page.more);
+    assert_eq!(page.files.len(), 256);
+    let tail = store.index_page(key, "2023/12", 256).unwrap().unwrap();
+    assert!(!tail.more);
+    assert_eq!(tail.files.len(), 2);
+    assert!(tail.files.keys().all(|p| !page.files.contains_key(p)));
+    assert!(store.index_page(key, "../../x", 0).is_err());
+    assert!(store.index_page(key, "2023/13", 0).is_err());
+    assert!(store.cache_catalog(key, "2023/12", "newer").unwrap());
+    assert!(!store.local().join("state.json").exists());
+    let again = root
+        .store()
+        .catalog(false)
+        .unwrap()
+        .unwrap()
+        .repair
+        .unwrap();
+    assert_eq!(again.months["2023/12"].body.as_deref(), Some("newer"));
+    assert!(again.months["2001/02"].body.is_none());
+    assert!(store
+        .index_page(&again.months["2001/02"].stamp, "2001/02", 0)
+        .is_err());
+
+    // A concurrent rename invalidates only the touched month. Neither a
+    // stale checkpoint nor a final cache from the old checkout may win.
+    fs::write(old.join("valid-old.json"), "{}").unwrap();
+    fs::remove_file(old.join("old-entry.json")).unwrap();
+    let stale = &again.months["2001/02"].stamp;
+    assert!(store.index_page(stale, "2001/02", 0).unwrap().is_none());
+    assert!(!store.cache_catalog(stale, "2001/02", "stale").unwrap());
+    assert!(!store.cache_catalog(&data.stamp, "", "old").unwrap());
+    assert!(!store.local().join("state.json").exists());
+    let updated = store.catalog(false).unwrap().unwrap();
+    let parts = updated.repair.unwrap().months;
+    assert_eq!(parts["2023/12"].body.as_deref(), Some("newer"));
+    assert!(store
+        .cache_catalog(&parts["2001/02"].stamp, "2001/02", "older")
+        .unwrap());
+    assert!(store.cache_catalog(&updated.stamp, "", "complete").unwrap());
+    let ready = root.store().catalog(false).unwrap().unwrap();
+    assert!(!ready.fresh);
+    assert_ne!(ready.stamp, updated.stamp);
+    assert_eq!(ready.body.as_deref(), Some("complete"));
+    assert!(ready.repair.is_none());
+    assert!(!store.cache_catalog(&updated.stamp, "", "stale").unwrap());
+    fs::write(store.local().join("entry-catalog.json"), [0xff]).unwrap();
+    fs::write(store.local().join("entry-months/2001-02.json"), "bad").unwrap();
+    // Even re-publishing an aggregate must not reopen unrelated bodies.
+    fs::write(dir.join("synthetic-000.json"), [0xff]).unwrap();
+    let damaged = store.catalog(false).unwrap().unwrap();
+    let months = damaged.repair.unwrap().months;
+    assert!(months["2001/02"].body.is_none());
+    assert_eq!(months["2023/12"].body.as_deref(), Some("newer"));
+    assert!(store.cache_catalog(&damaged.stamp, "", "restored").unwrap());
+}
+
+#[test]
+fn resumed_checkout_rejects_a_duplicate_id_even_when_one_month_has_a_checkpoint() {
+    let root = TestRoot::new();
+    let store = root.store();
+    for month in ["2001/02", "2023/12"] {
+        let dir = root.0.join("entries").join(month);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("same-entry.json"), "{}").unwrap();
+    }
+    fs::write(
+        root.0.join("manifest.json"),
+        r#"{"workspaceId":"test-workspace"}"#,
+    )
+    .unwrap();
+    let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
+    let key = &repair.months["2023/12"].stamp;
+    assert!(store.cache_catalog(key, "2023/12", "checkpoint").unwrap());
+    assert!(matches!(root.store().catalog(false), Err(e) if e == "storage.journal"));
+    assert!(!store.local().join("state.json").exists());
+    assert!(!store.local().join("entry-catalog.json").exists());
+}
+
+#[test]
+fn index_pages_follow_byte_budget_and_allow_one_large_entry() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let dir = root.0.join("entries/1999/02");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        root.0.join("manifest.json"),
+        r#"{"workspaceId":"test-workspace"}"#,
+    )
+    .unwrap();
+    for (i, size) in [600_000, 600_000, 1_100_000, 4].into_iter().enumerate() {
+        fs::write(dir.join(format!("large-entry-{i}.json")), "x".repeat(size)).unwrap();
+    }
+    let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
+    let key = &repair.months["1999/02"].stamp;
+    for offset in 0..4 {
+        let page = store.index_page(key, "1999/02", offset).unwrap().unwrap();
+        assert_eq!(page.more, offset < 3);
+        assert_eq!(page.files.len(), 1);
+    }
 }
 
 #[test]
@@ -154,6 +299,9 @@ fn recording_interop_cli_native() {
         index.body.is_some(),
         "CLI and Rust should reuse the same derived index"
     );
+    let parts = store.catalog(true).unwrap().unwrap().repair.unwrap().months;
+    let from_cli: Value = serde_json::from_str(parts["2020/03"].body.as_ref().unwrap()).unwrap();
+    assert_eq!(from_cli["count"], 1);
     let old = draft_entry(&store, &path, "stale");
     cli(&["edit", &id[..8], "--text", "CLI edited"]);
     assert!(store.record(old).unwrap().is_none());
@@ -174,6 +322,14 @@ fn recording_interop_cli_native() {
         .contains_key(&format!("entries/2020/02/{id}.json")));
     assert!(store.catalog(false).unwrap().unwrap().body.is_some());
     assert!(after.meta["pendingEntries"].get(id).is_some());
+    let months = store.catalog(true).unwrap().unwrap().repair.unwrap().months;
+    let moved: Value = serde_json::from_str(months["2020/02"].body.as_ref().unwrap()).unwrap();
+    assert_eq!(moved["count"], 1);
+    assert_eq!(moved["exceptions"][id][0], "2020/02");
+    if let Some(empty) = months.get("2020/03") {
+        let old: Value = serde_json::from_str(empty.body.as_ref().unwrap()).unwrap();
+        assert_eq!(old["count"], 0);
+    }
 }
 
 // Construct a synthetic, already verified base; the shared TS client tests
@@ -196,11 +352,9 @@ fn upload_fixture(root: &TestRoot) -> (Store, Value, Value, String) {
         "conflicts":[],"baselineHead":"head-0","linkedRemoteKey":key,
         "linkedWorkspaceId":"test-workspace","pendingEntries":{"test-record":7},
         "unknownField":"keep","joinBackups":[{"private":"local only"}]});
-    let saved = store.commit(&empty.version, data, meta).unwrap().unwrap();
+    store.commit(&empty.version, data, meta).unwrap().unwrap();
     let stamp = store.catalog(false).unwrap().unwrap().stamp;
-    assert!(store
-        .cache_catalog(&stamp, &saved.version, "catalog")
-        .unwrap());
+    assert!(store.cache_catalog(&stamp, "", "catalog").unwrap());
     let selection = json!({"ids":[],"folders":["2026/09"]});
     let read = store
         .entry_sync(json!({"action":"read","stamp":stamp,"selection":selection}))

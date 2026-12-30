@@ -15,7 +15,18 @@
     <title>LifeLog</title>
   </head>
   <body>
-    <div id="root"><p id="startup-status" role="status">LifeLog…</p></div>
+    <div id="root">
+      <main class="loading-workspace">
+        <img src="../public/icon.svg" width="48" height="48" alt="" />
+        <h1>LifeLog</h1>
+        <p id="startup-status" aria-live="polite">…</p>
+        <progress
+          id="index-progress"
+          aria-labelledby="startup-status"
+          hidden
+        ></progress>
+      </main>
+    </div>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

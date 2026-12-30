@@ -137,13 +137,22 @@ async fn workspace_catalog(
     store.catalog(rebuild)
 }
 #[tauri::command]
+async fn workspace_index_page(
+    store: tauri::State<'_, Store>,
+    stamp: String,
+    month: String,
+    offset: usize,
+) -> Result<Option<storage::IndexPage>, String> {
+    store.index_page(&stamp, &month, offset)
+}
+#[tauri::command]
 async fn workspace_index(
     store: tauri::State<'_, Store>,
     stamp: String,
-    version: String,
+    month: String,
     body: String,
 ) -> Result<bool, String> {
-    store.cache_catalog(&stamp, &version, &body)
+    store.cache_catalog(&stamp, &month, &body)
 }
 #[tauri::command]
 async fn workspace_select(
@@ -585,6 +594,7 @@ pub fn run() {
             workspace_path,
             workspace_catalog,
             workspace_index,
+            workspace_index_page,
             workspace_select,
             workspace_record,
             workspace_entry_sync,
