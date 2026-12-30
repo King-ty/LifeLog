@@ -12,7 +12,6 @@ export type Flight = {
   remoteKey?: string;
   captured: Workspace;
   sent: Workspace;
-  sentLocations?: import('./entry-path.ts').EntryLocations;
   upload?: import('./github-upload.ts').UploadProgress;
 };
 export type DownloadProgress = {
@@ -42,7 +41,6 @@ export type LocalState = {
   baselineHead: string | null;
   /** Restored progress cannot authorize a write until a fresh repository read. */
   recoveryPending?: boolean;
-  baselineLocations?: import('./entry-path.ts').EntryLocations;
   conflicts: Conflict[];
   lastSyncedAt: string | null;
   flight: Flight | null;

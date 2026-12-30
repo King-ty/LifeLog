@@ -358,14 +358,15 @@ void test('a confirmed CLI repository, two offline edits and a desktop save shar
     assert.deepEqual((await meta()).baseline.originals, {});
     const body = spawnSync(
       'git',
-      [
-        '--git-dir=' + remote,
-        'show',
-        'main:entries/2025/02/' + item.id + '.json',
-      ],
+      ['--git-dir=' + remote, 'show', 'main:entries/2025/02/01.json'],
       { encoding: 'utf8' },
     );
-    assert.equal(JSON.parse(body.stdout).description, 'desktop edit');
+    const day = JSON.parse(body.stdout);
+    assert.equal(day.find((e) => e.id === item.id).description, 'desktop edit');
+    assert.equal(
+      day.find((e) => e.id === other.id).description,
+      'unchanged object',
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

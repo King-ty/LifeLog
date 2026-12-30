@@ -125,9 +125,15 @@ void test('live additions, updates and tombstones only write verified IDs, inclu
     assert(live.entries.some((e) => e.description === 'also on desktop'));
     for (const change of writes) {
       assert.equal(change.deletions.length, 0);
-      assert.equal(change.additions.length, 3);
-      for (const row of change.additions)
-        assert([a, b, running].some((e) => row.path.endsWith(e.id + '.json')));
+      const expected = new Set(
+        [a, b, running].map((e) => e.startedAt.slice(0, 10)),
+      );
+      assert.equal(change.additions.length, expected.size);
+      const rows = change.additions.flatMap((row) =>
+        JSON.parse(Buffer.from(row.contents, 'base64').toString('utf8')),
+      );
+      for (const e of [a, b, running])
+        assert.equal(rows.filter((item) => item.id === e.id).length, 1);
     }
     await until(async () => !(await readState()).flight);
     updateEntry(live, running.id, {

@@ -76,16 +76,20 @@ function memoryRemote(workspace) {
     assert.equal(input.fileChanges.deletions.length, 0);
     const file = input.fileChanges.additions[0];
     const text = Buffer.from(file.contents, 'base64').toString('utf8');
-    const entry = JSON.parse(text);
+    const rows = JSON.parse(text);
+    const before = JSON.parse(files[file.path] || '[]');
+    const prior = new Map(before.map((e) => [e.id, e]));
+    const changes = rows.filter(
+      (e) => JSON.stringify(e) !== JSON.stringify(prior.get(e.id)),
+    );
+    assert.equal(changes.length, 1);
+    const [entry] = changes;
     assert.equal(
       file.path,
-      'entries/' +
-        entry.startedAt.slice(0, 7).replace('-', '/') +
-        '/' +
-        entry.id +
-        '.json',
+      'entries/' + entry.startedAt.slice(0, 10).replaceAll('-', '/') + '.json',
     );
-    assert.equal(Object.hasOwn(files, file.path), !!entry.endedAt);
+    assert.equal(prior.has(entry.id), !!entry.endedAt);
+    assert.equal(rows.length, before.length + (entry.endedAt ? 0 : 1));
     files[file.path] = text;
     head = 'fixture' + ++commits;
     return Response.json({
@@ -125,9 +129,11 @@ async function measure(count) {
         command === 'workspace_index'
       )
         stats.full++;
-      stats.entries += Object.keys(snap?.files || {}).filter((p) =>
-        p.startsWith('entries/'),
-      ).length;
+      for (const [path, text] of Object.entries(snap?.files || {})) {
+        if (!path.startsWith('entries/')) continue;
+        stats.dayFiles++;
+        stats.entries += JSON.parse(text).length;
+      }
       stats.replies += value.length;
     }
     return data;
@@ -143,7 +149,6 @@ async function measure(count) {
         remote,
         workspace: w,
         baseline: structuredClone(w),
-        baselineLocations: {},
         baselineHead: git.head(),
         lastSyncedAt: new Date(Date.now() - 60000).toISOString(),
         linkedWorkspaceId: w.manifest.workspaceId,
@@ -191,7 +196,7 @@ async function measure(count) {
           },
         );
         const start = performance.now();
-        stats = { full: 0, entries: 0, replies: 0 };
+        stats = { full: 0, entries: 0, dayFiles: 0, replies: 0 };
         const saved = await syncGithub('synthetic', { automatic: true });
         assert.equal(saved.baselineHead, git.head());
         assert.equal(workspaceDirty(saved), false);

@@ -21,7 +21,7 @@ void (async () => {
   const entries = (s) =>
     Object.entries(s.files)
       .filter(([p]) => p.startsWith('entries/'))
-      .map(([, raw]) => JSON.parse(raw));
+      .flatMap(([, raw]) => JSON.parse(raw));
   try {
     await wait(
       () =>

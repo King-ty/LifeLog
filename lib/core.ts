@@ -1,13 +1,7 @@
 import { clearEditedStop, reconcileStops } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
-import {
-  entryPath,
-  locateWorkspace,
-  locationsOf,
-  observeEntryPath,
-  type EntryLocations,
-} from './entry-path.ts';
+import { DAY_FEATURE, entryDays, readEntryDay } from './entry-path.ts';
 import { intervalCoverage } from './time-coverage.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 import { validateHabit, validateHabitLog } from './habit-validation.ts';
@@ -262,7 +256,20 @@ export const COLORS = [
   '#8d72d8',
   '#8293a2',
 ];
-export const uid = () => crypto.randomUUID();
+// A partial download cannot inspect the IDs inside unread days. Only UUIDs
+// minted here during that live session are eligible for early publication.
+// Replayed, imported and externally supplied IDs wait for the full merge.
+const issued = new Set<Set<string>>();
+export function trackIssuedIds() {
+  const ids = new Set<string>();
+  issued.add(ids);
+  return { ids, close: () => issued.delete(ids) };
+}
+export const uid = () => {
+  const id = crypto.randomUUID();
+  for (const session of issued) session.add(id);
+  return id;
+};
 export const clone = <T>(value: T): T => structuredClone(value);
 export const systemZone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -290,7 +297,7 @@ export function createWorkspace(): Workspace {
       schemaVersion: 1,
       workspaceId: uid(),
       createdAt: now,
-      requiredFeatures: ['entries-v1', 'taxonomy-v1'],
+      requiredFeatures: ['entries-v1', 'taxonomy-v1', DAY_FEATURE],
     },
     preferences: {
       timezoneMode: 'auto',
@@ -1057,6 +1064,7 @@ function* workspaceChecks(input: unknown): Generator<number, Workspace> {
       (f) =>
         ![
           'entries-v1',
+          DAY_FEATURE,
           'taxonomy-v1',
           'tasks-v1',
           'daily-notes-v1',
@@ -1258,6 +1266,8 @@ function* workspaceChecks(input: unknown): Generator<number, Workspace> {
     validateStoredEntry(e, w, refs);
     yield 0;
   }
+  if (!w.manifest.requiredFeatures.includes(DAY_FEATURE))
+    throw new AppError('storage.entryDay');
   return w;
 }
 export function categoryPath(w: Workspace, id: string | null): string {
@@ -1472,19 +1482,25 @@ export function categoryBreakdown(r: ReturnType<typeof report>) {
 
 // Keep portable JSON stable across JavaScript insertion order and Rust's
 // sorted object maps. Preserve array order and all fields, including audits.
-export const encodeDataFile = (v: unknown) =>
-  JSON.stringify(
-    v,
-    (_key, value) =>
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, value[key]]),
-          )
-        : value,
-    2,
-  ) + '\n';
+function orderedFields(_key: string, value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const fields = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(fields)
+      .sort()
+      .map((key) => [key, fields[key]]),
+  );
+}
+
+export function encodeDataFile(value: unknown): string {
+  // A day is a valid JSON array with one complete record per line. Editing
+  // one record leaves every sibling line intact, even for multiline notes.
+  if (Array.isArray(value) && value.length) {
+    const lines = value.map((row) => JSON.stringify(row, orderedFields) ?? 'null');
+    return '[\n  ' + lines.join(',\n  ') + '\n]\n';
+  }
+  return JSON.stringify(value, orderedFields, 2) + '\n';
+}
 
 const folders = {
   categories: 'categories',
@@ -1508,28 +1524,27 @@ type EntryVisitor = (entry: Entry, path: string) => void;
 
 export function* workspaceFiles(
   w: Workspace,
-  locations = locationsOf(w),
   visitEntry?: EntryVisitor,
 ): Generator<[string, unknown]> {
   requireComplete(w);
+  if (!w.manifest.requiredFeatures.includes(DAY_FEATURE))
+    throw new AppError('storage.entryDay');
   yield ['manifest.json', w.manifest];
   yield ['preferences.json', w.preferences];
   for (const key of folderKeys)
     for (const item of w[key] || [])
       yield [folders[key] + '/' + item.id + '.json', item];
-  for (const e of w.entries) {
-    const path = entryPath(e, locations);
-    visitEntry?.(e, path);
-    yield [path, e];
+  for (const [path, rows] of entryDays(w.entries)) {
+    if (visitEntry) for (const entry of rows) visitEntry(entry, path);
+    yield [path, rows];
   }
 }
 export function toFiles(
   w: Workspace,
-  locations = locationsOf(w),
   visitEntry?: EntryVisitor,
 ): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const [path, entity] of workspaceFiles(w, locations, visitEntry))
+  for (const [path, entity] of workspaceFiles(w, visitEntry))
     files[path] = encodeDataFile(entity);
   return files;
 }
@@ -1538,14 +1553,14 @@ export function* workspaceFromRows(
 ): Generator<number, Workspace | null> {
   const w = { entries: [] } as unknown as Workspace;
   for (const key of folderKeys) w[key] = [];
-  const locations: EntryLocations = {};
+  const dates = new Set<string>();
   for (const [path, body] of rows) {
     if (path === 'manifest.json') w.manifest = JSON.parse(body);
     else if (path === 'preferences.json') w.preferences = JSON.parse(body);
-    else if (/^entries\/\d{4}\/\d{2}\/[^/]+\.json$/.test(path)) {
-      const e = JSON.parse(body);
-      observeEntryPath(locations, path, e);
-      w.entries.push(e);
+    else if (path.startsWith('entries/')) {
+      if (dates.has(path)) throw new AppError('storage.entryDay');
+      dates.add(path);
+      for (const entry of readEntryDay(path, body)) w.entries.push(entry);
     } else {
       const match = /^([^/]+)\/[^/]+\.json$/.exec(path);
       const key = match && byFolder.get(match[1]);
@@ -1558,12 +1573,18 @@ export function* workspaceFromRows(
     // Three bytes per UTF-16 code unit is a safe upper bound on UTF-8.
     yield body.length * 3;
   }
-  if (!w.manifest) return null;
-  yield* workspaceChecks(w);
-  return locateWorkspace(w, locations);
+  if (!w.manifest) {
+    if (dates.size) throw new AppError('storage.entryDay');
+    return null;
+  }
+  return yield* workspaceChecks(w);
 }
 export function fromFiles(files: Record<string, string>): Workspace | null {
-  if (!files['manifest.json']) return null;
+  if (!files['manifest.json']) {
+    if (Object.keys(files).some((path) => path.startsWith('entries/')))
+      throw new AppError('storage.entryDay');
+    return null;
+  }
   return finishSteps(workspaceFromRows(Object.entries(files)));
 }
 export function canonical(value: unknown): string {

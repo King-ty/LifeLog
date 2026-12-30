@@ -800,6 +800,8 @@ export const en = {
     'Showing up to {{count}} options. Type a name to search.',
   '工作区数据路径不是普通文件或目录，已停止操作：{{path}}':
     'A workspace data path is not a regular file or directory. The operation was stopped: {{path}}',
+  '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件请先用 CLI 的 migrate-paths 命令转换。':
+    'The entry file has an invalid date or format. Existing records are safe. For older per-entry files, run the CLI migrate-paths command first.',
   '未完成事务无效，本次未写入数据，恢复文件已保留':
     'The pending transaction is invalid. No data was written this time; the recovery journal was preserved.',
   '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 LifeLog”可完全退出。':

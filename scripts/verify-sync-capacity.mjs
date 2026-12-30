@@ -38,7 +38,8 @@ async function run(mode, delta) {
     'synthetic',
   );
   w.entries = Array.from({ length: total - meta }, (_, i) => {
-    const end = now - i * 600000;
+    // Each row must occupy a distinct UTC day to exercise the path boundary.
+    const end = now - i * 86400000;
     return {
       ...e,
       id: 'synth-entry-' + i,

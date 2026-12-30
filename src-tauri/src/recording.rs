@@ -22,6 +22,10 @@ struct Guard {
 pub struct FileSelection {
     pub folders: Vec<String>,
     pub ids: Vec<String>,
+    #[serde(default)]
+    pub days: Vec<String>,
+    #[serde(default)]
+    pub write: bool,
 }
 
 #[derive(Deserialize)]
@@ -54,9 +58,110 @@ fn valid_id(id: &str) -> bool {
     (8..=80).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
-fn file_id(path: &str) -> Option<&str> {
-    let name = path.strip_prefix("entries/")?.rsplit('/').next()?;
-    name.strip_suffix(".json").filter(|id| valid_id(id))
+fn valid_day(day: &str) -> bool {
+    day.len() == 10
+        && chrono::NaiveDate::parse_from_str(day, "%Y/%m/%d")
+            .is_ok_and(|d| d.format("%Y/%m/%d").to_string() == day)
+}
+
+fn day_path(path: &str) -> bool {
+    path.strip_prefix("entries/")
+        .and_then(|v| v.strip_suffix(".json"))
+        .is_some_and(valid_day)
+}
+
+fn month_members(raw: &str) -> Option<BTreeMap<String, Vec<String>>> {
+    #[derive(Deserialize)]
+    struct Shard {
+        version: u8,
+        count: usize,
+        members: BTreeMap<String, Vec<String>>,
+    }
+    let shard: Shard = serde_json::from_str(raw).ok()?;
+    (shard.version == 2 && shard.members.values().map(Vec::len).sum::<usize>() == shard.count)
+        .then_some(shard.members)
+}
+
+fn day_records(path: &str, text: &str) -> Result<BTreeMap<String, Value>, String> {
+    if !day_path(path) {
+        return Err("storage.path".into());
+    }
+    let rows: Vec<Value> = serde_json::from_str(text).map_err(|_| "storage.journal")?;
+    if rows.is_empty() {
+        return Err("storage.journal".into());
+    }
+    let mut values = BTreeMap::new();
+    for row in rows {
+        let start = row["startedAt"].as_str().ok_or("storage.entryDay")?;
+        let instant = chrono::DateTime::parse_from_rfc3339(start)
+            .or_else(|_| chrono::DateTime::parse_from_str(start, "%Y-%m-%dT%H:%M%#z"))
+            .or_else(|_| chrono::DateTime::parse_from_str(start, "%Y-%m-%dT%H:%M:%S%.f%#z"))
+            .map_err(|_| "storage.entryDay")?;
+        if instant
+            .naive_utc()
+            .format("entries/%Y/%m/%d.json")
+            .to_string()
+            != path
+        {
+            return Err("storage.entryDay".into());
+        }
+        let id = row["id"]
+            .as_str()
+            .filter(|v| valid_id(v))
+            .ok_or("storage.journal")?
+            .to_owned();
+        if values.insert(id, row).is_some() {
+            return Err("storage.journal".into());
+        }
+    }
+    Ok(values)
+}
+
+#[cfg(test)]
+mod day_tests {
+    use super::*;
+
+    #[test]
+    fn utc_day_must_match_each_row_in_a_guarded_replacement() {
+        let day = "entries/2024/02/29.json";
+        let rows = r#"[{"id":"first-row","startedAt":"2024-03-01T00:03:12+08:00"},{"id":"other-row","startedAt":"2024-02-29T00:00Z"}]"#;
+        assert_eq!(day_records(day, rows).unwrap().len(), 2);
+        assert!(day_records("entries/2024/03/01.json", rows).is_err());
+        assert!(day_records(day, &rows.replace("other-row", "first-row")).is_err());
+        assert!(day_records(day, "[]").is_err());
+        assert!(day_records("entries/2024/02/first-row.json", rows).is_err());
+    }
+}
+
+// Verify physical replacements as one logical transaction. Every old ID
+// must still exist (possibly in a different day or as a tombstone), and
+// only modified rows become pending. Same-day siblings are not edits.
+fn changed_records(previous: &Snapshot, patch: &EntryPatch) -> Result<BTreeSet<String>, String> {
+    let mut before = BTreeMap::new();
+    let mut after = BTreeMap::new();
+    for path in patch
+        .files
+        .keys()
+        .chain(&patch.removed)
+        .filter(|p| p.starts_with("entries/"))
+    {
+        for (files, rows) in [(&previous.files, &mut before), (&patch.files, &mut after)] {
+            if let Some(text) = files.get(path) {
+                for (id, row) in day_records(path, text)? {
+                    if rows.insert(id, row).is_some() {
+                        return Err("storage.journal".into());
+                    }
+                }
+            }
+        }
+    }
+    if before.keys().any(|id| !after.contains_key(id)) {
+        return Err("storage.journal".into());
+    }
+    Ok(after
+        .into_iter()
+        .filter_map(|(id, row)| (before.get(&id) != Some(&row)).then_some(id))
+        .collect())
 }
 
 impl Store {
@@ -174,21 +279,65 @@ impl Store {
         {
             return Err("storage.path".into());
         }
-        let folders: BTreeSet<_> = selection.folders.iter().map(|s| s.as_str()).collect();
-        let ids: BTreeSet<_> = selection.ids.iter().collect();
+        let folders: BTreeSet<_> = selection.folders.iter().map(String::as_str).collect();
+        let mut days: BTreeSet<String> = selection.days.iter().cloned().collect();
+        if days.iter().any(|day| !valid_day(day)) {
+            return Err("storage.path".into());
+        }
+        let ids: BTreeSet<_> = selection.ids.iter().map(String::as_str).collect();
+        let mut parts = BTreeMap::new();
         for folder in guard.folders.keys() {
-            if folders.contains(&folder[8..]) {
-                self.scan(&self.root.join(folder), folder, &mut files, true)?;
+            let month = &folder[8..];
+            let all = folders.contains(month);
+            let selected = days.iter().any(|day| day.starts_with(month));
+            if !all && !selected && ids.is_empty() {
+                continue;
+            }
+            let shard = if (selection.write && !all) || (!ids.is_empty() && !all) {
+                self.month_body(guard, month)?
             } else {
-                for id in &ids {
-                    let path = format!("{folder}/{id}.json");
-                    let target = self.root.join(&path);
-                    match fs::symlink_metadata(&target) {
-                        Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                        Err(e) => return Err(display(e)),
-                        Ok(_) => {}
+                None
+            };
+            if !ids.is_empty() && !all {
+                // A record ID does not identify a file. Resolve it using only
+                // the local ID lists. Missing metadata affects one month.
+                let indexed = shard.as_deref().and_then(month_members);
+                if let Some(members) = indexed {
+                    for (date, rows) in members {
+                        if rows.iter().any(|id| ids.contains(id.as_str())) {
+                            let day = format!("{month}/{date}");
+                            if !valid_day(&day) {
+                                return Err("storage.journal".into());
+                            }
+                            days.insert(day);
+                        }
                     }
-                    files.insert(path, self.read_text(&target)?.ok_or("entryEdit.changed")?);
+                } else {
+                    for name in self.list_month(folder)? {
+                        let path = format!("{folder}/{name}");
+                        let text = self
+                            .read_text(&self.root.join(&path))?
+                            .ok_or("entryEdit.changed")?;
+                        let rows = day_records(&path, &text)?;
+                        if rows.keys().any(|id| ids.contains(id.as_str())) {
+                            files.insert(path, text);
+                        }
+                    }
+                }
+            }
+            if all {
+                self.scan(&self.root.join(folder), folder, &mut files, true)?;
+            } else if days.iter().any(|day| day.starts_with(month)) {
+                if selection.write {
+                    if let Some(body) = shard {
+                        parts.insert(month.to_owned(), body);
+                    }
+                }
+                for day in days.iter().filter(|day| day.starts_with(month)) {
+                    let path = format!("entries/{day}.json");
+                    if let Some(text) = self.read_text(&self.root.join(&path))? {
+                        files.insert(path, text);
+                    }
                 }
             }
         }
@@ -197,7 +346,12 @@ impl Store {
         let baseline = obj.remove("baseline").is_some_and(|v| !v.is_null());
         let flight = obj.remove("flight").is_some_and(|v| !v.is_null());
         obj.remove("joinBackups");
-        obj.remove("baselineLocations");
+        if !parts.is_empty() {
+            obj.insert(
+                "entryMonths".into(),
+                serde_json::to_value(parts).map_err(display)?,
+            );
+        }
         obj.remove("pendingEntries");
         let dirty =
             !baseline || flight || obj.get("dirty").and_then(Value::as_bool).unwrap_or(false);
@@ -248,20 +402,15 @@ impl Store {
         if identity(&previous.files["manifest.json"])? != identity(&patch.files["manifest.json"])? {
             return Err("entryEdit.changed".into());
         }
-        let mut changed = BTreeSet::new();
-        for (name, text) in &patch.files {
+        let changed = changed_records(&previous, &patch)?;
+        for name in patch.files.keys() {
             if !previous.files.contains_key(name)
                 && self.read_text(&self.root.join(name))?.is_some()
             {
                 return Ok(None);
             }
-            if name.starts_with("entries/") {
-                let id = file_id(name).ok_or("storage.path")?;
-                let value: Value = serde_json::from_str(text).map_err(display)?;
-                if value["id"].as_str() != Some(id) || !changed.insert(id.to_owned()) {
-                    return Err("storage.journal".into());
-                }
-            } else if name != "manifest.json"
+            if !name.starts_with("entries/")
+                && name != "manifest.json"
                 && name != "preferences.json"
                 && !name.starts_with("tags/")
                 && !name.starts_with("plans/")
@@ -270,10 +419,9 @@ impl Store {
             }
         }
         for path in &patch.removed {
-            let id = file_id(path).ok_or("storage.path")?;
-            if !previous.files.contains_key(path)
+            if !day_path(path)
+                || !previous.files.contains_key(path)
                 || patch.files.contains_key(path)
-                || !changed.contains(id)
             {
                 return Err("storage.journal".into());
             }

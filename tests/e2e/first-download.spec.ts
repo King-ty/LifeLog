@@ -24,7 +24,8 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
       uid(),
     );
   add('2026-09-21', '已到达的近期记录');
-  for (let i = 0; i < 16; i++) add('2014-03-01', '历史记录' + i);
+  for (let i = 0; i < 16; i++)
+    add('2014-03-' + String(i + 1).padStart(2, '0'), '历史记录' + i);
   const files = toFiles(workspace);
   remote.seed(files);
   const old = new Set(
@@ -90,7 +91,9 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
   await expect(status).toHaveCount(0);
   await expect.poll(() => remote.headSha()).not.toEqual(original);
   expect(
-    [...remote.files().keys()].filter((p) => p.startsWith('entries/')),
+    [...remote.files()]
+      .filter(([path]) => path.startsWith('entries/'))
+      .flatMap(([, body]) => JSON.parse(body)),
   ).toHaveLength(18);
   await nav('数据与设置');
   await expect(button(page, '导出备份')).toBeEnabled();

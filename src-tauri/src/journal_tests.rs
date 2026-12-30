@@ -16,13 +16,13 @@ fn interrupted_bulk_replay_keeps_original_state_until_the_last_group_succeeds() 
         let id = format!("bulk-{i:03}");
         let tombstone = (i == 5).then_some("2025-02-07T00:00:00Z");
         writes.insert(
-            format!("entries/2025/02/{id}.json"),
-            json!({"id":id,"description":"合成记录","deletedAt":tombstone}).to_string(),
+            format!("entries/2025/{:02}/{:02}.json", 1+i/27,1+i%27),
+            json!([{"id":id,"description":"合成记录","deletedAt":tombstone}]).to_string(),
         );
     }
-    let tail = "entries/2025/03/last-record.json";
-    writes.insert(tail.into(), json!({"id":"last-record"}).to_string());
-    let retired = "entries/2026/09/test-record.json";
+    let tail = "entries/2025/11/01.json";
+    writes.insert(tail.into(), json!([{"id":"last-record"}]).to_string());
+    let retired = "entries/2026/09/01.json";
     let tx = Transaction {
         files: writes.clone(),
         migration: None,
@@ -34,10 +34,10 @@ fn interrupted_bulk_replay_keeps_original_state_until_the_last_group_succeeds() 
     fs::write(&journal, &raw).unwrap();
     let token = format!("{:x}", Sha256::digest(raw.as_bytes()));
     let temporary = |name: &str| root.0.join(format!("{name}.tmp-ll-{}", &token[..32]));
-    let first = "entries/2025/02/bulk-000.json";
+    let first = "entries/2025/01/01.json";
     let other = root.0.join(format!("{first}.tmp-ll-unrelated"));
-    fs::create_dir_all(root.0.join("entries/2025/02")).unwrap();
-    fs::create_dir_all(root.0.join("entries/2025/03")).unwrap();
+    fs::create_dir_all(root.0.join("entries/2025/01")).unwrap();
+    fs::create_dir_all(root.0.join("entries/2025/11")).unwrap();
     fs::write(temporary(first), "partial write").unwrap();
     fs::write(&other, "keep").unwrap();
     fs::create_dir(temporary(tail)).unwrap();
@@ -130,8 +130,8 @@ fn isolated_edit_and_single_move_have_no_deferred_directory_syncs() {
         removed: vec![],
         meta: json!({}),
     };
-    let from = "entries/2026/09/test-record.json";
-    let to = "entries/2026/10/test-record.json";
+    let from = "entries/2026/09/01.json";
+    let to = "entries/2026/10/01.json";
     for path in [from, to] {
         if path == to {
             let body = tx.files.remove(from).unwrap();

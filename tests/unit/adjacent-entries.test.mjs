@@ -42,7 +42,12 @@ void test('link by instant across UTC months, preserve seconds and stable IDs', 
   assert.equal(rows[1].startedAt, at);
   assert.equal(rows[1].startTimeZone, 'Asia/Shanghai');
   assert.equal(rows[1].endedAt, second.endedAt);
-  assert.ok(toFiles(w)['entries/2025/01/' + second.id + '.json']);
+  const files = toFiles(w);
+  assert.deepEqual(
+    JSON.parse(files['entries/2025/01/31.json']).map((e) => e.id),
+    [first.id, second.id].sort(),
+  );
+  assert.equal(files['entries/2025/02/01.json'], undefined);
   assert.equal(adjacentEntries(w.entries, rows[1]).previous.id, first.id);
 });
 void test('ambiguous boundaries and rounded minutes do not enable linkage', () => {

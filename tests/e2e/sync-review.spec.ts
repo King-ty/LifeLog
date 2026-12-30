@@ -103,7 +103,9 @@ test('自动合并已有数据先提示公开范围，取消和未完成导出�
   await modal.getByText('已保存，继续').click();
   await expect.poll(() => remote.headSha()).not.toBe(initial);
   expect(
-    [...remote.files().keys()].filter((key) => key.startsWith('entries/')),
+    [...remote.files()]
+      .filter(([path]) => path.startsWith('entries/'))
+      .flatMap(([, body]) => JSON.parse(body)),
   ).toHaveLength(2);
   await expect(modal).toBeHidden();
 });
@@ -159,7 +161,9 @@ for (const provider of ['github', 'gitee']) {
       await expect.poll(() => remote.headSha()).not.toBe(live);
       await expect(modal).toHaveCount(0);
       expect(
-        [...remote.files().keys()].filter((key) => key.startsWith('entries/')),
+        [...remote.files()]
+          .filter(([path]) => path.startsWith('entries/'))
+          .flatMap(([, body]) => JSON.parse(body)),
       ).toHaveLength(3);
     },
   );

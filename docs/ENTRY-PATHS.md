@@ -1,14 +1,14 @@
-# 迁移旧记录目录 · Entry path migration
+# 按日存放时间记录 · Daily entry files
 
-LifeLog 保留已有目录。新增记录按开始时刻对应的 UTC 月份存放，界面仍按所选时区显示。修改一条记录的开始月份只移动这一条。需要整理更早的目录时，可单独运行以下命令。
+每个有记录的 UTC 日期对应一个 `entries/YYYY/MM/DD.json`。文件内是按稳定 ID 排序的非空 JSON 数组，每条记录写在一行，不设条数阈值。以实际开始时刻为准，跨日记录只保存一次，显示和统计继续使用所选时区。其他集合保留原路径。开始时间应包含 `Z` 或明确的时区偏移。
 
-LifeLog keeps existing paths. New entries use the UTC month of the recorded start time. Changing the display time zone leaves files in place. Use this optional command to organize older directories.
+Each UTC start date with entries has one `entries/YYYY/MM/DD.json` file. It contains a nonempty JSON array ordered by stable ID, one record per line, with no entry-count cutoff. An interval spanning midnight appears once. Display and reports still use the selected time zone. Other collections keep their paths. Include `Z` or an explicit offset in start times.
 
 ## 预览 · Preview
 
-先让连接同一仓库的设备都升级到能读取两种目录的版本，完成同步并解决冲突。退出旧客户端，在备份副本上先试一次。把 `DATA` 换为本机数据工作区的目录。第一条命令只查看本机，第二条查看这个工作区配置的 Git 分支。每个目标都要单独预览。
+新版要求清单声明 `entry-days-v1`，日常读写不会转换旧目录。仅在旧版 `entries/YYYY/MM/<id>.json` 文件工作区上使用下列专用命令。先用旧端完成同步，解决冲突，关闭所有写入端并保留原始副本。先在副本上试跑。将 `DATA` 换成本机工作区目录。本机和已配置的 Git 分支是两个独立目标，各自预览、确认和核对。无远端时只处理本机。
 
-Update devices that share the repository to a version that reads both layouts. Finish pending sync work, resolve conflicts, close older clients and rehearse on a copy. Replace `DATA` with the local data workspace. The first command inspects local files. The second inspects the configured Git branch. Review each target separately.
+Current clients require `entry-days-v1` in the manifest. The commands below explicitly convert the previous `entries/YYYY/MM/<id>.json` format. Finish syncing and resolving conflicts in the previous version, close all writers and keep an original copy. Rehearse on that copy. Replace `DATA` with the local workspace. Review and confirm the local directory and the configured Git branch separately. Offline users only need the local step.
 
 ```sh
 timeflow --path DATA migrate-paths
@@ -29,15 +29,15 @@ Replace `VERSION` with the `version` from that preview. These examples target Gi
 timeflow --path DATA migrate-paths --git --apply --expect-review VERSION
 ```
 
-执行前请核对预览。加上 `--backup BEFORE.zip` 会先导出到一个新文件，保存失败就停止。不加时直接执行。工具会在 `.timeflow-local/path-backups/` 保存校验过的反向路径表和摘要，不复制记录内容。输出的 `backup` 沿用此前的回退标识。Git 在临时浅仓库复用原文件对象，以普通子提交更新原分支。工作区版本或分支已变化时，请重新预览。再次预览应显示零个移动。其他设备正常同步即可读取新路径。
+加上 `--backup BEFORE.zip` 可先导出逻辑数据，保存失败就停止。转换时在 `.timeflow-local/path-backups/` 保存反向路径表和摘要，`backup` 为其标识。请将路径表和预览结果保留在本机。工具在临时浅仓库向原分支添加普通子提交，分支或工作区变化后必须重新预览。本机会核对旧的合并基线并保留未同步修改。旧提交对应的文件路径已经变化，下一次同步会重新核对远端。再次预览应显示零个移动，核对各目标的记录数和时长后，再用新版客户端恢复同步。
 
-A verified snapshot is stored in `.timeflow-local/path-backups/`. The output field `backup` identifies its filename without the `.json` extension. Keep this private, as it contains full records. Git reuses the original blobs in a temporary shallow repository and adds a normal child commit. Preview again if the workspace or branch changes. A second preview should show zero moves. Other devices pick up the new paths through regular sync.
+Optionally add `--backup BEFORE.zip` to export the logical data first. An export failure stops the operation. The local receipt under `.timeflow-local/path-backups/` contains paths and checksums. Keep the receipt, identified by `backup`, and preview output private. For Git, the tool creates a normal child commit from a temporary shallow checkout. Local conversion verifies the earlier merge base and preserves pending edits. The next sync rechecks the remote tree. Preview again after any change. Confirm zero remaining moves and matching counts and durations on each target. Resume syncing with upgraded clients.
 
 ## 回退 · Reverse
 
-使用原执行结果的 `backup` 作为 `ID`。先预览反向操作，再用反向预览的版本确认。若业务数据已有变化，工具拒绝回退，以免覆盖新记录。Git 历史保留。若异常中断后另有客户端改动文件，先保留工作区和反向路径表并核对变动，避免手动删除事务日志。
+使用原执行结果的 `backup` 作为 `ID`。先预览反向操作，再用反向预览的版本确认。只有数据未变且能逐字节还原旧文件时才能回退。若旧文件曾手工调整排版，请保留原始副本。回退后需使用旧端。Git 历史保留。若异常中断后另有客户端改动文件，先保留工作区和反向路径表并核对变动，避免手动删除事务日志。
 
-Use the original `backup` value as `ID`. Review the reversal and confirm with the new version. Reversal stops if record content has changed. It preserves Git history. If another client edits files during interrupted recovery, preserve both copies and inspect those edits before proceeding. Keep the recovery journal intact.
+Use the original `backup` value as `ID`. Review the reversal and confirm with the new version. Reversal requires unchanged data and byte-for-byte reconstruction of the original files. Keep original copies of any hand-formatted files. A reversed workspace needs the previous client. It preserves Git history. If another client edits files during interrupted recovery, preserve both copies and inspect those edits before proceeding. Keep the recovery journal intact.
 
 ```sh
 timeflow --path DATA migrate-paths --git --rollback ID

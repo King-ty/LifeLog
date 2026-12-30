@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.timeflow.mobilehost.QuickEntry
 import app.timeflow.mobilehost.R
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -56,7 +57,10 @@ class TimerBackgroundTest {
         assertEquals(local, row(0).getString("id"))
         assertFalse(store.accept(Intent("app.timeflow.WIDGET").setData(Uri.parse("lifelog-widget://action/$old"))))
         val entries = File(workspace, "entries").walkTopDown().filter { it.extension == "json" }.toList()
-        fun body(id: String) = JSONObject(entries.first { it.name == "$id.json" }.readText())
+        fun body(id: String): JSONObject = entries.flatMap { file ->
+            val day = JSONArray(file.readText())
+            (0 until day.length()).map { day.getJSONObject(it) }
+        }.single { it.getString("id") == id }
         assertTrue(body(local).isNull("endedAt"))
         assertFalse(body(remote).isNull("endedAt"))
         click(null)

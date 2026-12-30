@@ -14,7 +14,7 @@ test('自动同步先本地记录、断网继续、恢复补传，手动模式�
   const entries = () =>
     [...remote.files()]
       .filter(([key]) => key.startsWith('entries/'))
-      .map(([, raw]) => JSON.parse(raw));
+      .flatMap(([, raw]) => JSON.parse(raw));
   const nav = async (name: string) =>
     page
       .locator('.sidebar-nav')

@@ -71,7 +71,7 @@ start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
 export --output FILE [--format json|csv|zip]
 import FILE [--replace]                    Import a ZIP or workspace JSON with optional preview
-migrate-paths [--git] [--rollback ID]     Preview local or connected Git branch path moves
+migrate-paths [--git] [--rollback ID]     Preview conversion to UTC day files locally or on the linked Git branch
   Add --apply --expect-review VERSION to apply the same plan and retain the reverse path map.
 cache status / clear                      Measure storage or verify and keep a shallow Git cache
 backup compact FILE --output NEW_FILE     Validate and save compact JSON without opening a workspace

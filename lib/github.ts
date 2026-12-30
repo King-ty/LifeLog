@@ -12,7 +12,7 @@ import { verifyProgress } from './backup-format.ts';
 import { downloadProgress } from './first-sync.ts';
 import { integrateHistory, whileDownloading } from './history-live.ts';
 import type { ReportDownload } from './history-download.ts';
-import { locationsOf, locateWorkspace } from './entry-path.ts';
+import { DAY_FEATURE, entryPath } from './entry-path.ts';
 import {
   clone,
   mergeWorkspaceSteps,
@@ -208,11 +208,11 @@ async function readAtHead(
     head,
     workspace:
       cached &&
-      !cached.partialIds &&
+      !cached.partialDays &&
       cached.head === head &&
       cached.workspace &&
-      (cached.locations || !cached.workspace.entries.length)
-        ? locateWorkspace(clone(cached.workspace), cached.locations ?? {})
+      cached.workspace.manifest.requiredFeatures.includes(DAY_FEATURE)
+        ? clone(cached.workspace)
         : await readSnapshot(
             config,
             (path, init) => request(path, token, init),
@@ -346,8 +346,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       options.automatic &&
       before.remote?.provider === 'github' &&
       before.linkedRemoteKey === selectedKey &&
-      (before.baselineLocations ||
-        (platform.kind !== 'web' && before.workspace.entryWindow))
+      before.workspace.manifest.requiredFeatures.includes(DAY_FEATURE)
         ? platform.workspace.entryUploads
         : undefined;
     try {
@@ -587,14 +586,7 @@ async function publishPending({
     (await batch.confirm(result.oid)) ??
     (await transact((s) => {
       const flight = validatedFlight(s);
-      integrate(
-        s,
-        flight.captured,
-        flight.sent,
-        result.oid,
-        true,
-        flight.sentLocations,
-      );
+      integrate(s, flight.captured, flight.sent, result.oid, true);
       s.syncOwner = null;
     }));
   ownership(false);
@@ -607,6 +599,7 @@ async function syncUnlocked(
   options: SyncOptions,
   observedHead?: string,
   partial = false,
+  issued?: ReadonlySet<string>,
 ): Promise<LocalState> {
   let original = await readState();
   if (
@@ -635,7 +628,7 @@ async function syncUnlocked(
             original.baseline,
             original.flight?.sent,
             original.flight?.captured,
-          ].flatMap((w) => w?.entries.map((e) => e.id) ?? []),
+          ].flatMap((w) => w?.entries.map(entryPath) ?? []),
         )
       : undefined;
   if (!partial) options.onCaptured?.(original.workspace);
@@ -724,11 +717,9 @@ async function syncUnlocked(
           s.baseline = null;
           s.baselineHead = null;
           s.flight = null;
-          delete s.baselineLocations;
         }
         if (confirmed) {
           s.baseline = confirmed;
-          s.baselineLocations = locationsOf(confirmed);
         }
       },
       { withBaseline: true },
@@ -768,8 +759,7 @@ async function syncUnlocked(
       const current = await readAtHead(config, auth, head, {
         head: original.baselineHead,
         workspace: original.baseline,
-        locations: original.baselineLocations,
-        partialIds: projected(),
+        partialDays: projected(),
       });
       await reviewTarget(original);
       const oid = await uploadSnapshot(
@@ -782,14 +772,7 @@ async function syncUnlocked(
       if (oid)
         return transact((s) => {
           guardFlight(s);
-          receive(
-            s,
-            flight.captured,
-            flight.sent,
-            oid,
-            true,
-            flight.sentLocations,
-          );
+          receive(s, flight.captured, flight.sent, oid, true);
         });
       // A competing writer won the final compare-and-swap. Start a fresh merge.
       await transact((s) => {
@@ -823,8 +806,7 @@ async function syncUnlocked(
             ? {
                 head: null,
                 workspace: original.baseline,
-                locations: original.baselineLocations,
-                partialIds: projected(),
+                partialDays: projected(),
               }
             : undefined,
         );
@@ -832,14 +814,7 @@ async function syncUnlocked(
           throw new SyncError('sync.invalidSnapshot', 'blocked');
         await transact((s) => {
           guardFlight(s);
-          receive(
-            s,
-            flight.captured,
-            recovered,
-            accepted,
-            true,
-            locationsOf(recovered),
-          );
+          receive(s, flight.captured, recovered, accepted, true);
         });
       } else
         await transact((s) => {
@@ -914,18 +889,26 @@ async function syncUnlocked(
       {
         head: original.baselineHead,
         workspace: original.baseline,
-        locations: original.baselineLocations,
-        partialIds: projected(),
+        partialDays: projected(),
         download: initial ? report : undefined,
         duringHistory:
           initial && options.automatic
             ? (fetchHistory, head) =>
-                whileDownloading(head, fetchHistory, () =>
-                  syncUnlocked(token, owner, options, undefined, true),
+                whileDownloading(head, fetchHistory, (ids) =>
+                  syncUnlocked(token, owner, options, undefined, true, ids),
                 )
             : undefined,
       },
     );
+    if (partial && base && remote) {
+      // A peer may have moved an ID to an unloaded day. Its old day no
+      // longer tells us where it went. Let the full pass reconcile it.
+      const ids = new Set(remote.entries.map((e) => e.id));
+      if (base.entries.some((e) => !ids.has(e.id))) return original;
+      const verified = new Set(base.entries.map((e) => e.id));
+      if (local.entries.some((e) => !verified.has(e.id) && !issued?.has(e.id)))
+        return original;
+    }
     if (initial) {
       const partial = await readState();
       guard(partial);
@@ -1047,7 +1030,6 @@ async function syncUnlocked(
           ongoing.conflicts,
         );
         s.baseline = remote;
-        s.baselineLocations = locationsOf(remote);
         if (partial && s.historyProgress) {
           s.historyProgress.head = head;
           s.baselineHead = null;
@@ -1075,7 +1057,7 @@ async function syncUnlocked(
     if (!changes.length) {
       return transact((s) => {
         guard(s);
-        receive(s, captured, merged.workspace, head, true, plan.locations);
+        receive(s, captured, merged.workspace, head, true);
       });
     }
     await reviewTarget(original);
@@ -1094,7 +1076,6 @@ async function syncUnlocked(
       remoteKey: connectionKey,
       captured,
       sent: merged.workspace,
-      sentLocations: plan.locations,
       ...(staged && !native ? { upload: await newUpload(changes) } : {}),
     };
     await transact((s) => {
@@ -1123,14 +1104,7 @@ async function syncUnlocked(
         guard(s);
         if (s.flight?.batchId !== batchId)
           throw new SyncError('sync.uploadInvalid', 'blocked');
-        receive(
-          s,
-          captured,
-          merged.workspace,
-          pushed.oid,
-          true,
-          plan.locations,
-        );
+        receive(s, captured, merged.workspace, pushed.oid, true);
       });
     }
     if (staged) {
@@ -1159,7 +1133,7 @@ async function syncUnlocked(
         guard(s);
         if (s.flight?.batchId !== batchId)
           throw new SyncError('sync.uploadInvalid', 'blocked');
-        receive(s, captured, merged.workspace, oid, true, plan.locations);
+        receive(s, captured, merged.workspace, oid, true);
       });
     }
     if (gitee) {
@@ -1188,8 +1162,7 @@ async function syncUnlocked(
           ? {
               head: null,
               workspace: original.baseline,
-              locations: original.baselineLocations,
-              partialIds: projected(),
+              partialDays: projected(),
             }
           : undefined,
       );
@@ -1220,7 +1193,7 @@ async function syncUnlocked(
       guard(s);
       if (s.flight?.batchId !== batchId)
         throw new Error('在途批次已变化，请重新核对');
-      receive(s, captured, merged.workspace, oid, true, plan.locations);
+      receive(s, captured, merged.workspace, oid, true);
     });
   }
   throw new SyncError('sync.concurrent', 'retry');
@@ -1277,7 +1250,6 @@ export async function adoptRemote(
         delete s.approvedTarget;
         s.workspace = clone(remote.workspace!);
         s.baseline = clone(remote.workspace);
-        s.baselineLocations = locationsOf(remote.workspace);
         s.baselineHead = remote.head;
         delete s.dirty;
         s.linkedWorkspaceId = remote.workspace!.manifest.workspaceId;

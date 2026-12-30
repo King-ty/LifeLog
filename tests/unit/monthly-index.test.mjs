@@ -67,42 +67,38 @@ function connection(store, log = []) {
   }, true);
 }
 
-void test('legacy summaries split without opening records, and a move updates both physical months', async () => {
+void test('monthly checkpoints carry local ID lists and moves refresh only both affected months', async () => {
   const { s, closed } = sample();
-  const files = toFiles(s.workspace);
-  const key = 'entries/2015/12/' + closed.id + '.json';
-  files[key.replace('2015/12', '2016/01')] = files[key];
-  delete files[key];
-  const original = fromFiles(files);
+  const original = fromFiles(toFiles(s.workspace));
   const catalog = buildFileCatalog(original);
+  const parts = monthCatalogs(catalog, Object.keys(catalog.months));
   const months = Object.fromEntries(
-    Object.keys(catalog.months).map((month) => [month, { stamp: month }]),
+    Object.entries(parts).map(([month, body]) => [
+      month,
+      { stamp: month, body },
+    ]),
   );
-  const saved = {};
+  assert.deepEqual(JSON.parse(parts['2015/12']).members['10'], [closed.id]);
   const result = await readFileIndex(
-    {
-      stamp: 'initial',
-      body: JSON.stringify(catalog),
-      repair: { files: {}, months },
-    },
+    { stamp: 'initial', repair: { files: {}, months } },
     new Set(),
     async ({ operation, args }) => {
       assert.equal(operation, 'index');
+      assert.equal(args.month, '');
       assert.doesNotMatch(args.body, /Synthetic private text/);
-      saved[args.month] = args.body;
+      assert(!args.body.includes(closed.id));
       return true;
     },
   );
   assert.deepEqual(result, catalog);
-  assert.deepEqual(JSON.parse(saved['']), catalog);
   const next = clone(original);
   updateEntry(next, closed.id, { startedAt: '2015-11-30T23:59:59Z' });
   const delta = entryPatch(catalog, original, next);
   assert.deepEqual(Object.keys(delta.monthCatalogs).sort(), [
     '2015/11',
-    '2016/01',
+    '2015/12',
   ]);
-  assert.equal(JSON.parse(delta.monthCatalogs['2016/01']).count, 0);
+  assert.equal(JSON.parse(delta.monthCatalogs['2015/12']).count, 0);
   assert.equal(
     JSON.parse(delta.monthCatalogs['2015/11']).exceptions[closed.id][0],
     '2015/11',
@@ -174,10 +170,8 @@ void test('a retry rebuilds the import index from the winner and preserves nonca
   fixture(async ({ store, reopen }) => {
     const { s, active } = sample();
     const before = encodeDesktopState(s, null);
-    const old = 'entries/2001/01/' + active.id + '.json';
-    const legacy = old.replace('2001/01', '1999/12');
-    before.files[legacy] = before.files[old];
-    delete before.files[old];
+    updateEntry(s.workspace, active.id, { startedAt: '1999-12-31T23:45:00Z' });
+    Object.assign(before, encodeDesktopState(s, null));
     const attempts = [];
     const client = importingClient(store, (args) => {
       attempts.push(JSON.parse(args.entryIndex.catalog).count);
@@ -218,17 +212,14 @@ void test('a range repairs an externally edited interval even with an unchanged 
     const read = (path) => JSON.parse(fs.readFileSync(path, 'utf8'));
     const header = read(join(dir, 'timeflow/workspace.json'));
     const page = read(join(directory, header.months['2015/12']));
-    const file = join(
-      directory,
-      page['entries/2015/12/' + closed.id + '.json'],
-    );
+    const file = join(directory, page['entries/2015/12/10.json']);
     const entry = {
-      ...read(file),
+      ...read(file)[0],
       source: 'timer',
       endedAt: null,
       endTimeZone: null,
     };
-    fs.writeFileSync(file, JSON.stringify(entry));
+    fs.writeFileSync(file, JSON.stringify([entry]));
     log.length = 0;
     const rows = await client.range(
       {
@@ -301,6 +292,8 @@ void test('bounded recovery resumes after the last complete month and retains ol
     for (let i = 0; i < 256; i++)
       s.workspace.entries.push({
         ...closed,
+        startedAt: new Date(Date.UTC(2015, 11, 1 + (i % 9), 8)).toISOString(),
+        endedAt: new Date(Date.UTC(2015, 11, 1 + (i % 9), 9)).toISOString(),
         id: 'synthetic-' + String(i).padStart(5, '0'),
       });
     const saved = store.commit({
@@ -336,7 +329,7 @@ void test('bounded recovery resumes after the last complete month and retains ol
     assert.deepEqual(order, [
       ['2018/02', 0],
       ['2015/12', 0],
-      ['2015/12', 256],
+      ['2015/12', 8],
     ]);
     assert.ok(fs.existsSync(shard('2018-02')));
     assert.ok(!fs.existsSync(shard('2015-12')));
@@ -359,8 +352,8 @@ void test('bounded recovery resumes after the last complete month and retains ol
       assert.fail('Warm open showed repair progress'),
     );
     assert.deepEqual(log, [
-      ['2015/12', 0, 256],
-      ['2015/12', 256, 1],
+      ['2015/12', 0, 8],
+      ['2015/12', 8, 2],
       ['2010/08', 0, 1],
       ['2001/01', 0, 1],
     ]);
@@ -453,15 +446,18 @@ void test('invalid page contents, missing progress, mismatched paths and duplica
             'entries/' +
             args.month +
             '/' +
-            (problem === 'path' ? 'wrong-file' : closed.id) +
+            (problem === 'path' ? 'wrong-file' : '10') +
             '.json';
-          const row =
-            problem === 'reference'
-              ? { ...closed, categoryId: 'missing-id' }
-              : closed;
+          const date = args.month.replace('/', '-') + '-10';
+          const row = {
+            ...closed,
+            startedAt: date + 'T08:00:00Z',
+            endedAt: date + 'T08:15:00Z',
+            ...(problem === 'reference' ? { categoryId: 'missing-id' } : {}),
+          };
           return {
             files: {
-              [path]: problem === 'invalid' ? '{' : JSON.stringify(row),
+              [path]: problem === 'invalid' ? '{' : JSON.stringify([row]),
             },
             more: false,
           };

@@ -188,7 +188,10 @@ void test('only dependent additions and changes are held, even if a link was rem
   assert.equal(local.entries[0].categoryId, null);
   const changes = fileChanges(base, captured);
   assert.equal(changes.length, 1);
-  assert(changes[0].path.endsWith(safe.id + '.json'));
+  assert.deepEqual(
+    JSON.parse(changes[0].content).map((e) => e.id),
+    [linked.id, safe.id].sort(),
+  );
 });
 
 void test('the automatic batch discovering a note conflict also sends its independent timer', async () => {

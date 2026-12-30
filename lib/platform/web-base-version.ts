@@ -4,12 +4,13 @@ import {
   workspaceFingerprint,
   type Workspace,
 } from '../core.ts';
+import { entryDays } from '../entry-path.ts';
 import type { Originals } from '../merge-base.ts';
 
 // Local storage consistency only. Provider object IDs and expected HEAD
 // remain authoritative. The full verifier can recompute this same summary
 // from scratch regardless of the order in which entries were edited.
-const prefix = 'web-entries-v1:';
+const prefix = 'web-days-v1:';
 const encoder = new TextEncoder();
 function check(text: string) {
   let n = 2166136261;
@@ -30,9 +31,14 @@ type Summary = {
   xor: number;
 };
 
-export function adjustEntry(s: Summary, body: string, direction: 1 | -1) {
+export function adjustDay(
+  s: Summary,
+  entries: Workspace['entries'],
+  direction: 1 | -1,
+) {
+  const body = encodeDataFile(entries);
   const value = check(body);
-  s.entries += direction;
+  s.entries += direction * entries.length;
   s.files += direction;
   s.bytes += direction * encoder.encode(body).byteLength;
   s.sum = (s.sum + direction * value) >>> 0;
@@ -54,7 +60,7 @@ export function baseSummary(version: string): Summary | null {
     return null;
   const [catalog, entries, files, bytes, sum, xor] = fields;
   const s = { catalog, entries, files, bytes, sum, xor };
-  return files >= entries && baseVersion(s) === version ? s : null;
+  return files >= 2 && baseVersion(s) === version ? s : null;
 }
 
 export function catalogMark(catalog: Omit<Workspace, 'entries'>) {
@@ -71,7 +77,8 @@ export function entryBaseVersion(w: Workspace) {
     sum: 0,
     xor: 0,
   };
-  for (const entry of w.entries) adjustEntry(summary, encodeDataFile(entry), 1);
+  for (const entries of entryDays(w.entries).values())
+    adjustDay(summary, entries, 1);
   return baseVersion(summary);
 }
 

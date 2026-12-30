@@ -1,18 +1,20 @@
-import { encodeDataFile, type Entry } from '../core.ts';
+import { type Entry, storedEntryValidator } from '../core.ts';
 import {
   entryUploadLimit,
   planEntries,
+  affectedDays,
+  uploadDays,
   type EntryChange,
   type EntryUploadStore,
   type UploadClaim as Request,
 } from '../entry-upload.ts';
 import { AppError } from '../errors.ts';
-import { type EntryLocations } from '../entry-path.ts';
+import { entryPath } from '../entry-path.ts';
 import type { Change } from '../github-upload.ts';
 import { sparse, type SparseBase } from '../merge-base.ts';
 import { originalKey, originalRange } from './web-base.ts';
 import {
-  adjustEntry,
+  adjustDay,
   baseSummary,
   baseVersion,
   catalogMark,
@@ -28,7 +30,6 @@ type Batch = {
   batchId: string;
   journal: string;
   confirmed: SparseBase;
-  locations: EntryLocations;
   stamps: Map<string, string>;
   previous: string;
 };
@@ -80,7 +81,6 @@ async function prepare(
     !header.dirty ||
     header.conflicts.length ||
     header.baselineHead !== options.head ||
-    !header.baselineLocations ||
     header.linkedRemoteKey !== options.key ||
     header.autoSync === false
   )
@@ -153,28 +153,39 @@ async function prepare(
       originalMark(name, entry) !== pointer.mark
     )
       throw new AppError('sync.baseInvalid');
-    if (prior.original)
-      adjustEntry(metrics, encodeDataFile(prior.original), -1);
-    adjustEntry(metrics, encodeDataFile(entry), 1);
     edits.push({ entry, original: prior.original });
     stamps.set(id, pointer.stamp);
   }
+  // A pending ID is a change marker, never the whole replacement blob.
+  // Read both ends of every move in the same IndexedDB transaction.
+  const index = tx.objectStore('entries').index('byDay');
+  const validate = storedEntryValidator(current.workspace);
+  const siblings = await Promise.all(
+    [...affectedDays(edits)].map(async (path) => {
+      const rows = await request<{ entry: Entry }[]>(index.getAll(path));
+      return rows.map(({ entry }) => {
+        if (entryPath(entry) !== path) throw new AppError('sync.baseInvalid');
+        validate(entry);
+        return entry;
+      });
+    }),
+  );
+  const days = uploadDays(siblings.flat(), edits);
+  if (!days) return null;
+  for (const rows of days.before.values()) adjustDay(metrics, rows, -1);
+  for (const rows of days.after.values()) adjustDay(metrics, rows, 1);
   if (
     metrics.bytes < 0 ||
-    metrics.files < metrics.entries ||
+    metrics.files < 2 ||
     metrics.entries !== header.storage.count
   )
     return null;
-  const plan = planEntries(
-    options,
-    current.workspace,
-    base,
-    header.baselineLocations,
-    edits,
-    { ...metrics, checksum: baseVersion(metrics) },
-  );
+  const plan = planEntries(options, current.workspace, base, edits, days, {
+    ...metrics,
+    checksum: baseVersion(metrics),
+  });
   if (!plan) return null;
-  const { batchId, confirmed, locations, changes, flight } = plan;
+  const { batchId, confirmed, changes, flight } = plan;
   const journal = JSON.stringify(flight);
   header.syncOwner = options.owner;
   header.hasFlight = true;
@@ -186,7 +197,6 @@ async function prepare(
     changes,
     journal,
     confirmed,
-    locations,
     stamps,
     previous: base.checksum,
   };
@@ -241,7 +251,6 @@ async function confirm(
   header.hasFlight = false;
   header.syncOwner = null;
   header.baselineHead = head;
-  header.baselineLocations = batch.locations;
   header.lastSyncedAt = new Date().toISOString();
   header.autoBlocked = null;
   header.autoBlockedError = null;

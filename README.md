@@ -81,7 +81,7 @@ npm run harmony:prepare
 
 CLI 使用 `export --format zip --output FILE.zip` 导出，使用 `import FILE.zip --replace --preview` 核对差异。合并两套已有数据时需明确传入 `sync --merge-workspace`。在合并、恢复、批量整理或目录迁移命令后加 `--backup BEFORE.zip` 即可先导出到新文件。
 
-Git 将各类实体分文件保存。记录按实际开始时刻的 UTC 年月归档，切换显示时区不会搬动文件。旧路径可以继续读取，批量整理见[迁移与回退](docs/ENTRY-PATHS.md)。请通过应用或 CLI 删除已同步内容，使其他设备也能识别删除标记。首次保存活动模板会声明新能力，建议先升级使用同一仓库的设备。
+时间记录按实际开始时刻的 UTC 日期存入 `entries/YYYY/MM/DD.json`。有记录的每一天写一个 JSON 数组，不设条数上限。切换显示时区不会搬动文件。旧版逐条文件须先[离线转换并核对](docs/ENTRY-PATHS.md)，请同时升级所有连接设备。请通过应用或 CLI 删除已同步内容，使其他设备也能识别删除标记。首次保存活动模板会声明新能力，建议先升级使用同一仓库的设备。
 
 ## CLI
 

@@ -72,12 +72,12 @@ function database() {
     const opening = new Promise<IDBDatabase>((resolve, reject) => {
       let r: IDBOpenDBRequest;
       try {
-        r = indexedDB.open('timeflow-workspaces-v1', 2);
+        r = indexedDB.open('timeflow-workspaces-v1', 3);
       } catch {
         reject(new AppError('storage.open'));
         return;
       }
-      r.onupgradeneeded = () => upgradeEntries(r.result);
+      r.onupgradeneeded = () => upgradeEntries(r.result, r.transaction);
       r.onsuccess = () => {
         const db = r.result;
         const invalidate = () => {

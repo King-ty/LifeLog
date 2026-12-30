@@ -2,19 +2,16 @@ fn draft_entry(store: &Store, path: &str, label: &str) -> EntryPatch {
     let header = store.catalog(false).unwrap().unwrap();
     let selection = FileSelection {
         folders: vec![],
-        ids: vec![path
-            .rsplit('/')
-            .next()
-            .unwrap()
-            .trim_end_matches(".json")
-            .to_owned()],
+        ids: vec![],
+        days: vec![path[8..18].to_owned()],
+        write: true,
     };
     let snapshot = store
         .select_entries(&header.stamp, &selection)
         .unwrap()
         .unwrap();
     let mut row: Value = serde_json::from_str(&snapshot.files[path]).unwrap();
-    row["description"] = json!(label);
+    row[0]["description"] = json!(label);
     let files = BTreeMap::from([
         (
             "manifest.json".into(),
@@ -136,7 +133,7 @@ fn index_rejects_symlink_entries_and_cached_parent_replacements() {
     fs::create_dir_all(&dir).unwrap();
     let manifest = root.0.join("manifest.json");
     fs::write(&manifest, r#"{"workspaceId":"test-workspace"}"#).unwrap();
-    std::os::unix::fs::symlink(&manifest, dir.join("test-data.json")).unwrap();
+    std::os::unix::fs::symlink(&manifest, dir.join("02.json")).unwrap();
     let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
     let key = &repair.months["2001/01"].stamp;
     assert!(store.index_page(key, "2001/01", 0).is_err());
@@ -154,15 +151,17 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
     let store = root.store();
     let empty = store.read().unwrap();
     let mut input = files();
-    let path = "entries/2026/09/test-record.json";
+    let path = "entries/2026/09/01.json";
     input.insert(
         path.into(),
-        json!({"id":"test-record","description":"before"}).to_string(),
+        json!([{"id":"test-record","startedAt":"2026-09-01T04:05:06Z","description":"before"}])
+            .to_string(),
     );
-    let other = "entries/1998/05/cold-entry.json";
+    let other = "entries/1998/05/01.json";
     input.insert(
         other.into(),
-        json!({"id":"cold-entry","description":"cold"}).to_string(),
+        json!([{"id":"cold-entry","startedAt":"1998-05-01T09:00:00Z","description":"cold"}])
+            .to_string(),
     );
     let saved = store
         .commit(
@@ -183,7 +182,8 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
     assert!(selected.meta.get("baseline").is_none());
     fs::write(
         root.0.join(path),
-        json!({"id":"test-record","description":"external"}).to_string(),
+        json!([{"id":"test-record","startedAt":"2026-09-01T04:05:06Z","description":"external"}])
+            .to_string(),
     )
     .unwrap();
     assert!(store.record(draft).unwrap().is_none());
@@ -207,6 +207,8 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
     assert!(store.list_backups().unwrap().is_empty());
     let invalid = FileSelection {
         folders: vec!["../../x".into()],
+        days: vec![],
+        write: false,
         ids: vec![],
     };
     let guard = store.catalog(false).unwrap().unwrap();
@@ -231,9 +233,9 @@ fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot
     .unwrap();
     fs::write(root.0.join("preferences.json"), "{}").unwrap();
     // An invalid body outside the requested page would fail any eager read.
-    fs::write(old.join("old-entry.json"), [0xff]).unwrap();
-    for n in 0..258 {
-        fs::write(dir.join(format!("synthetic-{n:03}.json")), "{}").unwrap();
+    fs::write(old.join("01.json"), [0xff]).unwrap();
+    for n in 1..=10 {
+        fs::write(dir.join(format!("{n:02}.json")), "{}").unwrap();
     }
     let data = store.catalog(false).unwrap().unwrap();
     assert!(data.fresh);
@@ -241,8 +243,8 @@ fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot
     let key = &repair.months["2023/12"].stamp;
     let page = store.index_page(key, "2023/12", 0).unwrap().unwrap();
     assert!(page.more);
-    assert_eq!(page.files.len(), 256);
-    let tail = store.index_page(key, "2023/12", 256).unwrap().unwrap();
+    assert_eq!(page.files.len(), 8);
+    let tail = store.index_page(key, "2023/12", 8).unwrap().unwrap();
     assert!(!tail.more);
     assert_eq!(tail.files.len(), 2);
     assert!(tail.files.keys().all(|p| !page.files.contains_key(p)));
@@ -265,8 +267,8 @@ fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot
 
     // A concurrent rename invalidates only the touched month. Neither a
     // stale checkpoint nor a final cache from the old checkout may win.
-    fs::write(old.join("valid-old.json"), "{}").unwrap();
-    fs::remove_file(old.join("old-entry.json")).unwrap();
+    fs::write(old.join("02.json"), "{}").unwrap();
+    fs::remove_file(old.join("01.json")).unwrap();
     let stale = &again.months["2001/02"].stamp;
     assert!(store.index_page(stale, "2001/02", 0).unwrap().is_none());
     assert!(!store.cache_catalog(stale, "2001/02", "stale").unwrap());
@@ -288,7 +290,7 @@ fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot
     fs::write(store.local().join("entry-catalog.json"), [0xff]).unwrap();
     fs::write(store.local().join("entry-months/2001-02.json"), "bad").unwrap();
     // Even re-publishing an aggregate must not reopen unrelated bodies.
-    fs::write(dir.join("synthetic-000.json"), [0xff]).unwrap();
+    fs::write(dir.join("01.json"), [0xff]).unwrap();
     let damaged = store.catalog(false).unwrap().unwrap();
     let months = damaged.repair.unwrap().months;
     assert!(months["2001/02"].body.is_none());
@@ -297,13 +299,13 @@ fn checkout_pages_are_bounded_guarded_and_resumable_without_a_workspace_snapshot
 }
 
 #[test]
-fn resumed_checkout_rejects_a_duplicate_id_even_when_one_month_has_a_checkpoint() {
+fn resumed_checkout_allows_repeated_day_names_across_months() {
     let root = TestRoot::new();
     let store = root.store();
     for month in ["2001/02", "2023/12"] {
         let dir = root.0.join("entries").join(month);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("same-entry.json"), "{}").unwrap();
+        fs::write(dir.join("01.json"), "{}").unwrap();
     }
     fs::write(
         root.0.join("manifest.json"),
@@ -313,7 +315,18 @@ fn resumed_checkout_rejects_a_duplicate_id_even_when_one_month_has_a_checkpoint(
     let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
     let key = &repair.months["2023/12"].stamp;
     assert!(store.cache_catalog(key, "2023/12", "checkpoint").unwrap());
-    assert!(matches!(root.store().catalog(false), Err(e) if e == "storage.journal"));
+    let resumed = root
+        .store()
+        .catalog(false)
+        .unwrap()
+        .unwrap()
+        .repair
+        .unwrap();
+    assert_eq!(
+        resumed.months["2023/12"].body.as_deref(),
+        Some("checkpoint")
+    );
+    assert!(resumed.months["2001/02"].body.is_none());
     assert!(!store.local().join("state.json").exists());
     assert!(!store.local().join("entry-catalog.json").exists());
 }
@@ -330,7 +343,7 @@ fn index_pages_follow_byte_budget_and_allow_one_large_entry() {
     )
     .unwrap();
     for (i, size) in [600_000, 600_000, 1_100_000, 4].into_iter().enumerate() {
-        fs::write(dir.join(format!("large-entry-{i}.json")), "x".repeat(size)).unwrap();
+        fs::write(dir.join(format!("{:02}.json", i + 1)), "x".repeat(size)).unwrap();
     }
     let repair = store.catalog(false).unwrap().unwrap().repair.unwrap();
     let key = &repair.months["1999/02"].stamp;
@@ -378,7 +391,7 @@ fn recording_interop_cli_native() {
         "Synthetic",
     ]);
     let id = added["id"].as_str().unwrap();
-    let path = format!("entries/2020/03/{id}.json");
+    let path = "entries/2020/03/01.json".to_owned();
     let index = store.catalog(false).unwrap().unwrap();
     assert!(
         index.body.is_some(),
@@ -402,9 +415,7 @@ fn recording_interop_cli_native() {
     assert_eq!(moved["id"], id);
     let after = store.read().unwrap();
     assert!(!after.files.contains_key(&path));
-    assert!(after
-        .files
-        .contains_key(&format!("entries/2020/02/{id}.json")));
+    assert!(after.files.contains_key("entries/2020/02/29.json"));
     assert!(store.catalog(false).unwrap().unwrap().body.is_some());
     assert!(after.meta["pendingEntries"].get(id).is_some());
     let months = store.catalog(true).unwrap().unwrap().repair.unwrap().months;
@@ -423,17 +434,18 @@ fn upload_fixture(root: &TestRoot) -> (Store, Value, Value, String) {
     let store = root.store();
     let empty = store.read().unwrap();
     let mut data = files();
-    let path = "entries/2026/09/test-record.json";
-    let body = json!({"id":"test-record","description":"current"});
-    data.insert(path.into(), body.to_string());
+    let path = "entries/2026/09/01.json";
+    let body =
+        json!({"id":"test-record","startedAt":"2026-09-01T04:05:06Z","description":"current"});
+    data.insert(path.into(), json!([body]).to_string());
     data.insert(
-        "entries/2001/01/cold-data.json".into(),
-        json!({"id":"cold-data"}).to_string(),
+        "entries/2001/01/01.json".into(),
+        json!([{"id":"cold-data","startedAt":"2001-01-01T06:00:00Z"}]).to_string(),
     );
     let key = "github:example/synthetic:main";
-    let before = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v1:before","originals":{"entries/test-record":null}});
-    let after = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v1:after","originals":{}});
-    let meta = json!({"revision":7,"dirty":true,"baseline":before,"baselineLocations":{},
+    let before = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v2:before","originals":{"entries/test-record":null}});
+    let after = json!({"kind":"timeflow-base-v1","id":"test-workspace","checksum":"file-months-v2:after","originals":{}});
+    let meta = json!({"revision":7,"dirty":true,"baseline":before,
         "conflicts":[],"baselineHead":"head-0","linkedRemoteKey":key,
         "linkedWorkspaceId":"test-workspace","pendingEntries":{"test-record":7},
         "unknownField":"keep","joinBackups":[{"private":"local only"}]});
@@ -446,11 +458,11 @@ fn upload_fixture(root: &TestRoot) -> (Store, Value, Value, String) {
         .unwrap();
     assert!(read["snapshot"]["meta"].get("joinBackups").is_none());
     assert!(read["snapshot"]["files"]
-        .get("entries/2001/01/cold-data.json")
+        .get("entries/2001/01/01.json")
         .is_none());
     let mut sent = after.clone();
     sent["originals"]["entries/test-record"] = body;
-    let flight = json!({"batchId":"batch","expectedHead":"head-0","remoteKey":key,"sentLocations":{},"sent":sent,"captured":after});
+    let flight = json!({"batchId":"batch","expectedHead":"head-0","remoteKey":key,"sent":sent,"captured":after});
     let claim = json!({"action":"claim","owner":"owner","batchId":"batch","stamp":stamp,"selection":selection,"expected":read["expected"],"flight":flight});
     let confirm = json!({"action":"confirm","owner":"owner","batchId":"batch","stamp":stamp,"selection":selection,"expected":read["expected"],"head":"head-1","at":"2026-09-02T12:00:00Z"});
     (store, claim, confirm, path.to_string())
@@ -462,7 +474,7 @@ fn entry_sync_preserves_unread_bodies_and_rebinds_a_verified_catalog() {
     let (store, claim, mut receipt, path) = upload_fixture(&root);
     // In-place change of an untouched file does not alter the directory
     // stamp. Reading this body as UTF-8 on this path would fail the test.
-    let cold = root.0.join("entries/2001/01/cold-data.json");
+    let cold = root.0.join("entries/2001/01/01.json");
     let saved = fs::read(&cold).unwrap();
     fs::write(&cold, [0xff]).unwrap();
     let old = fs::read(root.0.join(&path)).unwrap();
@@ -500,7 +512,9 @@ fn entry_sync_stops_on_external_content_edits_before_claim_and_before_receipt() 
     let (store, claim, mut confirm, path) = upload_fixture(&root);
     let file = root.0.join(path);
     let original = fs::read(&file).unwrap();
-    let edited = json!({"id":"test-record","description":"other tool"}).to_string();
+    let edited =
+        json!([{"id":"test-record","startedAt":"2026-09-01T04:05:06Z","description":"other tool"}])
+            .to_string();
     fs::write(&file, &edited).unwrap();
     assert!(store.entry_sync(claim.clone()).unwrap().is_null());
     assert!(store.read().unwrap().meta["flight"].is_null());

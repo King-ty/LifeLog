@@ -129,19 +129,20 @@ void test('CLI finishes a native batch interrupted after a rename and removes on
       ]).stdout,
     );
     const tx = f.transaction();
-    const first = 'entries/2020/03/' + entry.id + '.json';
-    const second = 'entries/2020/03/second-record.json';
+    const first = 'entries/2020/03/04.json';
+    const second = 'entries/2020/03/03.json';
     // The first rename and a removal are visible, but not yet acknowledged.
     tx.files[first] = await readFile(join(f.root, first), 'utf8');
-    tx.files[second] = JSON.stringify({
-      ...JSON.parse(tx.files[first]),
-      id: 'second-record',
-      description: 'restored',
-    });
-    tx.removed = [
-      'entries/2020/03/removed.json',
-      'entries/1997/01/missing.json',
-    ];
+    tx.files[second] = JSON.stringify([
+      {
+        ...entry,
+        startedAt: '2020-03-03T23:55:00Z',
+        endedAt: '2020-03-04T00:02:00Z',
+        id: 'second-record',
+        description: 'restored',
+      },
+    ]);
+    tx.removed = ['entries/2020/03/05.json', 'entries/1997/01/06.json'];
     const raw = JSON.stringify(tx);
     const tag = createHash('sha256').update(raw).digest('hex').slice(0, 32);
     const pending = join(f.root, second + '.tmp-ll-' + tag);
@@ -272,13 +273,7 @@ void test('CLI reuses healthy months, repairs only missing ones and moves a stab
   const invoke = (...args) =>
     JSON.parse(run(root, ['--timezone', 'UTC', ...args]).stdout);
   try {
-    const old = invoke(
-      'add',
-      '--from',
-      '2002-01-04T09:00',
-      '--to',
-      '2002-01-04T10:00',
-    );
+    invoke('add', '--from', '2002-01-04T09:00', '--to', '2002-01-04T10:00');
     const recent = invoke(
       'add',
       '--from',
@@ -286,7 +281,7 @@ void test('CLI reuses healthy months, repairs only missing ones and moves a stab
       '--to',
       '2018-03-01T01:00',
     );
-    const path = join(root, 'entries/2002/01', old.id + '.json');
+    const path = join(root, 'entries/2002/01', '04.json');
     const original = await readFile(path);
     const checkpoint = await readFile(shard('2002-01'));
     // Preserve the directory generation while making a full scan fail.

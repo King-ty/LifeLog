@@ -20,6 +20,7 @@ export function mixedWorkspace(count = 10000) {
   w.manifest.createdAt = at;
   w.manifest.requiredFeatures = [
     'entries-v1',
+    'entry-days-v1',
     'taxonomy-v1',
     'tasks-v1',
     'plans-v1',

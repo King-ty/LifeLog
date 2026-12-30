@@ -5,7 +5,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { addEntry, createWorkspace, clone, toFiles, uid } from '../lib/core.ts';
+import {
+  addEntry,
+  createWorkspace,
+  clone,
+  ensureTags,
+  toFiles,
+  uid,
+} from '../lib/core.ts';
 import {
   initialState,
   mutateWorkspace,
@@ -84,12 +91,13 @@ const gitClient = createNativeGit(async (name, { operation }) => {
   });
   return result;
 });
-function add(w, description) {
+function add(w, description, day = 0) {
+  const stamp = Date.UTC(2023, 0, 1 + day, 9);
   addEntry(
     w,
     {
-      startedAt: '2023-01-01T09:00:00Z',
-      endedAt: '2023-01-01T10:00:00Z',
+      startedAt: new Date(stamp).toISOString(),
+      endedAt: new Date(stamp + 3600000).toISOString(),
       timeZone: 'UTC',
       description,
       categoryId: w.categories[0].id,
@@ -171,12 +179,16 @@ try {
     1,
   );
   console.log('PASS installed → Web API → installed, one changed blob');
+  // The competing writer starts from the published version, which also
+  // contains the Web edit on this same day.
+  const shared = (await readState()).workspace;
   await record('local');
   beforePush = () => {
-    const remote = clone(device.workspace);
+    const remote = clone(shared);
     add(remote, 'remote');
+    const before = toFiles(shared);
     const additions = Object.entries(toFiles(remote)).filter(
-      ([name]) => !(name in toFiles(device.workspace)),
+      ([name, text]) => text !== before[name],
     );
     assert.equal(additions.length, 1);
     publish(head(), Object.fromEntries(additions), 'concurrent');
@@ -229,7 +241,9 @@ try {
   const originalFiles = toFiles(missing.sent);
   add(peer, 'after-peer');
   const peerFiles = Object.fromEntries(
-    Object.entries(toFiles(peer)).filter(([p]) => !(p in originalFiles)),
+    Object.entries(toFiles(peer)).filter(
+      ([p, text]) => text !== originalFiles[p],
+    ),
   );
   assert.equal(Object.keys(peerFiles).length, 1);
   const latest = publish(accepted, peerFiles, 'another device');
@@ -279,7 +293,13 @@ try {
   const oldCount = stats.receive;
   stats.drop = true;
   await mutateWorkspace((w) => {
-    for (let i = 0; i < 107; i++) add(w, 'github-' + i);
+    for (let i = 0; i < 107; i++) add(w, 'github-' + i, 1 + i);
+    // Day directories have at most 31 children. Exercise Git's per-tree
+    // 512-item cursor in a collection that still stores one file per ID.
+    ensureTags(
+      w,
+      Array.from({ length: 513 }, (_, i) => 'page-' + i),
+    );
   });
   await assert.rejects(sync(), (e) => e.code === 'sync.publishUncertain');
   const large = (await readState()).flight;
@@ -300,7 +320,10 @@ try {
   const count = stats.receive;
   ops.length = 0;
   await mutateWorkspace((w) => {
-    for (let i = 0; i < 521; i++) add(w, 'part-' + i);
+    for (let i = 0; i < 521; i++) add(w, 'part-' + i, 108 + i);
+    // Change the folder OID so the next fetch must page it even when the
+    // old tree inventory survived local blob eviction.
+    ensureTags(w, ['next-page']);
   });
   await sync();
   assert.equal(stats.receive, count + 1);
@@ -308,6 +331,7 @@ try {
   assert.equal(ops.filter((c) => c.op === 'stage').length, 6);
   const full = await readState();
   assert.equal(full.flight, null);
+  assert.equal(full.workspace.tags.length, 514);
   assert.equal(full.baselineHead, head());
   assert.equal(full.workspace.entries.length, expected.length + 1 + 107 + 521);
   await clearSyncCaches();

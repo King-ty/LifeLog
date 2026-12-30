@@ -253,7 +253,7 @@ void test('background timer retries CAS and selects running exceptions without d
       assert.ok(!op.selection.folders.includes('2016/01'));
       const files = Object.fromEntries(
         Object.entries(snapshot.files).filter(
-          ([name]) => !name.endsWith(old.id + '.json'),
+          ([name]) => name !== 'entries/2016/01/01.json',
         ),
       );
       return value({ files, meta: snapshot.meta, version: 'version-' + tries });
@@ -265,8 +265,8 @@ void test('background timer retries CAS and selects running exceptions without d
     const changed = Object.keys(patch.files).filter((name) =>
       name.startsWith('entries/'),
     );
-    assert.deepEqual(changed, ['entries/2012/06/' + active.id + '.json']);
-    assert.equal(JSON.parse(patch.files[changed[0]]).endedAt, stop.at);
+    assert.deepEqual(changed, ['entries/2012/06/01.json']);
+    assert.equal(JSON.parse(patch.files[changed[0]])[0].endedAt, stop.at);
     assert.equal(patch.meta.revision, s.revision + 1);
     assert.equal(patch.meta.localRevision, (s.localRevision || 0) + 1);
     assert.ok(patch.meta.originals['entries/' + active.id]);

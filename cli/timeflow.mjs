@@ -65,7 +65,6 @@ import {
   restoredProgress,
   MAX_IMPORT_BYTES,
 } from '../lib/backup-format.ts';
-import { locationsOf, retainedLocations } from '../lib/entry-path.ts';
 import { AppError } from '../lib/errors.ts';
 import { resolveLocale, languagePreference } from '../lib/i18n/locale.ts';
 import {
@@ -246,7 +245,7 @@ start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv|zip]
 import FILE [--replace]                导入 ZIP 或工作区 JSON，可预览后确认替换
-migrate-paths [--git] [--rollback ID] 预览本地或已连接的 Git 分支路径调整
+migrate-paths [--git] [--rollback ID] 预览本机或所连 Git 分支的按日转换
   加 --apply --expect-review 版本值执行同一计划，保留反向路径记录
 cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
 backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工作区
@@ -564,36 +563,34 @@ async function recover() {
     for (const name of [...Object.keys(tx.files), ...tx.removed])
       await checkWorkspacePath(join(dir, name));
     if (tx.migration !== undefined) {
-      const moves = tx.migration;
+      const before = tx.migration;
+      const paths = [...tx.removed, ...Object.keys(tx.files)];
       if (
-        !moves ||
-        typeof moves !== 'object' ||
-        Array.isArray(moves) ||
-        Object.keys(moves).length !== tx.removed.length ||
-        new Set(Object.values(moves)).size !== tx.removed.length
+        !before ||
+        typeof before !== 'object' ||
+        Array.isArray(before) ||
+        Object.keys(before).length !== paths.length
       )
         throw new AppError('storage.journal');
-      async function verifyExisting(path, expected) {
-        const body = await readWorkspaceText(join(dir, path));
-        if (body !== null && body !== expected)
-          throw new AppError('migration.interrupted');
-      }
-      // A writer outside this lock may have edited either location after a
-      // crash. Protect both sides before the first write or removal.
-      for (const from of tx.removed) {
-        const to = moves[from];
+      for (const path of paths) {
+        const digest = before[path];
+        const removed = !Object.hasOwn(tx.files, path);
         if (
-          typeof to !== 'string' ||
-          !from.startsWith('entries/') ||
-          !to.startsWith('entries/') ||
-          from.split('/').at(-1) !== to.split('/').at(-1) ||
-          !Object.hasOwn(tx.files, to)
+          typeof digest !== 'string' ||
+          (digest !== '' && !/^[a-f0-9]{64}$/.test(digest)) ||
+          (removed && (!digest || !path.startsWith('entries/')))
         )
           throw new AppError('storage.journal');
-        await verifyExisting(from, tx.files[to]);
+        const body = await readWorkspaceText(join(dir, path));
+        if (
+          body === null
+            ? removed || !digest
+            : body === tx.files[path] ||
+              createHash('sha256').update(body).digest('hex') === digest
+        )
+          continue;
+        throw new AppError('migration.interrupted');
       }
-      for (const [name, text] of Object.entries(tx.files))
-        await verifyExisting(name, text);
     }
     // Match the native journal. An interrupted replay can already have
     // published a file (or removed one) without syncing its directory.
@@ -750,11 +747,9 @@ async function save(workspace, meta) {
   const previous = (await exists(join(dir, 'manifest.json')))
     ? await scan()
     : {};
-  const previousWorkspace = fromFiles(previous);
-  const files = toFiles(
-    workspace,
-    retainedLocations(previousWorkspace, workspace),
-  );
+  // Refuse to overwrite a foreign or per-record workspace.
+  fromFiles(previous);
+  const files = toFiles(workspace);
   const tx = {
     // Both CLI and native recovery apply listed writes and explicit removals.
     // Retain the root pair required by older native journal validators.
@@ -1346,7 +1341,6 @@ async function syncLocked() {
           current.meta.baseline = null;
           current.meta.baselineHead = null;
           current.meta.flight = null;
-          delete current.meta.baselineLocations;
           delete current.meta.recoveryPending;
           current.meta.revision++;
           await save(current.workspace, current.meta);
@@ -1413,7 +1407,6 @@ async function syncLocked() {
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
           current.meta.baselineHead = head;
-          current.meta.baselineLocations = locationsOf(remote);
           current.meta.linkedWorkspaceId = remote.manifest.workspaceId;
           current.meta.linkedRemote = selectedRemote;
           current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -1453,7 +1446,6 @@ async function syncLocked() {
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
           current.meta.baselineHead = head;
-          current.meta.baselineLocations = locationsOf(remote);
           current.meta.revision++;
           await save(additional.workspace, current.meta);
         });
@@ -1463,8 +1455,7 @@ async function syncLocked() {
         );
       }
       const previous = remote ? toFiles(remote) : {},
-        locations = retainedLocations(remote, merged.workspace),
-        files = toFiles(merged.workspace, locations);
+        files = toFiles(merged.workspace);
       let commit = head;
       if (canonical(previous) !== canonical(files)) {
         const index = join(local, 'sync-index-' + uid());
@@ -1536,7 +1527,6 @@ async function syncLocked() {
         delete current.meta.historyRemaining;
         delete current.meta.historyProgress;
         current.meta.baselineHead = commit;
-        current.meta.baselineLocations = locations;
         current.meta.linkedWorkspaceId = merged.workspace.manifest.workspaceId;
         current.meta.linkedRemote = selectedRemote;
         current.meta.linkedRemoteKey = remoteKey(current.meta.remote);
@@ -2603,7 +2593,6 @@ try {
           Object.assign(current.meta, restoredProgress(incoming, recovery));
           delete current.meta.historyRemaining;
           delete current.meta.historyProgress;
-          delete current.meta.baselineLocations;
           current.meta.remote = null;
           current.meta.entryUndo = null;
           current.meta.syncOwner = null;
@@ -2673,7 +2662,6 @@ try {
             }
             m.baseline = null;
             m.baselineHead = null;
-            delete m.baselineLocations;
           }
           m.connectionRevision = (m.connectionRevision || 0) + 1;
           m.autoBlocked = null;

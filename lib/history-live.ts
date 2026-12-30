@@ -1,3 +1,4 @@
+import { trackIssuedIds } from './core.ts';
 import { AutoSyncQueue, queueEdits, syncActivity } from './auto-sync.ts';
 import { readRecordingView, readState, integrate } from './browser-store.ts';
 import { sameWorkspaceContent } from './content-equal.ts';
@@ -13,13 +14,12 @@ export const integrateHistory: typeof integrate = (
   confirmed,
   head,
   ack,
-  locations,
 ) => {
   const status = s.historyProgress,
     remaining = s.historyRemaining;
   if (!status?.ready || !remaining)
     throw new SyncError('sync.connectionChanged', 'blocked');
-  integrate(s, captured, confirmed, head, ack, locations);
+  integrate(s, captured, confirmed, head, ack);
   s.historyProgress = { ...status, head };
   s.historyRemaining = remaining;
   s.baselineHead = null;
@@ -32,7 +32,7 @@ export const integrateHistory: typeof integrate = (
 export async function whileDownloading(
   head: string,
   fetchHistory: () => Promise<void>,
-  sync: () => Promise<LocalState>,
+  sync: (issued: ReadonlySet<string>) => Promise<LocalState>,
 ) {
   const initial = await readState();
   if (
@@ -46,10 +46,11 @@ export async function whileDownloading(
   let enabled = true,
     closed = false,
     problem: unknown;
+  const session = trackIssuedIds();
   const queue = new AutoSyncQueue(
     async () => {
       try {
-        await sync();
+        await sync(session.ids);
         problem = undefined;
       } catch (error) {
         problem = error;
@@ -95,6 +96,7 @@ export async function whileDownloading(
     closed = true;
     off();
     stop();
+    session.close();
     await queue.finish();
   }
   if (problem) throw problem;

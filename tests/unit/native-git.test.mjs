@@ -41,7 +41,7 @@ void test('only a matching verified tip can stage a Git upload, with one final p
     ...body,
     path: 'notes/example-' + i + '.json',
   }));
-  changes.push({ path: 'entries/2026/01/entry-0001.json', sha: null });
+  changes.push({ path: 'entries/2026/01/01.json', sha: null });
   const send = (cfg, tip = head) =>
     git.commit(cfg, 'dummy', tip, 'batch', changes, ok);
   assert.equal(await send(gitee), null);

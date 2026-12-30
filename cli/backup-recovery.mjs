@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../lib/errors.ts';
 import { verifyProgress } from '../lib/backup-format.ts';
-import { locationsOf } from '../lib/entry-path.ts';
 import { combineConflicts, mergeWorkspaces } from '../lib/core.ts';
 import { remoteSnapshot, hasTree } from './git-snapshot.mjs';
 
@@ -98,7 +97,6 @@ export function verifyRestoredRepository(
     }
     const base = committed || confirmed;
     current.meta.baseline = base;
-    if (base) current.meta.baselineLocations = locationsOf(base);
     current.meta.flight = null;
     delete current.meta.recoveryPending;
     current.meta.revision++;

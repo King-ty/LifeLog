@@ -45,6 +45,14 @@ const entry = (w, text = '本机记录') =>
     },
     uid(),
   );
+// Exercise provider file/batch thresholds with different physical days.
+function daily(w, text) {
+  const d = w.entries.length + 1;
+  const e = entry(w, text);
+  e.startedAt = new Date(Date.UTC(2006, 0, d, 9)).toISOString();
+  e.endedAt = new Date(Date.UTC(2006, 0, d, 10)).toISOString();
+  return e;
+}
 async function reset(workspace = createWorkspace(), extra = {}) {
   await transact((s) => {
     for (const k of Object.keys(s)) delete s[k];
@@ -53,7 +61,7 @@ async function reset(workspace = createWorkspace(), extra = {}) {
 }
 void test('one edit in 1000 entries downloads one blob and integrates without an empty commit', async (t) => {
   const w = createWorkspace();
-  for (let i = 0; i < 1000; i++) entry(w, `synthetic record ${i}`);
+  for (let i = 0; i < 1000; i++) daily(w, `synthetic record ${i}`);
   const api = server(w);
   await reset(clone(w));
   await syncGithub('test-token');
@@ -87,13 +95,13 @@ void test('one edit in 1000 entries downloads one blob and integrates without an
 });
 void test('incremental reads follow the current tree for additions, tombstones, moves and removed files', async () => {
   const w = createWorkspace();
-  entry(w, 'keep');
-  entry(w, 'soft delete');
+  daily(w, 'keep');
+  daily(w, 'soft delete');
   const api = server(w);
   await readRemote(config, 'test-token');
   const remote = clone(w);
   remote.entries[1].deletedAt = '2026-09-17T10:00:00Z';
-  entry(remote, 'new record');
+  daily(remote, 'new record');
   api.advance(remote);
   api.blobs = 0;
   assert.deepEqual(
@@ -101,19 +109,17 @@ void test('incremental reads follow the current tree for additions, tombstones, 
     fromFiles(toFiles(remote)),
   );
   assert.equal(api.blobs, 2);
-  const files = toFiles(remote);
-  const paths = Object.keys(files).filter((path) =>
-    path.startsWith('entries/'),
-  );
-  files[`entries/2020/01/${remote.entries[0].id}.json`] = files[paths[0]];
-  delete files[paths[0]];
-  delete files[paths[1]];
+  const moved = clone(remote);
+  moved.entries[0].startedAt = '2020-01-18T09:00:00Z';
+  moved.entries[0].endedAt = '2020-01-18T10:00:00Z';
+  moved.entries.splice(1, 1);
+  const files = toFiles(moved);
   api.advanceFiles(files);
   api.blobs = 0;
   const snapshot = (await readRemote(config, 'test-token')).workspace;
   assert.deepEqual(snapshot, fromFiles(files));
   assert.equal(snapshot.entries.length, 2);
-  assert.equal(api.blobs, 0);
+  assert.equal(api.blobs, 1);
   // Ordinary sync still rejects manual removal instead of silently reviving it.
   await reset(clone(remote), { baseline: clone(remote), baselineHead: 'h1' });
   await assert.rejects(syncGithub('test-token'), /手工移除/);
@@ -738,14 +744,14 @@ void test('GitHub transport includes projects and weekly budgets, preserves conc
 
 void test('a 2500-record workspace first joins, batches reads and publishes 250 additions atomically', async (t) => {
   const w = createWorkspace();
-  for (let i = 0; i < 2500; i++) entry(w, `history ${i}`);
+  for (let i = 0; i < 2500; i++) daily(w, `history ${i}`);
   const api = server(w);
   await reset(clone(w));
   await syncGithub('test-token');
   assert.equal((await readState()).workspace.entries.length, 2500);
   assert.ok(api.requests < 70);
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 250; i++) entry(local, `offline ${i}`);
+    for (let i = 0; i < 250; i++) daily(local, `offline ${i}`);
   });
   const store = getPlatform().workspace;
   const checkpoints = t.mock.method(store, 'saveUploadProgress');
@@ -778,7 +784,7 @@ void test('an interrupted staged upload resumes confirmed chunks after restart a
     api = server(w);
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 220; i++) entry(local, `offline ${i}`);
+    for (let i = 0; i < 220; i++) daily(local, `offline ${i}`);
   });
   api.beforeStage = () => {
     if (api.stages === 1) throw new TypeError('offline during second chunk');
@@ -814,7 +820,7 @@ void test('lost publication response is confirmed from history without a second 
     api = server(w);
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 120; i++) entry(local, `offline ${i}`);
+    for (let i = 0; i < 120; i++) daily(local, `offline ${i}`);
   });
   api.afterCommit = () => {
     api.afterCommit = null;
@@ -837,7 +843,7 @@ void test('a competing remote write during final publication is merged before re
   api.advanceFiles({ ...toFiles(w), 'README.md': 'Keep this unrelated file' });
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 120; i++) entry(local, `offline ${i}`);
+    for (let i = 0; i < 120; i++) daily(local, `offline ${i}`);
   });
   api.beforePublish = () => {
     api.beforePublish = null;
@@ -866,7 +872,7 @@ void test('same-field edits during staged publication retain conflict candidates
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
     local.entries[0].description = 'local version';
-    for (let i = 0; i < 110; i++) entry(local, `local ${i}`);
+    for (let i = 0; i < 110; i++) daily(local, `local ${i}`);
   });
   api.beforePublish = () => {
     api.beforePublish = null;
@@ -888,7 +894,7 @@ void test('a rejected branch rule retains staged progress and never falls back t
     api = server(w);
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 101; i++) entry(local, `local ${i}`);
+    for (let i = 0; i < 101; i++) daily(local, `local ${i}`);
   });
   api.rejectPublish = true;
   await assert.rejects(syncGithub('test-token'), /分支规则/);
@@ -906,7 +912,7 @@ void test('persistent cache survives a fresh module and corrupt cached JSON is d
   const api = server(w);
   await readRemote(config, 'test-token');
   const changed = clone(w);
-  entry(changed, 'changed after restart');
+  daily(changed, 'changed after restart');
   api.advance(changed);
   const reopened = await import(
     '../../lib/github-snapshot.ts?restart=' + uid()
@@ -967,7 +973,7 @@ void test('unavailable persistent cache does not prevent a complete sync', async
 
 void test('first publication to an initialized repository supports a large workspace and soft deletions', async () => {
   const w = createWorkspace();
-  for (let i = 0; i < 120; i++) entry(w, `first publish ${i}`);
+  for (let i = 0; i < 120; i++) daily(w, `first publish ${i}`);
   const api = server(null);
   api.advanceFiles({ 'README.md': 'Existing repository readme' });
   await reset(w);
@@ -989,7 +995,7 @@ void test('losing a prepared-tree response repeats only unconfirmed work and nev
     api = server(w);
   await reset(clone(w), { baseline: clone(w), baselineHead: api.head() });
   await mutateWorkspace((local) => {
-    for (let i = 0; i < 120; i++) entry(local, `interrupted ${i}`);
+    for (let i = 0; i < 120; i++) daily(local, `interrupted ${i}`);
   });
   api.afterStage = () => {
     api.afterStage = null;
@@ -1006,7 +1012,7 @@ void test('losing a prepared-tree response repeats only unconfirmed work and nev
 
 void test('truncated GraphQL blob values fall back to complete REST content', async () => {
   const w = createWorkspace();
-  for (let i = 0; i < 101; i++) entry(w, `fallback ${i}`);
+  for (let i = 0; i < 101; i++) daily(w, `fallback ${i}`);
   const api = server(w);
   api.truncateBatch = true;
   await reset(clone(w));
@@ -1062,12 +1068,11 @@ void test('HTTP sync persists and resolves an entire concurrent split group with
 
 void test('unchanged confirmed heads need one live ref and no archive load, lease write, blob or commit', async (t) => {
   const w = createWorkspace();
-  for (let i = 0; i < 100; i++) entry(w, 'cold ' + i);
+  for (let i = 0; i < 100; i++) daily(w, 'cold ' + i);
   const api = server(w);
   await reset(clone(w), {
     baseline: clone(w),
     baselineHead: api.head(),
-    baselineLocations: {},
   });
   await syncGithub('test-token');
   const platform = getPlatform().workspace;
@@ -1107,8 +1112,8 @@ function historicFixture() {
     addEntry(
       w,
       {
-        startedAt: '2015-07-01T08:00:00Z',
-        endedAt: '2015-07-01T09:00:00Z',
+        startedAt: new Date(Date.UTC(2015, 5, i, 8)).toISOString(),
+        endedAt: new Date(Date.UTC(2015, 5, i, 9)).toISOString(),
         timeZone: 'UTC',
         description: 'old row ' + i,
       },

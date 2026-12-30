@@ -20,7 +20,9 @@ export interface Commit {
   meta: Record<string, Object>;
   forceBackup: boolean;
 }
-export interface EntrySelection { folders: string[]; ids: string[]; }
+export interface EntrySelection { folders: string[]; ids: string[]; days?: string[]; write?: boolean; }
+interface Members { version: number; members: Record<string, string[]>; }
+interface StoredRow { id: string; startedAt: string; }
 export interface EntrySyncStep {
   action: string;
   selection: EntrySelection;
@@ -73,7 +75,7 @@ function without<T>(source: Record<string, T>, excluded: string[]): Record<strin
 }
 const objectName = /^[0-9a-f-]{36}\.json$/;
 const monthName = /^\d{4}\/(0[1-9]|1[0-2])$/;
-const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/[a-zA-Z0-9-]{8,80}\.json$/;
+const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\.json$/;
 export interface BackupInfo { id: string; createdAt: string; entries: number; bytes: number; }
 const backupPattern = /^\d{13}-[0-9a-f-]{36}\.json$/;
 const maxBytes = 128 * 1024 * 1024;
@@ -128,23 +130,59 @@ export class WorkspaceFiles {
     }
     return items;
   }
+  private records(path: string, body: string): StoredRow[] {
+    const rows = JSON.parse(body) as StoredRow[];
+    if (!Array.isArray(rows) || !rows.length) throw new Error('mobile.corrupt');
+    const ids = new Set<string>();
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || typeof row.id !== 'string' || typeof row.startedAt !== 'string' ||
+        !/^[a-zA-Z0-9-]{8,80}$/.test(row.id) || ids.has(row.id) ||
+        new Date(row.startedAt).toISOString().slice(0, 10).split('-').join('/') !== path.slice(8, 18))
+        throw new Error('mobile.corrupt');
+      ids.add(row.id);
+    }
+    return rows;
+  }
   private expand(value: Snapshot, selection?: EntrySelection): Snapshot {
     if (value.format === 1) return value;
     const header = value as PageHeader;
     const files = without<string>(value.files, []);
     const months = Object.keys(header.months);
     const ids = new Set<string>(selection ? selection.ids : []);
+    const days: string[] = selection && selection.days ? selection.days.slice() : [];
+    const shards: Record<string, string> = {};
     for (let i = 0; i < months.length; i++) {
       const month = months[i];
       const all = !selection || selection.folders.includes(month);
-      if (!all && !ids.size) continue;
+      if (!all && !ids.size && !days.some((d: string) => d.startsWith(month + '/'))) continue;
+      let inspect = !all && ids.size > 0;
+      if (!all && (inspect || selection?.write)) {
+        const raw = this.cached(month, header.months[month]);
+        if (raw) {
+          const part = JSON.parse(raw) as Members;
+          if (inspect && part.version === 2 && part.members) {
+            Object.keys(part.members).forEach((date: string) => {
+              if (part.members[date].some((id: string) => ids.has(id))) days.push(month + '/' + date);
+            });
+            inspect = false;
+          }
+          if (selection?.write && days.some((d: string) => d.startsWith(month + '/'))) shards[month] = raw;
+        }
+      }
+      if (!all && !inspect && !days.some((d: string) => d.startsWith(month + '/'))) continue;
       const page = this.page(header, month);
       const names = Object.keys(page);
       for (let j = 0; j < names.length; j++) {
         const name = names[j];
-        if (all || ids.has(name.slice(16, -5))) files[name] = this.object(page[name]);
+        if (all || days.includes(name.slice(8, 18))) files[name] = this.object(page[name]);
+        else if (inspect) {
+          const text = this.object(page[name]);
+          if (this.records(name, text).some((row: StoredRow) => ids.has(row.id))) files[name] = text;
+        }
       }
     }
+    if (selection?.write && value.meta) value.meta['entryMonths'] = shards;
     return { format: 1, files, version: value.version, meta: value.meta, path: this.root };
   }
   read(): Snapshot {
@@ -286,7 +324,7 @@ export class WorkspaceFiles {
       const files: Record<string, string> = {};
       let size = 0;
       let i = offset;
-      for (; i < names.length && i < offset + 256; i++) {
+      for (; i < names.length && i < offset + 8; i++) {
         const key = page[names[i]];
         const length = fs.statSync(this.objects + '/' + key).size;
         if (i > offset && size + length > 1024 * 1024) break;
@@ -317,7 +355,7 @@ export class WorkspaceFiles {
       const result = this.expand(value, selection);
       const meta = value.meta;
       meta['dirty'] = !meta['baseline'] || !!meta['flight'] || !!meta['dirty'];
-      result.meta = without<Object>(meta, ['baseline','joinBackups','flight','baselineLocations','pendingEntries']);
+      result.meta = without<Object>(meta, ['baseline','joinBackups','flight','pendingEntries']);
       return result;
     });
   }
@@ -327,10 +365,9 @@ export class WorkspaceFiles {
       if (header.format !== 2 || !header.meta || header.version !== step.stamp) return null;
       const meta = header.meta;
       const base = meta['baseline'] as Record<string, Object>;
-      const locations = meta['baselineLocations'] as Record<string, Object>;
       const conflicts = meta['conflicts'] as Object[];
-      if (!base || base['kind'] !== 'timeflow-base-v1' || !String(base['checksum']).startsWith('file-months-v1:') ||
-        !locations || Object.keys(locations).length || meta['autoSync'] === false || meta['dirty'] !== true ||
+      if (!base || base['kind'] !== 'timeflow-base-v1' || !String(base['checksum']).startsWith('file-months-v2:') ||
+        meta['autoSync'] === false || meta['dirty'] !== true ||
         meta['recoveryPending'] || meta['historyProgress'] || meta['historyRemaining'] || !conflicts || conflicts.length) return null;
       // expand materializes selected objects into files. Keep the actual
       // header isolated; its file map must never acquire entry bodies.
@@ -338,7 +375,7 @@ export class WorkspaceFiles {
       const expected = projectionVersion(selected.files);
       if (step.action === 'read') {
         if (meta['flight'] || meta['syncOwner'] || !meta['pendingEntries']) return null;
-        selected.meta = without<Object>(meta, ['baseline','joinBackups','flight','baselineLocations','pendingEntries']);
+        selected.meta = without<Object>(meta, ['baseline','joinBackups','flight','pendingEntries']);
         return { snapshot: selected, base, expected, pending: meta['pendingEntries'] } as EntryProjection;
       }
       if (!step.owner || !step.batchId || step.expected !== expected) return null;
@@ -350,7 +387,7 @@ export class WorkspaceFiles {
           flight['remoteKey'] !== meta['linkedRemoteKey'] || flight['expectedHead'] !== meta['baselineHead'] ||
           sent['id'] !== base['id'] || confirmed['id'] !== base['id'] || sent['kind'] !== base['kind'] ||
           confirmed['kind'] !== base['kind'] || confirmed['checksum'] !== sent['checksum'] ||
-          Object.keys(confirmed['originals']).length || Object.keys(flight['sentLocations']).length) return null;
+          Object.keys(confirmed['originals']).length) return null;
         meta['syncOwner'] = step.owner;
         meta['flight'] = flight;
       } else if (step.action === 'confirm') {
@@ -395,22 +432,40 @@ export class WorkspaceFiles {
         if (input.meta[key] !== undefined) meta[key] = input.meta[key];
       });
       const names = Object.keys(input.files);
+      const prior = new Map<string, string>();
+      const next = new Map<string, string>();
+      const pages = new Map<string, Record<string, string>>();
+      const paths = names.filter((key: string) => key.startsWith('entries/')).concat(input.removed);
+      for (let i = 0; i < paths.length; i++) {
+        const key = paths[i];
+        if (!entryName.test(key)) throw new Error('mobile.corrupt');
+        const month = key.slice(8, 15);
+        if (!pages.has(month)) pages.set(month, this.page(header, month));
+        const object = pages.get(month)![key];
+        if (input.removed.includes(key) && (!object || input.files[key] !== undefined)) throw new Error('mobile.corrupt');
+        if (object) this.records(key, this.object(object)).forEach((row: StoredRow) => {
+          if (prior.has(row.id)) throw new Error('mobile.corrupt');
+          prior.set(row.id, JSON.stringify(row));
+        });
+      }
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         if (entryName.test(name)) {
-          const id = name.slice(16, -5);
-          const entity = JSON.parse(input.files[name]) as Record<string, Object>;
-          if (entity['id'] !== id) throw new Error('mobile.corrupt');
+          this.records(name, input.files[name]).forEach((row: StoredRow) => {
+            if (next.has(row.id)) throw new Error('mobile.corrupt');
+            next.set(row.id, JSON.stringify(row));
+          });
           changed[name] = input.files[name];
-          pending[id] = Number(meta['revision']);
         } else if (name === 'manifest.json' || name === 'preferences.json' ||
           /^(tags|plans)\/[a-zA-Z0-9-]+\.json$/.test(name)) {
           header.files[name] = input.files[name];
         } else throw new Error('mobile.corrupt');
       }
-      input.removed.forEach((name: string) => {
-        if (!entryName.test(name) || !Object.keys(changed).some((key: string) => key.slice(16) === name.slice(16)))
-          throw new Error('mobile.corrupt');
+      prior.forEach((value: string, id: string) => {
+        if (!next.has(id)) throw new Error('mobile.corrupt');
+      });
+      next.forEach((value: string, id: string) => {
+        if (prior.get(id) !== value) pending[id] = Number(meta['revision']);
       });
       meta['pendingEntries'] = pending;
       header.version = util.generateRandomUUID(true);
@@ -502,7 +557,7 @@ export class WorkspaceFiles {
       const file = this.backups + '/' + id;
       const snapshot = this.decode(fs.readTextSync(file));
       return { id, createdAt: new Date(Number(id.slice(0, 13))).toISOString(),
-        entries: Object.keys(snapshot.files).filter((key: string) => key.startsWith('entries/')).length,
+        entries: Object.keys(snapshot.files).filter((key: string) => key.startsWith('entries/')).reduce((n: number, key: string) => n + this.records(key, snapshot.files[key]).length, 0),
         bytes: fs.statSync(file).size };
     });
   }

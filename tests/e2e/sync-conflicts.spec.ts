@@ -155,7 +155,7 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
     const records = () =>
       [...remote.files()]
         .filter(([path]) => path.startsWith('entries/'))
-        .map(([, text]) => JSON.parse(text));
+        .flatMap(([, text]) => JSON.parse(text));
     const remoteRow = (id: string) => records().find((e) => e.id === id);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -247,7 +247,7 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
     const files = (prefix: string) =>
       [...remote.files()]
         .filter(([p]) => p.startsWith(prefix + '/'))
-        .map(([, text]) => JSON.parse(text));
+        .flatMap(([,text])=>JSON.parse(text));
     try {
       await connectRepo(a.page, remote);
       await nav(a.page, '每日随手记');
@@ -377,7 +377,7 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
       }
       const rows = [...remote.files()]
         .filter(([name]) => name.startsWith('entries/'))
-        .map(([, raw]) => JSON.parse(raw));
+        .flatMap(([, raw]) => JSON.parse(raw));
       expect(rows).toHaveLength(3);
       expect(
         rows
@@ -459,7 +459,7 @@ test.describe('多设备同步与冲突（模拟远端）', () => {
       }
       const entries = [...remote.files()]
         .filter(([name]) => name.startsWith('entries/'))
-        .map(([, json]) => JSON.parse(json));
+        .flatMap(([, json]) => JSON.parse(json));
       expect(entries).toHaveLength(4);
       expect(entries.find((e) => e.description === '通勤').endedAt).toBe(
         entries.find((e) => e.description === '工作').startedAt,

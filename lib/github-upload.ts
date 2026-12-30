@@ -1,4 +1,3 @@
-import { retainedLocations } from './entry-path.ts';
 import {
   encodeDataFile,
   workspaceFiles,
@@ -50,7 +49,6 @@ export function planChanges(previous: Workspace | null, next: Workspace) {
   return runLocal(planSteps(previous, next));
 }
 function* planSteps(previous: Workspace | null, next: Workspace) {
-  const locations = retainedLocations(previous, next);
   const before = new Map<string, unknown>();
   if (previous)
     for (const [path, item] of workspaceFiles(previous)) {
@@ -59,7 +57,7 @@ function* planSteps(previous: Workspace | null, next: Workspace) {
     }
   const changes: Change[] = [];
   const existing = new Set<string>();
-  for (const [path, value] of workspaceFiles(next, locations)) {
+  for (const [path, value] of workspaceFiles(next)) {
     const prior = before.get(path);
     before.delete(path);
     if (prior === value) {
@@ -79,7 +77,7 @@ function* planSteps(previous: Workspace | null, next: Workspace) {
     yield 0;
   }
   changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { locations, changes, existing };
+  return { changes, existing };
 }
 export function needsStaging(changes: Change[]) {
   return (

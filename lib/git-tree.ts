@@ -1,3 +1,4 @@
+import { validDay } from './entry-path.ts';
 import { SyncError } from './sync-error.ts';
 
 export type GitFile = { path: string; sha: string; size?: number };
@@ -24,9 +25,17 @@ const validOid = (x: unknown): x is string =>
 function invalid(): never {
   throw new SyncError('sync.invalidSnapshot', 'blocked');
 }
+function supportedDay(path: string) {
+  return (
+    !path.startsWith('entries/') ||
+    !path.endsWith('.json') ||
+    validDay(path.slice(8, -5))
+  );
+}
 function validateNode(node: GitNode, path: string) {
   if (
     !path ||
+    !supportedDay(path) ||
     path.split('/').some((n) => n === '..' || n === '.' || !n) ||
     !validOid(node.sha) ||
     (node.size !== undefined &&
@@ -56,7 +65,13 @@ export function validVersions(value: TreeVersions, key: string) {
     return false;
   const names = new Set<string>();
   for (const { path, sha } of value.files) {
-    if (!dataPath(path) || !validOid(sha) || names.has(path)) return false;
+    if (
+      !dataPath(path) ||
+      !supportedDay(path) ||
+      !validOid(sha) ||
+      names.has(path)
+    )
+      return false;
     names.add(path);
   }
   for (const [path, sha] of value.folders) {

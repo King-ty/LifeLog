@@ -80,7 +80,7 @@ void test('legacy inline record splits into hot and cold keys on the next write'
   });
 
   const check = await new Promise((resolve, reject) => {
-    const r = factory.open(DB_NAME, 2);
+    const r = factory.open(DB_NAME, 3);
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });

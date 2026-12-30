@@ -131,18 +131,32 @@ fn entity(value: &str) -> bool {
         (8..=80).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
     })
 }
+fn valid_day(year: &str, month: &str, file: &str) -> bool {
+    let Some(day) = file.strip_suffix(".json") else {
+        return false;
+    };
+    if year.len() != 4
+        || day.len() != 2
+        || !year.bytes().chain(day.bytes()).all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let year = year.parse::<u16>().unwrap_or_default();
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let end = match month {
+        "02" if leap => "29",
+        "02" => "28",
+        "04" | "06" | "09" | "11" => "30",
+        "01" | "03" | "05" | "07" | "08" | "10" | "12" => "31",
+        _ => return false,
+    };
+    ("01"..=end).contains(&day)
+}
 fn allowed(path: &str, remove: bool) -> bool {
     let components: Vec<_> = path.split('/').collect();
     match components.as_slice() {
         ["manifest.json" | "preferences.json"] => !remove,
-        ["entries", year, month, id] => {
-            year.len() == 4
-                && year.bytes().all(|b| b.is_ascii_digit())
-                && month.len() == 2
-                && month.bytes().all(|b| b.is_ascii_digit())
-                && ("01"..="12").contains(month)
-                && entity(id)
-        }
+        ["entries", year, month, file] => valid_day(year, month, file),
         ["categories" | "tags" | "tasks" | "notes" | "plans" | "plan-series" | "projects"
         | "project-budgets" | "habits" | "habit-logs" | "templates", id] => !remove && entity(id),
         _ => false,
