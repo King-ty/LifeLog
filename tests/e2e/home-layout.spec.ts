@@ -6,7 +6,7 @@ import {
   expectNoHorizontalOverflow,
 } from './helpers';
 
-test('手机首页计时器置顶，日分布与日程调整顺序和折叠后重开保留偏好', async ({
+test('手机首页时间盘置顶，日分布与日程调整顺序和折叠后重开保留偏好', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -26,8 +26,9 @@ test('手机首页计时器置顶，日分布与日程调整顺序和折叠后�
     daily = page.locator('.today-analysis'),
     agenda = page.locator('[data-module="agenda"]');
   const top = async (item: typeof card) => (await item.boundingBox())!.y;
-  expect(await top(card)).toBeLessThan(await top(daily));
+  expect(await top(agenda)).toBeLessThan(await top(card));
   expect(await top(daily)).toBeLessThan(await top(agenda));
+  await expect(page.locator('.timer-clock')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   await page.getByLabel('正在做什么').fill('在路上');
   await button(page, '开始计时').click();

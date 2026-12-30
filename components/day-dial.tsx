@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useMemo, useState, type ReactNode, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,7 @@ export function DayDial({
   now,
   plans = emptyPlans,
   compare = false,
+  center,
   openEntry,
   openGap,
   openPlan,
@@ -48,6 +49,7 @@ export function DayDial({
   now: number;
   plans?: Plan[];
   compare?: boolean;
+  center?: ReactNode;
   openEntry: (e: Entry) => void;
   openGap?: (interval: TimeInterval) => void;
   openPlan?: (id: string) => void;
@@ -260,88 +262,93 @@ export function DayDial({
     : date.slice(5).replace('-', ' / ');
   return (
     <div className="day-dial">
-      <svg
-        viewBox="0 0 300 300"
-        className="day-dial-face"
-        aria-label={tr('一天的活动时钟')}
-      >
-        <circle cx="150" cy="150" r="115" fill="var(--card)" />
-        {visible.map((slot) =>
-          slot.count
-            ? slot.items.map((item, i) => arcButton(slot, 'actual', item, i))
-            : arcButton(slot, 'gap'),
-        )}
-        {newPlan &&
-          model.future
-            .filter((s) => !s.count)
-            .map((slot) => arcButton(slot, 'future'))}
-        {model.planned
-          .filter((s) => s.count)
-          .map((slot) =>
-            slot.items.map((item, i) => arcButton(slot, 'plan', item, i)),
+      <div className="dial-face-wrap">
+        <svg
+          viewBox="0 0 300 300"
+          className="day-dial-face"
+          aria-label={tr('一天的活动时钟')}
+        >
+          <circle cx="150" cy="150" r="115" fill="var(--card)" />
+          {visible.map((slot) =>
+            slot.count
+              ? slot.items.map((item, i) => arcButton(slot, 'actual', item, i))
+              : arcButton(slot, 'gap'),
           )}
-        {Array.from({ length: Math.ceil(hours * 4) }, (_, i) => {
-          const f = i / (hours * 4),
-            major = i % 4 === 0;
-          const a = point(f, 118),
-            b = point(f, major ? 124 : 120.5),
-            p = point(f, 134);
-          const at = bounds.start + i * 900000;
-          return (
-            <g key={i} pointerEvents="none">
-              <path
-                d={'M ' + a.x + ' ' + a.y + ' L ' + b.x + ' ' + b.y}
-                stroke={major ? 'var(--text-secondary)' : 'var(--border)'}
-                strokeWidth={major ? 1.1 : 0.8}
+          {newPlan &&
+            model.future
+              .filter((s) => !s.count)
+              .map((slot) => arcButton(slot, 'future'))}
+          {model.planned
+            .filter((s) => s.count)
+            .map((slot) =>
+              slot.items.map((item, i) => arcButton(slot, 'plan', item, i)),
+            )}
+          {Array.from({ length: Math.ceil(hours * 4) }, (_, i) => {
+            const f = i / (hours * 4),
+              major = i % 4 === 0;
+            const a = point(f, 118),
+              b = point(f, major ? 124 : 120.5),
+              p = point(f, 134);
+            const at = bounds.start + i * 900000;
+            return (
+              <g key={i} pointerEvents="none">
+                <path
+                  d={'M ' + a.x + ' ' + a.y + ' L ' + b.x + ' ' + b.y}
+                  stroke={major ? 'var(--text-secondary)' : 'var(--border)'}
+                  strokeWidth={major ? 1.1 : 0.8}
+                />
+                {major && (
+                  <text
+                    x={p.x}
+                    y={p.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    className={'dial-tick' + (i % 24 === 0 ? ' cardinal' : '')}
+                  >
+                    {timeLabel(at, zone).slice(0, 2)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          {showRemaining && (
+            <g pointerEvents="none">
+              <circle
+                cx={marker.x}
+                cy={marker.y}
+                r="4.7"
+                stroke="var(--card)"
+                strokeWidth="1.9"
+                fill="var(--primary)"
               />
-              {major && (
-                <text
-                  x={p.x}
-                  y={p.y}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  className={'dial-tick' + (i % 24 === 0 ? ' cardinal' : '')}
-                >
-                  {timeLabel(at, zone).slice(0, 2)}
-                </text>
-              )}
             </g>
-          );
-        })}
-        {showRemaining && (
-          <g pointerEvents="none">
-            <circle
-              cx={marker.x}
-              cy={marker.y}
-              r="4.7"
-              stroke="var(--card)"
-              strokeWidth="1.9"
-              fill="var(--primary)"
-            />
-          </g>
-        )}
-        <g pointerEvents="none" textAnchor="middle">
-          <text x="150" y="126" className="dial-caption">
-            {showRemaining ? tr('今日剩余') : tr('累计投入')}
-          </text>
-          <text
-            x="150"
-            y="155"
-            className="dial-figure"
-            data-long={figure.length > 8}
-          >
-            {figure}
-          </text>
-          <text
-            x="150"
-            y="179"
-            className="dial-secondary"
-            data-long={caption.length > 17}
-          >
-            {caption}
-          </text>
-        </g>
-      </svg>
+          )}
+          {!center && (
+            <g pointerEvents="none" textAnchor="middle">
+              <text x="150" y="126" className="dial-caption">
+                {showRemaining ? tr('今日剩余') : tr('累计投入')}
+              </text>
+              <text
+                x="150"
+                y="155"
+                className="dial-figure"
+                data-long={figure.length > 8}
+              >
+                {figure}
+              </text>
+              <text
+                x="150"
+                y="179"
+                className="dial-secondary"
+                data-long={caption.length > 17}
+              >
+                {caption}
+              </text>
+            </g>
+          )}
+        </svg>
+        {center}
+      </div>
       {hours !== 24 && (
         <p className="microcopy">
           {tr(

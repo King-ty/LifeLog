@@ -34,6 +34,8 @@ import {
 import { PlanSuggestions } from './plan-suggestions';
 import { linkEntry } from '@/lib/plan-links';
 import { planList } from '@/lib/plans';
+import { createPortal } from 'react-dom';
+import { MobileHomeActions } from '@/components/mobile-home-actions';
 import { DayDial } from '@/components/day-dial';
 import { dayPortion } from '@/lib/time-coverage';
 import { shortcutSettings, updateShortcuts } from '@/lib/activity-suggestions';
@@ -78,6 +80,8 @@ export function TodayWorkspace({
   state,
   demo,
   isMobile,
+  homeToolbar,
+  homeDock,
   busy,
   zone,
   now,
@@ -110,6 +114,8 @@ export function TodayWorkspace({
   state: LocalState;
   demo: boolean;
   isMobile: boolean;
+  homeToolbar: HTMLDivElement | null;
+  homeDock: HTMLDivElement | null;
   busy: boolean;
   zone: string;
   now: number;
@@ -154,6 +160,8 @@ export function TodayWorkspace({
     wideSnapshot,
     narrowSnapshot,
   );
+  const [dialCenter, setDialCenter] = useState<HTMLDivElement | null>(null);
+  const timerInput = useRef<HTMLInputElement>(null);
   const w = state.workspace;
   const {
     active,
@@ -396,6 +404,11 @@ export function TodayWorkspace({
         <>
           <DayDial
             key={selectedDate + zone}
+            center={
+              isMobile && active && selectedDate === today ? (
+                <div ref={setDialCenter} className="dial-live-center" />
+              ) : undefined
+            }
             current={todayReport}
             entries={validEntries}
             date={selectedDate}
@@ -750,40 +763,74 @@ export function TodayWorkspace({
         (!layout.visible.length ? ' no-modules' : '')
       }
     >
+      {isMobile &&
+        homeToolbar &&
+        createPortal(
+          <LayoutButton iconOnly model={layout} label={tr('调整首页布局')} />,
+          homeToolbar,
+        )}
+      {isMobile &&
+        homeDock &&
+        createPortal(
+          <MobileHomeActions
+            timer={timer}
+            center={dialCenter}
+            busy={busy}
+            edit={() => {
+              timerInput.current?.focus({ preventScroll: true });
+              timerInput.current?.scrollIntoView({ block: 'center' });
+            }}
+            record={() =>
+              void action(active ? () => finishCurrent(active) : requestStart)
+            }
+            manual={() => openEntry()}
+          />,
+          homeDock,
+        )}
       <div className="home-top">
         <section
           className={'timer-card ' + (active ? 'is-running' : '')}
           data-density={timer.running.length > 1 ? 'compact' : 'regular'}
         >
-          <div className="timer-label">
-            <span
-              className={
-                'size-2 rounded-full ' +
-                (active ? 'bg-emerald-500 animate-pulse' : 'bg-indigo-400')
-              }
-            />
-            {active
-              ? tr('正在记录 · ') +
-                timeLabel(active.startedAt, zone) +
-                tr(' 开始')
-              : tr('准备开始一段新的投入')}
-            <span className="timer-shortcut">
-              {active ? tr('已自动保存') : tr('随时记录')}
-            </span>
-            <LayoutButton iconOnly model={layout} label={tr('调整首页布局')} />
-          </div>
-          <div className="timer-digits timer-clock">
-            {active ? (
-              <LiveDuration
-                starts={[displayStart || active.startedAt]}
-                seconds
-                frozenAt={clockFrozenAt}
-              />
-            ) : (
-              duration(0, true)
-            )}
-          </div>
+          {!isMobile && (
+            <>
+              {' '}
+              <div className="timer-label">
+                <span
+                  className={
+                    'size-2 rounded-full ' +
+                    (active ? 'bg-emerald-500 animate-pulse' : 'bg-indigo-400')
+                  }
+                />
+                {active
+                  ? tr('正在记录 · ') +
+                    timeLabel(active.startedAt, zone) +
+                    tr(' 开始')
+                  : tr('准备开始一段新的投入')}
+                <span className="timer-shortcut">
+                  {active ? tr('已自动保存') : tr('随时记录')}
+                </span>
+                <LayoutButton
+                  iconOnly
+                  model={layout}
+                  label={tr('调整首页布局')}
+                />
+              </div>
+              <div className="timer-digits timer-clock">
+                {active ? (
+                  <LiveDuration
+                    starts={[displayStart || active.startedAt]}
+                    seconds
+                    frozenAt={clockFrozenAt}
+                  />
+                ) : (
+                  duration(0, true)
+                )}
+              </div>
+            </>
+          )}
           <input
+            ref={timerInput}
             className="timer-input"
             aria-label={tr('正在做什么')}
             placeholder={tr('正在做什么？也可以稍后填写')}
@@ -947,26 +994,30 @@ export function TodayWorkspace({
                         : entryDeviceName(active) || tr('其他设备')}
                     </small>
                     {pinAction(active)}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => timer.setComposer({ target: active })}
-                    >
-                      {tr('切换活动')}
-                    </Button>
+                    {!isMobile && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => timer.setComposer({ target: active })}
+                      >
+                        {tr('切换活动')}
+                      </Button>
+                    )}
                   </>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label={tr('新增并行计时')}
-                  disabled={busy}
-                  onClick={() => timer.setComposer({})}
-                >
-                  <Plus size={16} />
-                  {tr('同时计时')}
-                </Button>
+                {!isMobile && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={tr('新增并行计时')}
+                    disabled={busy}
+                    onClick={() => timer.setComposer({})}
+                  >
+                    <Plus size={16} />
+                    {tr('同时计时')}
+                  </Button>
+                )}
               </div>
               {timer.running
                 .filter((entry) => entry.id !== active?.id)

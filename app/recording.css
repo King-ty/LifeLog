@@ -1569,3 +1569,83 @@ body:has(.short-timer-dialog) .notice-floating {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+@media (max-width: 767px) {
+  .workspace .dashboard.home-dashboard.home-stack > .home-top {
+    order: 1;
+  }
+  .home-layout-action button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .dial-face-wrap {
+    width: min(100%, 358px);
+    margin: 0 auto;
+    position: relative;
+    container-type: inline-size;
+  }
+  .dial-live-center {
+    position: absolute;
+    inset: 35% 28%;
+  }
+  .mobile-live-timer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 12px;
+    color: var(--primary);
+    border-radius: 14px;
+    font-size: 14px;
+  }
+  .mobile-live-timer strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--foreground);
+    font-weight: 550;
+  }
+  .mobile-live-timer .timer-clock {
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    flex-shrink: 0;
+  }
+  .mobile-live-timer svg {
+    flex-shrink: 0;
+  }
+  .dial-live-center .mobile-live-timer {
+    height: 100%;
+    flex-direction: column;
+    gap: 3px;
+    padding: 0;
+    font-size: clamp(13px, 4.6cqw, 16px);
+    line-height: 1.18;
+  }
+  .dial-live-center .mobile-live-timer strong {
+    max-width: 94%;
+    flex-shrink: 0;
+  }
+  .dial-live-center .mobile-live-timer .timer-clock {
+    font-size: clamp(19px, 8cqw, 28px);
+  }
+  main.workspace[data-page='today']:has(.mobile-live-timer) {
+    padding-bottom: calc(206px + var(--safe-bottom));
+  }
+  .mobile-dock .mobile-record-actions {
+    gap: 6px;
+    padding-inline: 2px;
+  }
+  .mobile-dock .mobile-record-actions button {
+    min-width: 44px;
+    padding-inline: 10px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+}

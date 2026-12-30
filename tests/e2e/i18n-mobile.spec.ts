@@ -81,7 +81,7 @@ test.describe('手机布局', () => {
     hasTouch: true,
   });
 
-  test('计时框置顶、开始并结束计时、随手新建分类补记、底部导航无溢出', async ({
+  test('时间盘置顶、开始并结束计时、随手新建分类补记、底部导航无溢出', async ({
     page,
   }) => {
     await openApp(page);
@@ -91,7 +91,7 @@ test.describe('手机布局', () => {
     const chartTop = await page
       .locator('.today-analysis')
       .evaluate((el) => el.getBoundingClientRect().top);
-    expect(timerTop).toBeLessThan(chartTop);
+    expect(chartTop).toBeLessThan(timerTop);
     await expectNoHorizontalOverflow(page);
 
     // WebKit used to collapse the picker label inside the line-clamped select
@@ -145,7 +145,7 @@ test.describe('手机布局', () => {
       await dock.getByRole('button', { name: label, exact: true }).click();
       await expectNoHorizontalOverflow(page);
     }
-    await expect(page.locator('.timer-clock')).toBeVisible();
+    await expect(page.locator('.mobile-record-primary')).toBeVisible();
   });
 });
 

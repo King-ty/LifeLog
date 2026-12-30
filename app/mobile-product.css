@@ -142,7 +142,7 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
-/* Stacked layouts lead with the timer; the daily chart follows the actions. */
+/* Keep the dashboard modules together when stacked. */
 .workspace .home-dashboard > div {
   order: -1;
 }
@@ -212,15 +212,6 @@
     min-width: 0;
     gap: 8px;
     font-variant-numeric: tabular-nums;
-  }
-  .mobile-record-label {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.15;
-    gap: 2px;
-  }
-  .mobile-record-label small {
-    font-size: 12px;
   }
   .workspace .today-analysis > .panel {
     padding: 16px;
@@ -297,10 +288,8 @@
     pointer-events: none;
   }
   main.workspace {
-    padding: calc(18px + var(--safe-top))
-      max(16px, var(--safe-right))
-      calc(94px + var(--safe-bottom))
-      max(16px, var(--safe-left));
+    padding: calc(18px + var(--safe-top)) max(16px, var(--safe-right))
+      calc(94px + var(--safe-bottom)) max(16px, var(--safe-left));
   }
   main.workspace.has-mobile-timer {
     padding-bottom: calc(168px + var(--safe-bottom));
@@ -507,7 +496,7 @@
   .workspace .timer-shortcut {
     display: none;
   }
-  .workspace .timer-clock {
+  .workspace .timer-card .timer-clock {
     margin: 12px 0 4px;
     font-size: clamp(28px, 8vw, 38px);
     line-height: 1.3;

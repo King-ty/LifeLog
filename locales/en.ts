@@ -214,6 +214,7 @@ export const en = {
   '已记录 {{value}}': '{{value}} recorded',
   '时段密集，时间盘仅显示部分色块。全部记录可在时间轴中查看。':
     'Only part of this busy day fits on the clock. All entries are on the timeline.',
+  计时详情: 'Timer details',
   调整首页布局: 'Edit home layout',
   '这一天没有空白时段。': 'No gaps on this day.',
   即将开始的日程: 'Upcoming plans',
