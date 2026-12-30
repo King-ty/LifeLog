@@ -1,19 +1,20 @@
-import { MAX_IMPORT_BYTES, parseBackup } from './backup-format.ts';
-import { AppError } from './errors.ts';
-export { MAX_IMPORT_BYTES };
+import type { ArchiveInput } from './archive-backup.ts';
+import type { LocalState } from './local-state.ts';
+import { createArchiveStage } from './platform/archive-stage.ts';
+import { getPlatform } from './platform/index.ts';
 
-/** Validate before any storage mutation or restore confirmation. */
-export async function readBackupImport(file: {
-  size: number;
-  text(): Promise<string>;
-}) {
-  if (file.size > MAX_IMPORT_BYTES) throw new AppError('file.importTooLarge');
-  const raw = await file.text();
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw new AppError('file.invalidJson');
-  }
-  return parseBackup(value);
+// Load the ZIP codec only when a file is requested.
+export async function readBackupImport(
+  file: ArchiveInput,
+  signal?: AbortSignal,
+) {
+  const { readArchive } = await import('./archive-backup.ts');
+  return readArchive(file, await createArchiveStage(), signal);
+}
+
+export async function saveBackupArchive(name: string, state: LocalState) {
+  const { writeArchive } = await import('./archive-backup.ts');
+  await getPlatform().archives.save(name, (stream) =>
+    writeArchive(state, stream),
+  );
 }

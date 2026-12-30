@@ -342,7 +342,7 @@ async function loadState(
 }
 
 // Stored blobs are already JSON strings.
-function saveState(
+async function saveState(
   store: IDBObjectStore,
   ctx: LoadContext,
   previous?: ReturnType<typeof snapshotEntries>,
@@ -387,7 +387,7 @@ function saveState(
     ? !!joinBackups?.length
     : ctx.storedHasJoin;
   delete hot.workspace;
-  const storage = saveFullWorkspace(store.transaction, state, previous);
+  const storage = await saveFullWorkspace(store.transaction, state, previous);
   hot.storage = storage;
   store.put(hot, ACTIVE);
 
@@ -603,7 +603,7 @@ export async function transact(
         if (Object.keys(changes).length) state.dirty = true;
         await preserveBase(store, changes);
       }
-      saveState(
+      await saveState(
         store,
         ctx,
         oldId === state.workspace.manifest.workspaceId ? previous : undefined,

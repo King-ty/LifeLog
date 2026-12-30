@@ -1,3 +1,4 @@
+import { readArchive } from '../../lib/archive-backup';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { FakeRemote } from './fake-remote';
@@ -355,16 +356,9 @@ test.describe('分类标签、提醒与设置', () => {
       page.waitForEvent('download'),
       button(page, '导出备份').click(),
     ]);
-    const exported = JSON.parse(
-      await readFile(await backupJson.path(), 'utf8'),
-    ) as {
-      workspace: {
-        entries: {
-          description: string;
-          extensions?: { deviceName?: string };
-        }[];
-      };
-    };
+    const exported = await readArchive(
+      new Blob([new Uint8Array(await readFile(await backupJson.path()))]),
+    );
     expect(
       exported.workspace.entries.find((e) => e.description === '设备名称计时')
         ?.extensions?.deviceName,

@@ -30,6 +30,16 @@ object DocumentIO {
             .decode(ByteBuffer.wrap(bytes)).toString()
     }
 
+    fun transferArchive(resolver: ContentResolver, uri: Uri, spool: java.io.File, saving: Boolean) {
+        if (saving) {
+            val destination = resolver.openOutputStream(uri, "wt") ?: error("No output")
+            destination.use { output -> spool.inputStream().use { it.copyTo(output, 64 * 1024) }; output.flush() }
+        } else {
+            val source = resolver.openInputStream(uri) ?: error("No input")
+            source.use { input -> spool.outputStream().use { input.copyTo(it, 64 * 1024) } }
+        }
+    }
+
     fun write(resolver: ContentResolver, uri: Uri, contents: String) {
         val stream = resolver.openOutputStream(uri, "wt") ?: error("No output")
         stream.use { it.write(contents.toByteArray(Charsets.UTF_8)); it.flush() }

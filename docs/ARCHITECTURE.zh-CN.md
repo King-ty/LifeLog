@@ -8,7 +8,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 ## 开放数据
 
-完整备份使用 `format: "timeflow-backup"`，内含工作区和可选的恢复信息。工作区清单保持 `format: "timelog"`，旧版工作区 JSON 也可导入。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
+图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
 
 凭据和设备偏好不属于工作区数据；令牌不进入完整 JSON、CSV 或 Git 文件。删除通过软删除保留跨端语义；手工删除已同步文件可能触发完整性检查，不能当作普通同步删除。
 
@@ -51,4 +51,4 @@ GitHub／Gitee 图形端通过 API 比较分支、目录树和文件的对象 ID
 
 同一计时在两端都明确执行结束、结束时刻相差不超过 60 秒且无其他冲突时，取较早的合法时刻。手工改时、编辑与删除的冲突仍需确认。
 
-导入和恢复前保存保护副本。完整备份可离线恢复，有同步进度时自动携带必要依据。恢复后保持离线，主动连接并核对仓库、分支和工作区后才复用进度。本机历史快照在写入前每 15 分钟最多自动保留一份，保留最近 30 份，并额外保留近 14 天每天最后 1 份、近 8 周每周最后 1 份（规则见 `lib/local-backup.ts` 与 `src-tauri/src/backups.rs`）。完整备份、本机历史和 Git 历史各有边界；应定期把完整 JSON 另存到 App 之外。查看 [数据与隐私](PRIVACY.zh-CN.md)。
+恢复前可选择先导出或直接恢复。完整备份可离线恢复，有同步进度时自动携带必要依据。恢复后保持离线，主动连接并核对仓库、分支和工作区后才复用进度。本机历史快照在写入前每 15 分钟最多自动保留一份，保留最近 30 份，并额外保留近 14 天每天最后 1 份、近 8 周每周最后 1 份（规则见 `lib/local-backup.ts` 与 `src-tauri/src/backups.rs`）。完整备份、本机历史和 Git 历史各有边界；应定期把完整 ZIP 另存到 App 之外。查看 [数据与隐私](PRIVACY.zh-CN.md)。

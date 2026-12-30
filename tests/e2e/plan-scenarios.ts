@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import { archiveBlob, readArchive } from '../../lib/archive-backup';
+import { initialState } from '../../lib/local-state';
 import { readFile } from 'node:fs/promises';
 import { createWorkspace, uid, type Workspace } from '../../lib/core';
 import { addPlan } from '../../lib/plans';
@@ -40,12 +42,14 @@ export async function loadPlans(page: Page, workspace: Workspace) {
   await openApp(page);
   await button(page, '数据与设置').click();
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'synthetic.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(workspace)),
+    name: 'synthetic.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(
+      await (await archiveBlob({ ...initialState(), workspace })).arrayBuffer(),
+    ),
   });
   const dialog = page.getByRole('alertdialog');
-  await dialog.getByRole('button', { name: '备份并继续' }).click();
+  await dialog.getByRole('button', { name: '直接恢复' }).click();
   await expect(dialog).toBeHidden();
   await home(page);
 }
@@ -55,5 +59,9 @@ export async function exported(page: Page): Promise<Workspace> {
     page.waitForEvent('download'),
     button(page, '导出备份').click(),
   ]);
-  return JSON.parse(await readFile(await file.path(), 'utf8')).workspace;
+  return (
+    await readArchive(
+      new Blob([new Uint8Array(await readFile(await file.path()))]),
+    )
+  ).workspace;
 }

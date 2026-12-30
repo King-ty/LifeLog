@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { ArrowLeft, FileCheck2, RefreshCw } from 'lucide-react';
 import { useI18n } from './i18n-provider';
 import { Button } from './ui/button';
@@ -22,6 +22,7 @@ export function RestoreDialog({
   busy,
   zone,
   onClose,
+  web,
   onApply,
   onRefresh,
 }: {
@@ -29,7 +30,8 @@ export function RestoreDialog({
   busy: boolean;
   zone: string;
   onClose: () => void;
-  onApply: () => Promise<void>;
+  web: boolean;
+  onApply: (protect: boolean, confirm: () => Promise<void>) => Promise<void>;
   onRefresh: () => Promise<void>;
 }) {
   const { tr, number, message } = useI18n();
@@ -43,6 +45,21 @@ export function RestoreDialog({
     [filter, changes],
   );
   const item = selected && visible.find((c) => c.id === selected);
+  const [awaitingFile, setAwaitingFile] = useState(false);
+  const pending = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => () => pending.current?.(false), []);
+  function confirmSave() {
+    if (!web) return Promise.resolve();
+    setAwaitingFile(true);
+    return new Promise<void>((resolve, reject) => {
+      pending.current = (ok) => {
+        pending.current = null;
+        setAwaitingFile(false);
+        if (ok) resolve();
+        else reject(new Error(tr('已取消文件操作，本机记录没有变化')));
+      };
+    });
+  }
   const locked = busy || working;
   const labels = {
     added: tr('将新增'),
@@ -50,7 +67,7 @@ export function RestoreDialog({
     removed: tr('将移出当前工作区'),
   };
   const categories: RestoreKind[] = ['added', 'changed', 'removed'];
-  async function run(refresh = false) {
+  async function run(refresh = false, protect = false) {
     if (locked) return;
     setWorking(true);
     try {
@@ -59,7 +76,7 @@ export function RestoreDialog({
         setSelected(undefined);
         setFilter(undefined);
         setError('');
-      } else await onApply();
+      } else await onApply(protect, confirmSave);
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -80,7 +97,7 @@ export function RestoreDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {tr(
-              '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。先保存当前工作区副本，恢复后保持离线。',
+              '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。恢复会替换本机工作区，完成后保持离线。',
               {
                 count: number(parsed.workspace.entries.length),
                 notes: number(parsed.workspace.notes.length),
@@ -164,26 +181,60 @@ export function RestoreDialog({
               {error}
             </p>
           )}
-          <AlertDialogFooter>
-            <Button variant="outline" disabled={locked} onClick={onClose}>
-              {tr('取消')}
-            </Button>
-            {error ? (
-              <Button disabled={locked} onClick={() => void run(true)}>
-                <RefreshCw />
-                {tr('重新比较')}
+          {awaitingFile ? (
+            <>
+              <p>
+                {tr('浏览器无法确认下载是否完成。请检查备份已保存，再继续。')}
+              </p>
+              <AlertDialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => pending.current?.(false)}
+                >
+                  {tr('取消')}
+                </Button>
+                <Button onClick={() => pending.current?.(true)}>
+                  {tr('已保存，继续')}
+                </Button>
+              </AlertDialogFooter>
+            </>
+          ) : (
+            <AlertDialogFooter>
+              <Button variant="outline" disabled={locked} onClick={onClose}>
+                {tr('取消')}
               </Button>
-            ) : item ? (
-              <Button disabled={locked} onClick={() => setSelected(undefined)}>
-                {tr('返回汇总')}
-              </Button>
-            ) : (
-              <Button disabled={locked} onClick={() => void run()}>
-                <FileCheck2 />
-                {tr('备份并继续')}
-              </Button>
-            )}
-          </AlertDialogFooter>
+              {error ? (
+                <Button disabled={locked} onClick={() => void run(true)}>
+                  <RefreshCw />
+                  {tr('重新比较')}
+                </Button>
+              ) : item ? (
+                <Button
+                  disabled={locked}
+                  onClick={() => setSelected(undefined)}
+                >
+                  {tr('返回汇总')}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    onClick={() => void run()}
+                  >
+                    {tr('直接恢复')}
+                  </Button>
+                  <Button
+                    disabled={locked}
+                    onClick={() => void run(false, true)}
+                  >
+                    <FileCheck2 />
+                    {tr('导出备份并恢复')}
+                  </Button>
+                </>
+              )}
+            </AlertDialogFooter>
+          )}
         </div>
       </AlertDialogContent>
     </AlertDialog>

@@ -28,6 +28,7 @@ class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
     }
     private var fileBusy = false
     private var exportContents: String? = null
+    private var archiveFile: java.io.File? = null
     private var openRequested = false
     private val vault = CredentialVault(activity)
     private val network = activity.getSystemService(ConnectivityManager::class.java)
@@ -128,14 +129,22 @@ class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
                 "exportFile", "importFile" -> {
                     if (fileBusy) { invoke.reject("file.operation"); return }; fileBusy = true
                     val saving = args.operation == "exportFile"
+                    val archive = payload.optString("archivePath").takeIf { it.isNotBlank() }?.let { path ->
+                        val file = java.io.File(path).canonicalFile
+                        if (file.parentFile?.name != "zip-staging" || !file.path.startsWith(activity.cacheDir.canonicalPath + java.io.File.separator) || !file.isFile) {
+                            fileBusy = false; invoke.reject("file.operation"); return
+                        }
+                        file
+                    }
+                    archiveFile = archive
                     exportContents = if (saving) payload.getString("contents") else null
                     val intent = Intent(if (saving) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                    intent.type = if (saving && payload.getString("name").endsWith(".txt")) "text/plain" else if (saving && payload.getString("name").endsWith(".csv")) "text/csv" else "application/json"
+                    intent.type = if (archive != null) "application/zip" else if (saving && payload.getString("name").endsWith(".txt")) "text/plain" else if (saving && payload.getString("name").endsWith(".csv")) "text/csv" else "application/json"
                     if (saving) intent.putExtra(Intent.EXTRA_TITLE, payload.getString("name"))
-                    else { intent.type = "*/*"; intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                    else { intent.type = "*/*"; intent.putExtra(Intent.EXTRA_MIME_TYPES, if (archive != null) arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream") else arrayOf("application/json", "text/plain", "application/octet-stream")) }
                     try { startActivityForResult(invoke, intent, "fileResult") }
-                    catch (e: Exception) { fileBusy = false; exportContents = null; throw e }
+                    catch (e: Exception) { fileBusy = false; archiveFile = null; exportContents = null; throw e }
                 }
                 else -> invoke.reject("mobile.operation")
             }
@@ -158,6 +167,7 @@ class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
     @ActivityCallback
     fun fileResult(invoke: Invoke, result: ActivityResult) {
         val contents = exportContents; exportContents = null
+        val archive = archiveFile; archiveFile = null
         if (result.resultCode != Activity.RESULT_OK) {
             fileBusy = false
             if (contents != null) invoke.reject("file.cancelled")
@@ -170,7 +180,10 @@ class TimeFlowPlugin(private val activity: Activity) : Plugin(activity) {
             fileWork.execute {
                 val response = try {
                     val uri = result.data?.data ?: error("No document")
-                    if (contents != null) {
+                    if (archive != null) {
+                        DocumentIO.transferArchive(activity.contentResolver, uri, archive, contents != null)
+                        JSONObject().put("value", "zip")
+                    } else if (contents != null) {
                         DocumentIO.write(activity.contentResolver, uri, contents)
                         JSONObject()
                     } else {

@@ -1,3 +1,4 @@
+import { nativeArchives } from './archive-files.ts';
 import { createNativeStore } from './native-store.ts';
 import { createNativeCredentials } from './credentials.ts';
 import { createLifecycle } from './lifecycle.ts';
@@ -37,6 +38,7 @@ export const harmonyPlatform: Platform = {
     invokeHarmony<void>('app_background'),
   ),
   workspace,
+  archives: nativeArchives(invokeHarmony, true),
   credentials: createNativeCredentials(invokeHarmony, true),
   observeWorkspace,
   reminderTransaction,
