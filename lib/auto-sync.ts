@@ -101,6 +101,10 @@ export class AutoSyncQueue {
       running ? 60_000 : 300_000,
     );
   }
+  async finish() {
+    this.dispose();
+    await this.active?.catch(() => {});
+  }
   dispose() {
     this.disposed = true;
     this.pause();

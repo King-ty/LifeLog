@@ -76,12 +76,17 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
     await button(page, '开始计时').click();
     await expect(button(page, '结束计时')).toBeVisible();
     expect(remote.headSha()).toBe(original);
+    await button(page, '确认上传').click();
+    await expect.poll(() => remote.headSha()).not.toEqual(original);
+    await expect(status).toContainText('2014-03');
+    for (const [path, body] of Object.entries(files))
+      if (path.startsWith('entries/2014/'))
+        expect(remote.files().get(path)).toBe(body);
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: info.outputPath('download-progress.png') });
   } finally {
     release();
   }
-  await button(page, '确认上传').click();
   await expect(status).toHaveCount(0);
   await expect.poll(() => remote.headSha()).not.toEqual(original);
   expect(

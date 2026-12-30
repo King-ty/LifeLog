@@ -1,4 +1,8 @@
-import { prepareDownload, type ReportDownload } from './history-download.ts';
+import {
+  recentFile,
+  prepareDownload,
+  type ReportDownload,
+} from './history-download.ts';
 import {
   encodeDataFile,
   workspaceFiles,
@@ -117,17 +121,24 @@ async function cachedBlobs(key: string) {
   return blobs;
 }
 
+export type SnapshotBase = {
+  head: string | null;
+  workspace: Workspace | null;
+  locations?: EntryLocations;
+  download?: ReportDownload;
+  partialIds?: Set<string>;
+  duringHistory?: (
+    fetchHistory: () => Promise<void>,
+    head: string,
+  ) => Promise<void>;
+};
+
 export async function readSnapshot(
   config: RemoteConfig,
   request: GithubRequest,
   head: string,
   check: () => Promise<void>,
-  baseline?: {
-    head: string | null;
-    workspace: Workspace | null;
-    locations?: EntryLocations;
-    download?: ReportDownload;
-  },
+  baseline?: SnapshotBase,
 ) {
   const commit = await request<GitCommit>(
     repoRoot(config) + '/git/commits/' + head,
@@ -147,7 +158,17 @@ export async function readSnapshot(
       ),
     known,
   );
-  const paths = versions.files;
+  // Start from the complete inventory. The partial pass includes every
+  // catalog, recent entries and *all* physical occurrences of touched IDs.
+  // Moving an ID across months must not look like a new record.
+  const ids = baseline?.partialIds,
+    recent = recentFile();
+  const paths = ids
+    ? versions.files.filter(
+        (p) =>
+          recent(p) || ids.has(p.path.slice(p.path.lastIndexOf('/') + 1, -5)),
+      )
+    : versions.files;
   if (paths.some((p) => (p.size || 0) > MAX_READ_BYTES))
     throw new SyncError('sync.capacity', 'blocked');
   const previous = await cachedBlobs(key);
@@ -277,7 +298,12 @@ export async function readSnapshot(
         await checkpoint();
       }
     } else {
-      for (const page of batches(missing, (p) => p.size ?? BATCH_BYTES, 6)) {
+      // Leave connection slots for live commits while older blobs are pending.
+      for (const page of batches(
+        missing,
+        (p) => p.size ?? BATCH_BYTES,
+        baseline?.duringHistory ? 4 : 6,
+      )) {
         const results = await Promise.allSettled(page.map(readBlob));
         const rejected = results.find((r) => r.status === 'rejected');
         if (rejected) throw rejected.reason;
@@ -289,7 +315,10 @@ export async function readSnapshot(
   try {
     if (download) {
       await fetchBatch(missing.filter(download.first));
-      await fetchBatch(missing.filter((p) => !download.first(p)));
+      const history = missing.filter((p) => !download.first(p));
+      if (history.length && baseline?.duringHistory)
+        await baseline.duringHistory(() => fetchBatch(history), head);
+      else await fetchBatch(history);
     } else await fetchBatch(missing);
   } catch (error) {
     if (download) await checkpoint(true);
@@ -307,6 +336,10 @@ export async function readSnapshot(
   const workspace = paths.some((p) => p.path === 'manifest.json')
     ? await runLocal(workspaceFromRows(rows()))
     : null;
+  if (ids) {
+    await check();
+    return workspace;
+  }
   // Only complete, validated snapshots replace the last cache; no credentials.
   const body = JSON.stringify(versions);
   await getPlatform().syncCache.saveVersions({
