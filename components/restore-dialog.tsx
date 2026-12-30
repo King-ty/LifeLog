@@ -11,6 +11,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
 } from './ui/alert-dialog';
+import { TemporaryTimer } from './temporary-timer';
 import { ConflictList } from './conflict-list';
 import { ConflictCandidate } from './conflict-review';
 import { ConflictName } from './conflict-name';
@@ -109,6 +110,7 @@ export function RestoreDialog({
               {tr('这份备份来自另一个工作区。')}
             </p>
           )}
+          <TemporaryTimer />
         </header>
         <div className="restore-scroll" key={selected || filter || 'all'}>
           {item ? (

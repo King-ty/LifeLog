@@ -823,6 +823,88 @@
   }
 }
 
+#startup-timer:empty {
+  display: none;
+}
+#startup-timer,
+.loading-workspace .temporary-timer {
+  width: min(100%, 25rem);
+}
+.temporary-timer {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  color: var(--foreground);
+  border-radius: 0.875rem;
+  font-size: 0.875rem;
+  text-align: start;
+  min-width: 0;
+}
+.temporary-summary,
+.temporary-summary > span,
+.temporary-choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.temporary-summary > span {
+  color: var(--primary);
+  font-weight: 600;
+}
+.temporary-summary strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.temporary-summary button {
+  margin-inline-start: auto;
+}
+.temporary-timer button {
+  min-height: 2.25rem;
+  white-space: normal;
+  height: auto;
+}
+.temporary-timer > button {
+  justify-self: start;
+}
+.temporary-times label {
+  display: grid;
+  gap: 0.45rem;
+}
+.temporary-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+.temporary-times label,
+.temporary-times input {
+  min-width: 0;
+  width: 100%;
+}
+.temporary-timer output,
+.temporary-timer p {
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.temporary-timer p[role='alert'] {
+  color: var(--destructive);
+}
+.restore-dialog header:has(.temporary-timer) {
+  max-height: min(44dvh, 23rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.restore-dialog .temporary-timer {
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+}
+
 .download-notice {
   display: grid;
   gap: 6px;
@@ -991,6 +1073,15 @@
   }
   .restore-dialog .conflict-options {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .restore-dialog [data-slot='alert-dialog-footer'] button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 2.25rem;
+    height: auto;
+  }
+  .restore-dialog [data-slot='alert-dialog-footer'] button:nth-child(3) {
+    grid-column: 1 / -1;
   }
   .restore-dialog [data-slot='alert-dialog-footer'] {
     display: grid;

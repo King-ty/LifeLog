@@ -11,6 +11,7 @@ import { createNativeNavigation } from './navigation.ts';
 import { createLifecycle } from './lifecycle.ts';
 import { createHarmonyNetwork } from './harmony-network.ts';
 import { observeWorkspace } from './workspace-events.ts';
+import { temporaryTimers } from './temporary-timers.ts';
 import { reminderTransaction } from './reminder-store.ts';
 import { syncCache } from './sync-cache.ts';
 import { invokeDesktop } from './native-bridge.ts';
@@ -63,6 +64,7 @@ export function createMobilePlatform(
     credentials: createNativeCredentials(invoke, true),
     navigation: createNativeNavigation(() => operation<void>('background')),
     observeWorkspace,
+    temporaryTimers,
     reminderTransaction,
     syncCache,
     prepare() {

@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Field, Picker } from '@/components/timeflow-controls';
 import { GitHubSetupGuide } from '@/components/github-setup-guide';
 import { StorageUsage } from '@/components/storage-usage';
+import { TemporaryTimer } from './temporary-timer';
 import { RestoreDialog } from './restore-dialog';
 import {
   previewRestore,
@@ -63,6 +64,7 @@ export function SettingsWorkspace({
   exportFile,
   openConflicts,
   beforeReplace,
+  onRestoring,
   onReplaced,
 }: {
   state: LocalState;
@@ -83,6 +85,7 @@ export function SettingsWorkspace({
   exportFile: (name: string, contents: string, type?: string) => void;
   openConflicts: () => void;
   beforeReplace: () => Promise<void>;
+  onRestoring: (active: boolean) => void;
   onReplaced: (next: LocalState, options?: { exitDemo?: boolean }) => void;
 }) {
   const { tr, number, message: localizeMessage } = useI18n();
@@ -122,7 +125,14 @@ export function SettingsWorkspace({
   }, []);
   const importInput = useRef<HTMLInputElement>(null);
 
+  const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState<RestorePreview>();
+  const restoring = reading || !!preview;
+  useEffect(() => {
+    if (!restoring) return;
+    onRestoring(true);
+    return () => onRestoring(false);
+  }, [restoring, onRestoring]);
   async function compare(
     parsed: ReturnType<typeof parseBackup>,
     fromFile: boolean,
@@ -133,10 +143,13 @@ export function SettingsWorkspace({
     setPreview(await previewRestore(parsed, fromFile));
   }
   async function importFile(file: ArchiveInput) {
+    setReading(true);
     try {
       await compare(await readBackupImport(file), true);
     } catch (e) {
       notify(localizeMessage(e), true);
+    } finally {
+      setReading(false);
     }
   }
   return (
@@ -552,6 +565,7 @@ export function SettingsWorkspace({
               }}
             />
           </div>
+          {reading && !preview && <TemporaryTimer />}
         </section>
       </div>
       <aside className="analysis-stack">

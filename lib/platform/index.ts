@@ -4,6 +4,7 @@ import {
   nativeArchives,
   webArchives,
 } from './archive-files.ts';
+import { temporaryTimers } from './temporary-timers.ts';
 import { reminderTransaction } from './reminder-store.ts';
 import { syncCache } from './sync-cache.ts';
 import { observeWorkspace } from './workspace-events.ts';
@@ -101,6 +102,7 @@ export type Platform = {
   archives: ArchiveFiles;
   credentials: CredentialPort;
   observeWorkspace: typeof observeWorkspace;
+  temporaryTimers: typeof temporaryTimers;
   reminderTransaction: typeof reminderTransaction;
   syncCache: typeof syncCache;
   prepare(): void;
@@ -129,6 +131,7 @@ const web: Platform = {
   archives: webArchives,
   credentials: webCredentials,
   observeWorkspace,
+  temporaryTimers,
   reminderTransaction,
   syncCache,
   prepare() {
@@ -219,6 +222,7 @@ const native: Platform = {
   credentials: nativeCredentials,
   host: desktopHost,
   observeWorkspace,
+  temporaryTimers,
   reminderTransaction,
   syncCache,
   prepare() {},

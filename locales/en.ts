@@ -1,5 +1,22 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  重试: 'Retry',
+  临时计时: 'Temporary timer',
+  '请在另一个窗口继续临时计时。':
+    'Continue the temporary timer in the other window.',
+  '临时计时仍在本机，暂未写入工作区。':
+    'Your timer is still on this device. It could not be saved to the workspace yet.',
+  '无法读写本机临时计时，请检查可用存储空间。':
+    'Cannot access temporary timers. Check storage on this device.',
+  结束临时计时: 'Stop temporary timer',
+  开始临时计时: 'Start temporary timer',
+  '已暂存 {{count}} 条，工作区就绪后自动保存。':
+    '{{count}} saved locally. They will transfer when the workspace is ready.',
+  '先记在本机，工作区就绪后自动保存。':
+    'Kept on this device until the workspace is ready.',
+  '新计时与原有计时同时进行。':
+    'Your new timer is running alongside existing timers.',
+  查看计时: 'View timers',
   '可清缓存含 Git 浅克隆和最多 {{size}} 的临时正文。清理后下次同步将重新浅克隆，历年记录、待同步修改、合并依据和下载进度均会保留。':
     'The cache includes shallow Git clones and up to {{size}} of temporary file contents. Sync will clone again after clearing. All offline records, pending edits, merge bases and download progress are kept.',
   'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。':

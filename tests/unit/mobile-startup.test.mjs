@@ -29,6 +29,7 @@ async function start(t, failure, rebuilding = false) {
   });
   const bar = { hidden: true };
   const status = {};
+  const timer = {};
   t.mock.method(
     platform.workspace,
     'readView',
@@ -39,7 +40,9 @@ async function start(t, failure, rebuilding = false) {
         progress({ done: 2, total: 12 });
         assert.deepEqual(bar, { hidden: false, value: 2, max: 12 });
         assert.match(status.textContent, /正在检查本机记录/);
-        assert.deepEqual(steps, ['today']);
+        assert.deepEqual(steps, ['today', 'temporary']);
+        progress({ done: 3, total: 12 });
+        assert.deepEqual(steps, ['today', 'temporary']);
       }
       if (failure) throw new AppError(failure);
     },
@@ -59,9 +62,12 @@ async function start(t, failure, rebuilding = false) {
     '../lib/browser-store': { readRecordingView },
     'react/jsx-runtime': { jsx() {} },
     'react-dom/client': {
-      createRoot: () => ({
+      createRoot: (root) => ({
         render() {
-          steps.push('render');
+          steps.push(root === timer ? 'temporary' : 'render');
+        },
+        unmount() {
+          steps.push('unmount');
         },
       }),
     },
@@ -70,7 +76,12 @@ async function start(t, failure, rebuilding = false) {
     exports: {},
     require: (name) => modules[name] ?? {},
     document: {
-      getElementById: (name) => (name === 'index-progress' ? bar : status),
+      getElementById: (name) =>
+        name === 'index-progress'
+          ? bar
+          : name === 'startup-timer'
+            ? timer
+            : status,
       addEventListener() {},
     },
   });
@@ -90,9 +101,19 @@ void test('mobile startup keeps write controls closed on a failed window read wi
   });
 });
 
+void test('recovery only mounts the temporary control once before handing off to the main view', async (t) => {
+  assert.deepEqual((await start(t, undefined, true)).steps, [
+    'today',
+    'temporary',
+    'credentials',
+    'unmount',
+    'render',
+  ]);
+});
+
 void test('mobile recovery reports progress before credentials and clears it on failure', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt', true), {
-    steps: ['today'],
+    steps: ['today', 'temporary'],
     status: 'mobile.corrupt',
   });
 });

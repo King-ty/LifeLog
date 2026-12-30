@@ -5,6 +5,7 @@ export const DEVICE_KEYS = {
   theme: 'timeflow-ui-theme-v1',
   deviceName: 'timeflow-device-name-v1',
   credential: 'timeflow-github-credential-v1',
+  temporaryTimers: 'lifelog-temporary-timers-v1',
   reminderDatabase: 'timeflow-reminders',
   syncCacheDatabase: 'timeflow-github-cache-v1',
 } as const;
