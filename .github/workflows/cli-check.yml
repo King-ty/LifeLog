@@ -1,6 +1,15 @@
 name: CLI across platforms
 
 on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Native macOS runner (the other architecture is cross-built)
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15-intel
   pull_request:
     paths:
       - '.github/workflows/cli-check.yml'
@@ -34,10 +43,10 @@ jobs:
             target: linux-x64
           - os: windows-2022
             target: windows-x64
-          - os: macos-26
-            target: macos-arm64
-          - os: macos-15-intel
-            target: macos-x64
+          # Keep an independent native run for every OS. Hosted Apple
+          # silicon capacity is intermittent. Select it on manual runs.
+          - os: ${{ inputs.macos || 'macos-15-intel' }}
+            target: ${{ inputs.macos == 'macos-26' && 'macos-arm64' || 'macos-x64' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -62,5 +71,18 @@ jobs:
           binary="outputs/releases/$version/cli/timeflow-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           node scripts/smoke-cli.mjs "$binary"
+      - name: Cross-build and inspect the other macOS architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          target=macos-arm64
+          if [[ "${{ matrix.target }}" == macos-arm64 ]]; then target=macos-x64; fi
+          node scripts/build-cli.mjs "$target"
+          cd "outputs/releases/$version/cli"
+          lipo timeflow-macos-arm64 -verify_arch arm64
+          lipo timeflow-macos-x64 -verify_arch x86_64
+          shasum -a 256 -c timeflow-macos-{x64,arm64}.sha256
       - name: Check agent protocol with Node
         run: node --experimental-strip-types --test tests/unit/cli-agent.test.mjs
