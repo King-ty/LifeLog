@@ -85,6 +85,10 @@ CLI 使用 `export --format zip --output FILE.zip` 导出，使用 `import FILE.
 
 ## CLI
 
+想在常用 Agent 里说“帮我补记昨晚的阅读”或“今天哪里没记”，可以[安装 LifeLog Skill](docs/AGENT-SKILL.md)。主动建议会先询问，写入沿用本机 CLI 和已有工作区。
+
+Use the [LifeLog skill](docs/AGENT-SKILL.md#english) to record or review time from your agent. Proactive suggestions require consent. Changes use your local CLI and workspace.
+
 支持本地自动化的版本可先运行 `timeflow agent help` 检查能力。通过[中英文接口说明](docs/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
 
 ```sh

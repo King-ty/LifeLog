@@ -17,6 +17,7 @@ on:
       - 'scripts/*cli*.mjs'
       - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
+      - 'docs/AGENT-SKILL.md'
   push:
     branches: [main]
     paths:
@@ -25,6 +26,7 @@ on:
       - 'scripts/*cli*.mjs'
       - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
+      - 'docs/AGENT-SKILL.md'
 
 permissions:
   contents: read
@@ -71,6 +73,7 @@ jobs:
           binary="outputs/releases/$version/cli/timeflow-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           node scripts/smoke-cli.mjs "$binary"
+          LIFELOG_TEST_CLI="$binary" node --test tests/unit/cli-agent-skill.test.mjs
       - name: Cross-build and inspect the other macOS architecture
         if: runner.os == 'macOS'
         shell: bash

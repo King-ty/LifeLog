@@ -2,6 +2,8 @@
 
 [中文](#中文) · [English](#english) · [Reproducing the checks](benchmarks/README.md)
 
+[在常用 Agent 中安装 LifeLog · Install the LifeLog skill](AGENT-SKILL.md)
+
 ## 中文
 
 本机 `timeflow agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `timeflow.exe`，macOS 和 Linux 用 `timeflow`。也可以在完整源码目录运行 `node --experimental-strip-types cli/timeflow.mjs`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
