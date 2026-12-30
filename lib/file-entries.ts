@@ -53,7 +53,15 @@ export function indexEntry(
   entry: Entry,
   locations?: EntryLocations,
 ) {
-  const folder = folderOf(entry, locations);
+  indexEntryAt(catalog, entry, folderOf(entry, locations));
+}
+
+// The serializer already picked the final path, including retained legacy paths.
+export function indexEntryAt(
+  catalog: FileCatalog,
+  entry: Entry,
+  folder: string,
+) {
   catalog.months[folder] = (catalog.months[folder] || 0) + 1;
   catalog.count++;
   const start = Date.parse(entry.startedAt),

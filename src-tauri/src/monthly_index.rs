@@ -100,14 +100,22 @@ impl Store {
             .map(|e| e.body)
     }
 
-    pub(super) fn save_months(&self, guard: &Guard, parts: &BTreeMap<String, String>) {
+    pub(super) fn save_months(&self, guard: &Guard, parts: &BTreeMap<String, String>, reuse: bool) {
         let Ok(id) = workspace_id(&guard.manifest) else {
             return;
         };
         for (month, body) in parts {
             let folder = format!("entries/{month}");
             if let (Some(ns), Ok(path)) = (guard.folders.get(&folder), self.month_path(month)) {
-                let _ = self.save_index(&path, &month_stamp(&id, &folder, *ns), body);
+                let stamp = month_stamp(&id, &folder, *ns);
+                if reuse
+                    && self
+                        .load_index(&path, &stamp)
+                        .is_some_and(|e| e.body == *body)
+                {
+                    continue;
+                }
+                let _ = self.save_index(&path, &stamp, body);
             }
         }
     }

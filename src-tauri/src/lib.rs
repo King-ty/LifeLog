@@ -184,8 +184,15 @@ async fn workspace_commit(
     files: BTreeMap<String, String>,
     meta: serde_json::Value,
     force_backup: Option<bool>,
+    entry_index: Option<storage::ImportIndex>,
 ) -> Result<Option<Snapshot>, String> {
-    store.commit_with_backup(&expected, files, meta, force_backup.unwrap_or(false))
+    store.commit_indexed(
+        &expected,
+        files,
+        meta,
+        force_backup.unwrap_or(false),
+        entry_index,
+    )
 }
 
 #[tauri::command]

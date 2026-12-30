@@ -36,6 +36,15 @@ pub struct Snapshot {
     pub path: String,
 }
 
+// Optional, derived data supplied by a file client. Never include it in
+// the journal, exported snapshot, or portable workspace.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportIndex {
+    pub catalog: String,
+    pub month_catalogs: BTreeMap<String, String>,
+}
+
 #[derive(Deserialize, Serialize)]
 struct Transaction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -79,12 +88,24 @@ impl Store {
         self.commit_with_backup(expected, files, meta, false)
     }
 
+    #[allow(dead_code)] // Widget hosts and compatibility callers omit the index.
     pub fn commit_with_backup(
         &self,
         expected: &str,
         files: BTreeMap<String, String>,
         meta: Value,
         force_backup: bool,
+    ) -> Result<Option<Snapshot>, String> {
+        self.commit_indexed(expected, files, meta, force_backup, None)
+    }
+
+    pub fn commit_indexed(
+        &self,
+        expected: &str,
+        files: BTreeMap<String, String>,
+        meta: Value,
+        force_backup: bool,
+        entry_index: Option<ImportIndex>,
     ) -> Result<Option<Snapshot>, String> {
         validate_files(&files, &meta)?;
         self.prepare()?;
@@ -124,6 +145,9 @@ impl Store {
         self.ensure_gitignore()?;
         self.atomic(&self.local().join("transaction.json"), &journal)?;
         self.recover()?;
+        if let Some(index) = entry_index {
+            self.publish_import_index(index);
+        }
         // Recovery has durably applied every file and metadata under this same
         // CLI-compatible write lock. Hash that committed state instead of
         // rereading thousands of files a second time before returning to UI.

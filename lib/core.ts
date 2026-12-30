@@ -1504,9 +1504,12 @@ const byFolder = new Map<string, Collection>(
   folderKeys.map((k) => [folders[k], k]),
 );
 
+type EntryVisitor = (entry: Entry, path: string) => void;
+
 export function* workspaceFiles(
   w: Workspace,
   locations = locationsOf(w),
+  visitEntry?: EntryVisitor,
 ): Generator<[string, unknown]> {
   requireComplete(w);
   yield ['manifest.json', w.manifest];
@@ -1514,14 +1517,19 @@ export function* workspaceFiles(
   for (const key of folderKeys)
     for (const item of w[key] || [])
       yield [folders[key] + '/' + item.id + '.json', item];
-  for (const e of w.entries) yield [entryPath(e, locations), e];
+  for (const e of w.entries) {
+    const path = entryPath(e, locations);
+    visitEntry?.(e, path);
+    yield [path, e];
+  }
 }
 export function toFiles(
   w: Workspace,
   locations = locationsOf(w),
+  visitEntry?: EntryVisitor,
 ): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const [path, entity] of workspaceFiles(w, locations))
+  for (const [path, entity] of workspaceFiles(w, locations, visitEntry))
     files[path] = encodeDataFile(entity);
   return files;
 }

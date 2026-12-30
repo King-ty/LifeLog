@@ -154,6 +154,7 @@ export function decodeDesktopState(
 export function encodeDesktopState(
   state: LocalState,
   previousMeta: Metadata | null,
+  visitEntry?: Parameters<typeof toFiles>[2],
 ): { files: Record<string, string>; meta: Metadata } {
   validateWorkspace(state.workspace);
   const previous = previousMeta || {};
@@ -207,6 +208,7 @@ export function encodeDesktopState(
     files: toFiles(
       state.workspace,
       previousTree ? retainedLocations(previousTree, state.workspace) : {},
+      visitEntry,
     ),
     meta,
   };

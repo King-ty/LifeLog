@@ -42,6 +42,91 @@ fn draft_entry(store: &Store, path: &str, label: &str) -> EntryPatch {
     }
 }
 
+#[test]
+fn full_import_publishes_only_committed_indexes_and_preserves_healthy_months() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let empty = store.read().unwrap();
+    let idx = |body: &str| ImportIndex {
+        catalog: body.into(),
+        month_catalogs: BTreeMap::from([("2026/09".into(), body.into())]),
+    };
+    let input = files();
+    let saved = store
+        .commit_indexed(
+            &empty.version,
+            input.clone(),
+            json!({"revision":1}),
+            false,
+            Some(idx("first")),
+        )
+        .unwrap()
+        .unwrap();
+    let catalog = store.catalog(false).unwrap().unwrap();
+    assert!(catalog.repair.is_none());
+    assert_eq!(catalog.body.as_deref(), Some("first"));
+    let month = store.local().join("entry-months/2026-09.json");
+    let stamp = fs::metadata(&month).unwrap().modified().unwrap();
+    assert!(store
+        .commit_indexed(
+            &empty.version,
+            input.clone(),
+            json!({}),
+            false,
+            Some(idx("stale"))
+        )
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store.catalog(false).unwrap().unwrap().body.as_deref(),
+        Some("first")
+    );
+    let next = store
+        .commit_indexed(
+            &saved.version,
+            input.clone(),
+            json!({"revision":2}),
+            false,
+            Some(idx("first")),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::metadata(&month).unwrap().modified().unwrap(), stamp);
+    assert_ne!(next.version, saved.version);
+    fs::remove_file(store.local().join("entry-catalog.json")).unwrap();
+    let repaired = store.catalog(false).unwrap().unwrap().repair.unwrap();
+    assert_eq!(repaired.months["2026/09"].body.as_deref(), Some("first"));
+    assert_eq!(store.read().unwrap().files, input);
+    assert_eq!(store.read().unwrap().meta, json!({"revision":2}));
+}
+
+#[test]
+fn imported_data_survives_unwritable_optional_month_and_summary_cache() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let empty = store.read().unwrap();
+    fs::create_dir(store.local().join("entry-catalog.json")).unwrap();
+    fs::write(store.local().join("entry-months"), "blocked").unwrap();
+    let idx = ImportIndex {
+        catalog: "summary".into(),
+        month_catalogs: BTreeMap::from([("2026/09".into(), "month".into())]),
+    };
+    let written = store
+        .commit_indexed(
+            &empty.version,
+            files(),
+            json!({"revision":1}),
+            false,
+            Some(idx),
+        )
+        .unwrap()
+        .unwrap();
+    let current = root.store().read().unwrap();
+    assert_eq!(current.version, written.version);
+    assert_eq!(current.files, files());
+    assert!(store.catalog(false).unwrap().unwrap().repair.is_some());
+}
+
 #[cfg(unix)]
 #[test]
 fn index_rejects_symlink_entries_and_cached_parent_replacements() {

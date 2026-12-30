@@ -111,6 +111,15 @@ impl Store {
         Ok(())
     }
 
+    // Caller still holds the write lock. Match the stamps of the committed
+    // directories; optional cache errors cannot invalidate the transaction.
+    pub(super) fn publish_import_index(&self, index: ImportIndex) {
+        if let Ok(Some(guard)) = self.file_guard() {
+            self.save_months(&guard, &index.month_catalogs, true);
+            let _ = self.save_catalog(&guard.stamp, &index.catalog);
+        }
+    }
+
     fn file_guard(&self) -> Result<Option<Guard>, String> {
         Ok(self.index_guard()?.filter(|guard| !guard.meta.is_null()))
     }
@@ -322,7 +331,7 @@ impl Store {
         self.recover()?;
         // Once the journal is durable a cache problem is not a failed write.
         if let Ok(Some(next)) = self.file_guard() {
-            self.save_months(&next, &patch.month_catalogs);
+            self.save_months(&next, &patch.month_catalogs, false);
             let _ = self.save_catalog(&next.stamp, &patch.catalog);
             Ok(Some(next.stamp))
         } else {

@@ -17,8 +17,12 @@ import {
 import { initialState } from '../../lib/local-state.ts';
 import { encodeDesktopState } from '../../lib/desktop-state.ts';
 import { readFileIndex } from '../../lib/monthly-index.ts';
+import { archiveBlob, readArchive } from '../../lib/archive-backup.ts';
+import { restoreBackupState } from '../../lib/browser-store.ts';
 import { createNativeStore } from '../../lib/platform/native-store.ts';
 import { fixture } from '../fixtures/harmony-files.mjs';
+
+globalThis.window = new EventTarget();
 
 function sample() {
   const s = initialState();
@@ -105,6 +109,99 @@ void test('legacy summaries split without opening records, and a move updates bo
   );
   assert.deepEqual(delta.catalog, buildFileCatalog(next));
 });
+function importingClient(store, beforeCommit) {
+  return createNativeStore(async (command, args) => {
+    if (command === 'workspace_read') return store.read();
+    assert.equal(command, 'workspace_commit');
+    assert.ok(args.entryIndex);
+    assert.ok(
+      !JSON.stringify(args.entryIndex).includes('Synthetic private text'),
+    );
+    assert.ok(!Object.hasOwn(args.meta, 'entryIndex'));
+    beforeCommit?.(args);
+    return store.commit(args);
+  }, true);
+}
+
+void test('full native imports prepare the selected physical months while serializing, including moved and deleted rows', () =>
+  fixture(async ({ store, reopen, dir, failures }) => {
+    const { s, active, crossing, closed, deleted } = sample();
+    const client = importingClient(store);
+    const imported = await readArchive(await archiveBlob(s));
+    await client.transact((d) => restoreBackupState(d, imported));
+    const root = join(dir, 'timeflow');
+    const table = join(root, 'entry-catalog.json');
+    const part = join(root, 'entry-months/2001-01.json');
+    const original = fs.statSync(part).ino;
+    const first = store.catalog(false);
+    assert.equal(first.repair, null);
+    assert.deepEqual(JSON.parse(first.body), buildFileCatalog(s.workspace));
+    const pages = [];
+    const current = await connection(reopen(), pages).readView(true);
+    assert.equal(current.workspace.entryWindow.total, 4);
+    assert(current.workspace.entries.some((e) => e.id === active.id));
+    assert(!current.workspace.entries.some((e) => e.id === deleted.id));
+    assert.deepEqual(pages, []);
+    failures.phase = 'rename';
+    await assert.rejects(
+      client.transact((d) => {
+        d.workspace.entries = [];
+      }),
+      /storage.write/,
+    );
+    failures.phase = '';
+    assert.equal(store.catalog(false).body, first.body);
+    const saved = await client.transact((d) => {
+      const w = d.workspace;
+      w.entries = w.entries.filter((e) => e.id !== crossing.id);
+      updateEntry(w, closed.id, {
+        startedAt: '2017-02-01T08:00:00Z',
+        endedAt: '2017-02-01T08:15:00Z',
+      });
+    });
+    assert.equal(fs.statSync(part).ino, original);
+    assert.deepEqual(
+      JSON.parse(store.catalog(false).body),
+      buildFileCatalog(saved.workspace),
+    );
+    fs.unlinkSync(table);
+    await connection(reopen(), pages).readView(true);
+    assert.deepEqual(pages, []);
+    assert.equal(JSON.parse(store.catalog(false).body).months['2017/02'], 1);
+  }));
+
+void test('a retry rebuilds the import index from the winner and preserves noncanonical file locations', () =>
+  fixture(async ({ store, reopen }) => {
+    const { s, active } = sample();
+    const before = encodeDesktopState(s, null);
+    const old = 'entries/2001/01/' + active.id + '.json';
+    const legacy = old.replace('2001/01', '1999/12');
+    before.files[legacy] = before.files[old];
+    delete before.files[old];
+    const attempts = [];
+    const client = importingClient(store, (args) => {
+      attempts.push(JSON.parse(args.entryIndex.catalog).count);
+      if (attempts.length === 1)
+        assert.ok(
+          store.commit({ expected: 'empty', forceBackup: false, ...before }),
+        );
+    });
+    const committed = await client.transact((d) => {
+      d.localRevision = (d.localRevision || 0) + 1;
+    });
+    assert.deepEqual(attempts, [0, 4]);
+    const current = store.catalog(false);
+    assert.equal(current.repair, null);
+    assert.equal(JSON.parse(current.body).exceptions[active.id][0], '1999/12');
+    assert.deepEqual(
+      JSON.parse(current.body),
+      buildFileCatalog(committed.workspace),
+    );
+    const pages = [];
+    const view = await connection(reopen(), pages).readView(true);
+    assert(view.workspace.entries.some((e) => e.id === active.id));
+    assert.deepEqual(pages, []);
+  }));
 
 void test('a range repairs an externally edited interval even with an unchanged directory token', () =>
   fixture(async ({ store, dir, reopen }) => {
