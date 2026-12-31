@@ -56,6 +56,7 @@ export async function saveGithubConnection(
   remembered: boolean,
   current?: Credential,
   expected?: { workspaceId: string; connectionRevision: number },
+  options?: { credential?: 'current' | 'unremembered' },
 ) {
   const config = isGitRemote(remote)
     ? remote
@@ -85,9 +86,22 @@ export async function saveGithubConnection(
   guard(original);
   // Git-only targets (local folders, SSH agent, credential helpers) carry no
   // app-stored token and must never touch the OS keychain.
+  const unremembered = options?.credential === 'unremembered';
+  // Explicit "do not remember": clear the workspace's stored keychain entry
+  // (same semantics as the GUI unremembered toggle) and persist only the
+  // connection metadata — callers (CLI one-shot runs) pass a token per sync.
   const credential: Credential = gitOnly
     ? { key: nextKey, token: '', remembered: false, generation: '' }
-    : await saveConnectionCredential(nextKey, token, remembered, current);
+    : unremembered
+      ? await saveCredential({ key: '', token: '', remembered: false }).then(
+          () => ({
+            ...readCredential(nextKey),
+            key: nextKey,
+            token: '',
+            remembered: false,
+          }),
+        )
+      : await saveConnectionCredential(nextKey, token, remembered, current);
   // Restored backups carry a one-way portable hash for local/URL remotes;
   // keep recovered progress when reconnecting that same repository.
   const portableReconnect = original.recoveryPending
@@ -96,7 +110,7 @@ export async function saveGithubConnection(
   const state = await transact(
     (s) => {
       guard(s);
-      if (!gitOnly && !credentialIsCurrent(credential))
+      if (!gitOnly && !unremembered && !credentialIsCurrent(credential))
         throw new AppError('sync.revoked');
       if (
         beforeKey !== nextKey &&

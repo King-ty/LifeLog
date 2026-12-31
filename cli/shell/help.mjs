@@ -48,9 +48,10 @@ backup list / create                      列出本机快照或立即创建快�
 backup export ID --output FILE.zip        将某个本机快照流式转换为 ZIP（不含连接令牌）
 backup restore ID                         恢复快照（先 --preview 再带 --expect-review r2-… 确认，断开远端）
 remote set 仓库/地址/本机目录 [--branch main] [--provider github|gitee --owner X --repo Y] [--token T] [--remember false] [--forget-token]
-                                        托管仓库走 GitHub/Gitee（凭据存系统钥匙串、与桌面端复用）；本机目录或自建 SSH/HTTPS 地址走 Git 通道
+                                        托管仓库走 GitHub/Gitee（凭据存系统钥匙串、与桌面端复用；--remember false 清除本工作区已存令牌、仅保存连接，sync 时用 --token/环境变量）
 remote show / forget-token                查看当前连接与凭据状态，或从钥匙串清除令牌
-sync [--merge-workspace] [--yes] [--backup FILE.zip] [--token T]
+sync [--merge-workspace] [--yes] [--backup FILE.zip] [--token T] [--remember true]
+                                        托管同步令牌顺序：--token 或 LIFELOG_SYNC_TOKEN（按次使用；加 --remember true 写入钥匙串）优先，否则用钥匙串已存令牌
                                         经共享同步引擎同步（与图形端一致：Git 优先、托管 API 回退；本地/直连 Git 不回落接口）
 conflicts list                            查看保留的本机／远端冲突候选
 conflicts resolve ID --use local|remote
@@ -113,9 +114,9 @@ backup list / create                        List local snapshots or create one n
 backup export ID --output FILE.zip          Stream-convert a snapshot to ZIP (no tokens)
 backup restore ID                           Restore snapshot (preview first, confirm with --expect-review r2-…)
 remote set REPO|URL|DIR [--branch main] [--provider github|gitee --owner X --repo Y] [--token T] [--remember false] [--forget-token]
-                                            Hosted repos use GitHub/Gitee (shared OS-keychain credentials); local folders / self-hosted URLs use Git
+                                            Hosted repos use GitHub/Gitee (shared OS-keychain credentials; --remember false clears stored token & saves only connection, pass per-run --token/env); folders/URLs use Git
 remote show / forget-token                  Show connection & credential state, or clear the stored token
-sync [--merge-workspace] [--yes] [--backup FILE.zip] [--token T]
+sync [--merge-workspace] [--yes] [--backup FILE.zip] [--token T] [--remember true]
                                             Shared sync engine (Git-first, API fallback for hosted targets like GUI; local/direct Git never use APIs)
 conflicts list                              Show local and remote conflict candidates
 conflicts resolve ID --use local|remote

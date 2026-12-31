@@ -97,7 +97,7 @@ v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存�
 - 也可手动安装：macOS 或 Linux 将校验后的可执行文件改名为 `lifelog`、宿主改名为 `lifelog-host` 放入同一目录，`chmod +x lifelog lifelog-host` 并加入 PATH，用 `command -v lifelog` 检查；Windows 改名为 `lifelog.exe` 与 `lifelog-host.exe`，把所在目录加入用户 PATH 并重新打开终端，用 `Get-Command lifelog` 检查。
 - 可选 Node 版（`lifelog-cli-node.mjs`）需要 Node.js 22.13+，并在同目录放置 `lifelog-host`（或设置 `LIFELOG_HOST_BIN`），用 `node lifelog-cli-node.mjs help` 运行；也可[从源码构建](BUILD.md)。Agent 需要 PATH 中的 `lifelog` 命令。
 
-先阅读 `lifelog help`。桌面应用与 CLI 默认使用 `~/.local/share/timeflow`，同一工作区路径共享存储、合并／同步引擎与系统钥匙串凭据；每次显式传入 `--path` 或设置 `TIMEFLOW_DIR` 可避免误用工作区。同步行为与图形端一致：托管 GitHub/Gitee 仓库（如 `lifelog remote set OWNER/REPO --token TOKEN`，默认记住于系统钥匙串并与桌面端复用；传输失败时 Git 优先并可回退 API，认证或权限错误则直接报错不悄悄切换），也支持本机 Git 仓库文件夹或自建 SSH/HTTPS 地址（经 SSH 代理或 Git 凭据助手鉴权，直连与本地目标绝不回落托管接口）。终端中同步审阅会交互询问；仅在已获授权的非交互场景传 `--yes`，并入其他工作区时加 `--merge-workspace`。接入 [Agent](AGENT-SKILL.md) 前先确认 `lifelog agent help` 返回 protocol 1。
+先阅读 `lifelog help`。桌面应用与 CLI 默认使用 `~/.local/share/timeflow`，同一工作区路径共享存储、合并／同步引擎与系统钥匙串凭据；每次显式传入 `--path` 或设置 `TIMEFLOW_DIR` 可避免误用工作区。同步行为与图形端一致：托管 GitHub/Gitee 仓库（如 `lifelog remote set OWNER/REPO --token TOKEN`，默认记住于系统钥匙串并与桌面端复用；显式 `--remember false` 会清空该工作区已存令牌、仅持久化连接，令牌不落盘，后续 `sync` 用 `--token T` 或 `LIFELOG_SYNC_TOKEN` 按次传入（加 `sync --remember true` 才写入钥匙串），钥匙串已存令牌仍可用于未带令牌的 `sync`；传输失败时 Git 优先并可回退 API，认证或权限错误则直接报错不悄悄切换），也支持本机 Git 仓库文件夹或自建 SSH/HTTPS 地址（经 SSH 代理或 Git 凭据助手鉴权，直连与本地目标绝不回落托管接口）。终端中同步审阅会交互询问；仅在已获授权的非交互场景传 `--yes`，并入其他工作区时加 `--merge-workspace`。接入 [Agent](AGENT-SKILL.md) 前先确认 `lifelog agent help` 返回 protocol 1。
 
 ## 备份与恢复
 
