@@ -121,6 +121,16 @@ export async function uploadSnapshot(
   save: (progress: UploadProgress) => Promise<void>,
 ): Promise<string | null> {
   const { changes } = await planChanges(previous, flight.sent);
+  return uploadChanges(config, request, flight, changes, save);
+}
+
+export async function uploadChanges(
+  config: RemoteConfig,
+  request: GithubRequest,
+  flight: Pick<Flight, 'expectedHead' | 'batchId' | 'upload'>,
+  changes: Change[],
+  save: (progress: UploadProgress) => Promise<void>,
+): Promise<string | null> {
   let progress = flight.upload!;
   if (
     progress.version !== 1 ||

@@ -14,6 +14,7 @@ interface ImportIndex {
   monthCatalogs: Record<string, string>;
 }
 export interface Commit {
+  upgrade?: boolean;
   entryIndex?: ImportIndex;
   expected: string;
   files: Record<string, string>;
@@ -75,6 +76,7 @@ function without<T>(source: Record<string, T>, excluded: string[]): Record<strin
 }
 const objectName = /^[0-9a-f-]{36}\.json$/;
 const monthName = /^\d{4}\/(0[1-9]|1[0-2])$/;
+const oldEntryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/[a-zA-Z0-9-]{8,80}\.json$/;
 const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\.json$/;
 export interface BackupInfo { id: string; createdAt: string; entries: number; bytes: number; }
 const backupPattern = /^\d{13}-[0-9a-f-]{36}\.json$/;
@@ -119,13 +121,13 @@ export class WorkspaceFiles {
     if (!fs.accessSync(path) || fs.statSync(path).size > maxBytes) throw new Error('mobile.corrupt');
     return fs.readTextSync(path);
   }
-  private page(header: PageHeader, month: string): Record<string, string> {
+  private page(header: PageHeader, month: string, upgrade: boolean = false): Record<string, string> {
     if (!header.months[month]) return {};
     const items = JSON.parse(this.object(header.months[month])) as Record<string, string>;
     const keys = Object.keys(items);
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
-      if (!entryName.test(key) || key.slice(8, 15) !== month || !objectName.test(items[key]))
+      if (!(upgrade ? oldEntryName : entryName).test(key) || key.slice(8, 15) !== month || !objectName.test(items[key]))
         throw new Error('mobile.corrupt');
     }
     return items;
@@ -144,7 +146,7 @@ export class WorkspaceFiles {
     }
     return rows;
   }
-  private expand(value: Snapshot, selection?: EntrySelection): Snapshot {
+  private expand(value: Snapshot, selection?: EntrySelection, upgrade: boolean = false): Snapshot {
     if (value.format === 1) return value;
     const header = value as PageHeader;
     const files = without<string>(value.files, []);
@@ -171,7 +173,7 @@ export class WorkspaceFiles {
         }
       }
       if (!all && !inspect && !days.some((d: string) => d.startsWith(month + '/'))) continue;
-      const page = this.page(header, month);
+      const page = this.page(header, month, upgrade);
       const names = Object.keys(page);
       for (let j = 0; j < names.length; j++) {
         const name = names[j];
@@ -185,12 +187,15 @@ export class WorkspaceFiles {
     if (selection?.write && value.meta) value.meta['entryMonths'] = shards;
     return { format: 1, files, version: value.version, meta: value.meta, path: this.root };
   }
-  read(): Snapshot {
+  manifest(): string | null {
+    return this.header().files['manifest.json'] || null;
+  }
+  read(upgrade: boolean = false): Snapshot {
     const header = this.header();
     if (header.format === 1) return header;
     // An empty page map is self-contained, as the old format was.
     if (!Object.keys((header as PageHeader).months).length) return this.expand(header);
-    return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header()));
+    return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header(), undefined, upgrade));
   }
   private storeObject(text: string, created: string[]): string {
     const key = util.generateRandomUUID(true) + '.json';
@@ -508,15 +513,23 @@ export class WorkspaceFiles {
   private commitLocked(input: Commit): Snapshot | null {
     const header = this.header();
     if (header.version !== input.expected) return null;
-    const previous = this.expand(header);
+    const previous = this.expand(header, undefined, input.upgrade === true);
     if (!input.files || !input.files['manifest.json'] || !input.meta) throw new Error('mobile.corrupt');
     const next: Snapshot = { format: 1, files: input.files, meta: input.meta,
       version: util.generateRandomUUID(true), path: this.root };
     // Serialize first; invalid/oversized input must not modify the workspace.
     const encoded = JSON.stringify(next);
     if (new util.TextEncoder().encodeInto(encoded).byteLength > maxBytes) throw new Error('storage.write');
-    if (previous.meta && input.forceBackup) this.backupLocked(previous);
-    const stored = header.format === 2 ? this.paged(next, header as PageHeader, previous.files) : this.paged(next);
+    if (input.upgrade) {
+      // The raw header plus the untouched immutable objects form the recovery
+      // copy. An earlier attempt may only be reused with identical contents.
+      const original = fs.readTextSync(this.file);
+      if (!/^[a-zA-Z0-9-]{1,80}$/.test(previous.version)) throw new Error('mobile.corrupt');
+      const archive = this.root + '/before-entry-days-' + previous.version + '.json';
+      if (!fs.accessSync(archive)) this.atomic(archive, original);
+      else if (fs.readTextSync(archive) !== original) throw new Error('mobile.corrupt');
+    } else if (previous.meta && input.forceBackup) this.backupLocked(previous);
+    const stored = header.format === 2 && !input.upgrade ? this.paged(next, header as PageHeader, previous.files) : this.paged(next);
     // The new immutable month references exist only after publication. Index
     // persistence is optional and must not change the result of the commit.
     const index = input.entryIndex;

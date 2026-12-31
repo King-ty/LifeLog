@@ -1,5 +1,26 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '转换远端仓库？': 'Upgrade the remote repository?',
+  '将仓库中的 {{count}} 条记录按 UTC 开始日整理为 {{days}} 个文件，提交一次并保留历史。旧版应用将无法继续同步。上传本机修改前会另行确认。':
+    'Group {{count}} remote entries into {{days}} files by UTC start day in one commit. Git history stays intact. Older apps will no longer sync. Uploading local edits requires separate confirmation.',
+  确认转换仓库: 'Upgrade repository',
+  '仓库仍使用旧格式，请手动同步并确认转换。':
+    'This repository uses the old format. Start a manual sync to review the upgrade.',
+  '此仓库需要使用原生 Git 或命令行 migrate-paths --git 转换。':
+    'Use native Git or the CLI command migrate-paths --git to upgrade this repository.',
+  升级本机数据格式: 'Upgrade local storage',
+  '未能完成检查或转换。请重新检查本机数据。':
+    'The check or upgrade could not finish. Check the workspace again.',
+  '本机数据未更改。可以关闭应用，稍后再升级。':
+    'Local data is unchanged. You can close the app and upgrade later.',
+  '检测到旧版工作区。升级后，时间记录按天保存，旧版应用将无法直接打开。选择暂不升级会保留原样。':
+    'This workspace uses an older format. Upgrading groups entries by day. Older apps will no longer open it. Choose Not now to leave it unchanged.',
+  '本次只转换本机数据，并暂停自动同步。远端仓库需另行确认转换。':
+    'Only local data will change. Automatic sync will pause. Upgrading a remote repository requires separate approval.',
+  重新检查工作区: 'Check workspace again',
+  暂不升级: 'Not now',
+  '正在转换记录…': 'Upgrading entries…',
+  立即转换: 'Upgrade now',
   重试: 'Retry',
   临时计时: 'Temporary timer',
   '请在另一个窗口继续临时计时。':

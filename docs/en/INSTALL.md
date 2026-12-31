@@ -10,11 +10,23 @@
 
 1. Export from the original app, under **Data & settings** or **More → Sync & data** on mobile. Save outside the app and keep the original workspace. Test restoration on a separate instance of the matching version. Check IDs, running timers, links and deletion markers.
 2. Old single-file JSON backups cannot be restored in the new graphical client. Renaming or compressing the file will not convert it. Try the matching old version on an isolated copy. The directory migration tool cannot convert a backup file.
-3. Coordinate all clients before changing a shared data format. Finish syncing and resolve conflicts with the old clients, then stop all writers. Use the [directory procedure](#daily-file-migration) only on accessible file workspaces. If a browser or phone holds the only copy and you cannot verify migration, keep the old app and postpone the upgrade.
+3. Complete downloads, resolve conflicts and finish pending syncs in the old version. Stop other writers. Upgrade every device that shares this repository before using it again.
 
-**Web upgrade warning.** Opening a v0.4.1 browser workspace with this development build can leave both versions unable to open it. Serving the old files again does not reset the browser database. Keep the original site data. The CLI cannot open browser storage directly. Test the development version on a separate origin or browser profile.
+### Upgrade an existing workspace
 
-An in-place installer does not convert the workspace. Uninstalling can remove private files, reminders and widget configuration.
+On the web, desktop and mobile, an older workspace triggers **Upgrade local storage** on startup. A new or already converted workspace opens normally.
+
+- **Not now** leaves the format unchanged and keeps editing closed. Close the app or use **Check workspace again**. In a browser, this check does not advance the database version. Keep the same site and browser profile.
+- **Upgrade now** checks the data, keeps a local recovery copy and groups entries by UTC start date. It preserves stable IDs, running timers, time zones, deletion markers and unsynced edits. Older apps cannot open the new format. Check the results after restarting. The recovery copy is internal and does not replace an external backup.
+- If the check fails, keep the workspace in place. Close other tabs or apps, free space if needed and check again. Resolve pending changes in the original client. If duplicate IDs are reported, compare the source copies before proceeding. Never clear site data to retry. Rolling back web files does not roll back a database already changed by another build.
+
+### Upgrade a connected repository
+
+Local conversion pauses automatic sync for a connected workspace. It does not write to the remote. Choose **Sync now** and check the repository, branch, visibility and counts. Cancel to leave the branch unchanged. **Upgrade repository** groups only existing remote entries in one Git commit. If the branch changes, review again. A local upload or merge has its own confirmation. Verify the result before turning automatic sync back on.
+
+If only the Gitee API is available, use a client with native Git or [preview the Git operation in the CLI](#daily-file-migration). Per-file checks cannot rule out a new record on another device during conversion. The CLI also handles accessible directories. It cannot read browser storage or convert an old JSON backup.
+
+Installing an update alone does not convert data. Uninstalling can remove private files, reminders and widget configuration.
 
 ## Verify downloads
 

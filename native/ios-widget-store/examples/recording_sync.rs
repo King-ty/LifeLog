@@ -21,13 +21,15 @@ fn request(store: &Store, mut call: Value) -> Result<Value, String> {
             store.release_sync(args["token"].as_str().ok_or("token")?)?;
             Value::Null
         }
+        "workspace_manifest" => json!(store.manifest()?),
         "workspace_read" => json!(store.read()?),
-        "workspace_commit" => json!(store.commit_indexed(
+        "workspace_commit" => json!(store.commit_reviewed(
             &args["expected"].as_str().ok_or("version")?.to_owned(),
             serde_json::from_value(args["files"].take()).map_err(decode_error)?,
             args["meta"].take(),
             args["forceBackup"].as_bool().unwrap_or(false),
             serde_json::from_value(args["entryIndex"].take()).map_err(decode_error)?,
+            args["upgrade"].as_bool().unwrap_or(false),
         )?),
         "workspace_entry_sync" => store.entry_sync(args["step"].take())?,
         "workspace_catalog" => {

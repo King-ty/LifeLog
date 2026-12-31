@@ -159,7 +159,8 @@ export class MobileHost {
       case 'workspace_select': return this.store.select(args.stamp, args.selection);
       case 'workspace_record': return this.store.record(args.patch);
       case 'workspace_entry_sync': return this.store.entrySync(args.step);
-      case 'workspace_read': return this.store.read();
+      case 'workspace_manifest': return this.store.manifest();
+      case 'workspace_read': return this.store.read(args.upgrade === true);
       case 'workspace_commit': return this.store.commit(args);
       case 'backups_create': this.store.createBackup(); return null;
       case 'backups_list': return this.store.listBackups();

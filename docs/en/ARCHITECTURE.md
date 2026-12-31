@@ -22,7 +22,11 @@ The repository root contains `manifest.json` with `format: "timelog"` and `prefe
 
 Entities have stable IDs, timestamps and deletion markers. Removing a file by hand can fail integrity checks. Delete through the app or CLI to propagate tombstones. Device preferences and credentials live outside the workspace. Exports and Git data files exclude tokens.
 
-The `entry-days-v1` feature declares UTC day files. Each `entries/YYYY/MM/DD.json` contains a nonempty array ordered by stable ID, one record per line with embedded newlines escaped. The actual `startedAt` determines the file. Backfilled entries, overnight timers and tombstones each occur once. There is no entry count threshold. A move across UTC days rewrites both files and removes an empty source in one transaction. Display zones never move files. Normal reads and writes reject mixed and legacy formats. Use [explicit migration](INSTALL.md#daily-file-migration).
+The `entry-days-v1` feature declares UTC day files. Each `entries/YYYY/MM/DD.json` contains a nonempty array ordered by stable ID, one record per line with embedded newlines escaped. The actual `startedAt` determines the file. Backfilled entries, overnight timers and tombstones each occur once. There is no entry count threshold. A move across UTC days rewrites both files and removes an empty source in one transaction. Display zones never move files. Normal reads and writes reject mixed and legacy formats. See the [upgrade guide](INSTALL.md).
+
+The startup check runs before normal reads, credentials and sync. Only the conversion path interprets old entry files. Web checks the existing database without requesting a version bump. Approval writes the recovery copy, entries, indexes and merge base in one IndexedDB transaction. File clients lock and recheck the source version, save the old snapshot outside the tracked tree and guard journal replay against external edits. HarmonyOS publishes a new generation after writing its files. The prior head and upload approval cannot authorize a delta for the new layout.
+
+A remote upgrade requires manual confirmation of a complete immutable tree. The commit changes the manifest and entry paths only. Native Git and GitHub guard the branch tip, even for staged uploads. Gitee API file guards alone are insufficient. The next read uses the actual branch tip and goes through normal merge and upload review.
 
 ## Everyday reads and writes
 

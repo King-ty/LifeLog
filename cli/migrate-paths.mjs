@@ -14,7 +14,7 @@ import {
   verifyMigration,
 } from './path-migration.mjs';
 import { inRepository } from './path-repository.mjs';
-import { convertLocalBase } from './path-baseline.mjs';
+import { convertLocalBase } from '../lib/entry-upgrade-base.ts';
 
 // The regular read/write paths never invoke migration. A preview carries the
 // exact scope and tree version. Execution requires the same explicit target.

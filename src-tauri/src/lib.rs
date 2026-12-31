@@ -121,6 +121,11 @@ async fn credential_write(vault: tauri::State<'_, Vault>, value: Credential) -> 
 }
 
 #[tauri::command]
+async fn workspace_manifest(store: tauri::State<'_, Store>) -> Result<Option<String>, String> {
+    store.manifest()
+}
+
+#[tauri::command]
 async fn workspace_read(store: tauri::State<'_, Store>) -> Result<Snapshot, String> {
     store.read()
 }
@@ -185,13 +190,15 @@ async fn workspace_commit(
     meta: serde_json::Value,
     force_backup: Option<bool>,
     entry_index: Option<storage::ImportIndex>,
+    upgrade: Option<bool>,
 ) -> Result<Option<Snapshot>, String> {
-    store.commit_indexed(
+    store.commit_reviewed(
         &expected,
         files,
         meta,
         force_backup.unwrap_or(false),
         entry_index,
+        upgrade.unwrap_or(false),
     )
 }
 
@@ -596,6 +603,7 @@ pub fn run() {
             archives::archive_save,
             archives::archive_discard,
             git_cache::git_cache,
+            workspace_manifest,
             workspace_read,
             workspace_commit,
             workspace_path,

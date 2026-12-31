@@ -39,7 +39,9 @@ export type StoreReadOptions = {
 };
 import type { IndexProgress } from '../entry-transaction.ts';
 import type { EntryUploadStore } from '../entry-upload.ts';
+export type UpgradeReview = { remote: boolean; apply(): Promise<void> };
 export type WorkspaceStore = {
+  reviewUpgrade?: () => Promise<UpgradeReview | null>;
   saveUploadProgress?(
     batchId: string,
     progress: import('../github-upload.ts').UploadProgress,

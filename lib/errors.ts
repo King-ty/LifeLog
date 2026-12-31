@@ -13,6 +13,9 @@ export const ERROR_MESSAGES = {
     '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',
   'migration.invalid': '工作区、路径或迁移副本未通过校验，请核对目标与备份。',
   'migration.changed': '工作区或远端版本已变化，请重新预览目录迁移。',
+  'migration.gitRequired':
+    '此仓库需要使用原生 Git 或命令行 migrate-paths --git 转换。',
+  'migration.remoteRequired': '仓库仍使用旧格式，请手动同步并确认转换。',
   'migration.pending': '请先完成下载并处理同步冲突或待确认提交，再迁移目录。',
   'migration.usage':
     '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。',

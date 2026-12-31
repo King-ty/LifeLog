@@ -142,6 +142,7 @@ pub fn run() {
             crate::git_cache::git_cache,
             crate::archives::archive_choose,
             crate::archives::archive_read,
+            crate::workspace_manifest,
             crate::workspace_read,
             crate::workspace_commit,
             crate::workspace_path,

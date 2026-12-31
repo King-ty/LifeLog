@@ -81,7 +81,7 @@ The timer reads and writes local data as needed. On the first sync, the app prio
 
 Each UTC date with entries has one JSON array at `entries/YYYY/MM/DD.json`, with no limit on the number of entries per day. The actual start time determines the file. An entry that crosses midnight is stored once. Changing the display time zone leaves the files in place.
 
-If your workspace still uses one file per entry, [test the offline conversion on a copy](docs/en/INSTALL.md) and verify the result before migrating. Upgrade all connected devices together. Saving your first activity template also requires compatible versions on all devices. Delete synced entries through the app or CLI so other devices receive the deletion markers.
+For an older workspace, [back up and check all connected devices](docs/en/INSTALL.md) first. The app asks before upgrading local data at startup. Upgrading a Git branch requires separate approval during manual sync. Saving your first activity template also requires compatible versions on all devices. Delete synced entries through the app or CLI so other devices receive the deletion markers.
 
 **Backups work offline.** Use **Export backup** to create a ZIP containing JSON files and a checksum manifest. **Restore backup** accepts compatible ZIP archives only. Review the differences, then export the current data before restoring, restore directly, or cancel. After a restore, reconnect explicitly when you want to sync. Regular tracking and sync do not create periodic snapshots, so keep a separate backup.
 
