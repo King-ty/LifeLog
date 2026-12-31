@@ -46,6 +46,7 @@ for (const target of compileTargets) {
 }
 if (withNodeBundle) {
   // Optional JavaScript bundle for users who already have Node.js (still needs lifelog-host).
+  const bun = process.env.TIMEFLOW_BUN || 'bun';
   const file = join(output, NODE_BUNDLE);
   const result = spawnSync(
     bun,

@@ -191,16 +191,23 @@ jobs:
         run: node scripts/bundle-gui-cli.mjs macos
       - name: Build ad-hoc signed universal DMG (un-notarized, without system widgets; bundles lifelog CLI)
         run: npx tauri build --bundles dmg --target universal-apple-darwin --config src-tauri/target/bundled-cli/macos/tauri-cli.json -- --locked
-      - name: Verify bundled universal CLI inside the app bundle
+      - name: Verify bundled universal CLI by mounting the DMG
         run: |
           set -euo pipefail
-          app="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -1)"
+          ls -lh src-tauri/target/bundled-cli/macos/cli
+          dmg="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          mountpoint="$(mktemp -d)"
+          cleanup() { hdiutil detach "$mountpoint" -quiet || true; rmdir "$mountpoint" || true; }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+          app="$mountpoint/LifeLog.app"
           for b in lifelog lifelog-host; do
             test -x "$app/Contents/Resources/cli/$b"
             lipo "$app/Contents/Resources/cli/$b" -verify_arch arm64 x86_64
             codesign --verify "$app/Contents/Resources/cli/$b"
           done
-          ls -lh "$app/Contents/Resources/cli" dist-release 2>/dev/null || ls -lh "$app/Contents/Resources/cli"
+          LIFELOG_HOST_EPHEMERAL_VAULT=1 "$app/Contents/Resources/cli/lifelog" init --path "$RUNNER_TEMP/dmg-cli-smoke/ws" --json >/dev/null
+          echo "Verified bundled universal CLI from DMG: $(stat -f%z "$dmg") bytes"
       - name: Stage DMG
         run: |
           mkdir -p dist-release
