@@ -86,7 +86,7 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 
 ## CLI
 
-macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见上方对应章节）；Linux 以单独安装 CLI 为主。以下说明单独安装方式（发行页产物，未在本机代为安装时同样适用）。
+macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见上方对应章节）；Linux 以单独安装 CLI 为主。以下说明基于发行页产物的单独安装方式。
 
 v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存储、合并与同步引擎）。从发行页下载与平台匹配的 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`，以及配套的 `lifelog-host-*` 宿主程序。独立版本自带运行时；Mac 命令行要求 macOS 13+，Linux x64 需要 SSE4.2。
 
