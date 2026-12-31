@@ -1,0 +1,112 @@
+import { isGitRemote, remoteIdentityKey } from '../../lib/remote-target.ts';
+import { readCredential } from '../../lib/github-credential.ts';
+import {
+  saveConnectionCredential,
+  saveGithubConnection,
+} from '../../lib/github-connection.ts';
+import { getPlatform } from '../../lib/platform/index.ts';
+import { AppError } from '../../lib/errors.ts';
+import { SyncError } from '../../lib/sync-error.ts';
+import { exportWorkspaceZip } from '../shared/backup-ops.ts';
+
+export const credentialKeyFor = (remote) => remoteIdentityKey(remote);
+
+export function remoteTokenStatus(remote) {
+  const stored = remote ? readCredential(remoteIdentityKey(remote)) : null;
+  return stored?.token ? 'stored' : 'token-required';
+}
+
+/** Persist (or explicitly clear) connection credentials through the shared keychain port. */
+export async function saveSharedConnection({
+  session: _session,
+  remote,
+  token,
+  remember,
+  forgetToken,
+}) {
+  if (forgetToken) await clearCredentialIfMatch(remote);
+  if (isGitRemote(remote)) {
+    const saved = await saveGithubConnection(remote, '', false);
+    return saved.state;
+  }
+  const supplied = token.trim();
+  const stored = readCredential(remoteIdentityKey(remote));
+  if (supplied && remember) {
+    const saved = await saveGithubConnection(remote, supplied, true);
+    return saved.state;
+  }
+  if (stored.token && !supplied) {
+    const saved = await saveGithubConnection(
+      remote,
+      '',
+      stored.remembered,
+      stored,
+    );
+    return saved.state;
+  }
+  if (supplied && !remember) {
+    // One-shot CLI invocations have no in-process token lifetime; keep the
+    // connection unsaved until a credential exists rather than dropping or
+    // persisting an unremembered token.
+    if (stored.token) {
+      const saved = await saveGithubConnection(
+        remote,
+        '',
+        stored.remembered,
+        stored,
+      );
+      return saved.state;
+    }
+    throw new AppError('sync.tokenRequired');
+  }
+  throw new AppError('sync.tokenRequired');
+}
+
+export async function clearCredentialIfMatch(remote) {
+  if (!remote || isGitRemote(remote)) return;
+  const key = remoteIdentityKey(remote);
+  await getPlatform().credentials.save({ key, token: '', remembered: false });
+}
+
+export async function syncWithReview({
+  session,
+  review,
+  forceJoin,
+  backupDest,
+  oneOffToken,
+  remember,
+}) {
+  const before = await session.readView();
+  const remote = before.remote;
+  if (!remote) throw new SyncError('sync.invalidConnection', 'blocked');
+  const key = remoteIdentityKey(remote);
+  const guardedReview = async (request, signal) => {
+    await review(request, signal);
+    if (backupDest && request.kind !== 'upgrade')
+      await exportWorkspaceZip(session.context, backupDest);
+  };
+  const { syncGithub } = await import('../../lib/github.ts');
+  if (isGitRemote(remote))
+    return syncGithub('', {
+      review: guardedReview,
+      forceJoin,
+      expectedRemoteKey: key,
+    });
+  const token = oneOffToken?.trim() || readCredential(key).token;
+  if (oneOffToken?.trim() && remember)
+    await saveConnectionCredential(key, oneOffToken.trim(), true);
+  if (!token) throw new AppError('sync.tokenRequired');
+  const generation = readCredential(key).generation;
+  return syncGithub(token, {
+    review: guardedReview,
+    forceJoin,
+    expectedRemoteKey: key,
+    credentialValid: () => {
+      const current = readCredential(key);
+      return (
+        current.generation === generation &&
+        (current.token === token || !!oneOffToken?.trim())
+      );
+    },
+  });
+}

@@ -4,6 +4,7 @@ export const ERROR_MESSAGES = {
   'sync.mergeReview':
     '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
   'backup.destination': '请用 --backup FILE.zip 指定新的备份文件。',
+  'cli.uninitialized': '工作区未初始化，请先运行 lifelog init。',
   'review.cancelled': '已取消操作。要继续同步，请手动重试。',
   'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
   'template.feature': '工作区缺少活动模板的能力声明，请检查数据来源。',
@@ -27,6 +28,8 @@ export const ERROR_MESSAGES = {
   'backup.reviewUsage':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
+  'backup.workspaceMismatch':
+    '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。',
   'backup.confirmRequired':
     '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。',
   'backup.legacyJsonImport':
@@ -39,7 +42,7 @@ export const ERROR_MESSAGES = {
 
   'file.compactExists': '目标文件已存在，请换一个新文件名',
   'file.compactUsage':
-    '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE',
+    '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
   'file.backupInvalid': '备份格式或同步恢复信息无效，未替换本机数据',
   'storage.incomplete': '历史记录尚未完整载入，请稍后重试',
   'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',

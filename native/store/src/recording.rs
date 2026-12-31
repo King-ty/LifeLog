@@ -374,6 +374,58 @@ impl Store {
         self.selected_locked(&guard, selection).map(Some)
     }
 
+    /// Resolve record ID prefixes (short IDs typed by CLI callers) to full IDs
+    /// using only local month ID lists; a missing month list falls back to that
+    /// month alone. Read-only; uniqueness is left to the caller.
+    pub fn resolve_id_prefixes(&self, prefixes: &[String]) -> Result<Vec<String>, String> {
+        for p in prefixes {
+            if p.is_empty()
+                || p.len() > 80
+                || !p
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err("storage.path".into());
+            }
+        }
+        let _lock = self.catalog_lock()?;
+        let Some(guard) = self.file_guard()? else {
+            return Ok(Vec::new());
+        };
+        let mut found: Vec<String> = Vec::new();
+        for folder in guard.folders.keys() {
+            let month = &folder[8..];
+            let shard = self.month_body(&guard, month)?;
+            if let Some(members) = shard.as_deref().and_then(month_members) {
+                for rows in members.into_values() {
+                    for id in rows {
+                        if prefixes.iter().any(|p| id.starts_with(p.as_str()))
+                            && !found.contains(&id)
+                        {
+                            found.push(id);
+                        }
+                    }
+                }
+            } else {
+                for name in self.list_month(folder)? {
+                    let path = format!("{folder}/{name}");
+                    let text = self
+                        .read_text(&self.root.join(&path))?
+                        .ok_or("entryEdit.changed")?;
+                    for id in day_records(&path, &text)?.into_keys() {
+                        if prefixes.iter().any(|p| id.starts_with(p.as_str()))
+                            && !found.contains(&id)
+                        {
+                            found.push(id);
+                        }
+                    }
+                }
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
     pub fn record(&self, patch: EntryPatch) -> Result<Option<String>, String> {
         validate_files(&patch.files, &patch.meta)?;
         let _lock = self.catalog_lock()?;
@@ -409,17 +461,14 @@ impl Store {
             {
                 return Ok(None);
             }
-            if !name.starts_with("entries/")
-                && name != "manifest.json"
-                && name != "preferences.json"
-                && !name.starts_with("tags/")
-                && !name.starts_with("plans/")
-            {
+            if name != "manifest.json" && name != "preferences.json" && !super::data_path(name) {
                 return Err("storage.path".into());
             }
         }
         for path in &patch.removed {
-            if !day_path(path)
+            if path == "manifest.json"
+                || path == "preferences.json"
+                || !(day_path(path) || super::data_path(path))
                 || !previous.files.contains_key(path)
                 || patch.files.contains_key(path)
             {
@@ -447,6 +496,7 @@ impl Store {
             "dirty",
             "entryUndo",
             "widgetSettings",
+            "agentReceipts",
         ] {
             if let Some(value) = patch.meta.get(key) {
                 meta[key] = value.clone();

@@ -122,6 +122,7 @@ const SHARED_FIELDS = [
   'autoFailures',
   'joinBackups',
   'syncOwner',
+  'agentReceipts',
 ] as const;
 
 export function decodeDesktopState(

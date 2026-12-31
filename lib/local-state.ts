@@ -32,6 +32,8 @@ export type LocalState = {
   historyRemaining?: number;
   historyProgress?: DownloadProgress;
   syncOwner?: string | null;
+  /** CLI automation ledger (local-only metadata, opaque to GUI clients). */
+  agentReceipts?: { sequence: number; rows: unknown[] };
   workspace: Workspace;
   deviceId: string;
   entryUndo?: import('./entry-organizer.ts').EntryUndo | null;

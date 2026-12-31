@@ -121,6 +121,10 @@ struct CommitArgs {
     upgrade: Option<bool>,
 }
 #[derive(Deserialize)]
+struct PrefixesArgs {
+    prefixes: Vec<String>,
+}
+#[derive(Deserialize)]
 struct IdArgs {
     id: String,
 }
@@ -207,6 +211,10 @@ impl Host {
                     a.upgrade.unwrap_or(false),
                 )?)
                 .unwrap())
+            }
+            "workspace_resolve_ids" => {
+                let a = decode::<PrefixesArgs>(&args)?;
+                Ok(serde_json::to_value(self.store.resolve_id_prefixes(&a.prefixes)?).unwrap())
             }
             "backups_list" => {
                 let list: Vec<backups::BackupInfo> = self.store.list_backups()?;

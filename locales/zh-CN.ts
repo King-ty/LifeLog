@@ -58,6 +58,10 @@ export const zhCN = {
     '使用本机 SSH 代理或 Git 凭据助手鉴权，无需令牌。公开托管域名请改用托管仓库方式。',
   '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化':
     '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化',
+  '工作区未初始化，请先运行 lifelog init。':
+    '工作区未初始化，请先运行 lifelog init。',
+  '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。':
+    '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。',
   '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
     '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。',
   '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。':
@@ -276,8 +280,8 @@ export const zhCN = {
     '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。恢复会替换本机工作区，完成后保持离线。',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。',
-  '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':
-    '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE',
+  '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
+    '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
   '目标文件已存在，请换一个新文件名': '目标文件已存在，请换一个新文件名',
   '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':
     '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',

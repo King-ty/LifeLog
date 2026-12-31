@@ -34,6 +34,8 @@ export type CliSession = {
   readView(): Promise<LocalState>;
   /** Catalog-scoped read (e.g. an explicit date range, running rows, or ids) without scanning history. */
   readScope(scope: EntryScope): Promise<LocalState>;
+  /** Match record ID prefixes against local month ID lists (read-only). */
+  resolveIds(prefixes: string[]): Promise<string[]>;
   /** Yields all month files page-by-page (streaming) — bounded memory. */
   months(): AsyncIterable<Entry[]>;
   readAll(): Promise<LocalState>;
@@ -108,6 +110,8 @@ export async function openCliSession(
     context,
     readView: () => readRecordingView(),
     readScope: (scope) => reader.readScope(scope),
+    resolveIds: (prefixes) =>
+      context.host.invoke('workspace_resolve_ids', { prefixes }),
     async *months() {
       const index = await reader.catalog();
       if (!index) return;

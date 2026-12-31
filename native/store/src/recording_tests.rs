@@ -545,3 +545,56 @@ fn entry_sync_never_acknowledges_over_a_later_recording() {
     assert_eq!(record.meta["flight"]["batchId"], "batch");
     assert_eq!(record.meta["baselineHead"], "head-0");
 }
+
+#[test]
+fn record_commits_non_entry_collections_with_guards_and_resolves_id_prefixes() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let empty = store.read().unwrap();
+    let mut input = files();
+    let path = "entries/2026/09/01.json";
+    input.insert(
+        path.into(),
+        json!([{"id":"abcdef12-0000-4000-8000-000000000001","startedAt":"2026-09-01T04:05:06Z","description":"entry"}]).to_string(),
+    );
+    input.insert(
+        "categories/cat-a.json".into(),
+        json!({"id":"cat-a","name":"before"}).to_string(),
+    );
+    input.insert(
+        "notes/note-1.json".into(),
+        json!({"id":"note-1","text":"keep"}).to_string(),
+    );
+    store.commit(&empty.version, input, json!({"revision":1})).unwrap().unwrap();
+    let header = store.catalog(false).unwrap().unwrap();
+    let selection = FileSelection { folders: vec![], ids: vec![], days: vec!["2026/09/01".into()], write: true };
+    let snap = store.select_entries(&header.stamp, &selection).unwrap().unwrap();
+    let patch = |rev: u64, modify: fn(&mut BTreeMap<String, String>) -> Vec<String>, expected: &str| {
+        let mut fs_map = BTreeMap::from([
+            ("manifest.json".into(), snap.files["manifest.json"].clone()),
+            ("preferences.json".into(), snap.files["preferences.json"].clone()),
+        ]);
+        let removed = modify(&mut fs_map);
+        EntryPatch { stamp: header.stamp.clone(), expected: expected.into(), selection: selection.clone(),
+            files: fs_map, removed, meta: json!({"revision":rev,"dirty":true}),
+            month_catalogs: BTreeMap::new(), catalog: header.body.clone().unwrap_or_else(|| "{}".into()), force_backup: false }
+    };
+    // Removing identity files or unknown paths stays refused.
+    assert!(store.record(patch(2, |_| vec!["manifest.json".into()], &snap.version)).is_err());
+    assert!(store.record(patch(2, |f| { f.insert("../escape.json".into(), "{}".into()); vec![] }, &snap.version)).is_err());
+    // Updating a category and removing a note in one journaled commit succeeds.
+    let stamp = store.record(patch(2, |f| {
+        f.insert("categories/cat-a.json".into(), json!({"id":"cat-a","name":"after"}).to_string());
+        vec!["notes/note-1.json".into()]
+    }, &snap.version)).unwrap().unwrap();
+    assert!(!stamp.is_empty());
+    let after = store.read().unwrap();
+    assert!(after.files["categories/cat-a.json"].contains("after"));
+    assert!(!after.files.contains_key("notes/note-1.json"));
+    // Prefix resolution (both indexed months and missing index shards fall back per-month).
+    assert_eq!(store.resolve_id_prefixes(&["abcdef12".into()]).unwrap(), vec!["abcdef12-0000-4000-8000-000000000001"]);
+    fs::remove_dir_all(store.local().join("entry-months")).ok();
+    assert_eq!(store.resolve_id_prefixes(&["abcd".into()]).unwrap(), vec!["abcdef12-0000-4000-8000-000000000001"]);
+    assert!(store.resolve_id_prefixes(&["missing".into()]).unwrap().is_empty());
+    assert!(store.resolve_id_prefixes(&["../bad".into()]).is_err());
+}
