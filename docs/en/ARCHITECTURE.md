@@ -1,0 +1,102 @@
+**[简体中文](../zh-CN/ARCHITECTURE.md)**
+
+# Architecture and data model
+
+## Layers
+
+The React shell in `components/timeflow-app.tsx` assembles navigation and lazy-loaded `components/*-workspace.tsx` views. Hooks coordinate timers, edits, filters, analytics and repository connections. The `lib` modules implement time arithmetic, entities, reporting, transactions, merging and sync across Web, Tauri and HarmonyOS. UI code reaches native services through the platform layer.
+
+Web uses IndexedDB at the site's origin. Desktop and CLI share file locks, compare-and-swap checks and a recovery journal. Mobile apps use platform sandboxes. See [widgets](WIDGETS.md) for separate extension processes.
+
+### Agents and the CLI
+
+The [skill](AGENT-SKILL.md) translates a request into [local CLI calls](AGENT-CLI.md) without a persistent MCP service. It asks before proactive suggestions, ambiguous times and overlaps. `help` opens no data. `context` returns a local workspace handle. Queries and previews share the app's time rules. After authorization the caller submits the unchanged preview. The CLI rechecks identity and version. A stale target requires a fresh query, preview and confirmation.
+
+Results and receipts commit together. After a lost response, look up the original request ID or retry the identical request. Only the latest 128 successful requests have local receipts. After switching devices or restoring, verify by record ID. Other devices receive records through sync. See [device tests in Chinese](../testing/ACCEPTANCE.md).
+
+## Open data
+
+The graphical client exports ZIP archives. The archive's `manifest.json` declares `format: "timeflow-backup"` and `version: 2`, with byte counts, row counts and SHA-256 per chunk. The `catalog.json` file describes the workspace and recovery state. Chunks retain original positions and data. Entries are grouped by UTC start month. Restore validates and stages the data, compares it, rechecks the workspace version and commits a replacement transaction. The graphical client rejects legacy single JSON backups.
+
+The repository root contains `manifest.json` with `format: "timelog"` and `preferences.json`. The [serializer](../../lib/core.ts) maps collections to `categories`, `tags`, `entries`, `tasks`, `plans`, `plan-series`, `notes`, `projects`, `project-budgets`, `habits`, `habit-logs` and `templates`. The first saved `templates/<id>.json` declares `activity-templates-v1`. Older clients must support that feature before sharing the workspace. The LifeLog rename retained application and storage identities.
+
+Entities have stable IDs, timestamps and deletion markers. Removing a file by hand can fail integrity checks. Delete through the app or CLI to propagate tombstones. Device preferences and credentials live outside the workspace. Exports and Git data files exclude tokens.
+
+The `entry-days-v1` feature declares UTC day files. Each `entries/YYYY/MM/DD.json` contains a nonempty array ordered by stable ID, one record per line with embedded newlines escaped. The actual `startedAt` determines the file. Backfilled entries, overnight timers and tombstones each occur once. There is no entry count threshold. A move across UTC days rewrites both files and removes an empty source in one transaction. Display zones never move files. Normal reads and writes reject mixed and legacy formats. Use [explicit migration](INSTALL.md#daily-file-migration).
+
+## Everyday reads and writes
+
+Startup prioritizes the last 36 hours and running timers, then fills recent history while idle. A date range in the display zone maps to a UTC interval plus earlier entries that overlap it. Web keeps records by ID with month, end and UTC start-day indexes and assembles day files for sync. An edit touches the relevant records, links, indexes and sync metadata. CLI and widget writes recheck the version to avoid overwriting concurrent changes.
+
+### Durable file updates
+
+For initial sync and restore, the desktop, Android, iOS and CLI writer holds a lock, persists the full operation in `.timeflow-local/transaction.json`, validates paths and migration conditions and batches changed files. Timer edits and moves still confirm individual files. Web uses IndexedDB transactions. HarmonyOS uses immutable files and manifests.
+
+[Native storage](../../src-tauri/src/journal_files.rs) prepares up to 128 temporary files in one directory. Apple targets call `fsync` per file and request a [device cache flush](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html) via [Rust](https://doc.rust-lang.org/stable/src/std/sys/fs/unix.rs.html) at the batch boundary. Other platforms call `sync_all` per file with at most four concurrent preparations. Replacements proceed in order after the group is ready. The CLI syncs and replaces each file individually. Both confirm affected directories from children to parents where supported, write local state, then remove the journal.
+
+Opening under lock first recovers pending work. Temporary filenames use the first 32 hex digits of the original journal's SHA-256 so either writer can resume. Unexpected links or directories leave the journal intact. Already replaced or deleted files still require directory confirmation. Recovery protects clients following the shared protocol. External readers can see intermediate file replacements.
+
+### Monthly index
+
+Desktop, Android, iOS and the CLI keep `entry-catalog.json` and `entry-months/YYYY-MM.json` under `.timeflow-local/`. HarmonyOS tracks month changes by immutable file identity. These rebuildable indexes stay out of Git. The catalog summarizes daily and monthly counts, spanning intervals and open timers. Monthly records provide detailed lookup by day and ID.
+
+- Startup validates the catalog before selecting a range. Edits refresh affected months and the catalog. A cross-month move updates both months.
+- During initial sync and restore, native clients compute indexes while serializing actual paths. They persist updated indexes under the lock after validating and committing the workspace. Retries recompute them. Web updates indexes in the same IndexedDB transaction.
+- A damaged catalog reuses valid month indexes. Only missing, damaged or stale months need record reads. Files edited in place may leave directory timestamps unchanged. Interval checks can detect this on later reads.
+- A full rebuild runs newest first, up to eight day files and usually 1 MiB per batch. An oversized day occupies its own batch. Completed months survive restart. Memory holds summaries, necessary IDs and the current batch. Total work still grows with history. HarmonyOS may read its older monolithic workspace once during conversion.
+- The UI shows progress. Writes to the main workspace wait until all open and spanning entries have been located and the version checked. Concurrent writes trigger revalidation. Cache failures cannot undo committed data.
+
+Full export, global search and complete merges may still read all records. Cache eviction retains downloaded records, unsynced edits, tombstones, merge bases, conflicts and backups.
+
+### Temporary timers
+
+While waiting for recent history, a restore or index repair, a [temporary timer](../../components/temporary-timer.tsx) saves its stable ID, times and zones in a [separate local store](../../lib/platform/temporary-timers.ts). IndexedDB transactions isolate these writes. Web Locks prevent another window from adopting them during preview where supported. A short stop retains its original tap time for review.
+
+[Adoption](../../lib/temporary-timers.ts) checks just those IDs and running entries. It targets the restored offline workspace on success or the original workspace after cancellation. The first write attempt pins the destination. Removal follows commit. Retrying preserves an existing ID even after edits, moves or deletion. Existing timers continue running.
+
+## Plans and elapsed time
+
+Tasks may be untimed, date-only or timed. Planned times, deadlines and reminders are independent. An event occupies an interval. Stopping a timer leaves task completion to the user. Projects aggregate effort and budgets. Duration habits reuse real entries.
+
+Store instants with IANA time zones. Recurrence expands in the creation zone. Views use the selected or device zone, a 24-hour clock and Monday as the first weekday. Reports split intervals at local day boundaries. Sum elapsed time before rounding to minutes. Timers show seconds from the original start. Durations under 60 seconds require a choice to continue, keep or discard. Flag device differences over a minute. Allow editing both endpoints if the end precedes the start, and reject negative durations.
+
+Switching ends the selected timer and starts the next at one instant in one transaction. Parallel starts leave other timers running. Widgets target a workspace, ID and original start. Templates reuse valid links, categories and tags but create a new interval and ID. Pins, layout, recommendations and privacy options stay local.
+
+Total effort sums intervals. Coverage measures their union. Gaps derive from coverage. Overlap counts each instant with two or more activities once. Final statistics exclude deleted, running and conflict-blocked entries. Tags and parallel categories can count the same elapsed time more than once.
+
+## Sync and recovery
+
+Save locally first. Automatic sync requests immediate work on start, stop and switch. Other edits wait for one second of quiet or ten seconds of continuous edits. Check on foreground and reconnection. Poll every minute while timing and every five minutes when idle. Background polling pauses. Edits during upload go into the next batch.
+
+Web uses GitHub or Gitee APIs. The CLI uses system Git. Installed clients call the [native interface](../../lib/platform/native-git.ts) and [shared Git module](../../native/git-cache/src/lib.rs). The first fetch has depth 1. It still includes all years in the current tree. Subsequent fetches are incremental. Validate shared metadata and recent entries first, then fill older months in batches. Missing ranges cannot prove a deletion. Full backup requires complete history.
+
+Merge by stable ID even when transferring day files. Gather unchanged records for every affected day before upload and check both days on moves. File clients use month digests. Web reads through its day index in the transaction.
+
+Git and API paths share object IDs and a merge base. Visibility checks still use provider APIs. If Git reads fail, fetch the same objects via API. Persist a batch and expected head before pushing a locally built tree. Re-read and merge a changed branch. Fall back to API writes only when no remote update could have started. Verify uncertain commits before retry.
+
+[Receipt recovery](../../lib/receipt-history.ts) follows first parents for up to 100 new commits per sync. Read missing parent IDs from commit headers and query the provider beyond the shallow boundary. Keep pending edits while unresolved. One in-memory checked range may be skipped only when its start is encountered again from the latest head. Rewrites and restarts cannot blindly reuse an old cursor. This limit applies to commits, not records.
+
+Clearing the Git cache removes temporary content and managed clones. The next sync starts shallow. Use `node --experimental-strip-types scripts/verify-native-git.mjs` to exercise local Git HTTP and simulated provider APIs against the same temporary repository.
+
+[Local batching](../../lib/sync-batches.ts) remembers one device-local batch size, initially 64. Parsing, validation and merge time drive gradual increases or halving above 12 ms. Network, storage and yielding are excluded. Target 512 KiB per batch. An oversized JSON object runs alone. Single reads are capped at 64 MiB and GitHub staging items at 16 MiB. Provider limits still apply.
+
+The graphical client imposes no workspace-wide file or byte threshold. Initial download verifies IDs and checkpoints after storage commits. Resume rechecks the branch and saved objects. GitHub staging becomes visible with the final branch update. Web persists progress without rewriting the whole pending payload. Full merges still require space for the workspace and common version. Test with `node --expose-gc --experimental-strip-types scripts/verify-sync-capacity.mjs` on synthetic data.
+
+### Recording during first download
+
+[Live sync](../../lib/history-live.ts) uses the existing lock and scheduling rules. Check the full inventory before reading metadata, recent entries and affected days. Only IDs with known bases or newly created during download can upload early. Defer uncertain moves and conflicts. Keep tombstones. A receipt advances only confirmed data. Retain the history cursor, backup restriction and pending work until resolved. Recheck the branch on completion. Manual mode initiates no extra timer sync.
+
+### How one edit reaches Git
+
+1. [Local recording](../../lib/browser-store.ts) declares the [transaction range](../../lib/entry-transaction.ts) and registers pending IDs. Keep the first shared original across edits. A new item has no original. Reconstruct unchanged data through the [merge base](../../lib/merge-base.ts).
+2. [Automatic sync](../../lib/github.ts) checks the branch. An unchanged confirmed GitHub head, complete history, no pending recovery, up to 100 changed timer IDs and successful checks allow a [targeted upload](../../lib/entry-upload.ts). [Web](../../lib/platform/web-entry-upload.ts) checks each original and change marker. [File storage](../../lib/platform/native-entry-upload.ts) checks directory versions, references and relevant months.
+3. Persist content and batch ID before releasing the write lock for the network request. Recheck local state on receipt. Later edits retain their pending status and use the accepted remote version as their next base.
+4. Initial joins, manual sync with edits, changed branches, mixed edits, uncertain receipts and Gitee uploads use full reconciliation. In-place external edits to untouched months may surface only during a later read or full check.
+
+### Conflicts and restore
+
+Three-way merging preserves local, remote and common versions. Changes outside the [conflict scope](../../lib/conflict-scope.ts) continue. Pause affected IDs and dependent links. Preference conflicts, uncertain dependencies or another remote change to a conflicted item pause the workspace. Resolve fields in the app. No conflict markers enter the repository.
+
+If both clients explicitly stopped the same timer within 60 seconds and nothing else conflicts, use the earlier valid stop. Manual time edits and edit-versus-delete conflicts still require review.
+
+Offline restore offers an optional pre-restore export. Reconnect explicitly and verify the repository, branch and workspace before reusing progress. Existing local snapshots remain, but the graphical app no longer schedules or manages them. Before first upload or a destination change, verify visibility. When both sides have data, confirm the merge with an optional ZIP export. Approval stays local. Changed visibility requires renewed confirmation. See [privacy](PRIVACY.md).

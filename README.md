@@ -8,6 +8,8 @@ LifeLog is a local-first time tracker, planner, and journal. It works offline wi
 
 **[Try online](https://king-ty.github.io/LifeLog/) · [Download](https://github.com/King-ty/LifeLog/releases) · [AppGallery](https://appgallery.huawei.com/app/C6917616652333600505)**
 
+> **Development version (`main`).** This guide and its screenshots show work toward v0.5.0. [Latest stable release](https://github.com/King-ty/LifeLog/releases/latest) · [v0.4.1 notes](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1). The v0.4.1 apps and web build use JSON backups. Daily files, ZIP restore and the agent protocol require newer code. [Read before upgrading](docs/en/INSTALL.md).
+
 <p align="center">
   <a href="docs/screenshots/time-dial.en.png"><img src="docs/screenshots/time-dial.en.png" width="32%" alt="Day clock showing a reading timer at 27 minutes and two overlapping morning activities"></a>
   <a href="docs/screenshots/time-goals.en.png"><img src="docs/screenshots/time-goals.en.png" width="32%" alt="Daily goals showing 57 minutes of reading toward an hour and 57 minutes of exercise"></a>
@@ -40,21 +42,21 @@ LifeLog currently has no image attachments, WebDAV sync, Outlook integration, mu
 
 ## Platforms and downloads
 
-LifeLog supports English and Simplified Chinese. The [web app](https://king-ty.github.io/LifeLog/) follows your system language by default. To switch languages, open **Data & settings** and choose **Interface language**. This preference stays on the device.
+LifeLog follows your system language by default. On desktop, choose **Data & settings → Interface language**. On mobile, choose **More → Language & appearance**. The preference stays on this device.
 
-Check [Releases](https://github.com/King-ty/LifeLog/releases) for available downloads. The macOS disk image uses an ad hoc signature and has not been notarized by Apple. The Windows installer is unsigned and may trigger SmartScreen. See the [installation and upgrade guide](docs/INSTALL.zh-CN.md) and [release notes by platform](docs/PUBLIC-RELEASE.zh-CN.md), both in Chinese.
+[Installation, checksums and upgrades](docs/en/INSTALL.md) · [Build from source](docs/en/BUILD.md). The public macOS disk image has an ad hoc signature and no Apple notarization. The Windows installer is unsigned and may trigger SmartScreen.
 
 | Platform           | Availability and testing                                                                                                                                                                                                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web                | The mobile and desktop layouts support local storage and offline use. You can also host the static build yourself.                                                                                                                                                                                                        |
 | macOS 14+          | Tested on Apple silicon. The universal build also supports Intel. System widgets require matching Apple signing credentials.                                                                                                                                                                                              |
-| Android 8+ (arm64) | Tested on a realme phone running Android 16 and on an emulator. On realme, swiping the app away from Recents can clear reminders. The public APK uses a dedicated release key. [Test notes in Chinese](docs/ANDROID-TESTING.zh-CN.md)                                                                                     |
-| Windows x64        | Automated checks cover installation, credentials, and the CLI. Core workflows, notifications, the system tray, and timers across sleep were tested in a Windows 11 VM. Physical PC feedback is still welcome. [Test notes in Chinese](docs/WINDOWS-TESTING.zh-CN.md)                                                      |
+| Android 8+ (arm64) | Tested on a realme phone running Android 16 and on an emulator. On realme, swiping the app away from Recents can clear reminders. The public APK uses a dedicated release key.                                                                                     |
+| Windows x64        | Automated checks cover installation, credentials, and the CLI. Core workflows, notifications, the system tray, and timers across sleep were tested in a Windows 11 VM. Physical PC feedback is still welcome.                                                      |
 | HarmonyOS NEXT     | Available on [Huawei AppGallery](https://appgallery.huawei.com/app/C6917616652333600505). Tested on a P70 with service cards and system reminders. Device-specific debug packages are private.                                                                                                                            |
-| iOS 16.4+          | No public installer yet. Smoke tests passed in the iOS 27.3 simulator. Widgets compile for iOS 17+. Physical device testing is still pending. Public distribution through TestFlight or the App Store requires a paid Apple Developer membership, signing, and review. [Test notes in Chinese](docs/IOS-TESTING.zh-CN.md) |
+| iOS 16.4+          | No public installer yet. Smoke tests passed in the iOS 27.3 simulator. Widgets compile for iOS 17+. Physical device testing is still pending. Public distribution through TestFlight or the App Store requires a paid Apple Developer membership, signing, and review. |
 | Linux              | The CLI is the primary supported interface. The graphical desktop app receives limited testing and maintenance.                                                                                                                                                                                                           |
 
-Some results cover earlier versions. The deployed web app and released installers may lag behind this branch. See the [current test coverage](docs/STATUS.zh-CN.md), [device test plan](docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md), and [changelog](CHANGELOG.md) in Chinese.
+Testing varies by version. [Release history](CHANGELOG.md) lists shipped changes. Before using a new data format, check every device that shares the repository.
 
 ## Timers and widgets
 
@@ -62,7 +64,7 @@ The mobile home screen brings together the timer, daily breakdown, and upcoming 
 
 **How does overlapping time count?** If you read for 30 minutes during a 60-minute commute, LifeLog shows 90 minutes under **Total time logged** and 60 minutes under **Time coverage**. It keeps the original start and end times, adds up the durations, and then rounds to the nearest minute. A goal can count entries linked directly to it or matched by category or tag.
 
-Small, medium, and large timer widgets show up to one, two, and four activities respectively. Pinned activities and widget template choices stay on the device. Notifications and widgets show full details by default. Adjust them separately under **Lock screen and widget privacy**. See [widget actions and refresh limits](docs/WIDGETS.zh-CN.md) in Chinese.
+Small, medium, and large timer widgets show up to one, two, and four activities respectively. Pinned activities and widget template choices stay on the device. Notifications and widgets show full details by default. Adjust them separately under **Lock screen and widget privacy**. See [widget actions and refresh limits](docs/en/WIDGETS.md).
 
 ## Your data and Git sync
 
@@ -71,7 +73,7 @@ Use a separate Git repository for your personal records. The app can connect to 
 - **Save locally first.** The app syncs on launch, when connectivity returns, and after key actions. Sync pauses when the app closes or the system suspends it.
 - **Check the destination.** Before uploading, verify the provider, repository, branch, and visibility. If both sides contain data, you can export a ZIP first, proceed with the merge, or cancel.
 - **Resolve conflicts.** LifeLog uses stable IDs, deletion markers, and a three-way merge against a common base. It merges independent edits automatically. When edits conflict, it keeps both versions so you can choose individual fields or merge them manually later.
-- **Manage credentials.** LifeLog keeps access tokens out of entries, backups, and the data repository. Native apps use platform credential storage. Browsers keep remembered tokens in site storage, which you can clear. See the [privacy and permissions guide](docs/PRIVACY.zh-CN.md) in Chinese.
+- **Manage credentials.** LifeLog keeps access tokens out of entries, backups, and the data repository. Native apps use platform credential storage. Browsers keep remembered tokens in site storage, which you can clear. See the [privacy and permissions guide](docs/en/PRIVACY.md).
 
 ### History, storage, and backups
 
@@ -79,17 +81,17 @@ The timer reads and writes local data as needed. On the first sync, the app prio
 
 Each UTC date with entries has one JSON array at `entries/YYYY/MM/DD.json`, with no limit on the number of entries per day. The actual start time determines the file. An entry that crosses midnight is stored once. Changing the display time zone leaves the files in place.
 
-If your workspace still uses one file per entry, [test the offline conversion on a copy](docs/ENTRY-PATHS.md) and verify the result before migrating. Upgrade all connected devices together. Saving your first activity template also requires compatible versions on all devices. Delete synced entries through the app or CLI so other devices receive the deletion markers.
+If your workspace still uses one file per entry, [test the offline conversion on a copy](docs/en/INSTALL.md) and verify the result before migrating. Upgrade all connected devices together. Saving your first activity template also requires compatible versions on all devices. Delete synced entries through the app or CLI so other devices receive the deletion markers.
 
 **Backups work offline.** Use **Export backup** to create a ZIP containing JSON files and a checksum manifest. **Restore backup** accepts compatible ZIP archives only. Review the differences, then export the current data before restoring, restore directly, or cancel. After a restore, reconnect explicitly when you want to sync. Regular tracking and sync do not create periodic snapshots, so keep a separate backup.
 
-The [upgrade guide](docs/INSTALL.zh-CN.md), [storage and sync design](docs/ARCHITECTURE.zh-CN.md), and [benchmarks with synthetic data](docs/benchmarks/README.md) are in Chinese.
+[Backups and migration](docs/en/INSTALL.md#backups) · [Storage and sync design](docs/en/ARCHITECTURE.md)
 
 ## CLI and agents
 
-LifeLog was originally called TimeFlow. The command is still `timeflow` on macOS and Linux, or `timeflow.exe` on Windows.
+LifeLog was originally called TimeFlow. The command is still `timeflow` on macOS and Linux, or `timeflow.exe` on Windows. [Install the CLI](docs/en/INSTALL.md#cli) and check which commands your build supports.
 
-[Install the LifeLog skill](docs/AGENT-SKILL.md#english) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `timeflow agent help` to check support. The [agent CLI guide](docs/AGENT-CLI.md#english) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
+[Install the LifeLog skill](docs/en/AGENT-SKILL.md) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The v0.4.1 CLI lacks these commands. The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `timeflow agent help` to check support. The [agent CLI guide](docs/en/AGENT-CLI.md) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
 
 ### Try the CLI in a temporary workspace
 
@@ -107,8 +109,6 @@ From a [source checkout with dependencies installed](#run-from-source), run the 
   npm run cli -- list
   npm run cli -- report --week
   npm run cli -- note add --text "An idea from today's reading"
-  npm run cli -- export --format zip --output "$demo/backup.zip"
-  npm run cli -- import "$demo/backup.zip" --replace --preview
 )
 ```
 
@@ -124,7 +124,7 @@ npm run cli -- sync
 npm run cli -- conflicts list
 ```
 
-When combining two existing workspaces, explicitly pass `sync --merge-workspace`. Add `--backup BEFORE.zip` to a merge, restore, bulk edit, or directory migration to write a backup to a new file first.
+When combining two existing workspaces, explicitly pass `sync --merge-workspace`. Read the [backup and restore instructions](docs/en/INSTALL.md#backups) before replacing data.
 
 ## Run from source
 
@@ -150,10 +150,10 @@ npm run harmony:prepare
 
 Run `npm run mobile:doctor -- --target android` to check the toolchain. You can also specify `ios` or `harmonyos`. Keep signing keys out of the source tree. With Bun installed, `npm run cli:build` creates a standalone CLI that runs without Node.js.
 
-Run `npm run verify` for the shared checks and frontend builds. Native compilation and physical device testing are separate. See the [platform build guide](docs/ALL-PLATFORMS.zh-CN.md), [contribution guide](CONTRIBUTING.md), and [source checks](docs/SOURCE-CHECKS.zh-CN.md) in Chinese.
+Run `npm run verify` for shared checks and frontend builds. Native compilation and physical device testing are separate. See [platform builds](docs/en/BUILD.md) and [contributing](CONTRIBUTING.md).
 
 ## Feedback and license
 
-[Open an issue](https://github.com/King-ty/LifeLog/issues) with the app version, operating system, steps to reproduce, and expected behavior. Omit tokens, private backups, signing material, and screenshots that reveal personal information.
+[Open an issue](https://github.com/King-ty/LifeLog/issues) with the app version, operating system, steps to reproduce, and expected behavior. Omit tokens, private backups, signing material, and screenshots that reveal personal information. For sensitive reports use the [security policy](SECURITY.md).
 
 LifeLog is available under the [MIT license](LICENSE). Third-party components retain their own licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).

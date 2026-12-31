@@ -27,7 +27,7 @@ const binary = (build) =>
 for (const build of builds)
   assert(
     existsSync(binary(build)),
-    'Build recording_sync first (see docs/benchmarks/README.md).',
+    'Build recording_sync first (see docs/testing/PERFORMANCE.md).',
   );
 
 globalThis.window = new EventTarget();

@@ -2,7 +2,7 @@
 
 ## 1. 本轮验收
 
-本页是待执行的用例。各端手册保留旧版实测，当前版本的验证边界见[完成状态](STATUS.zh-CN.md)。只用合成记录、新建的测试工作区与专用测试分支。关闭测试环境中的其他实例并核对目标，避免将测试数据写进个人目录或连接原仓库。
+本页是待执行的用例。每次在对应 PR 或发行说明中记录版本、平台、已测范围和未覆盖项。只用合成记录、新建的测试工作区与专用测试分支。关闭测试环境中的其他实例并核对目标，避免将测试数据写进个人目录或连接原仓库。
 
 | 检查对象 | 优先执行 | 核对位置 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 
 每条结果记录版本或提交、系统、执行环境、实际结果和脱敏证据。把脚本回放、模型决策、模拟远端、真实服务、模拟器和真机分开。没有执行写“未测”，被环境阻止要写原因。通知分别检查系统登记、通知中心和可见横幅。
 
-分平台步骤见[Web 端测试与部署手册](WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](HARMONYOS-TESTING.zh-CN.md)、[Android 测试记录](ANDROID-TESTING.zh-CN.md)、[Windows 虚拟机测试手册](WINDOWS-TESTING.zh-CN.md)、[iOS 模拟器测试手册](IOS-TESTING.zh-CN.md)。
+分平台步骤见[Web 端测试与部署手册](WEB.md)、[macOS 本机测试记录](MACOS.md)、[HarmonyOS 真机测试记录](HARMONYOS.md)、[Android 测试记录](ANDROID.md)、[Windows 虚拟机测试手册](WINDOWS.md)、[iOS 模拟器测试手册](IOS.md)。
 
 ## 2. 准备样本与复测
 
@@ -25,9 +25,9 @@ node --experimental-strip-types --test tests/unit/device-acceptance.test.mjs tes
 
 在 `outputs/device-acceptance/<编号>/` 取 `D0.zip`、`D1.zip` 和 `expected.json`。先核对 `SHA256SUMS`，复制 `results.json` 填写结果。`packages.json` 为空表示未验安装包。
 
-要核验一整套下载文件，把对应 Release 的 `SHA256SUMS.txt` 和清单里的所有文件放到 `outputs/releases/<版本>/`，在新编号后追加版本号。脚本会逐个比对 SHA-256。只下载了一个文件时，按[安装指南](INSTALL.zh-CN.md)单独核对即可。校验通过不代表已安装或完成设备测试。
+要核验一整套下载文件，把对应 Release 的 `SHA256SUMS.txt` 和清单里的所有文件放到 `outputs/releases/<版本>/`，在新编号后追加版本号。脚本会逐个比对 SHA-256。只下载了一个文件时，按[安装指南](../zh-CN/INSTALL.md)单独核对即可。校验通过不代表已安装或完成设备测试。
 
-用「恢复备份」将 D0 或 D1 载入独立空白实例，核对差异后确认。恢复完成应为离线状态。用例默认从干净 D0 开始，修改前另存原始副本。出现异常时先保留脱敏证据，再重新准备样本。命令行和应用共用目录时，启动两者前都要指定相同的测试目录。只在已明确授权的范围内让 Agent 操作。[CLI 协议与回执](AGENT-CLI.md) · [Skill 安装与自检](AGENT-SKILL.md) · [性能和离线双端联测](benchmarks/README.md)
+用「恢复备份」将 D0 或 D1 载入独立空白实例，核对差异后确认。恢复完成应为离线状态。用例默认从干净 D0 开始，修改前另存原始副本。出现异常时先保留脱敏证据，再重新准备样本。命令行和应用共用目录时，启动两者前都要指定相同的测试目录。只在已明确授权的范围内让 Agent 操作。[CLI 协议与回执](../zh-CN/AGENT-CLI.md) · [Skill 安装与自检](../zh-CN/AGENT-SKILL.md) · [性能和离线双端联测](PERFORMANCE.md)
 
 ## 3. 合成数据与核对方法
 
@@ -41,7 +41,7 @@ node --experimental-strip-types --test tests/unit/device-acceptance.test.mjs tes
 | D50 压力     | 50,001 条记录／5,000 待办／2,500 日程／1,000 随手记，以实际归档大小为准                                                     | 只在隔离环境测试大备份、分页与内存；不装入日用工作区 |
 | 错误输入     | 截断 ZIP、伪装成 ZIP 的文本、旧版单文件 JSON                                                                      | 图形端拒绝无效输入，原工作区不变 |
 
-脚本只生成 D0、D1 和错误输入。大数据集另按[基准说明](benchmarks/README.md)和[混合样本生成器](../scripts/fixtures/mixed-workspace.mjs)准备。计时以固定的 `BENCH_NOW` 为准，记录实际条数、文件大小和运行环境。
+脚本只生成 D0、D1 和错误输入。大数据集另按[基准说明](PERFORMANCE.md)和[混合样本生成器](../../scripts/fixtures/mixed-workspace.mjs)准备。计时以固定的 `BENCH_NOW` 为准，记录实际条数、文件大小和运行环境。
 
 D0 的报表时区固定为 `Asia/Shanghai`，D 代表 2026-09-18。各类别使用不同的颜色和图标。
 

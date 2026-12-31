@@ -1,10 +1,10 @@
-# Web 端测试与部署手册
+# Web 测试手册
 
 网页版是全部平台共享同一套 React 界面的“主战场”：共享逻辑、界面流程和双端同步规则都在这里自动化覆盖，原生端只需补宿主差异。本文记录三层测试的分工、写用例的约定、踩过的坑，以及部署到 GitHub Pages 的步骤。
 
 ## 按天存储和跨端回归
 
-在新建的浏览器配置中按[设备验收计划](DEVICE-ACCEPTANCE-PLAN.zh-CN.md)恢复 D0。固定上海时区，从 2026 年 9 月 18 日开始核对。下面是待复测步骤。
+在新建的浏览器配置中按[设备验收计划](ACCEPTANCE.md)恢复 D0。固定上海时区，从 2026 年 9 月 18 日开始核对。下面是待复测步骤。
 
 1. **DAY-01 至 03**　断网刷新，核对跨午夜记录两天各 30 分钟。把 19 日凌晨补记的活动移到 08:30，重开后核对同一 ID、同日其他记录和删除标记。浏览器使用 IndexedDB。需要检查日文件时，在同步后的专用测试分支核对 `entries/2026/09/`。
 2. **BAK-01 至 04**　取消一次下载确认，再实际下载并用另一独立配置恢复 ZIP。检查文件确已落盘、原数据可恢复，损坏文件不会替换工作区。
@@ -15,8 +15,6 @@
 ```sh
 npm run test:e2e:all -- tests/e2e/data-offline.spec.ts tests/e2e/restore-review.spec.ts tests/e2e/sync-conflicts.spec.ts tests/e2e/first-download.spec.ts tests/e2e/temporary-timers.spec.ts --workers=2
 ```
-
-2026-12-31 在 `6b3016e` 的前端上复测了上述 5 个文件，Chromium、WebKit 和 Firefox 各通过 20 项。同步场景使用模拟远端。首次运行需先安装下方列出的浏览器。
 
 ## 三层测试的分工
 
@@ -67,33 +65,8 @@ CI 中每个 PR 在 Chromium 跑全部 E2E（独立 `e2e` 任务）；WebKit 与
 
 失败后 Playwright 会在 `test-results/` 留下截图、`error-context.md` 与 `trace.zip`（`npx playwright show-trace <trace.zip>` 可回放），排查完删除 `test-results/`。
 
-## 部署到 GitHub Pages
+## 从已发布版本升级
 
-网页版是纯静态单页应用（输出 `dist-web`），两种发布方式：
+从上一个实际发布标签启动旧网页。在一个隔离站点中用旧界面写入已结束的记录和正在计时的记录，刷新核对。保持同一来源和浏览器配置，换成待测构建，重开两次。核对记录 ID、文本、计时状态和统计。另测无数据的新配置、升级中断后重试以及恢复原数据的路径。
 
-1. **本仓库自带的 Pages 工作流**：仓库设置中把 Pages 来源选为 GitHub Actions 后，手动运行 `Deploy static web app to GitHub Pages`。工作流会自动把 `TIMEFLOW_WEB_BASE` 设为 `/<仓库名>/` 并执行 `npm run build:check`。只支持手动触发。
-2. **发布到独立部署仓库**（例如单独建一个公开仓库托管页面）：本地构建后把 `dist-web` 推到目标仓库的 `gh-pages` 分支。
-
-   ```bash
-   # 项目页子路径必须与仓库名一致，否则资源 404
-   TIMEFLOW_WEB_BASE=/<仓库名>/ npm run build
-   npm run build:check -- dist-web
-
-   TMP=$(mktemp -d)
-   cp -R dist-web/. "$TMP/" && touch "$TMP/.nojekyll"
-   git -C "$TMP" init -q -b gh-pages && git -C "$TMP" add -A
-   git -C "$TMP" commit -q -m "Deploy web build from LifeLog@$(git rev-parse --short HEAD)"
-   git -C "$TMP" push --force <目标仓库地址> gh-pages:refs/heads/gh-pages
-   rm -rf "$TMP"
-   ```
-
-   单提交强推可保持部署仓库历史干净；`.nojekyll` 避免 Pages 忽略下划线开头的文件。
-
-**核对线上版本**：Pages 发布通常有十几秒延迟，轮询比对 `buildId` 确认真的生效，而不是只看 push 成功：
-
-```bash
-grep -o '"buildId": "[^"]*"' dist-web/lifelog-build.json
-curl -s "https://<用户名>.github.io/<仓库名>/lifelog-build.json?t=$(date +%s)" | grep -o '"buildId": "[^"]*"'
-```
-
-注意：同一 `*.github.io` 域名下的项目页共享浏览器存储（含站点内记住的令牌），公开使用时建议绑定独立域名，或不要在共享域名下勾选记住令牌。修改前端代码的 PR 合并后，记得重新部署网页版。
+分别在 Chromium、WebKit 和 Firefox 中执行。除普通升级外，覆盖数据库已升级但工作区仍为旧格式的情况。先隔离服务工作线程复测数据，再启用它检查缓存更新。禁止以清除站点数据作为升级步骤。回退网页不会自动降级 IndexedDB。

@@ -124,9 +124,7 @@ for (const version of versions) {
 }
 await save('packages.json', packages);
 
-const planBytes = await readFile(
-  resolve(root, 'docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md'),
-);
+const planBytes = await readFile(resolve(root, 'docs/testing/ACCEPTANCE.md'));
 const definitions = planBytes
   .toString()
   .split('\n')
@@ -225,7 +223,7 @@ await save(
   'README.zh-CN.md',
   `# ${runId} 离线验收材料
 
-未连接设备、仓库或模型。实际验收请按 docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md 逐项记录。
+未连接设备、仓库或模型。实际验收请按 docs/testing/ACCEPTANCE.md 逐项记录。
 
 - D0.zip 含 4 条记录。上海时区 2026-09-18 至 19 日共投入 180 分钟，覆盖 165 分钟。
 - D1.zip 含 100 条记录和关联数据。两份工作区相互独立。仅可在专用测试环境恢复，勿让两套样本共用一个同步分支。

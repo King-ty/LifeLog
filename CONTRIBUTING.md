@@ -1,31 +1,59 @@
-# 参与开发
+**[简体中文](CONTRIBUTING.zh-CN.md)**
 
-LifeLog 使用 MIT 许可证；第三方依赖和随附的第三方文件保留各自许可。提交贡献表示你有权提供这些内容，并同意按本项目许可证提供。
+# Contributing to LifeLog
 
-## 开发
+LifeLog uses the [MIT license](LICENSE). Third-party files keep their own terms. By contributing, you confirm you have permission to submit your work under the project license.
 
-使用 Node.js 22.13+ 与 npm，运行 `npm ci`、`npm run dev`。原生构建需要 Rust 和对应 SDK，见 [平台构建](docs/ALL-PLATFORMS.zh-CN.md)。
+## Set up your change
 
-从 `main` 创建 `feat/<topic>`、`fix/<topic>` 或 `docs/<topic>` 分支。提交只包含相关文件；PR 说明触发场景、修改后的行为和验证结果。不强推共享分支，不复制私有前身仓库的历史。
+Use Node.js 22.13+ and npm. Run `npm ci` and `npm run dev` at the repository root. See [platform builds](docs/en/BUILD.md) for native SDKs, Rust and distribution requirements.
 
-## 数据与隐私
+Branch from `main` using `feat/<topic>`, `fix/<topic>` or `docs/<topic>`. Limit each PR to related files and explain the original behavior, change and verification. Avoid force-pushing shared branches. Keep private predecessor history separate from the public repository.
 
-源码仓库与个人记录仓库分开。只用合成记录复现问题，不提交备份、数据库、签名文件、设备标识、私人地址或访问令牌。截图、日志须先人工脱敏；`.gitignore` 不能清除已经提交的内容。建议在本仓库设置自己的 GitHub 隐私提交邮箱，而不是机器自动生成的地址。
+## Privacy and test data
 
-## 检查
+Keep application source and personal data in separate repositories. Reproduce problems with synthetic data. Exclude personal records, backups, databases, addresses, tokens, signing files, deployment settings and device identifiers. Review screenshots and logs manually. Use GitHub's private commit email. Ignoring an already committed file does not remove it from history.
 
-改动时间记录、同步、备份、CLI 或 Skill 后，按[设备验收计划](docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md)准备隔离样本，选取受影响平台复测。区分脚本检查、模型对话、模拟服务、模拟器和真机。只提交脱敏后的复现步骤和结论，个人数据与本机测试输出留在仓库之外。
+## Keep translations together
 
-单元测试位于 `tests/unit/`（公共测试数据在 `tests/fixtures/`），Playwright 端到端用例位于 `tests/e2e/`。应用变化运行 `npm run lint`、`npm run check`、`npm test`。界面核心流程变化另跑 `npm run test:ui`（需要本机安装 Chrome 或设置 `CHROME_PATH`，直接测试 `dist-web` 构建产物）和 `npm run test:e2e`（`tests/e2e/` 下的 Playwright 端到端用例，首次运行先执行 `npx playwright install chromium`；自动重新构建 `dist-web` 并用 Chromium 跑，CI 作为独立 `e2e` 任务执行；本机安装 WebKit／Firefox 后可用 `npm run test:e2e:all` 跨内核回归；用例约定与排错见 [Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)）。发布候选运行 `npm run verify`，包括源码隐私模式、文档链接、类型、语言资源、平台边界、版本映射、共享测试、流程子集，以及 Web、桌面、Android、iOS、鸿蒙五种前端的构建和资源核验。修改 `src-tauri`／`native` 时运行 `npm run desktop:test`，CI 也会在原生代码变更时自动执行 Rust 单元测试。
+English is the default. Pair files of the same name in `docs/en/` and `docs/zh-CN/`. Pair README, CONTRIBUTING, CHANGELOG and SECURITY at the root with their `.zh-CN.md` counterparts. Add, edit, rename or delete both versions in the same PR. Link to the other language on the first line. Prefer local links in the reader's language. Acceptance, platform testing and performance guides under `docs/testing/` remain Chinese only. Keep historical run reports and raw timing logs out of the tree.
 
-CI 使用只读仓库权限，不需要个人记录仓库令牌、签名私钥或真实设备。自动检查通过不代表所有平台的实际通知、休眠和小组件交互均通过。不要为低风险文案修改增加镜像实现的测试；存储、恢复、时间边界和并发同步变化应补充有意义的回归。
+Run `npm run docs:check` to check pairs, language links and local references. CI also compares changed paths. For a spelling-only fix, review the translation and add a separate line starting with `Docs-translation-reviewed:` followed by a specific reason in the PR body. Use this only when the other language requires no change. Review commands, versions, links and warnings manually. README follows development and highlights differences from stable. Release notes link to the matching tag.
 
-## 代码约定
+## Verify
 
-通过 `getPlatform()` 使用存储、通知、文件、凭据和生命周期能力；原生 SDK 调用留在 `lib/platform` 与宿主中。实体更新复用共享事务，不能绕过 CAS、备份或冲突保留。新增文案使用 `useI18n().tr`，补齐中英文资源，不翻译用户内容；见 [国际化](docs/I18N.zh-CN.md)。
+- Run `npm run lint`, `npm run check` and `npm test` for app changes. Cover storage, restore, time boundaries and concurrent sync with regression tests. Avoid duplicating implementation details in tests for copy changes.
+- Core UI changes also need `npm run test:ui` against `dist-web` with Chrome or `CHROME_PATH`, plus `npm run test:e2e`. Install Chromium with `npx playwright install chromium`. The E2E script builds Web before running. With WebKit and Firefox installed, run `npm run test:e2e:all`. See [Web tests in Chinese](docs/testing/WEB.md).
+- For timer, sync, backup, CLI or skill changes, use isolated [acceptance fixtures and procedures in Chinese](docs/testing/ACCEPTANCE.md). Distinguish scripted checks, model conversations, simulated services, emulators and physical devices. Publish only redacted steps and conclusions.
+- Run `npm run desktop:test` for native code in `src-tauri` or `native`. Before a release candidate run `npm run verify` for privacy patterns, documentation, types, localization, platform boundaries, version mapping, shared tests, a workflow subset and builds of five frontend targets. Verify native compilation, notifications, sleep and widget behavior separately. Read-only CI needs no personal repository token, private signing material or physical device.
 
-版本同时更新 `release-candidate.json` 和平台版本映射，保持包名／数据路径兼容。不要只更新显示版本。资源生成后通过 `build:check` 校验。
+## Code conventions
 
-## 反馈
+Use `getPlatform()` for storage, networking, files, credentials and lifecycle services. Reuse shared business transactions, compare-and-swap checks, recovery and conflict handling. Keep `release-candidate.json`, platform version mappings, application IDs and data compatibility in sync. Check generated assets with `npm run build:check` for each target.
 
-使用 [Issue](https://github.com/King-ty/LifeLog/issues) 提供版本、平台、安装来源、复现步骤与期望结果。安全问题参见 [SECURITY.md](SECURITY.md)，不要公开提交可利用的私人信息。
+## Localization
+
+LifeLog follows the system language by default and keeps overrides local. Language changes leave records and time zones untouched. Put resources in `locales/zh-CN.ts` and `locales/en.ts`. The `lib/i18n` helpers handle locale selection and formatting. Chinese keys provide fallback text. The UI loads English on demand through `lib/i18n/load-locale.ts` and the Web service worker caches it for offline use. CLI, widget runtime and tests register English through `provideEnglishCatalog`. React uses `useI18n().tr`. Native menus reuse these resources. The OS controls its own prompts and pickers.
+
+- Preserve user content. Use parameters and plural rules instead of concatenated fragments. Use stable IDs for control flow. Keep translation strings and user data out of raw HTML.
+- Use stable error codes with safe arguments. Translate at the display boundary and keep unknown system diagnostics intact.
+- Use `--lang en`, `--lang zh-CN` or `TIMEFLOW_LANG` for CLI output. The JSON protocol is language independent. Times use a 24-hour clock.
+- Run `npm run i18n:check`, `npm run check` and relevant regression tests. For a new language, update resources, resolution, UI and CLI together. Check long strings and narrow screens. Never bypass missing entries with type assertions.
+
+## Source checks and export
+
+Run `npm run privacy:check` to scan tracked and non-ignored new files. Add `-- --committed` for the HEAD snapshot. The scanner reports paths, line numbers and rules while hiding matched values. Review third-party notices, runtime assets, signing material and earlier commits separately. Revoke exposed credentials before cleaning copies.
+
+README screenshots belong in `docs/screenshots/`. Vite copies `public/` into application builds. Use synthetic records, check pixels and metadata, then update the exact path and SHA-256 in [reviewedScreenshots](scripts/source-privacy.mjs). CI scans committed files before installing dependencies.
+
+For a source export, start with a clean tree, an existing parent directory and an unused destination.
+
+```sh
+npm run source:export -- /path/to/new-source-export
+```
+
+The exporter uses the current Git tree to create a directory, ZIP, per-file SHA-256 manifest and archive checksum. It excludes Git history, identities, refs, ignored files and local signing configuration. It rejects symlinks, submodules and attributes that change archived contents. Never upload the whole development directory. Passing checks does not authorize publication.
+
+## Feedback
+
+[Report a bug](https://github.com/King-ty/LifeLog/issues) with the version, OS, steps and expected result. Use the [security reporting process](SECURITY.md) for sensitive issues.

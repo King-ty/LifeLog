@@ -19,7 +19,7 @@ const binary = resolve(
 );
 assert(
   fs.existsSync(binary),
-  'Build the recording_sync example first (see docs/benchmarks/README.md).',
+  'Build the recording_sync example first (see docs/testing/PERFORMANCE.md).',
 );
 const proc = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
 const exit = once(proc, 'exit');
