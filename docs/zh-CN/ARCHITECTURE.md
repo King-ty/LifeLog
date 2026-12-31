@@ -34,7 +34,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 桌面、Android、iOS 和 CLI 共用日文件和本机恢复协议。首次同步或恢复备份时，持锁端先将完整事务写入本机 `.timeflow-local/transaction.json`，校验所有路径和迁移条件，然后分批处理有变化的文件。单次计时和跨日移动仍逐文件确认。Web 沿用 IndexedDB 事务，鸿蒙沿用其私有存储的不可变文件与清单。
 
-[共享原生存储](../../src-tauri/src/journal_files.rs) 每次只在同一目录准备最多 128 个临时文件。Apple 平台先逐文件调用 `fsync`，组尾通过 [Rust 的文件同步实现](https://doc.rust-lang.org/stable/src/std/sys/fs/unix.rs.html) 请求 [Apple 的设备缓存刷新](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)。其他平台每个文件都调用 `sync_all`，较大批次最多四路同时准备。整组准备成功后才按顺序替换。CLI 仍逐文件同步和替换。两个入口都在批量写入和删除后集中确认涉及的目录，先子目录再父目录，再写本机状态，最后移除日志。目录同步能力取决于平台。
+[共享原生存储](../../native/store/src/journal_files.rs) 每次只在同一目录准备最多 128 个临时文件。Apple 平台先逐文件调用 `fsync`，组尾通过 [Rust 的文件同步实现](https://doc.rust-lang.org/stable/src/std/sys/fs/unix.rs.html) 请求 [Apple 的设备缓存刷新](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)。其他平台每个文件都调用 `sync_all`，较大批次最多四路同时准备。整组准备成功后才按顺序替换。CLI 仍逐文件同步和替换。两个入口都在批量写入和删除后集中确认涉及的目录，先子目录再父目录，再写本机状态，最后移除日志。目录同步能力取决于平台。
 
 每次持锁打开都会先处理未完成的事务。临时文件后缀使用该日志原始字节的 SHA-256 前 32 个十六进制字符，两个入口可以接续处理，遇到链接或目录会停止并保留日志。内容已相同或目标已删除时仍确认目录，以覆盖文件刚替换就退出的情况。批次内逐文件替换，对外部任意文件读取程序不提供整批瞬时切换。故障恢复的保证适用于遵守同一写锁和日志协议的客户端。
 

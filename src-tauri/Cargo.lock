@@ -2163,6 +2163,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifelog-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4340,6 +4354,7 @@ dependencies = [
  "keyring",
  "libc",
  "lifelog-git-cache",
+ "lifelog-store",
  "notify-rust",
  "serde",
  "serde_json",
