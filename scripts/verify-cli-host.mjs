@@ -158,3 +158,84 @@ assert.equal(apiCalls, 0);
 console.log(
   'PASS cross-device convergence via real host, restart persistence (0 API calls)',
 );
+
+// Shared CLI session facade: windowed reads vs historical range/history, scoped writes, shared sync.
+{
+  const { openCliSession } = await import('../cli/shared/session.ts');
+  const { addEntry: addE, uid: makeId } = await import('../lib/core.ts');
+  const sdir = join(root, 'session');
+  const sess = await openCliSession({
+    dir: sdir,
+    hostBinary: binary,
+    ephemeralVault: true,
+  });
+  const { createWorkspace: mkWs } = await import('../lib/core.ts');
+  await sess.transact((s) => {
+    const w = mkWs();
+    s.workspace = w;
+    s.remote = {
+      kind: 'path',
+      path: join(root, 'session.git'),
+      branch: 'main',
+    };
+    const addAt = (daysAgo, text) => {
+      const end = Date.now() - daysAgo * 86400_000;
+      const start = end - 1_800_000;
+      addE(
+        w,
+        {
+          startedAt: new Date(start).toISOString(),
+          endedAt: new Date(end).toISOString(),
+          timeZone: 'UTC',
+          description: text,
+          categoryId: w.categories[0].id,
+          tags: [],
+        },
+        makeId(),
+      );
+      return w.entries.at(-1).id;
+    };
+    addAt(1, 'recent');
+    addAt(200, 'old-edit');
+    for (let i = 0; i < 12; i++) addAt(120 + i, `old-${i}`);
+  });
+  const view = await sess.readView();
+  assert.ok(
+    view.workspace.entryWindow && view.workspace.entryWindow.total === 14,
+  );
+  const descriptions = view.workspace.entries.map((e) => e.description);
+  assert.ok(
+    descriptions.includes('recent') && !descriptions.includes('old-edit'),
+    JSON.stringify(descriptions),
+  );
+  const all14 = (await sess.readAll()).workspace.entries;
+  const targetId = all14.find((e) => e.description === 'old-edit').id;
+  await sess.write({ ids: [targetId] }, (s) => {
+    s.workspace.entries.find((e) => e.id === targetId).description =
+      'old-edited';
+  });
+  const start = Date.now() - 140 * 86400_000,
+    end = Date.now() - 118 * 86400_000;
+  const rows = await sess.range({ start, end }, await sess.readView());
+  assert.equal(rows.length, 12);
+  const pages = [];
+  for await (const page of sess.history(await sess.readView()))
+    pages.push(...page);
+  const collected = new Set([
+    ...pages.map((e) => e.id),
+    ...(await sess.readView()).workspace.entries.map((e) => e.id),
+  ]);
+  assert.equal(collected.size, 14);
+  await sess.sync({ review: async () => {} });
+  const after = await sess.readAll();
+  assert.equal(
+    after.workspace.entries.find((e) => e.id === targetId).description,
+    'old-edited',
+  );
+  assert.equal(workspaceDirty(after), false);
+  await sess.close();
+  assert.equal(apiCalls, 0);
+  console.log(
+    'PASS shared CLI session (windowed view, scoped write, range/history streams, sync)',
+  );
+}
