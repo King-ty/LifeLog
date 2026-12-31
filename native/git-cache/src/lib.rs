@@ -322,7 +322,7 @@ fn guard_designated_open(
         git2::RepositoryOpenFlags::NO_SEARCH,
         [] as [&str; 0],
     )?;
-    let gitdir = repo.path().canonicalize()?;
+    let gitdir = strip_windows_verbatim(repo.path().canonicalize()?);
     if !gitdir.starts_with(&canonical) {
         return Err(invalid());
     }

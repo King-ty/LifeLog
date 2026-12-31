@@ -91,10 +91,15 @@ export function gitTargetError(error: unknown): Error {
     case 'git.branchExists':
     case 'git.branchMissing':
       return new AppError('sync.branchStateChanged');
-    default:
-      return new SyncError('sync.gitUnavailable', 'retry', 0, {
-        ...(nativeCode(error) ? { transport: nativeCode(error) } : {}),
-      });
+    default: {
+      const transport = nativeCode(error);
+      return new SyncError(
+        'sync.gitUnavailable',
+        'retry',
+        0,
+        transport ? { transport } : {},
+      );
+    }
   }
 }
 
