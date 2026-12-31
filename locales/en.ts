@@ -2788,4 +2788,27 @@ export const en = {
     'Language and appearance are stored on this device only and are not synced with the workspace.',
   '外观已切换，但当前浏览器无法保存偏好，重新打开后可能恢复默认。':
     'Appearance changed, but this browser could not save the preference; it may reset after reopening.',
+  '终端命令行（CLI）': 'Command-line interface (CLI)',
+  'Windows 安装器会自带 lifelog 命令并加入当前用户的 PATH（新开的终端窗口生效），卸载应用时自动移除。':
+    'The Windows installer ships the lifelog command and adds it to your user PATH (takes effect in newly opened terminals), and removes it when you uninstall the app.',
+  '应用已自带 lifelog 命令，默认与本应用共用工作区和系统钥匙串。打开应用后会在 ~/.local/bin 建立受管链接（不覆盖其他程序），并按需在 zsh 配置中追加受管 PATH 块。':
+    'The app ships the lifelog command, sharing the workspace and OS keychain with this app by default. Opening the app installs an owned link in ~/.local/bin (never overwriting other tools) and appends a managed PATH block to your zsh profile when needed.',
+  '已在终端就绪（lifelog 命令可直接使用）':
+    'Ready in your terminal (the lifelog command works directly).',
+  '终端入口未启用：~/.local/bin/lifelog 已被其他程序占用':
+    'Terminal entry disabled: ~/.local/bin/lifelog is owned by another tool.',
+  终端入口尚未建立: 'Terminal entry is not set up yet.',
+  '请先把应用拖入“应用程序”文件夹并重新打开，再建立终端入口':
+    'Drag the app into Applications and reopen it before setting up the terminal entry.',
+  当前安装包未附带命令行工具:
+    'This installation does not include the command-line tool.',
+  当前设备由系统安装器管理或不支持此功能:
+    'This device is installer-managed or does not support this feature.',
+  '已写入受管 PATH 块：': 'Managed PATH block written to:',
+  '建立/修复终端入口': 'Set up / repair terminal entry',
+  '移除终端入口（卸载应用前可点此清理）':
+    'Remove terminal entry (use before uninstalling)',
+  '移除只会清理我们建立的链接与标记配置块，不会删除工作区数据。':
+    'Removal only cleans our owned link and marked profile block; workspace data is kept.',
+  命令行入口操作失败: 'Could not update the command-line entry.',
 } satisfies Record<keyof typeof zhCN, string>;
