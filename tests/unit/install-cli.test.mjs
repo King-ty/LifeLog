@@ -211,7 +211,7 @@ void test('Windows PowerShell 5.1-targeted scripts stay pure ASCII (no-BOM safet
     'scripts/smoke-windows-install.ps1',
   ]) {
     const text = readFileSync(resolve(file), 'utf8');
-    const offending = text.match(/[^\x00-\x7f]/g) ?? [];
+    const offending = Array.from(text).filter((c) => c.codePointAt(0) > 127);
     assert.deepEqual(offending, [], `${file} contains non-ASCII characters`);
   }
 });
