@@ -681,8 +681,18 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
         fs::create_dir_all(root).inspect_err(|e| transport::trace_err("cache-mkdir", e))?;
         let mut init = RepositoryInitOptions::new();
         init.bare(true).external_template(false);
-        Repository::init_opts(&path, &init)
-            .inspect_err(|e| transport::trace_err("cache-init", e))?
+        Repository::init_opts(&path, &init).inspect_err(|e| {
+            transport::trace_err("cache-init", e);
+            if transport::trace_enabled() {
+                // Local disposable cache dir only (never a remote URL or token).
+                eprintln!(
+                    "transport-trace cache-init detail: {}; path-ascii={} len={}",
+                    e.message(),
+                    path.to_string_lossy().is_ascii(),
+                    path.as_os_str().len()
+                );
+            }
+        })?
     };
     let canonical_mismatch = strip_windows_verbatim(repo.path().canonicalize()?)
         != strip_windows_verbatim(path.canonicalize()?);
