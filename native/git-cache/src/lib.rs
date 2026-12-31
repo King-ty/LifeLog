@@ -683,7 +683,10 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
         init.bare(true).external_template(false);
         Repository::init_opts(&path, &init)?
     };
-    if !repo.is_bare() || repo.path().canonicalize()? != path.canonicalize()? {
+    if !repo.is_bare()
+        || strip_windows_verbatim(repo.path().canonicalize()?)
+            != strip_windows_verbatim(path.canonicalize()?)
+    {
         return Err(invalid());
     }
     match op {
@@ -780,6 +783,15 @@ pub fn execute(
         run(root, &endpoint, command)
     })();
     result.map_err(|e| {
+        #[cfg(test)]
+        if transport::trace_enabled() {
+            eprintln!("transport-trace execute: err={e} debug={e:?}");
+            let mut src = std::error::Error::source(e.as_ref());
+            while let Some(s) = src {
+                eprintln!("transport-trace execute: source={s}");
+                src = s.source();
+            }
+        }
         if let Some(coded) = e.downcast_ref::<CodedError>() {
             coded.0
         } else {

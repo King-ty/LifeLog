@@ -79,14 +79,20 @@ pub(crate) fn local_file_url(path: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+pub(super) fn trace_enabled() -> bool {
+    std::env::var_os("LIFELOG_TEST_TRANSPORT_TRACE").is_some()
+}
+
+#[cfg(test)]
 fn debug_step(step: &str, res: &Result<()>) {
-    if std::env::var_os("LIFELOG_TEST_TRANSPORT_TRACE").is_some() {
+    if trace_enabled() {
         if let Err(e) = res {
             if let Some(g) = e.downcast_ref::<git2::Error>() {
                 eprintln!(
-                    "transport-trace {step}: git2 {:?} class={:?}",
+                    "transport-trace {step}: git2 {:?} class={:?} msg={}",
                     g.code(),
-                    g.class()
+                    g.class(),
+                    g.message()
                 );
             } else {
                 eprintln!("transport-trace {step}: {e}");
@@ -282,11 +288,20 @@ impl<'a> Endpoint<'a> {
             Ok(())
         } else {
             let url = match self.mode {
-                Mode::Path(_) => self.local_address()?,
+                Mode::Path(_) => {
+                    let addr = self.local_address();
+                    #[cfg(test)]
+                    debug_step(
+                        "address",
+                        &addr.as_ref().map(|_| ()).map_err(|e| {
+                            Box::new(std::io::Error::other(e.to_string()))
+                                as Box<dyn std::error::Error>
+                        }),
+                    );
+                    addr?
+                }
                 _ => self.url.clone(),
             };
-            #[cfg(test)]
-            debug_step("address", &Ok(()));
             let mut remote = repo.remote_anonymous(&url)?;
             let url_ok = remote.url()? == url && !remote.pushurl()?.is_some_and(|u| u != url);
             #[cfg(test)]

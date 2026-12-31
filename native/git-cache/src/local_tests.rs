@@ -636,14 +636,15 @@ fn system_git_bare_repo_inspect_fetch_init_push_fetch_roundtrip() {
         .unwrap()
         .status
         .success());
-    let cache = tempfile::tempdir().unwrap();
+    let cache_parent = tmp.path().join("中文 path A").join(".timeflow-local/cache");
+    let cache = cache_parent.join("lifelog-git");
     let target = local_target(&repo_dir, "main");
-    let st = run_ok(cache.path(), target.clone(), json!({"op":"inspect"}));
+    let st = run_ok(&cache, target.clone(), json!({"op":"inspect"}));
     assert_eq!(st["state"], "empty-repo");
-    let fetched = run_ok(cache.path(), target.clone(), json!({"op":"fetch"}));
+    let fetched = run_ok(&cache, target.clone(), json!({"op":"fetch"}));
     assert_eq!(fetched["empty"], true);
     let pushed = push_batch(
-        cache.path(),
+        &cache,
         target.clone(),
         None,
         "b1",
@@ -653,6 +654,6 @@ fn system_git_bare_repo_inspect_fetch_init_push_fetch_roundtrip() {
         ],
     );
     assert_eq!(pushed["status"], "ok");
-    let tip = run_ok(cache.path(), target, json!({"op":"fetch"}));
+    let tip = run_ok(&cache, target, json!({"op":"fetch"}));
     assert!(tip["head"].is_string());
 }
