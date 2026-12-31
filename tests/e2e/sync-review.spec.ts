@@ -204,3 +204,15 @@ test('可见性未知时可取消，远端替换时导出失败保持本机内�
   await expect(page.getByText('only on remote').first()).toBeVisible();
   await expect(page.getByText('keep until replaced')).toHaveCount(0);
 });
+
+test('网页版同步设置仅提供托管仓库并说明本机/直连限制', async ({ page }) => {
+  await openApp(page);
+  await settings(page);
+  await expect(page.getByLabel('连接方式')).toHaveCount(0);
+  await expect(
+    page.getByText('网页版仅支持 GitHub / Gitee 托管仓库'),
+  ).toBeVisible();
+  await expect(page.getByLabel('仓库服务')).toBeVisible();
+  await expect(page.getByLabel('仓库所有者')).toBeVisible();
+  await expect(page.getByLabel(/访问令牌/)).toBeVisible();
+});
