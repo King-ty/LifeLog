@@ -27,6 +27,10 @@ export const ERROR_MESSAGES = {
   'backup.reviewUsage':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
+  'backup.confirmRequired':
+    '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。',
+  'backup.legacyJsonImport':
+    '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。',
   'backup.unverified':
     '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
   'cache.unsafe': '无法安全替换本机 Git 缓存，已保留原数据',
