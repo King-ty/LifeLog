@@ -226,6 +226,26 @@ console.log(
     ...(await sess.readView()).workspace.entries.map((e) => e.id),
   ]);
   assert.equal(collected.size, 14);
+  // Soft-delete one old row and check scoped reads / monthly streaming keep tombstones.
+  await sess.write({ ids: [targetId] }, (s) => {
+    const row = s.workspace.entries.find((e) => e.id === targetId);
+    row.deletedAt = new Date().toISOString();
+  });
+  const scoped = await sess.readScope({ ids: [targetId] });
+  assert.equal(
+    scoped.workspace.entries.find((e) => e.id === targetId)?.deletedAt !==
+      undefined,
+    true,
+  );
+  assert.equal(
+    scoped.workspace.entries.find((e) => e.id === targetId)?.deletedAt,
+    (await sess.readAll()).workspace.entries.find((e) => e.id === targetId)
+      .deletedAt,
+  );
+  const byMonth = [];
+  for await (const rows of sess.months()) byMonth.push(...rows);
+  assert.equal(byMonth.length, 14);
+  assert.ok(byMonth.find((e) => e.id === targetId)?.deletedAt);
   await sess.sync({ review: async () => {} });
   const after = await sess.readAll();
   assert.equal(
