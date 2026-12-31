@@ -68,7 +68,7 @@ For a compatible CLI, use `timeflow --path DATA export --format zip --output FIL
 (
   set -e
   help="$(timeflow --lang en help)"
-  for option in 'json|csv|zip' '--preview' '--expect-review'; do
+  for option in 'restore-review-v1' 'json|csv|zip' '--preview' '--expect-review'; do
     case "$help" in
       *"$option"*) ;;
       *) echo "Incompatible CLI / CLI 版本不兼容" >&2; exit 1 ;;
@@ -79,6 +79,8 @@ For a compatible CLI, use `timeflow --path DATA export --format zip --output FIL
 ```
 
 Proceed only when the result contains `preview: true`. Review the differences. To cancel, stop here. To confirm, use the same CLI, workspace and file and replace `--preview` with `--expect-review VERSION --backup BEFORE.zip`. Use the exact returned `version` and a new backup path. Preview again if anything changes.
+
+For a direct restore, omit only `--backup BEFORE.zip`. An export failure stops the restore. Replacement disconnects local sync and leaves the remote unchanged. For a local snapshot, use `timeflow --path DATA backup restore ID --preview` and confirm the same way. Both replacements require a preview. File import without `--replace` still merges. The CLI rejects unknown options.
 
 ## Daily file migration
 

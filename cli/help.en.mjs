@@ -72,7 +72,7 @@ task start ID                             Track a task using its title, category
 start / add / edit support --task ID; edit --task none removes the link
 category add NAME [--color HEX] [--icon NAME]
 export --output FILE [--format json|csv|zip]
-import FILE [--replace]                    Import a ZIP or workspace JSON with optional preview
+import FILE [--replace]                    Merge a ZIP or workspace JSON. Replacement requires preview
 migrate-paths [--git] [--rollback ID]     Preview conversion to UTC day files locally or on the linked Git branch
   Add --apply --expect-review VERSION to apply the same plan and retain the reverse path map.
 cache status / clear                      Measure storage or verify and keep a shallow Git cache
@@ -80,7 +80,7 @@ backup compact FILE --output NEW_FILE     Validate and save compact JSON without
 backup list / create                      List local snapshots or create one now
 backup export ID --output FILE            Export a snapshot without connection tokens
 backup restore ID                         Restore and disconnect from the remote
-  Use --preview [--details] with either full restore. Confirm with --expect-review VERSION.
+  Both full restores require --preview [--details] first. Replace it with --expect-review VERSION to confirm. [restore-review-v1]
 remote set URL [--branch main]             Connect GitHub, Gitee or a local Git remote
 sync                                      Sync through Git
      [--merge-workspace]                   Confirm joining another workspace

@@ -51,7 +51,19 @@ try {
   run(a, 'export', '--output', backup);
   assert.ok(!(await readFile(backup, 'utf8')).includes('token'));
   run(b, 'init');
-  run(b, 'import', backup, '--replace');
+  const restoreArgs = ['import', backup, '--replace'];
+  for (const extra of [[], ['--preveiw']]) {
+    const rejected = spawnSync(
+      executable,
+      ['--path', b, ...restoreArgs, ...extra],
+      { encoding: 'utf8' },
+    );
+    assert.equal(rejected.status, 2, rejected.stderr);
+    assert.deepEqual(run(b, 'list'), []);
+  }
+  const preview = run(b, ...restoreArgs, '--preview');
+  assert.equal(preview.preview, true);
+  run(b, ...restoreArgs, '--expect-review', preview.version);
   assert.equal(run(b, 'list')[0].id, entry.id);
   const remote = join(scratch, 'remote.git');
   const git = spawnSync('git', ['init', '--bare', remote], {

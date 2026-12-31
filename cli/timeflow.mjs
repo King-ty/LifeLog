@@ -36,6 +36,7 @@ import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { createHash } from 'node:crypto';
 import { exportBeforeChange, readZip } from './review-export.mjs';
 import { hasUserData } from '../lib/workspace-review.ts';
+import { checkOptions } from './options.mjs';
 import { migratePaths } from './migrate-paths.mjs';
 import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
 import { conflictDifferences } from '../lib/conflict-list.ts';
@@ -147,10 +148,12 @@ import { joinWorkspace } from '../lib/join-workspace.ts';
 import { githubRemote } from '../lib/desktop-state.ts';
 const args = process.argv.slice(2),
   pos = [],
-  flags = {};
+  flags = Object.create(null);
+let duplicateOption = false;
 for (let i = 0; i < args.length; i++) {
   if (args[i].startsWith('--')) {
     const k = args[i].slice(2);
+    if (Object.hasOwn(flags, k)) duplicateOption = true;
     flags[k] =
       k !== 'json' &&
       k !== 'help' &&
@@ -252,7 +255,7 @@ task start ID                         从任务开始计时，继承标题、分
 start / add / edit 支持 --task ID，edit --task none 解除关联
 category add 名称 [--color HEX] [--icon 名称]
 export --output FILE [--format json|csv|zip]
-import FILE [--replace]                导入 ZIP 或工作区 JSON，可预览后确认替换
+import FILE [--replace]                合并 ZIP 或工作区 JSON，替换须先预览
 migrate-paths [--git] [--rollback ID] 预览本机或所连 Git 分支的按日转换
   加 --apply --expect-review 版本值执行同一计划，保留反向路径记录
 cache status / clear                  查看空间占用或校验后仅保留已确认的浅层 Git 数据
@@ -260,7 +263,7 @@ backup compact FILE --output NEW_FILE 校验并另存紧凑 JSON，不打开工�
 backup list / create                  列出本机快照或立即创建快照
 backup export ID --output FILE        导出某个本机快照（不含连接令牌）
 backup restore ID                     恢复快照并断开远端
-  整体恢复支持 --preview [--details] 预览，确认时带 --expect-review 版本值
+  整体恢复必须先 --preview [--details]，确认时改用 --expect-review 版本值 [restore-review-v1]
 remote set URL [--branch main]         配置 GitHub、Gitee 或本地 Git 远端
 sync                                  通过标准 Git 同步
      [--merge-workspace]               确认迁入另一个已有工作区
@@ -1574,6 +1577,7 @@ async function run() {
     if (!result.ok) process.exitCode = 1;
     return;
   }
+  checkOptions(pos, flags, duplicateOption);
   if (!['auto', 'zh-CN', 'en'].includes(requestedLanguage))
     throw new Error(tr('显示语言必须是 auto、zh-CN 或 en'));
   const [cmd, sub, arg] = pos;
@@ -2567,12 +2571,13 @@ async function run() {
     out(
       await lock(async () => {
         const current = await load();
-        if (flags.preview || flags['expect-review'] !== undefined) {
-          if (!flags.replace && !restoringSnapshot)
-            throw new AppError('backup.reviewUsage');
+        if (flags.replace || restoringSnapshot) {
           const version = createHash('sha256')
             .update(
               JSON.stringify([
+                'restore-review-v1',
+                dir,
+                restoringSnapshot ? ['snapshot', arg] : ['file', resolve(sub)],
                 current.workspace,
                 current.meta.revision,
                 current.meta.connectionRevision,
@@ -2605,8 +2610,6 @@ async function run() {
           }
           if (flags['expect-review'] !== version)
             throw new AppError('backup.staleReview');
-        }
-        if (flags.replace || restoringSnapshot) {
           if (current.meta.historyRemaining)
             throw new AppError('storage.incomplete');
           if (current.meta.syncOwner) throw new AppError('sync.busy');

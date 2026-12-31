@@ -92,7 +92,7 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 (
   set -e
   help="$(timeflow --lang en help)"
-  for option in 'json|csv|zip' '--preview' '--expect-review'; do
+  for option in 'restore-review-v1' 'json|csv|zip' '--preview' '--expect-review'; do
     case "$help" in
       *"$option"*) ;;
       *) echo "Incompatible CLI / CLI 版本不兼容" >&2; exit 1 ;;
@@ -103,6 +103,8 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 ```
 
 仅当结果包含 `preview: true` 才继续核对差异。取消时直接停止。要确认替换，保持同一 CLI、目录和文件，把 `--preview` 换成 `--expect-review VERSION --backup BEFORE.zip`，填入原样返回的 `version` 和新的备份路径。如有变化，重新预览。
+
+若明确选择「直接恢复」，只省略 `--backup BEFORE.zip`。导出失败会停止恢复。工作区替换会断开同步，不会改写远端。恢复本地快照时使用 `timeflow --path DATA backup restore ID --preview`，确认步骤相同。两类替换都必须先预览。未带 `--replace` 的文件导入仍是合并。CLI 拒绝未知选项。
 
 ## 日文件迁移
 

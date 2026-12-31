@@ -6,6 +6,8 @@ The v0.4.1 download lacks `agent`. Use a build with protocol 1. Check [installat
 
 From any project, try “Use LifeLog to log reading from 23:40 yesterday to 00:20 today.” Expect one 40-minute activity in the workspace zone, with 20 minutes on each day. For a read-only example, try “Show today's gaps in LifeLog without adding anything.”
 
+**Workspace restore.** On explicit request, the skill checks for `restore-review-v1` and uses the [restore preview](INSTALL.md#backups). It summarizes additions, changes, removals and the effect on sync, then asks whether to export and restore, restore directly or cancel. Changed data requires a fresh decision.
+
 **Prerequisites.** Put a trusted [protocol-compatible CLI](AGENT-CLI.md) on the agent's PATH as `timeflow` on macOS or Linux, or `timeflow.exe` on Windows. The desktop app and CLI share the local workspace by default. Set `TIMEFLOW_DIR` before launching the client, or pass the same `--path` on each invocation. A remote agent may have no access to local files.
 
 **Build from source if needed.** With Node.js and Bun installed, run `npm ci` in the LifeLog root, followed by `npm run cli:build -- macos-arm64`. Select your target from `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. Find the executable under `outputs/releases/<version>/cli/` and put it on PATH using the name above.

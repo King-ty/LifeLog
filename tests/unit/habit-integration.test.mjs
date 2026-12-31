@@ -23,7 +23,10 @@ import { reminderItems } from '../../lib/reminders.ts';
 import { addPlan } from '../../lib/plans.ts';
 import { createSeries, occurrence } from '../../lib/recurrence.ts';
 import { demoWorkspace } from '../../lib/demo.ts';
-import { buildSearchIndex, searchWorkspace } from '../../lib/workspace-search.ts';
+import {
+  buildSearchIndex,
+  searchWorkspace,
+} from '../../lib/workspace-search.ts';
 
 function setup(kind = 'check', goal = {}) {
   const w = createWorkspace();
@@ -285,7 +288,9 @@ void test('CLI habits survive export/import and support counting, reminders, tim
     const backup = join(root, 'backup.json');
     run(a, ['export', '--output', backup]);
     run(b, ['init']);
-    run(b, ['import', backup, '--replace']);
+    const replaceArgs = ['import', backup, '--replace'];
+    const reviewToken = run(b, [...replaceArgs, '--preview']).version;
+    run(b, [...replaceArgs, '--expect-review', reviewToken]);
     assert.equal(run(b, ['habit', 'list']).length, 2);
     assert.equal(
       run(b, [

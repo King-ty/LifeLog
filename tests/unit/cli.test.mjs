@@ -12,6 +12,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const cli = resolve('cli/timeflow.mjs');
+function reviewed(path, args, extra = [], ok = true) {
+  const { preview, version } = JSON.parse(
+    run(path, [...args, '--preview']).stdout,
+  );
+  assert.equal(preview, true);
+  return run(path, [...args, '--expect-review', version, ...extra], ok);
+}
 function run(path, args, ok = true) {
   const r = spawnSync(
     process.execPath,
@@ -177,7 +184,7 @@ void test('CLI records, analyzes, exports and restores without a GUI', async () 
     run(a, ['export', '--output', backup]);
     const b = join(root, 'b');
     run(b, ['init']);
-    run(b, ['import', backup, '--replace']);
+    reviewed(b, ['import', backup, '--replace']);
     assert.equal(JSON.parse(run(b, ['list']).stdout)[0].id, e.id);
     run(b, ['doctor']);
   } finally {
@@ -262,7 +269,7 @@ void test('two CLI clients can share one Git day, edit different IDs and resolve
     const backup = join(root, 'backup.json');
     run(a, ['export', '--output', backup]);
     run(b, ['init']);
-    run(b, ['import', backup, '--replace']);
+    reviewed(b, ['import', backup, '--replace']);
     run(b, ['remote', 'set', remote]);
     run(b, ['sync']);
     const add = (client, text) =>
@@ -379,7 +386,7 @@ void test('a fresh CLI joins two populated workspaces only after review and save
     run(b, ['sync']);
     const plain = join(root, 'plain.json');
     await writeFile(plain, JSON.stringify(saved.workspace));
-    run(b, ['import', plain, '--replace']);
+    reviewed(b, ['import', plain, '--replace']);
     assert.deepEqual(JSON.parse(run(b, ['backup', 'list']).stdout), []);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -461,7 +468,7 @@ void test('CLI tasks retain estimates, linked sessions, deletion history and por
     run(a, ['export', '--output', file]);
     const b = join(root, 'b');
     run(b, ['init']);
-    run(b, ['import', file, '--replace']);
+    reviewed(b, ['import', file, '--replace']);
     assert.equal(
       JSON.parse(run(b, ['task', 'show', task.id]).stdout).task.notes,
       '稍后安排',
@@ -552,7 +559,7 @@ void test('CLI notes preserve multiline files, search, export, restore and merge
     run(a, ['export', '--output', backupFile]);
     const c = join(root, 'c');
     run(c, ['init']);
-    run(c, ['import', backupFile, '--replace']);
+    reviewed(c, ['import', backupFile, '--replace']);
     assert.equal(JSON.parse(run(c, ['note', 'list']).stdout).length, 2);
     run(c, ['doctor']);
     assert.equal(run(c, ['note', 'add', '--text', '  '], false).status, 2);
@@ -671,7 +678,7 @@ void test('CLI plans support future dates, overlaps, actual links and two-client
     run(a, ['export', '--output', file]);
     const c = join(root, 'c');
     run(c, ['init']);
-    run(c, ['import', file, '--replace']);
+    reviewed(c, ['import', file, '--replace']);
     run(c, ['doctor']);
     assert.equal(JSON.parse(run(c, ['plan', 'list']).stdout).length, 3);
     run(c, ['edit', entry.id, '--plan', 'none']);

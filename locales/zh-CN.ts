@@ -200,6 +200,10 @@ export const zhCN = {
   返回汇总: '返回汇总',
   '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
     '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。',
+  '选项无效或重复，请运行 timeflow help 核对命令。':
+    '选项无效或重复，请运行 timeflow help 核对命令。',
+  '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。':
+    '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。',
   '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   '恢复这份备份？': '恢复这份备份？',

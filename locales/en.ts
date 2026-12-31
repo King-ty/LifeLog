@@ -207,6 +207,10 @@ export const en = {
   返回汇总: 'Back to summary',
   '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
     'Backup restored offline. The previous workspace was saved as a local snapshot.',
+  '选项无效或重复，请运行 timeflow help 核对命令。':
+    'Invalid or duplicate option. Check the command with timeflow help.',
+  '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。':
+    'Preview the replacement with --preview first. Then replace it with --expect-review VERSION to confirm.',
   '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
     'Use import FILE --replace or backup restore ID to compare a full workspace.',
   '恢复这份备份？': 'Restore this backup?',

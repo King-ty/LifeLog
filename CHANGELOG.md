@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- The CLI rejects unknown options. Replacement imports and snapshot restores require a preview and confirmation. Exporting the current workspace first is optional.
 - Documentation now separates English and Simplified Chinese guides. Read the [upgrade instructions](docs/en/INSTALL.md) first. The v0.4.1 CLI ignores the new restore preview option.
 - Time entries use one file per UTC start date. Views and reports split intervals in the selected time zone. [Preview migration](docs/en/INSTALL.md#daily-file-migration) before converting legacy directories. Startup and recording use on-demand reads and rebuildable month indexes.
 - Graphical clients export and restore chunked ZIP backups. Review the differences, optionally export the current workspace before replacement, then reconnect explicitly.

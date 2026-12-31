@@ -18,6 +18,9 @@ export const ERROR_MESSAGES = {
     '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。',
   'migration.duplicates': '多份记录使用同一 ID，请先核对重复文件。',
 
+  'cli.invalidOption': '选项无效或重复，请运行 timeflow help 核对命令。',
+  'backup.reviewRequired':
+    '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。',
   'backup.reviewUsage':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
