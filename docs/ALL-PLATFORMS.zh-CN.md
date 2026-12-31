@@ -16,7 +16,7 @@ macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组�
 
 Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
 
-CLI 单文件可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`，另可用 `npm run cli:build -- --node` 生成 Node 版。产物位于 `outputs/releases/<版本>/cli/`。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
+CLI 单文件可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`，另可用 `npm run cli:build -- --node` 生成 Node 版。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
 
 - [Android／iOS 宿主](../native/README.md)
 - [iOS 构建和系统卡片](../native/ios/README.md)
