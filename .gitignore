@@ -51,6 +51,7 @@ yarn-error.log*
 /src-tauri/target/
 /native/git-cache/target/
 /native/store/target/
+/native/cli-host/target/
 /harmonyos/entry/libs/arm64-v8a/liblifelog_git.so
 /dist-desktop/
 /src-tauri/gen/

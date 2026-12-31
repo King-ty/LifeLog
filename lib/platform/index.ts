@@ -262,8 +262,14 @@ const native: Platform = {
     },
   },
 };
+// Headless CLI hosts explicitly install their shared-backend platform.
+let override: Platform | undefined;
+export function installPlatform(platform: Platform) {
+  override = platform;
+}
 // Only selection reads the host marker. Importing this module is SSR-safe.
 export function getPlatform(): Platform {
+  if (override) return override;
   const mobile = mobileKind();
   if (mobile === 'android') return androidPlatform;
   if (mobile === 'ios') return iosPlatform;

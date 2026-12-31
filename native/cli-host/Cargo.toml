@@ -1,0 +1,25 @@
+[package]
+name = "lifelog-cli-host"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Headless host for the shared LifeLog file store, Git transport, credentials and ZIP spools"
+
+[[bin]]
+name = "lifelog-host"
+path = "src/main.rs"
+
+[dependencies]
+lifelog-git-cache = { path = "../git-cache" }
+lifelog-store = { path = "../store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
