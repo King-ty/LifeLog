@@ -92,7 +92,9 @@ export function gitTargetError(error: unknown): Error {
     case 'git.branchMissing':
       return new AppError('sync.branchStateChanged');
     default:
-      return new SyncError('sync.gitUnavailable', 'retry');
+      return new SyncError('sync.gitUnavailable', 'retry', 0, {
+        ...(nativeCode(error) ? { transport: nativeCode(error) } : {}),
+      });
   }
 }
 

@@ -26,10 +26,17 @@ try {
     rawCode && /^[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+){0,4}$/.test(rawCode)
       ? rawCode
       : undefined;
+  const transport = error?.params?.transport;
+  const safeDetail =
+    typeof transport === 'string' &&
+    /^[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+){0,4}$/.test(transport)
+      ? transport
+      : undefined;
   console.error(
     JSON.stringify({
       error: message(error),
       ...(safeCode ? { code: safeCode } : {}),
+      ...(safeDetail ? { detail: safeDetail } : {}),
     }),
   );
   const conflict =

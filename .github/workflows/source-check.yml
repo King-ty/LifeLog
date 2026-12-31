@@ -28,8 +28,17 @@ jobs:
           node-version: '22'
       - name: Check source before installing dependencies
         run: node scripts/check-source-privacy.mjs --committed
+      - name: Install Linux D-Bus build dependency and Rust toolchain (shared CLI host)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
+          rustup show active-toolchain || rustup toolchain install stable --profile minimal
       - run: npm ci
+      - name: Build the shared CLI host used by CLI and agent unit tests
+        run: cargo build --locked --manifest-path native/cli-host/Cargo.toml
       - name: Verify shared code and all five frontend targets
+        env:
+          LIFELOG_HOST_EPHEMERAL_VAULT: '1'
         run: npm run verify
       - name: Browser smoke test on the built web app
         run: npm run test:ui

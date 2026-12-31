@@ -1341,7 +1341,9 @@ async function syncUnlocked(
       }
       if (pushed.status !== 'ok')
         // Keep the persisted flight for receipt recovery on retry; never fall back to APIs.
-        throw new SyncError('sync.gitUnavailable', 'retry');
+        throw new SyncError('sync.gitUnavailable', 'retry', 0, {
+          transport: 'git.pushUnavailable',
+        });
       return transact((s) => {
         guard(s);
         if (s.flight?.batchId !== batchId)
