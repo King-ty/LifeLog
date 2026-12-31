@@ -176,7 +176,16 @@ export async function convertLegacyJsonToZip(
     // Entries are supplied through streams; the skeleton workspace stays empty.
     const written = await publishExclusive(destZipPath, async (temp) => {
       await ctx.archives.exportTo(temp, async (stream) => {
-        await writeArchive(state, stream, undefined, streams);
+        await writeArchive(
+          state,
+          stream,
+          undefined,
+          streams,
+          typeof doc.exportedAt === 'string' &&
+            Number.isFinite(Date.parse(doc.exportedAt))
+            ? doc.exportedAt
+            : undefined,
+        );
       });
     });
     return { output: written, entries: docEntries };

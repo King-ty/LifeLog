@@ -149,17 +149,23 @@ export async function writeArchive(
   stream: WritableStream<Uint8Array>,
   signal?: AbortSignal,
   streams?: ReadonlyMap<string, ArchiveRows>,
+  /** Optional archive timestamp (e.g. preserving a converted backup's own time). */
+  exportedAt?: string,
 ) {
   if (state.historyRemaining) throw new AppError('storage.incomplete');
   const config = state.remote;
-  const document = portableDocument(state.workspace, {
-    ...state,
-    linkedRemoteKey:
-      state.linkedRemoteKey ||
-      (config && (state.baseline || state.flight)
-        ? remoteIdentityKey(config)
-        : null),
-  });
+  const document = portableDocument(
+    state.workspace,
+    {
+      ...state,
+      linkedRemoteKey:
+        state.linkedRemoteKey ||
+        (config && (state.baseline || state.flight)
+          ? remoteIdentityKey(config)
+          : null),
+    },
+    exportedAt,
+  );
   const { catalog, lists } = tables(document);
   const manifest: Manifest = {
     format: 'timeflow-backup',
@@ -308,11 +314,16 @@ export async function readArchive(
   stage?: ArchiveStage,
   signal?: AbortSignal,
   sink?: ArchiveSink,
+  /** Optional validated-header hook (v1 document with emptied lists), invoked
+   * after `catalog.json` verification and before any streamed part. */
+  onCatalog?: (catalogHeader: Document) => void | Promise<void>,
 ) {
   const reader = new ZipReader(
     'read' in input ? new ArchiveReader(input) : new BlobReader(input),
     { useWebWorkers: false, checkCrc32: true },
   );
+  let headerHookFailure: unknown;
+  let fromHeaderHook = false;
   try {
     const files = new Map<string, FileEntry>();
     for await (const e of reader.getEntriesGenerator()) {
@@ -370,6 +381,15 @@ export async function readArchive(
           throw invalid();
         lists = tables(catalog).lists;
         for (const rows of lists.values()) if (rows.length) throw invalid();
+        if (onCatalog) {
+          try {
+            await onCatalog(catalog);
+          } catch (error) {
+            headerHookFailure = error;
+            fromHeaderHook = true;
+            throw error;
+          }
+        }
       } else {
         count += part.count;
         if (stage) await stage.put(i, data);
@@ -391,6 +411,7 @@ export async function readArchive(
     if (count !== 0) throw invalid();
     return parseBackup(catalog);
   } catch (error) {
+    if (fromHeaderHook) throw headerHookFailure;
     if (signal?.aborted || error instanceof AppError) throw error;
     if (error instanceof DOMException && error.name === 'QuotaExceededError')
       throw new AppError('storage.write');

@@ -241,6 +241,9 @@ export function createFileEntries(
             dirty: state.dirty,
             entryUndo: state.entryUndo,
             widgetSettings: state.widgetSettings,
+            ...(state.agentReceipts
+              ? { agentReceipts: state.agentReceipts }
+              : {}),
             originals: patch.originals,
           },
           forceBackup: !!scope.protect,

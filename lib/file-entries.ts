@@ -10,6 +10,7 @@ import {
 import { entryPath, utcDay } from './entry-path.ts';
 import { sameContent } from './content-equal.ts';
 import { AppError } from './errors.ts';
+import { dataPath } from './git-tree.ts';
 import type { EntryScope } from './entry-transaction.ts';
 
 /**
@@ -421,7 +422,15 @@ export function entryPatch(
       files[path] = text;
   }
   const removed = Object.keys(before).filter((p) => !own(after, p));
-  if (removed.some((p) => !p.startsWith('entries/'))) throw changed();
+  if (
+    removed.some(
+      (p) =>
+        p === 'manifest.json' ||
+        p === 'preferences.json' ||
+        (!p.startsWith('entries/') && !dataPath(p)),
+    )
+  )
+    throw changed();
   const touched = Object.keys(files)
     .concat(removed)
     .filter((path) => path.startsWith('entries/'));

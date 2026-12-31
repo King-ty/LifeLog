@@ -136,6 +136,7 @@ type Context = {
   dir: string;
   spools: Record<string, LegacySpool>;
   writers: ReturnType<typeof createWriteStream>[];
+  writerError: Error | null;
   seq: number;
 };
 
@@ -206,6 +207,11 @@ async function readValue(
       if (key === 'entries' && !path.includes('[]')) {
         const spoolPath = join(ctx.dir, `entries-${ctx.seq++}.ndjson`);
         const writer = createWriteStream(spoolPath, { mode: 0o600 });
+        // Capture errors early (streams open lazily) so a rejection never emits
+        // an unhandled error event, including after an aborted scan.
+        writer.on('error', (err) => {
+          ctx.writerError ??= err;
+        });
         ctx.writers.push(writer);
         const spool: LegacySpool = { path: spoolPath, count: 0 };
         ctx.spools[path] = spool;
@@ -265,18 +271,34 @@ async function scanSource(
   source: AsyncIterable<Buffer> | string,
 ): Promise<LegacyScan> {
   const dir = await mkdtemp(join(tmpdir(), 'lifelog-legacy-convert-'));
-  const ctx: Context = { dir, spools: {}, writers: [], seq: 0 };
+  const ctx: Context = {
+    dir,
+    spools: {},
+    writers: [],
+    writerError: null,
+    seq: 0,
+  };
   try {
     const tok = new JsonTokenizer(source);
     const skeleton = await readValue(tok, ctx, '', null, 0);
     if ((await tok.peek()) !== 'eof') throw invalid();
+    if (ctx.writerError) throw invalid();
     return {
       skeleton,
       spools: ctx.spools,
       dispose: () => rm(dir, { recursive: true, force: true }),
     };
   } catch (error) {
-    for (const w of ctx.writers) w.destroy();
+    await Promise.all(
+      ctx.writers.map(
+        (w) =>
+          new Promise<void>((done) => {
+            if (w.closed) return done();
+            w.once('close', () => done());
+            w.destroy();
+          }),
+      ),
+    );
     await rm(dir, { recursive: true, force: true });
     throw error instanceof AppError ? error : invalid();
   }

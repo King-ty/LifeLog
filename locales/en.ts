@@ -64,6 +64,10 @@ export const en = {
     'Authenticates via your local SSH agent or Git credential helpers—no token needed. For public hosting domains, use the hosted repository mode instead.',
   '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化':
     'Connection saved. You will be asked to confirm the target before first sync; an empty folder is initialized only after confirmation.',
+  '工作区未初始化，请先运行 lifelog init。':
+    'The workspace is not initialized yet. Run lifelog init first.',
+  '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。':
+    'Import refused because the backup belongs to a different workspace identity; local data is kept. To load it, use replace import (import FILE.zip --replace) with preview confirmation.',
   '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
     'Run with --preview to inspect the batched restore summary, then confirm with the matching r2- code (legacy confirmation codes are not supported).',
   '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。':
@@ -285,8 +289,8 @@ export const en = {
     'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your local workspace will be replaced. You’ll stay offline.',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     'An entry changed after the switch. Edit the entries individually to keep those changes.',
-  '请指定原备份和新的输出文件。用法为 timeflow backup compact FILE --output NEW_FILE':
-    'Specify the original backup and a new destination with timeflow backup compact FILE --output NEW_FILE',
+  '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
+    'Specify the original v0.4.x JSON backup and a new output file: lifelog convert-backup FILE.json --output NEW.zip.',
   '目标文件已存在，请换一个新文件名':
     'The output file already exists. Choose a new name.',
   '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':

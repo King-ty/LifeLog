@@ -46,8 +46,12 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
     const item = pending.get(reply.id);
     if (!item) return;
     pending.delete(reply.id);
-    if ('error' in reply) item.reject(new Error(String(reply.error)));
-    else item.resolve(reply.data);
+    if ('error' in reply) {
+      const text = String(reply.error);
+      if (process.env.LIFELOG_HOST_TRACE === '1')
+        process.stderr.write(`[lifelog-host] ${text}\n`);
+      item.reject(new Error(text));
+    } else item.resolve(reply.data);
   });
   const failAll = () => {
     exited = true;
@@ -73,6 +77,24 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
             return;
           }
           const id = ++seq;
+          if (process.env.LIFELOG_HOST_TRACE === '1') {
+            const p = (
+              args as
+                | {
+                    patch?: {
+                      selection?: unknown;
+                      files?: Record<string, string>;
+                    };
+                    selection?: unknown;
+                  }
+                | undefined
+            )?.patch;
+            const selection = p?.selection ?? args?.selection ?? null;
+            const files = p ? Object.keys(p.files ?? {}).join(',') : '';
+            process.stderr.write(
+              `[lifelog-host] -> ${command} ${JSON.stringify(selection)} files=${files}\n`,
+            );
+          }
           pending.set(id, {
             resolve: (v) => resolve(v as T),
             reject,
@@ -88,16 +110,37 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
     );
     return task;
   };
+  // If a caller exits unexpectedly without closing, end stdin and terminate
+  // the sidecar so the CLI can never hang on shutdown.
+  const cleanup = () => {
+    try {
+      child.stdin.end();
+    } catch {
+      /* ignore */
+    }
+    child.kill('SIGKILL');
+  };
+  process.once('exit', cleanup);
   await invoke<{ ok: boolean }>('ping');
   return {
     invoke,
     async close() {
       await serial;
-      child.stdin.end();
-      if (!exited)
-        await new Promise<void>((resolve) =>
+      process.off('exit', cleanup);
+      try {
+        child.stdin.end();
+      } catch {
+        /* ignore */
+      }
+      if (!exited) {
+        const done = new Promise<void>((resolve) =>
           child.once('close', () => resolve()),
         );
+        const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+        timer.unref();
+        await done;
+        clearTimeout(timer);
+      }
     },
   };
 }
