@@ -14,6 +14,7 @@ Cargo.lock
 !/ios-widget-store/Cargo.lock
 !/git-cache/Cargo.lock
 !/store/Cargo.lock
+!/cli-host/Cargo.lock
 node_modules/
 
 dist-js
