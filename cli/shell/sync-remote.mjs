@@ -89,6 +89,7 @@ export function createRemoteSyncCommands({
           remote: normalized,
           token,
           remember,
+          rememberExplicit: flags.remember !== undefined,
           forgetToken: !!flags['forget-token'],
         });
         return {
@@ -97,7 +98,9 @@ export function createRemoteSyncCommands({
           branch: state.remote?.branch,
           credentials: isGitRemote(state.remote)
             ? 'git-transport'
-            : remoteTokenStatus(state.remote),
+            : flags.remember !== undefined && !remember
+              ? 'unremembered (per-run --token or LIFELOG_SYNC_TOKEN)'
+              : remoteTokenStatus(state.remote),
         };
       }
       const view = await session.readView();

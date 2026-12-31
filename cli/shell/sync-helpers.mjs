@@ -22,11 +22,26 @@ export async function saveSharedConnection({
   remote,
   token,
   remember,
+  rememberExplicit = false,
   forgetToken,
 }) {
   if (forgetToken) await clearCredentialIfMatch(remote);
   if (isGitRemote(remote)) {
     const saved = await saveGithubConnection(remote, '', false);
+    return saved.state;
+  }
+  if (rememberExplicit && !remember) {
+    // Explicit --remember false (mirrors the GUI unremembered semantics):
+    // persist connection metadata without writing the supplied token and clear
+    // any previously stored workspace token; per-run tokens go to sync.
+    const saved = await saveGithubConnection(
+      remote,
+      '',
+      false,
+      undefined,
+      undefined,
+      { credential: 'unremembered' },
+    );
     return saved.state;
   }
   const supplied = token.trim();
@@ -43,21 +58,6 @@ export async function saveSharedConnection({
       stored,
     );
     return saved.state;
-  }
-  if (supplied && !remember) {
-    // One-shot CLI invocations have no in-process token lifetime; keep the
-    // connection unsaved until a credential exists rather than dropping or
-    // persisting an unremembered token.
-    if (stored.token) {
-      const saved = await saveGithubConnection(
-        remote,
-        '',
-        stored.remembered,
-        stored,
-      );
-      return saved.state;
-    }
-    throw new AppError('sync.tokenRequired');
   }
   throw new AppError('sync.tokenRequired');
 }
@@ -88,6 +88,7 @@ export async function syncWithReview({
   backupDest,
   oneOffToken,
   remember,
+  syncGithubImpl,
 }) {
   const before = await session.readView();
   const remote = before.remote;
@@ -98,7 +99,7 @@ export async function syncWithReview({
     if (backupDest && request.kind !== 'upgrade')
       await exportWorkspaceZip(session.context, backupDest);
   };
-  const { syncGithub } = await import('../../lib/github.ts');
+  const syncGithub = syncGithubImpl ?? (await import('../../lib/github.ts')).syncGithub;
   if (isGitRemote(remote))
     return cliSyncGuarded(
       syncGithub('', {
