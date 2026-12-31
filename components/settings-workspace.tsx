@@ -45,6 +45,7 @@ import { snapshotResult } from '@/lib/snapshot-result';
 import { workspaceSize } from '@/lib/github-snapshot';
 import { type ArchiveInput } from '@/lib/archive-backup';
 import { previewArchive, exportWorkspace } from '@/lib/bulk-restore';
+import { CliLinkSettings } from './cli-link-settings';
 import { saveBackupArchive } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
@@ -729,6 +730,7 @@ export function SettingsWorkspace({
       </div>
       <aside className="analysis-stack">
         <AppearanceSettings />
+        <CliLinkSettings />
         <section className="panel">
           <div className="panel-title">
             <h2>{tr('时区与旅行')}</h2>

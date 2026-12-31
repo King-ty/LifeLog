@@ -40,6 +40,8 @@
 
 最低 macOS 14。打开通用版 `LifeLog_<version>_universal.dmg`，将应用拖入「应用程序」。该版本兼容 Intel 和 Apple 芯片，采用 ad hoc 签名，未经 Apple 公证。核验来源和文件后，若系统允许，可在「隐私与安全性」中选择「仍要打开」。公开包不含系统小组件，可用菜单栏和快捷小窗。编译系统卡片需要[匹配的签名与 App Group](../../native/macos-widgets/README.md#sign-an-explicit-staging-app)。改名前 TimeFlow 的应用身份和数据目录保持不变。
 
+安装包自带 `lifelog` 命令（及其宿主），与桌面端默认共用工作区和系统钥匙串。从「应用程序」打开应用后会建立受管链接 `~/.local/bin/lifelog`（不覆盖其他程序），并在未自行配置时向 zsh 配置追加带标记的 PATH 块（也可在设置 →「终端命令行（CLI）」查看、修复或移除；直接从 DMG 挂载运行时暂不建立）。macOS 拖放卸载不会触发脚本，卸载应用前可先在设置中移除终端入口，或删除该链接与 `# >>> lifelog-cli >>>` 标记块（不影响工作区数据）。设置 `LIFELOG_CLI_SETUP=off` 可关闭启动时自动配置。
+
 ## Android
 
 下载 `LifeLog-<version>-android-arm64.apk`，适用于 Android 8+ 的 arm64 设备。下载后用系统安装器安装，若系统要求，仅对当前安装来源开启相应安装权限；不必开启 USB 调试。更新时使用同一项目 Release 的后续 APK。
@@ -68,6 +70,8 @@
 
 放行前请先核对仓库、版本与 `SHA256SUMS.txt` 校验值；不要为此关闭系统安全功能。若设备由单位或学校管理并开启了 Smart App Control 等策略，未签名程序可能被直接禁止运行且无放行选项。
 
+安装器同时附带 `lifelog` CLI 与宿主，并加入当前用户的 PATH（直接读写注册表、保留已有条目；新开的终端窗口生效）。卸载应用时自动移除该条目与捆绑文件；就地升级保留 PATH 条目。
+
 ## iOS
 
 最低 iOS 16.4。公开安装入口应是 Release 中给出的 TestFlight 邀请或 App Store 页面。不要将模拟器 `.app`、未签名 IPA 或只绑定开发设备的包当作通用下载。
@@ -81,6 +85,8 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 绑定开发设备的调试 HAP 不能作为任意手机都可安装的公开包。源码构建者需自行配置开发签名及提醒等能力。
 
 ## CLI
+
+macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见上方对应章节）；Linux 以单独安装 CLI 为主。以下说明单独安装方式（发行页产物，未在本机代为安装时同样适用）。
 
 v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存储、合并与同步引擎）。从发行页下载与平台匹配的 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`，以及配套的 `lifelog-host-*` 宿主程序。独立版本自带运行时；Mac 命令行要求 macOS 13+，Linux x64 需要 SSE4.2。
 

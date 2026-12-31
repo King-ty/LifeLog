@@ -1,3 +1,4 @@
+import { desktopCliLink, type CliLinkPort } from './cli-link.ts';
 import { createNativeGit } from './native-git.ts';
 import {
   type ArchiveFiles,
@@ -108,6 +109,8 @@ export type GitTargetSupport = {
 export type Platform = {
   git?: ReturnType<typeof createNativeGit>;
   gitTargets?: GitTargetSupport;
+  /** Desktop terminal readiness for the bundled `lifelog` CLI. */
+  cliLink?: CliLinkPort;
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
   archives: ArchiveFiles;
@@ -223,6 +226,7 @@ const web: Platform = {
 const native: Platform = {
   kind: 'desktop',
   git: createNativeGit(invokeDesktop),
+  cliLink: desktopCliLink,
   gitTargets: {
     pickFolder: () => invokeDesktop<string | null>('pick_git_folder'),
     customUrl: true,

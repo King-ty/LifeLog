@@ -1,4 +1,6 @@
 mod archives;
+#[cfg(desktop)]
+mod cli_link;
 mod git_cache;
 #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
 mod ios_smoke;
@@ -612,6 +614,9 @@ pub fn run() {
             archives::archive_discard,
             git_cache::git_cache,
             git_cache::pick_git_folder,
+            cli_link::cli_link_status,
+            cli_link::cli_link_ensure,
+            cli_link::cli_link_remove,
             workspace_transfer,
             workspace_manifest,
             workspace_read,
@@ -660,6 +665,9 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            cli_link::ensure_on_launch(app.handle(), background_widget);
+
             notifications::setup(app.handle());
             #[cfg(debug_assertions)]
             smoke::setup(app.handle(), &smoke_root);
