@@ -11,7 +11,7 @@ import { portableDocument } from './local-backup.ts';
 import { collections } from './merge-base.ts';
 import { AppError } from './errors.ts';
 import type { LocalState } from './local-state.ts';
-import type { Workspace } from './core.ts';
+import type { Entry, Workspace } from './core.ts';
 import { entryPath } from './entry-path.ts';
 
 export type ArchiveInput =
@@ -25,6 +25,10 @@ export type ArchiveStage = {
   get: (key: number) => Promise<Uint8Array>;
   dispose: () => Promise<void>;
 };
+export type Positioned = [position: number, entry: Entry];
+export type ArchiveRows = AsyncIterable<Positioned[]>;
+export type ArchiveSink = (table: string, rows: Positioned[]) => Promise<void>;
+
 type Document = ReturnType<typeof portableDocument>;
 type Part = { path: string; bytes: number; sha256: string; count: number };
 type Manifest = {
@@ -108,7 +112,7 @@ function tables(document: Document) {
 }
 
 // Keep original array positions even if entries are out of timestamp order.
-function* pages(table: string, items: unknown[]) {
+function* pages(table: string, items: unknown[], positionsInFile?: number[]) {
   const groups = new Map<string, number[]>();
   for (let i = 0; i < items.length; i++) {
     const folder = group(table, items[i]);
@@ -120,7 +124,10 @@ function* pages(table: string, items: unknown[]) {
     let rows: string[] = [];
     let size = 1;
     for (const index of positions) {
-      const json = JSON.stringify([index, items[index]]);
+      const json = JSON.stringify([
+        positionsInFile?.[index] ?? index,
+        items[index],
+      ]);
       const bytes = encoder.encode(json).length + 1;
       if (bytes + 1 > maxPart) throw invalid();
       if (rows.length && (rows.length >= 512 || size + bytes > pageBytes)) {
@@ -140,6 +147,7 @@ export async function writeArchive(
   state: LocalState,
   stream: WritableStream<Uint8Array>,
   signal?: AbortSignal,
+  streams?: ReadonlyMap<string, ArchiveRows>,
 ) {
   if (state.historyRemaining) throw new AppError('storage.incomplete');
   const config = state.remote;
@@ -179,14 +187,33 @@ export async function writeArchive(
       manifest.parts.push({ path, bytes: data.length, sha256, count });
   }
   await append('catalog.json', JSON.stringify(catalog), 0);
-  for (const [table, items] of lists) {
-    for (const page of pages(table, items)) {
+  async function writePages(
+    table: string,
+    items: unknown[],
+    positions?: number[],
+  ) {
+    for (const page of pages(table, items, positions)) {
       const name =
         page.folder +
         '/' +
         String(manifest.parts.length).padStart(6, '0') +
         '.json';
       await append(name, page.text, page.count);
+    }
+  }
+  for (const [table, items] of lists) {
+    const source = streams?.get(table);
+    if (!source) await writePages(table, items);
+    else {
+      if (items.length || !table.endsWith('/entries')) throw invalid();
+      for await (const rows of source) {
+        signal?.throwIfAborted();
+        await writePages(
+          table,
+          rows.map((r) => r[1]),
+          rows.map((r) => r[0]),
+        );
+      }
     }
   }
   await append(manifestName, JSON.stringify(manifest), 0);
@@ -249,6 +276,7 @@ function restorePage(
   lists: Map<string, unknown[]>,
   part: Part,
   bytes: Uint8Array,
+  sink?: ArchiveSink,
 ) {
   const rows = JSON.parse(decoder.decode(bytes)) as [number, unknown][];
   const folder = part.path.replace(/\/\d{6,}\.json$/, '');
@@ -261,6 +289,8 @@ function restorePage(
     !rows.length
   )
     throw invalid();
+  const streamed =
+    sink && (table === 'workspace/entries' || table === 'baseline/entries');
   for (const row of rows) {
     if (!Array.isArray(row) || row.length !== 2) throw invalid();
     const [index, item] = row;
@@ -272,14 +302,17 @@ function restorePage(
       group(table, item) !== folder
     )
       throw invalid();
-    destination[index] = item;
+    if (!streamed) destination[index] = item;
   }
+  if (streamed)
+    return sink(table, rows as Positioned[]).then(() => rows.length);
 }
 
 export async function readArchive(
   input: ArchiveInput,
   stage?: ArchiveStage,
   signal?: AbortSignal,
+  sink?: ArchiveSink,
 ) {
   const reader = new ZipReader(
     'read' in input ? new ArchiveReader(input) : new BlobReader(input),
@@ -345,7 +378,7 @@ export async function readArchive(
       } else {
         count += part.count;
         if (stage) await stage.put(i, data);
-        else restorePage(lists!, part, data);
+        else count -= (await restorePage(lists!, part, data, sink)) ?? 0;
       }
     }
     if (!catalog || !lists || files.size) throw invalid();
@@ -355,7 +388,7 @@ export async function readArchive(
         const data = await stage.get(i);
         const part = manifest.parts[i];
         if ((await checksum(data)) !== part.sha256) throw invalid();
-        restorePage(lists, part, data);
+        count -= (await restorePage(lists, part, data, sink)) ?? 0;
       }
     // Equal total length plus unique positions guarantees dense collections
     // and catches sparse or missing rows before workspace validation.

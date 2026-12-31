@@ -41,6 +41,8 @@ import type { IndexProgress } from '../entry-transaction.ts';
 import type { EntryUploadStore } from '../entry-upload.ts';
 export type UpgradeReview = { remote: boolean; apply(): Promise<void> };
 export type WorkspaceStore = {
+  syncStatus?: (change: (s: LocalState) => void) => Promise<LocalState>;
+  bulk?: () => Promise<import('../bulk-workspace.ts').BulkSession | undefined>;
   reviewUpgrade?: () => Promise<UpgradeReview | null>;
   saveUploadProgress?(
     batchId: string,

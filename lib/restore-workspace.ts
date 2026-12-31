@@ -21,12 +21,28 @@ export async function previewRestore(
     ...restoreDifferences(original.workspace, parsed.workspace),
   };
 }
-export type RestorePreview = Awaited<ReturnType<typeof previewRestore>>;
+export type ProtectBackup = (
+  data: LocalState,
+  streams?: ReadonlyMap<string, import('./archive-backup.ts').ArchiveRows>,
+) => Promise<unknown>;
+export type RestorePreview = Awaited<ReturnType<typeof previewRestore>> & {
+  paged?: {
+    count: number;
+    page: (
+      offset: number,
+      filter?: import('./restore-review.ts').RestoreKind,
+    ) => Promise<import('./core.ts').Conflict[]>;
+    refresh: () => Promise<RestorePreview>;
+    dispose: () => Promise<void>;
+    apply: (protect?: ProtectBackup) => Promise<LocalState>;
+  };
+};
 
 export async function applyRestore(
   preview: RestorePreview,
-  protect?: (data: LocalState) => Promise<unknown>,
+  protect?: ProtectBackup,
 ) {
+  if (preview.paged) return preview.paged.apply(protect);
   const { original, parsed, fromFile } = preview;
   if (fromFile && protect) {
     guardRestore(original, await readState(full));

@@ -792,6 +792,8 @@ export const en = {
   没有待处理的冲突: 'No pending conflicts',
   '同步出现不同版本时，会保留在这里，供你随时比较和处理。':
     'When sync finds conflicting versions, they stay here for you to compare and resolve at any time.',
+  上一页: 'Previous page',
+  下一页: 'Next page',
   显示更多: 'Show more',
   '不同版本留在这里，由你决定何时处理。':
     'Conflicting versions stay here until you decide to resolve them.',

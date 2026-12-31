@@ -72,7 +72,7 @@ type LoadContext = {
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;
-function database() {
+export function database() {
   if (!dbPromise) {
     const opening = new Promise<IDBDatabase>((resolve, reject) => {
       let r: IDBOpenDBRequest;
@@ -718,6 +718,9 @@ export async function rebuildEntryIndex() {
   broadcastWorkspace();
 }
 export const webStore = {
+  syncStatus: async (change: (s: LocalState) => void) =>
+    (await import('./web-bulk.ts')).webSyncStatus(change),
+  bulk: async () => (await import('./web-bulk.ts')).webTransfer(),
   reviewUpgrade: reviewWebUpgrade,
   async saveUploadProgress(
     batchId: string,

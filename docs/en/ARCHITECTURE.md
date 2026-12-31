@@ -90,6 +90,12 @@ The graphical client imposes no workspace-wide file or byte threshold. Initial d
 
 [Live sync](../../lib/history-live.ts) uses the existing lock and scheduling rules. Check the full inventory before reading metadata, recent entries and affected days. Only IDs with known bases or newly created during download can upload early. Defer uncertain moves and conflicts. Keep tombstones. A receipt advances only confirmed data. Retain the history cursor, backup restriction and pending work until resolved. Recheck the branch on completion. Manual mode initiates no extra timer sync.
 
+### Bounded first downloads and restores
+
+For large first downloads the browser verifies each immutable object, saves resumable checkpoints and stages entry pages in IndexedDB. A recent projection can support recording while older days arrive. The merge groups related edits by stable ID, checks the branch again and validates the local revision before replacing records. Local changes remain pending until the remote acknowledges them.
+
+ZIP imports stage current and baseline entries separately. The review holds change counts and IDs, loads up to 50 comparisons per screen and can stream a protective export before replacement. A single IndexedDB transaction publishes the entries, day indexes, pending changes and common base. Closing a review discards its staging area. An interrupted session expires on a later transfer. Page size adapts to local work and a byte budget. The ID index, active conflicts, one complete UTC day and individual large records still require memory. Legacy positional checkpoints and pending publication receipts use their existing recovery readers.
+
 ### How one edit reaches Git
 
 1. [Local recording](../../lib/browser-store.ts) declares the [transaction range](../../lib/entry-transaction.ts) and registers pending IDs. Keep the first shared original across edits. A new item has no original. Reconstruct unchanged data through the [merge base](../../lib/merge-base.ts).

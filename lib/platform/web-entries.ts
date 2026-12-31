@@ -59,7 +59,7 @@ function month(ms: number) {
   const d = new Date(ms);
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
-function indexed(entry: Entry, position: number) {
+export function indexed(entry: Entry, position: number) {
   const end = entry.endedAt
     ? Date.parse(entry.endedAt)
     : entry.deletedAt
