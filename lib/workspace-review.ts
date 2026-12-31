@@ -4,7 +4,7 @@ import { sameContent } from './content-equal.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
 import { AppError } from './errors.ts';
 
-export type Visibility = 'private' | 'public' | 'unknown';
+export type Visibility = 'private' | 'public' | 'unknown' | 'local';
 export type UploadApproval = { key: string; visibility: Visibility };
 export type ReviewRequest =
   | {
@@ -22,6 +22,8 @@ export type ReviewRequest =
       original: LocalState;
     }
   | { kind: 'replace'; target: RemoteConfig; original: LocalState }
+  /** Explicit confirmation before initializing an empty local git folder. */
+  | { kind: 'init-local'; target: RemoteConfig }
   | { kind: 'organize'; count: number; original: LocalState };
 export type WorkspaceReview = (
   request: ReviewRequest,

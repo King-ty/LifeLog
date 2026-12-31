@@ -28,6 +28,7 @@ import { budgetedBodies, SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
 import { DAY_FEATURE, legacyEntryPath } from './entry-path.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
+import { isGitRemote, requireHostedRemote } from './remote-target.ts';
 
 export type GithubRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 export type GitCommit = {
@@ -37,8 +38,15 @@ export type GitCommit = {
 };
 export type GitRef = { object: { sha: string } };
 export type GraphResult<T> = { data?: T; errors?: { message: string }[] };
-export const repoRoot = (c: RemoteConfig) =>
-  '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo);
+export const repoRoot = (c: RemoteConfig) => {
+  const hosted = requireHostedRemote(c);
+  return (
+    '/repos/' +
+    encodeURIComponent(hosted.owner) +
+    '/' +
+    encodeURIComponent(hosted.repo)
+  );
+};
 export const CACHE_BYTES = SYNC_CACHE_BYTES;
 export function syncCapacityFromFiles(files: Record<string, string>) {
   const encoder = new TextEncoder();
@@ -168,11 +176,13 @@ export async function readSnapshot(
   check: () => Promise<void>,
   baseline?: SnapshotBase,
 ) {
+  const gitOnly = isGitRemote(config);
   const local = getPlatform().git?.objects(config);
   const pinned =
     local?.tip.head === head
       ? { tree: { sha: local.tip.tree } }
       : await local?.commit(head);
+  if (!pinned && gitOnly) throw new SyncError('sync.gitUnavailable', 'retry');
   const commit =
     pinned ??
     (await request<GitCommit>(repoRoot(config) + '/git/commits/' + head));
@@ -188,6 +198,7 @@ export async function readSnapshot(
         const page = await source.tree(oid).catch(() => null);
         if (page) return page;
       }
+      if (gitOnly) throw new SyncError('sync.gitUnavailable', 'retry');
       return request<GitListing>(
         repoRoot(config) +
           '/git/trees/' +
@@ -301,7 +312,8 @@ export async function readSnapshot(
   };
   // Batch ordinary text blobs to avoid exhausting the REST quota on first join.
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
-  const graphql = config.provider === 'github' && missing.length > 100;
+  const graphql =
+    !gitOnly && config.provider === 'github' && missing.length > 100;
   const fetchBatch = async (missing: Path[]) => {
     if (source) {
       for (const group of batches(
@@ -314,7 +326,9 @@ export async function readSnapshot(
           .blobs(group.map((p) => p.sha))
           .catch(() => null);
         // A local cache miss can only fetch the same immutable objects.
+        // Git-only targets have no API to fall back to; refetch instead.
         if (!rows) {
+          if (gitOnly) throw new SyncError('sync.gitUnavailable', 'retry');
           for (const p of group) await readBlob(p);
         } else {
           await Promise.all(rows.map((row, i) => receive(group[i], row)));
@@ -361,7 +375,10 @@ export async function readSnapshot(
           method: 'POST',
           body: JSON.stringify({
             query: `query TimeFlowBlobs($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { ${fields} } }`,
-            variables: { owner: config.owner, name: config.repo },
+            variables: (() => {
+              const hosted = requireHostedRemote(config);
+              return { owner: hosted.owner, name: hosted.repo };
+            })(),
           }),
         });
         if (data.errors?.length)

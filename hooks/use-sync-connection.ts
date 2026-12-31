@@ -4,6 +4,7 @@ import { useI18n } from '@/components/i18n-provider';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { readState, remoteKey, type LocalState } from '@/lib/browser-store';
 import { reconnectRemote } from '@/lib/github-connection';
+import { isHostedRemote } from '@/lib/remote-target';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 
 export type RemoteForm = {
@@ -56,7 +57,13 @@ export function useSyncConnection({
   const [previousConnectionKey, setPreviousConnectionKey] = useState('');
   if (connectionKey !== previousConnectionKey) {
     setPreviousConnectionKey(connectionKey);
-    setRemoteForm(state?.remote || reconnectRemote(state) || emptyRemote());
+    const saved = state?.remote;
+    const suggested = reconnectRemote(state);
+    setRemoteForm(
+      (isHostedRemote(saved) ? saved : null) ||
+        (isHostedRemote(suggested) ? suggested : null) ||
+        emptyRemote(),
+    );
     setToken('');
   }
   const suggestedRemote = reconnectRemote(state);

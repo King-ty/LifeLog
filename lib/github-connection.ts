@@ -10,6 +10,7 @@ import {
 } from './github-credential.ts';
 
 import { githubRemoteFromKey } from './remote-identity.ts';
+import { isGitRemote } from './remote-target.ts';
 export { githubRemoteFromKey };
 
 export function reconnectRemote(state: LocalState | null): RemoteConfig | null {
@@ -56,8 +57,11 @@ export async function saveGithubConnection(
   current?: Credential,
   expected?: { workspaceId: string; connectionRevision: number },
 ) {
-  const config = githubRemoteFromKey(remoteKey(remote));
+  const config = isGitRemote(remote)
+    ? remote
+    : githubRemoteFromKey(remoteKey(remote));
   if (!config) throw new AppError('sync.invalidConnection');
+  const gitOnly = isGitRemote(config);
   const original = await readState();
   const beforeKey = remoteKey(original.remote);
   const nextKey = remoteKey(config);
@@ -79,17 +83,16 @@ export async function saveGithubConnection(
       throw new Error('请先核对上次提交结果再切换仓库');
   };
   guard(original);
-  // A keychain failure must leave a restored workspace disconnected.
-  const credential = await saveConnectionCredential(
-    nextKey,
-    token,
-    remembered,
-    current,
-  );
+  // Git-only targets (local folders, SSH agent, credential helpers) carry no
+  // app-stored token and must never touch the OS keychain.
+  const credential: Credential = gitOnly
+    ? { key: nextKey, token: '', remembered: false, generation: '' }
+    : await saveConnectionCredential(nextKey, token, remembered, current);
   const state = await transact(
     (s) => {
       guard(s);
-      if (!credentialIsCurrent(credential)) throw new AppError('sync.revoked');
+      if (!gitOnly && !credentialIsCurrent(credential))
+        throw new AppError('sync.revoked');
       if (
         beforeKey !== nextKey &&
         !s.historyRemaining &&

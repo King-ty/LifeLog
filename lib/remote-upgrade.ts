@@ -10,6 +10,7 @@ import {
   type Change,
 } from './github-upload.ts';
 import type { RemoteConfig } from './local-state.ts';
+import { isGitRemote } from './remote-target.ts';
 import { getPlatform } from './platform/index.ts';
 import {
   repositoryVisibility,
@@ -43,10 +44,16 @@ export async function upgradeRemote({
   signal?: AbortSignal;
 }) {
   const git = getPlatform().git;
+  const gitOnly = isGitRemote(target);
   // A concurrent old client could add a new record under a different ID.
   // Per-file Gitee API guards cannot protect this whole-tree conversion.
-  if (target.provider !== 'github' && git?.objects(target)?.tip.head !== head)
-    throw new AppError('migration.gitRequired');
+  if (
+    (gitOnly || target.provider !== 'github') &&
+    git?.objects(target)?.tip.head !== head
+  )
+    throw new AppError(
+      gitOnly ? 'sync.gitUnavailable' : 'migration.gitRequired',
+    );
   const plan = inspectEntryLayout(files);
   if (plan.duplicates.length) throw new AppError('migration.duplicates');
   if (!plan.daily || !plan.workspace || plan.current)
@@ -67,10 +74,12 @@ export async function upgradeRemote({
   const days = changes.length - 1; // Exclude the updated manifest.
   for (const { from: path } of plan.moves)
     changes.push({ path, sha: null, mode: '100644', type: 'blob' });
-  const visibility = await request(repoRoot(target)).then(
-    repositoryVisibility,
-    () => 'unknown' as const,
-  );
+  const visibility = gitOnly
+    ? ('local' as const)
+    : await request(repoRoot(target)).then(
+        repositoryVisibility,
+        () => 'unknown' as const,
+      );
   await check();
   await review(
     {
@@ -86,6 +95,19 @@ export async function upgradeRemote({
   if ((await liveHead()) !== head) throw new AppError('migration.changed');
   await check();
   const batchId = uid();
+  if (gitOnly) {
+    if (!git) throw new AppError('sync.unsupportedEndpoint');
+    const pushed = await git.pushGit(
+      target,
+      head,
+      batchId,
+      changes,
+      check,
+      true,
+    );
+    if (pushed.status !== 'ok') throw new AppError('migration.changed');
+    return plan.workspace;
+  }
   const native = await git?.commit(
     target,
     token,

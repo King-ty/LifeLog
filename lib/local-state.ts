@@ -1,11 +1,13 @@
 import type { ErrorDescriptor } from './errors.ts';
 import { createWorkspace, uid, type Workspace, type Conflict } from './core.ts';
-export type RemoteConfig = {
-  provider: 'github' | 'gitee';
-  owner: string;
-  repo: string;
-  branch: string;
-};
+import type { RemoteConfig } from './remote-target.ts';
+export type {
+  GitRemote,
+  GitUrlRemote,
+  HostedRemote,
+  LocalPathRemote,
+  RemoteConfig,
+} from './remote-target.ts';
 export type Flight = {
   batchId: string;
   expectedHead: string;

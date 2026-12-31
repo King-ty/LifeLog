@@ -6,12 +6,16 @@ on:
     paths:
       - 'src-tauri/**'
       - 'native/**'
+      - 'scripts/verify-native-git.mjs'
+      - 'scripts/verify-local-git.mjs'
       - '.github/workflows/rust-check.yml'
   push:
     branches: [main]
     paths:
       - 'src-tauri/**'
       - 'native/**'
+      - 'scripts/verify-native-git.mjs'
+      - 'scripts/verify-local-git.mjs'
       - '.github/workflows/rust-check.yml'
 
 permissions:
@@ -48,3 +52,5 @@ jobs:
       - run: npm ci
       - name: Exercise Git and API handoff against a disposable loopback repository
         run: node --experimental-strip-types scripts/verify-native-git.mjs
+      - name: Exercise local-folder Git sync through the shared orchestrator
+        run: node --experimental-strip-types scripts/verify-local-git.mjs

@@ -35,6 +35,22 @@ import {
 import { SyncError } from '@/lib/sync-error';
 import { getPlatform } from '@/lib/platform';
 import { AppError, storedError } from '@/lib/errors';
+import { isGitRemote } from '@/lib/remote-target';
+
+const gitOnlyCredential = (key: string): Credential => ({
+  key,
+  token: '',
+  remembered: false,
+  generation: '',
+});
+const hasSyncAuth = (
+  remote: RemoteConfig | null | undefined,
+  credential: Credential,
+) =>
+  !!remote &&
+  (isGitRemote(remote)
+    ? !!getPlatform().git
+    : !!credential.token && credential.key === remoteKey(remote));
 
 export function useGithubSync(
   state: LocalState | null,
@@ -86,8 +102,7 @@ export function useGithubSync(
         !d &&
         s.autoSync !== false &&
         individualConflicts(s.conflicts) &&
-        !!credentialRef.current.token &&
-        credentialRef.current.key === remoteKey(s.remote) &&
+        hasSyncAuth(s.remote, credentialRef.current) &&
         getPlatform().lifecycle.online() &&
         getPlatform().lifecycle.active()
       );
@@ -95,13 +110,21 @@ export function useGithubSync(
     const q = new AutoSyncQueue(
       async (automatic, requestedAt, forceJoin) => {
         const before = await readRecordingView();
-        const c = credentialRef.current;
+        const gitOnly = isGitRemote(before.remote);
+        const c = gitOnly
+          ? gitOnlyCredential(remoteKey(before.remote))
+          : credentialRef.current;
         if (latest.current.demo) throw new SyncError('sync.demo', 'blocked');
         // Manual retry must reach the server even if a platform's network
         // hint is stale. Automatic work still waits for connectivity.
-        if (automatic && !getPlatform().lifecycle.online())
+        // Local folder targets stay usable without a network hint.
+        if (
+          automatic &&
+          before.remote?.kind !== 'path' &&
+          !getPlatform().lifecycle.online()
+        )
           throw new SyncError('sync.offline', 'retry', 5000);
-        if (!c.token || c.key !== remoteKey(before.remote))
+        if (!gitOnly && (!c.token || c.key !== remoteKey(before.remote)))
           throw new SyncError('sync.tokenRequired', 'blocked');
         const revision = c.generation;
         const signal = credentialController.current?.signal;
@@ -233,17 +256,22 @@ export function useGithubSync(
     const key = remoteKey(s.remote);
     if (!key) throw new Error(tr('请先保存仓库连接'));
     let value: Credential;
-    try {
-      value = await saveConnectionCredential(
-        key,
-        token,
-        remembered,
-        credentialRef.current,
-      );
+    if (isGitRemote(s.remote)) {
+      value = gitOnlyCredential(key);
       setCredentialError('');
-    } catch (error) {
-      setCredentialError(getCredentialError());
-      throw error;
+    } else {
+      try {
+        value = await saveConnectionCredential(
+          key,
+          token,
+          remembered,
+          credentialRef.current,
+        );
+        setCredentialError('');
+      } catch (error) {
+        setCredentialError(getCredentialError());
+        throw error;
+      }
     }
     resetLease();
     credentialRef.current = value;
@@ -356,7 +384,8 @@ export function useGithubSync(
               ? state.autoBlocked || !individualConflicts(state.conflicts)
                 ? tr('有冲突，自动同步已暂停')
                 : tr('冲突和关联记录待处理，其余记录可继续同步')
-              : !credential.token || credential.key !== key
+              : !hasSyncAuth(state.remote, credential) &&
+                  !isGitRemote(state.remote)
                 ? tr('等待令牌，填写后保存连接')
                 : !online
                   ? tr('离线中，本机记录已保存，联网后自动同步')

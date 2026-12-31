@@ -4,6 +4,7 @@ import type { ReviewRequest, WorkspaceReview } from '@/lib/workspace-review';
 import { saveBackupArchive } from '@/lib/backup-import';
 import { getPlatform } from '@/lib/platform';
 import { AppError } from '@/lib/errors';
+import { describeRemote, isHostedRemote } from '@/lib/remote-target';
 import { useI18n } from './i18n-provider';
 import { Button } from './ui/button';
 import {
@@ -62,7 +63,9 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
           ? tr('确认上传目标？')
           : r.kind === 'replace'
             ? tr('从仓库载入数据？')
-            : tr('批量修改记录？');
+            : r.kind === 'init-local'
+              ? tr('初始化这个同步仓库？')
+              : tr('批量修改记录？');
   const text =
     r.kind === 'upgrade'
       ? tr(
@@ -77,9 +80,15 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
           ? tr('确认后将把本机记录上传到以下分支。')
           : r.kind === 'replace'
             ? tr('将用仓库内容替换本机数据。尚未上传的修改和冲突将被移除。')
-            : tr('将同时修改 {{count}} 条记录，建议先导出备份。', {
-                count: r.count,
-              });
+            : r.kind === 'init-local'
+              ? tr(
+                  '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。',
+                )
+              : r.kind === 'organize'
+                ? tr('将同时修改 {{count}} 条记录，建议先导出备份。', {
+                    count: r.count,
+                  })
+                : '';
   async function protect() {
     if (!('original' in r)) return;
     setPhase('saving');
@@ -111,17 +120,20 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
         <AlertDialogDescription>{text}</AlertDialogDescription>
         {target && (
           <p className="text-sm font-medium">
-            {target.provider === 'github' ? 'GitHub' : 'Gitee'} · {target.owner}
-            /{target.repo} · {target.branch}
+            {isHostedRemote(target)
+              ? `${target.provider === 'github' ? 'GitHub' : 'Gitee'} · ${target.owner}/${target.repo} · ${target.branch}`
+              : describeRemote(target)}
             {visibility && (
               <span>
                 {' '}
                 ·{' '}
-                {visibility === 'public'
-                  ? tr('公开')
-                  : visibility === 'private'
-                    ? tr('私有')
-                    : tr('可见性未确认')}
+                {visibility === 'local'
+                  ? tr('本机/直连仓库')
+                  : visibility === 'public'
+                    ? tr('公开')
+                    : visibility === 'private'
+                      ? tr('私有')
+                      : tr('可见性未确认')}
               </span>
             )}
           </p>
@@ -158,6 +170,8 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
             <Button onClick={() => finish(true)}>{tr('已保存，继续')}</Button>
           ) : r.kind === 'upgrade' ? (
             <Button onClick={() => finish(true)}>{tr('确认转换仓库')}</Button>
+          ) : r.kind === 'init-local' ? (
+            <Button onClick={() => finish(true)}>{tr('确认初始化')}</Button>
           ) : r.kind === 'upload' ? (
             <Button onClick={() => finish(true)}>{tr('确认上传')}</Button>
           ) : (

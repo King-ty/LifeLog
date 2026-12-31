@@ -116,6 +116,19 @@ export const ERROR_MESSAGES = {
     '提交结果待确认，本机记录已保留，下次同步会先核对仓库',
   'sync.gitRejected':
     'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。',
+  'sync.apiUnavailable':
+    '该仓库目标仅支持 Git 同步，不支持走 GitHub/Gitee 接口，已停止本次请求。',
+  'sync.gitUnavailable':
+    'Git 通道暂时不可用，已停止本次同步（本地与直连 Git 目标不回退到网络接口）；本机记录已保留，请稍后重试。',
+  'sync.foreignRepository':
+    '所选仓库不是 LifeLog 同步仓库（缺少 LifeLog 清单），已拒绝写入，未改动其中任何文件。',
+  'sync.foreignFolder':
+    '所选文件夹非空且不是 Git 同步仓库，已拒绝初始化与写入，其中内容保持原样。',
+  'sync.unsupportedEndpoint':
+    '该仓库格式或目标在当前设备不受支持，未写入任何内容。',
+  'sync.branchStateChanged':
+    '远端分支状态已变化，已停止本次写入，本机记录已保留，请重新同步。',
+  'sync.emptyRepository': '目标仓库的分支尚无提交，需要确认后才能开始写入。',
   'sync.publishRejected':
     'GitHub 未允许发布，请检查 Contents 写入权限及分支规则，上传进度已保留',
   'sync.http': '仓库请求失败 ({{status}})',

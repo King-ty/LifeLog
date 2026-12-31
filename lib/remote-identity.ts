@@ -32,7 +32,7 @@ export function githubRemoteFromKey(key?: string | null): RemoteConfig | null {
   )
     return null;
   return {
-    provider: provider as RemoteConfig['provider'],
+    provider: provider as 'github' | 'gitee',
     owner,
     repo,
     branch,

@@ -2,6 +2,13 @@ import { compactRecovery, expandRecovery } from './merge-base.ts';
 import { fileBaseVersion } from './file-base-version.ts';
 import { clone, fromFiles, toFiles, validateWorkspace } from './core.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
+import {
+  isHostedRemote,
+  persistedRemote,
+  remoteFromPersisted,
+  remoteIdentityKey,
+  type HostedRemote,
+} from './remote-target.ts';
 
 export type DesktopSnapshot = {
   files: Record<string, string>;
@@ -10,27 +17,32 @@ export type DesktopSnapshot = {
   path: string;
 };
 
-type GitRemote = { url: string; branch: string };
+type StoredRemote = {
+  kind?: 'path' | 'url';
+  url: string;
+  branch: string;
+};
 type Metadata = Record<string, unknown> & {
-  remote?: Partial<GitRemote> | null;
+  remote?: Partial<StoredRemote> | null;
   linkedRemoteKey?: string | null;
 };
 
 // The CLI keeps Git URLs (including SSH); the desktop transport uses the host's
 // API. Derive its identity without changing an existing Git authentication URL.
-export function githubRemote(value: unknown): RemoteConfig | null {
-  const remote = value as Partial<GitRemote> | null;
+export function githubRemote(value: unknown): HostedRemote | null {
+  const remote = value as Partial<StoredRemote> | null;
   if (
     !remote ||
+    (remote.kind !== undefined && remote.kind !== null) ||
     typeof remote.url !== 'string' ||
     typeof remote.branch !== 'string'
   )
     return null;
   let path: string;
-  let provider: RemoteConfig['provider'] = 'github';
+  let provider: HostedRemote['provider'] = 'github';
   const scp = /^git@(github|gitee)\.com:([^?#]+)$/i.exec(remote.url);
   if (scp) {
-    provider = scp[1].toLowerCase() as RemoteConfig['provider'];
+    provider = scp[1].toLowerCase() as HostedRemote['provider'];
     path = scp[2];
   } else {
     try {
@@ -61,15 +73,17 @@ export function githubRemote(value: unknown): RemoteConfig | null {
 }
 
 function key(remote: RemoteConfig | null) {
-  return remote
-    ? `${remote.provider}:${remote.owner.toLowerCase()}/${remote.repo.toLowerCase()}:${remote.branch}`
-    : '';
+  return remoteIdentityKey(remote);
+}
+
+function storedRemote(value: unknown): RemoteConfig | null {
+  return githubRemote(value) ?? remoteFromPersisted(value);
 }
 
 function linkedKey(meta: Metadata): string | null {
   if (typeof meta.linkedRemote === 'string' && meta.linkedRemote) {
     try {
-      const parsed = githubRemote(JSON.parse(meta.linkedRemote));
+      const parsed = storedRemote(JSON.parse(meta.linkedRemote));
       return parsed
         ? key(parsed)
         : meta.linkedRemoteKey?.startsWith('git-local:')
@@ -135,7 +149,7 @@ export function decodeDesktopState(
       Object.assign(state, { [field]: clone(meta[field]) });
   expandRecovery(workspace, state);
   if (state.baseline) validateWorkspace(state.baseline);
-  state.remote = githubRemote(meta.remote);
+  state.remote = storedRemote(meta.remote);
   state.nativeRemoteUrl =
     !state.remote && typeof meta.remote?.url === 'string'
       ? meta.remote.url
@@ -160,12 +174,9 @@ export function encodeDesktopState(
   const previousGithub = githubRemote(previous.remote);
   if (state.remote) {
     meta.remote =
-      key(previousGithub) === key(state.remote)
+      key(storedRemote(previous.remote)) === key(state.remote)
         ? clone(previous.remote)
-        : {
-            url: `https://${state.remote.provider}.com/${state.remote.owner}/${state.remote.repo}.git`,
-            branch: state.remote.branch,
-          };
+        : persistedRemote(state.remote);
   } else {
     // Unsupported Git providers remain available through CLI. Ordinary UI
     // writes must not disconnect them just because the API adapter is absent.
@@ -192,7 +203,8 @@ export function encodeDesktopState(
       : null;
   }
   if (
-    state.remote?.provider === 'github' &&
+    isHostedRemote(state.remote) &&
+    state.remote.provider === 'github' &&
     state.linkedRemoteKey === key(state.remote)
   )
     compactRecovery(state.workspace, meta, fileBaseVersion, 'by-id');

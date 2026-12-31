@@ -10,6 +10,7 @@ import { parseBackup } from './backup-format.ts';
 import { portableDocument } from './local-backup.ts';
 import { collections } from './merge-base.ts';
 import { AppError } from './errors.ts';
+import { remoteIdentityKey } from './remote-target.ts';
 import type { LocalState } from './local-state.ts';
 import type { Entry, Workspace } from './core.ts';
 import { entryPath } from './entry-path.ts';
@@ -156,13 +157,7 @@ export async function writeArchive(
     linkedRemoteKey:
       state.linkedRemoteKey ||
       (config && (state.baseline || state.flight)
-        ? config.provider +
-          ':' +
-          config.owner.toLowerCase() +
-          '/' +
-          config.repo.toLowerCase() +
-          ':' +
-          config.branch
+        ? remoteIdentityKey(config)
         : null),
   });
   const { catalog, lists } = tables(document);
