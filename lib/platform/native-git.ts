@@ -91,6 +91,8 @@ export function gitTargetError(error: unknown): Error {
     case 'git.branchExists':
     case 'git.branchMissing':
       return new AppError('sync.branchStateChanged');
+    case 'git.pathTooLong':
+      return new AppError('sync.pathTooLong');
     default: {
       const transport = nativeCode(error);
       return new SyncError(

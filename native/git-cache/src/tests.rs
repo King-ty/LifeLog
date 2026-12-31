@@ -154,3 +154,73 @@ fn bridge() {
         std::io::stdout().flush().unwrap();
     }
 }
+
+#[test]
+fn compact_cache_names_budget_relocation_and_path_too_long_classification() {
+    use git2::{Error, ErrorClass, ErrorCode};
+    let target = Target {
+        provider: "github".into(),
+        owner: "example".into(),
+        repo: "synthetic".into(),
+        branch: "main".into(),
+        ..Target::default()
+    };
+    let endpoint = target.endpoint().unwrap();
+    let name = cache_name(&endpoint);
+    assert_eq!(name.len(), CACHE_HEX + 4);
+    assert!(name.ends_with(".git"));
+    let mut other = target;
+    other.branch = "release".into();
+    assert_ne!(name, cache_name(&other.endpoint().unwrap()));
+    let primary = Path::new("/w/git");
+    let short = format!("{}.git", "a".repeat(CACHE_HEX));
+    assert_eq!(
+        choose_repo_dir(primary, Some(Path::new("/fallback")), "r0", &short, 150),
+        primary.join(&short)
+    );
+    let long = format!("/very/{}", "deep/".repeat(40));
+    assert_eq!(
+        choose_repo_dir(
+            Path::new(&long),
+            Some(Path::new("/fallback")),
+            "rh",
+            &short,
+            150
+        ),
+        Path::new("/fallback").join("rh").join(&short)
+    );
+    assert_eq!(
+        choose_repo_dir(Path::new(&long), None, "rh", &short, 150),
+        Path::new(&long).join(&short)
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let compact = tmp.path().join(&short);
+    let legacy = tmp
+        .path()
+        .join(format!("{}.git", "b".repeat(LEGACY_CACHE_HEX)));
+    fs::create_dir_all(&compact).unwrap();
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(compact.join("index"), b"abc").unwrap();
+    fs::write(legacy.join("index"), b"de").unwrap();
+    fs::write(tmp.path().join("keep"), b"local").unwrap();
+    assert_eq!(caches(tmp.path(), false).unwrap(), 5);
+    assert_eq!(caches(tmp.path(), true).unwrap(), 0);
+    assert!(tmp.path().join("keep").exists());
+    let trusted = tempfile::tempdir().unwrap();
+    let real = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(real.path(), trusted.path().join("LifeLog")).unwrap();
+        assert!(ensure_cache_parent(&trusted.path().join("LifeLog/git"), trusted.path()).is_err());
+    }
+    let too_long = Error::new(
+        ErrorCode::GenericError,
+        ErrorClass::Filesystem,
+        "path too long: 'x'",
+    );
+    let boxed: Box<dyn std::error::Error> = Box::new(too_long);
+    assert!(is_path_too_long(boxed.as_ref()));
+    let other: Box<dyn std::error::Error> = Box::new(Error::from_str("network"));
+    assert!(!is_path_too_long(other.as_ref()));
+    let _ = fs::remove_dir_all(real.path());
+}

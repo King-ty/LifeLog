@@ -91,6 +91,8 @@ export const en = {
     'This repository format or endpoint is unsupported on this device. Nothing was written.',
   '远端分支状态已变化，已停止本次写入，本机记录已保留，请重新同步。':
     'The remote branch changed. Writing stopped, your local records are kept; sync again.',
+  '所选仓库或本机缓存的文件夹路径过长（Windows 路径长度上限），请改用更浅的目录存放仓库或数据后重试；本机记录已保留。':
+    'The repository or local cache folder path is too long for Windows path limits. Move the repository or data directory closer to the drive root and retry; your local records are kept.',
   '目标仓库的分支尚无提交，需要确认后才能开始写入。':
     'The target repository branch has no commits yet. Confirmation is required before writing.',
   '其余记录已同步，冲突和关联记录仍待处理':

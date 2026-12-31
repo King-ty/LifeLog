@@ -336,7 +336,7 @@ fn main() {
             Vault::Keyring { account }
         },
         vault_lock: Mutex::new(()),
-        git_root: cache.join("lifelog-git"),
+        git_root: cache.join("git"),
         zip_root: cache.join("zip-staging"),
         system_roots: std::env::var_os("LIFELOG_SYSTEM_ROOTS").map(PathBuf::from),
     };
