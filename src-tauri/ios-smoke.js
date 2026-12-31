@@ -30,7 +30,19 @@ void (async () => {
   const entries = (state) =>
     Object.entries(state.files)
       .filter(([name]) => name.startsWith('entries/'))
-      .flatMap(([, value]) => JSON.parse(value));
+      .flatMap(([name, value]) => {
+        const day = JSON.parse(value);
+        if (
+          !Array.isArray(day) ||
+          !day.length ||
+          day.some((entry) => {
+            const date = new Date(entry.startedAt).toISOString().slice(0, 10);
+            return name !== 'entries/' + date.replaceAll('-', '/') + '.json';
+          })
+        )
+          throw new Error('Unexpected UTC day file in iOS test workspace');
+        return day;
+      });
   const credential = {
     key: 'github:ios-smoke/synthetic:main',
     token: 'synthetic-ios-smoke-only',
@@ -56,7 +68,11 @@ void (async () => {
     await wait(
       () =>
         document.querySelector('nav.mobile-nav button[aria-current="page"]') &&
-        document.querySelector('.timer-card .timer-clock'),
+        [
+          ...document.querySelectorAll(
+            '.mobile-record-primary, .timer-card .timer-clock',
+          ),
+        ].some((item) => item.getClientRects().length),
       'WebView UI',
     );
     await wait(
@@ -128,6 +144,7 @@ void (async () => {
         if (!before[0].endedAt || (await invoke('credential_read')))
           throw new Error('Saved state did not survive final relaunch');
         checks.push('finished-record-and-cleared-keychain-survive-relaunch');
+        checks.push('same-record-in-utc-start-day-file');
         const date = document.querySelector('.today-analysis .date-nav input');
         const next = date?.closest('.home-date')?.nextElementSibling;
         if (

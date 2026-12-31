@@ -1,6 +1,8 @@
 # 发布状态
 
-当前版本 `0.4.1` 提供源码、GitHub Pages 网页版，以及由发布流水线产出的安装包。各平台编号见 `release-candidate.json`，实际验证边界见 [当前状态](STATUS.zh-CN.md)。
+`0.4.1` 的平台编号见 [release-candidate.json](../release-candidate.json)。可下载的文件以[对应版本的发布页](https://github.com/King-ty/LifeLog/releases)为准。下表说明流水线的构建目标，源码主线、已部署网页、应用市场和安装包可能处于不同版本。
+
+升级到按天存储前请阅读[安装与升级](INSTALL.zh-CN.md)。使用 Skill 前先运行 `timeflow agent help`，确认本机 CLI 返回协议版本 1。查阅[验证范围](STATUS.zh-CN.md)了解不同版本的测试结果。
 
 公开源码采用 MIT；依赖和第三方素材遵循自身许可证。源码仓库和个人数据仓库分开，不导入开发者旧私有历史。
 

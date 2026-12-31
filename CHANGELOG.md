@@ -1,5 +1,12 @@
 # 变更记录
 
+## 未发布
+
+- 时间记录按开始时刻的 UTC 日期存为日文件，显示和统计按选定时区切日。旧版逐条文件工作区须先[预览转换](docs/ENTRY-PATHS.md)。启动和日常记录按需读取，按月维护可重建的索引。
+- 图形端导出与恢复使用分块 ZIP。恢复前可核对差异并选择先导出当前数据，完成后保持离线。参见[安装与升级](docs/INSTALL.zh-CN.md)。
+- [Agent CLI](docs/AGENT-CLI.md) 支持查询、预览、提交和按请求核对回执。[LifeLog Skill](docs/AGENT-SKILL.md) 要求主动建议先取得用户同意。
+- [设备验收计划](docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md) 新增按天存储、跨端合并和 Agent 补记回归，配套可离线生成的 ZIP 样本。
+
 ## 0.4.1 — 2026-12-28
 
 针对 HarmonyOS 应用市场首次上架审核意见做出的修复，数据协议与其他平台功能不变。

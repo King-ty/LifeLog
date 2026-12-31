@@ -48,7 +48,7 @@ for (const target of compileTargets) {
   await digestFile(file, name);
 }
 if (withNodeBundle) {
-  // A ~0.5 MB alternative for users who already have Node.js 22 or later.
+  // Optional JavaScript bundle for users who already have Node.js.
   const file = join(output, NODE_BUNDLE);
   const result = spawnSync(
     bun,
@@ -67,6 +67,39 @@ if (withNodeBundle) {
 }
 await writeFile(
   join(output, 'README.txt'),
-  `LifeLog ${version}\n\nThe timeflow-* executables include their JavaScript runtime; ${NODE_BUNDLE} is a ~0.5 MB bundle for users who already have Node.js 22 or later (run: node ${NODE_BUNDLE} <command>). Git is required only for repository sync.\nLinux x64 supports SSE4.2-capable Intel/AMD CPUs; macOS requires 13 or later.\nRename the matching executable to timeflow (timeflow.exe on Windows).\n\nQuick start:\n  timeflow init\n  timeflow start --text "Focus"\n  timeflow stop\n  timeflow report --week\n  timeflow help --lang en\n\nData defaults to ~/.local/share/timeflow, shared with the desktop app.\nUse --path or TIMEFLOW_DIR to select a separate workspace.\nNever put an access token in a repository URL or command line. Git uses your existing credential helper or SSH setup.\n\nCross-compilation does not by itself establish runtime acceptance. See docs/ALL-PLATFORMS.zh-CN.md for the tested matrix.\n`,
+  `LifeLog ${version} · CLI
+
+选择与系统匹配的可执行文件，改名为 timeflow（Windows 为 timeflow.exe），放入 PATH。
+独立可执行文件自带运行时。若使用可选的 ${NODE_BUNDLE}，请用 Node.js 22.13 或更高版本运行。
+桌面应用和 CLI 默认共用 ~/.local/share/timeflow。可用 --path 或 TIMEFLOW_DIR 另选目录。
+
+Rename the executable for your platform to timeflow (timeflow.exe on Windows) and add it to PATH.
+Standalone executables include the runtime. The optional Node bundle runs with Node.js 22.13 or later
+using node ${NODE_BUNDLE} <command>. Linux x64 requires SSE4.2. macOS requires version 13 or later.
+The desktop app and CLI share ~/.local/share/timeflow by default. Use --path or TIMEFLOW_DIR to change it.
+
+在新建的空目录中试用 · Try these commands in a new, empty folder
+
+  timeflow agent help
+  timeflow init --path ./lifelog-demo
+  timeflow start --text "Focus" --path ./lifelog-demo
+  timeflow stop --keep --path ./lifelog-demo
+  timeflow report --week --path ./lifelog-demo
+  timeflow export --format zip --output ./demo.zip --path ./lifelog-demo
+  timeflow import ./demo.zip --replace --preview --path ./lifelog-demo
+
+--keep 保留短计时的实际时长。最后一条命令只预览恢复。主动补记须先询问用户。
+--keep saves the actual duration of a short timer. The last command only previews a restore.
+Ask for permission before acting on a proactive suggestion.
+
+仓库同步需要 Git。请用凭据助手或 SSH，勿将令牌写入命令或仓库地址。
+Git is required for sync. Use a credential helper or SSH. Keep tokens out of commands and URLs.
+
+使用指南 · Guides
+  https://github.com/King-ty/LifeLog/blob/main/docs/AGENT-SKILL.md
+  https://github.com/King-ty/LifeLog/blob/main/docs/AGENT-CLI.md
+  https://github.com/King-ty/LifeLog/blob/main/docs/ENTRY-PATHS.md
+  https://github.com/King-ty/LifeLog/blob/main/docs/STATUS.zh-CN.md
+`,
 );
 console.log(`CLI artifacts: ${output}`);

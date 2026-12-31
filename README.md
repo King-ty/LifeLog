@@ -21,7 +21,7 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 
 ## 平台
 
-| 平台              | 当前工程与验证                                                                                                                         | 分发说明                                                                                                         |
+| 平台              | 已有验证记录                                                                                                                           | 分发说明                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Web               | 浏览器与离线保存；桌面／移动布局                                                                                                       | 可本地运行，或部署到 GitHub Pages 等静态托管（见[平台说明](docs/ALL-PLATFORMS.zh-CN.md)）                        |
 | macOS 14+         | Apple Silicon 实测；通用构建支持 Intel                                                                                                 | 系统小组件需要匹配的 Apple 签名；公开包见 Release                                                                |
@@ -31,7 +31,7 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 | iOS 16.4+         | iOS 27.3 模拟器三阶段自动化冒烟通过；iOS 17+ 系统小组件已编译，真机未验收（见[测试手册](docs/IOS-TESTING.zh-CN.md)）                   | TestFlight／App Store 需 Apple 付费会员及签名审核                                                                |
 | Linux             | CLI 优先                                                                                                                               | 桌面图形包尚未作为重点维护和验收                                                                                 |
 
-“编译通过”“模拟器通过”和“真机实测”分别记录，不等同于所有设备上的保证。详细结果见 [完成状态](docs/STATUS.zh-CN.md)、[变更记录](CHANGELOG.md)、[平台说明](docs/ALL-PLATFORMS.zh-CN.md)、[Web 端测试与部署手册](docs/WEB-TESTING.zh-CN.md)、[macOS 本机测试记录](docs/MACOS-TESTING.zh-CN.md)、[HarmonyOS 真机测试记录](docs/HARMONYOS-TESTING.zh-CN.md)、[Windows 虚拟机测试手册](docs/WINDOWS-TESTING.zh-CN.md)及 [iOS 模拟器测试手册](docs/IOS-TESTING.zh-CN.md)。
+上表包含早期版本的测试记录。新功能在各平台的实际覆盖范围见[完成状态](docs/STATUS.zh-CN.md)。要复测按天存储、ZIP 恢复、跨端同步或 Agent 补记，从[设备验收计划](docs/DEVICE-ACCEPTANCE-PLAN.zh-CN.md)生成合成样本并进入各平台手册。另见[变更记录](CHANGELOG.md)和[平台构建](docs/ALL-PLATFORMS.zh-CN.md)。
 
 ## 本地开发
 
@@ -55,7 +55,7 @@ npm run harmony:prepare
 
 手机原生工具检查：`npm run mobile:doctor -- --target android`（也可选 `ios` 或 `harmonyos`）。SDK 许可、签名和设备权限由构建者配置；不将开发密钥放进源码。完整检查用 `npm run verify`，原生编译与真机验收另列。详见 [贡献指南](CONTRIBUTING.md)。源码导出与隐私检查见 [源码检查](docs/SOURCE-CHECKS.zh-CN.md)。
 
-## 本分支的记录与小组件
+## 当前源码的记录与小组件
 
 本节描述源码中的改动。已部署的网页和已发布的安装包可能仍使用早期版本。
 
@@ -77,7 +77,7 @@ npm run harmony:prepare
 
 普通计时先在本机按需读写。图形端首次连接时优先下载近期和能定位的进行中记录，再补齐其余月份。CLI 默认浅拉取，仍可取得当前文件树里的所有年份。清理缓存会保留已下载的业务记录和待同步修改。[读写与同步原理](docs/ARCHITECTURE.zh-CN.md) · [合成数据基准](docs/benchmarks/README.md)
 
-无需连接仓库即可使用「导出备份」和「恢复备份」。应用导出一个含分块 JSON 和校验清单的 ZIP。恢复入口仅接受新版 ZIP。请先查看差异，再选择导出当前数据并恢复、直接恢复或取消。恢复后保持离线。需要同步时再主动重连。日常记录和普通同步不创建周期快照。
+无需连接仓库即可使用「导出备份」和「恢复备份」。应用导出一个含分块 JSON 和校验清单的 ZIP。图形端恢复入口仅接受兼容的新版 ZIP。旧备份和逐条文件工作区的处理方法见[升级前检查](docs/INSTALL.zh-CN.md)。请先查看差异，再选择导出当前数据并恢复、直接恢复或取消。恢复后保持离线。需要同步时再主动重连。日常记录和普通同步不创建周期快照。
 
 CLI 使用 `export --format zip --output FILE.zip` 导出，使用 `import FILE.zip --replace --preview` 核对差异。合并两套已有数据时需明确传入 `sync --merge-workspace`。在合并、恢复、批量整理或目录迁移命令后加 `--backup BEFORE.zip` 即可先导出到新文件。
 
@@ -91,18 +91,25 @@ Use the [LifeLog skill](docs/AGENT-SKILL.md#english) to record or review time fr
 
 支持本地自动化的版本可先运行 `timeflow agent help` 检查能力。通过[中英文接口说明](docs/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
 
+以下示例在 macOS 或 Linux 的临时目录中试用，不读取日用数据。计时不足一分钟时，`--keep` 表示保留实际时长。Windows 也可以使用 `timeflow.exe` 并通过 `--path` 选择工作区。
+
 ```sh
-npm run cli -- init
-npm run cli -- start --text "阅读" --category 学习
-npm run cli -- stop --text "阅读并整理笔记"
-npm run cli -- list --date 2026-10-02
-npm run cli -- report --week
-npm run cli -- export --output backup.json
-npm run cli -- note add --text "今天想到的小点子"
-npm run cli -- help
+(
+  set -e
+  demo="$(mktemp -d)"
+  export TIMEFLOW_DIR="$demo/workspace"
+  npm run cli -- init
+  npm run cli -- start --text "阅读"
+  npm run cli -- stop --keep --text "阅读并整理笔记"
+  npm run cli -- list
+  npm run cli -- report --week
+  npm run cli -- note add --text "今天想到的小点子"
+  npm run cli -- export --format zip --output "$demo/backup.zip"
+  npm run cli -- import "$demo/backup.zip" --replace --preview
+)
 ```
 
-默认目录 `~/.local/share/timeflow`；可用 `TIMEFLOW_DIR` 或 `--path` 指定。桌面 App 与 CLI 默认共用本机数据；手机、浏览器有各自存储。CLI 同步还需安装 Git，使用 Git 的 SSH／凭证助手。
+上述示例退出后，临时设置随之结束。默认目录为 `~/.local/share/timeflow`，可用 `TIMEFLOW_DIR` 或 `--path` 指定。桌面应用与 CLI 可以共用同一本机工作区，手机和浏览器各自存储。需要同步时请另行核对目标目录、自己的数据仓库和分支。CLI 需要 Git 及已配置的 SSH 或凭据助手。
 
 ```sh
 npm run cli -- remote set git@github.com:YOUR_NAME/my-life-data.git --branch main

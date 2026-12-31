@@ -131,10 +131,16 @@ final class LifeLogUITests: XCTestCase {
   func testImportBackupFromFiles() throws {
     continueAfterFailure = false
     let app = launchApp()
-    XCTAssertTrue(app.buttons["更多"].firstMatch.waitForExistence(timeout: 40))
-    app.buttons["更多"].firstMatch.tap()
-    sleep(2)
-    let settings = app.buttons["同步与数据 仓库连接、导出与备份恢复"].firstMatch
+    let more = app.buttons["更多"].firstMatch
+    XCTAssertTrue(more.waitForExistence(timeout: 40))
+    let settings = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "同步与数据")
+    ).firstMatch
+    more.tap()
+    // The first launch can finish loading the workspace after navigation.
+    if !settings.waitForExistence(timeout: 4) && app.buttons["开始计时"].exists {
+      more.tap()
+    }
     XCTAssertTrue(settings.waitForExistence(timeout: 10), "更多页未找到同步与数据")
     settings.tap()
     sleep(3)
@@ -155,7 +161,7 @@ final class LifeLogUITests: XCTestCase {
     // Cloud providers, folders and the previously exported safety backup
     // can all precede the actual fixture. Never tap an arbitrary first row.
     let fixture = app.cells.matching(
-      NSPredicate(format: "label MATCHES %@", "^LifeLog-UI-QA([.]json)?(,.*)?$")
+      NSPredicate(format: "label MATCHES %@", "^LifeLog-UI-QA([.]zip)?(,.*)?$")
     ).firstMatch
     let browse = app.buttons["浏览"].firstMatch
     let local = app.cells.containing(.staticText, identifier: "我的 iPhone").firstMatch
@@ -179,19 +185,17 @@ final class LifeLogUITests: XCTestCase {
     attach("document-location")
     XCTAssertTrue(
       fixture.waitForExistence(timeout: 8) && fixture.isHittable,
-      "请选择本机的 LifeLog-UI-QA.json 合成备份"
+      "请选择本机的 LifeLog-UI-QA.zip 合成备份"
     )
     fixture.tap()
+    let confirm = app.buttons["导出备份并恢复"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 15), "未出现恢复前导出按钮")
+    XCTAssertTrue(app.buttons["直接恢复"].exists, "未提供直接恢复选项")
     attach("preview-import")
-
-    let confirm = app.buttons["备份并继续"].firstMatch
-    XCTAssertTrue(confirm.waitForExistence(timeout: 10), "未出现导入确认按钮")
     confirm.tap()
-    sleep(8)
-    // Import first exports a safety backup of current data through the system
-    // save sheet; confirm it so the restore itself can run.
+    // Exercise the optional export before restoring the isolated workspace.
     let save = app.buttons["保存"].firstMatch
-    XCTAssertTrue(save.waitForExistence(timeout: 10), "未出现安全备份保存面板")
+    XCTAssertTrue(save.waitForExistence(timeout: 20), "未出现安全备份保存面板")
     save.tap()
     let offline = app.staticTexts.matching(
       NSPredicate(format: "label CONTAINS %@", "已恢复备份，当前处于离线状态")
@@ -199,7 +203,7 @@ final class LifeLogUITests: XCTestCase {
     XCTAssertTrue(offline.waitForExistence(timeout: 15), "未确认备份已在本机离线恢复")
     attach("after-import")
     XCTAssertFalse(
-      app.buttons["备份并继续"].exists,
+      confirm.exists,
       "确认后仍停留在导入确认弹窗"
     )
   }

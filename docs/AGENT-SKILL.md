@@ -1,6 +1,6 @@
 # 在 Agent 中使用 LifeLog · LifeLog in your agent
 
-[中文](#中文) · [English](#english) · [macOS / Linux](#macos--linux) · [Windows](#windows) · [命令与示例 / Examples](../skills/lifelog/references/commands.md)
+[中文](#中文) · [English](#english) · [macOS / Linux](#macos--linux) · [Windows](#windows) · [命令与示例 / Examples](../skills/lifelog/references/commands.md) · [验证范围 / Test coverage](STATUS.zh-CN.md)
 
 ## 中文
 
