@@ -303,7 +303,7 @@ fn guard_designated_open(
     root: &Path,
 ) -> std::result::Result<git2::Repository, Box<dyn std::error::Error>> {
     let canonical = canonical_nosymlink(&root.to_string_lossy())?;
-    if fs::symlink_metadata(&canonical)?.is_dir() == false {
+    if !fs::symlink_metadata(&canonical)?.is_dir() {
         return transport::coded("git.notRepository");
     }
     let dotgit = canonical.join(".git");
@@ -673,20 +673,27 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
     }
     let repo = if path.exists() {
         // open() reads the shallow boundary on re-open as well.
-        Repository::open(&path)?
+        Repository::open(&path).inspect_err(|e| transport::trace_err("cache-open", e))?
     } else {
         if !allow_init_create {
             return Err(invalid());
         }
-        fs::create_dir_all(root)?;
+        fs::create_dir_all(root).inspect_err(|e| transport::trace_err("cache-mkdir", e))?;
         let mut init = RepositoryInitOptions::new();
         init.bare(true).external_template(false);
-        Repository::init_opts(&path, &init)?
+        Repository::init_opts(&path, &init)
+            .inspect_err(|e| transport::trace_err("cache-init", e))?
     };
-    if !repo.is_bare()
-        || strip_windows_verbatim(repo.path().canonicalize()?)
-            != strip_windows_verbatim(path.canonicalize()?)
-    {
+    let canonical_mismatch = strip_windows_verbatim(repo.path().canonicalize()?)
+        != strip_windows_verbatim(path.canonicalize()?);
+    if !repo.is_bare() || canonical_mismatch {
+        if transport::trace_enabled() {
+            eprintln!(
+                "transport-trace cache-check: bare={} mismatch={}",
+                repo.is_bare(),
+                canonical_mismatch
+            );
+        }
         return Err(invalid());
     }
     match op {
@@ -778,19 +785,16 @@ pub fn execute(
         if matches!(command, Operation::InitTarget { .. }) {
             return coded("git.unsupported");
         }
-        trust::initialize(root, system_roots)?;
+        trust::initialize(root, system_roots)
+            .inspect_err(|e| transport::trace_err("trust-init", e.as_ref()))?;
         let endpoint = Endpoint::new(&target, &validated)?;
         run(root, &endpoint, command)
     })();
     result.map_err(|e| {
+        transport::trace_err("execute", e.as_ref());
         #[cfg(test)]
         if transport::trace_enabled() {
-            eprintln!("transport-trace execute: err={e} debug={e:?}");
-            let mut src = std::error::Error::source(e.as_ref());
-            while let Some(s) = src {
-                eprintln!("transport-trace execute: source={s}");
-                src = s.source();
-            }
+            eprintln!("transport-trace execute test-detail: {e}");
         }
         if let Some(coded) = e.downcast_ref::<CodedError>() {
             coded.0

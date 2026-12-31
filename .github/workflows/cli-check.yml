@@ -100,6 +100,7 @@ jobs:
           node scripts/build-cli.mjs "$target"
           binary="outputs/releases/$version/cli/lifelog-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
+          if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
           LIFELOG_HOST_TRACE=1 LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --test tests/unit/cli-agent-skill.test.mjs
       - name: Cross-build and inspect the other macOS architecture

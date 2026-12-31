@@ -78,27 +78,57 @@ pub(crate) fn local_file_url(path: &str) -> Option<String> {
     None
 }
 
-#[cfg(test)]
+/// Diagnostic switch for field/CI triage. Output is strictly limited to static
+/// step labels, static error categories, our own static codes and git2 enum
+/// names (ErrorCode/ErrorClass) — never messages, paths, URLs or credentials.
 pub(super) fn trace_enabled() -> bool {
     std::env::var_os("LIFELOG_TEST_TRANSPORT_TRACE").is_some()
 }
 
+/// Safe category label for any transport error (never includes text from it).
+pub(super) fn safe_err_kind(e: &(dyn std::error::Error + 'static)) -> String {
+    if let Some(c) = e.downcast_ref::<CodedError>() {
+        return format!("coded:{}", c.0);
+    }
+    if let Some(g) = e.downcast_ref::<git2::Error>() {
+        return format!("git2:{:?}/{:?}", g.code(), g.class());
+    }
+    if e.downcast_ref::<std::io::Error>().is_some() {
+        return "io".into();
+    }
+    if e.downcast_ref::<serde_json::Error>().is_some() {
+        return "serde".into();
+    }
+    // `Box<dyn Error>` from `&str`/`String` wraps a private type; compare
+    // against our own static literals (never printed) to label them safely.
+    let rendered = e.to_string();
+    if rendered == "invalid cache operation" {
+        return "static-invalid".into();
+    }
+    "other".into()
+}
+
+pub(super) fn trace_err(step: &str, e: &(dyn std::error::Error + 'static)) {
+    if trace_enabled() {
+        eprintln!("transport-trace {step}: {}", safe_err_kind(e));
+    }
+}
+
 #[cfg(test)]
 fn debug_step(step: &str, res: &Result<()>) {
-    if trace_enabled() {
-        if let Err(e) = res {
-            if let Some(g) = e.downcast_ref::<git2::Error>() {
-                eprintln!(
-                    "transport-trace {step}: git2 {:?} class={:?} msg={}",
-                    g.code(),
-                    g.class(),
-                    g.message()
-                );
-            } else {
-                eprintln!("transport-trace {step}: {e}");
+    match res {
+        Ok(()) => {
+            if trace_enabled() {
+                eprintln!("transport-trace {step}: ok");
             }
-        } else {
-            eprintln!("transport-trace {step}: ok");
+        }
+        Err(e) => {
+            trace_err(step, e.as_ref());
+            if trace_enabled() {
+                if let Some(g) = e.downcast_ref::<git2::Error>() {
+                    eprintln!("transport-trace {step} test-detail: {}", g.message());
+                }
+            }
         }
     }
 }
@@ -231,10 +261,9 @@ impl<'a> Endpoint<'a> {
     pub fn inspect(&self, repo: &Repository, branch: &str) -> Result<Value> {
         let local_repo = self.open_designated()?;
         let head: Option<(RepositoryKind<'_>, Oid)> = match (&local_repo, self.mode) {
-            (Some(dir_repo), _) => match branch_oid(dir_repo, branch)? {
-                Some(oid) => Some((RepositoryKind::Designated(dir_repo), oid)),
-                None => None,
-            },
+            (Some(dir_repo), _) => {
+                branch_oid(dir_repo, branch)?.map(|oid| (RepositoryKind::Designated(dir_repo), oid))
+            }
             (None, Mode::Path(_)) => unreachable!("open_designated returns repo for paths"),
             _ => match self.fetch_inner(repo, branch, "") {
                 Ok(Some(oid)) => Some((RepositoryKind::Cache(repo), oid)),
@@ -288,21 +317,14 @@ impl<'a> Endpoint<'a> {
             Ok(())
         } else {
             let url = match self.mode {
-                Mode::Path(_) => {
-                    let addr = self.local_address();
-                    #[cfg(test)]
-                    debug_step(
-                        "address",
-                        &addr.as_ref().map(|_| ()).map_err(|e| {
-                            Box::new(std::io::Error::other(e.to_string()))
-                                as Box<dyn std::error::Error>
-                        }),
-                    );
-                    addr?
-                }
+                Mode::Path(_) => self
+                    .local_address()
+                    .inspect_err(|e| trace_err("address", e.as_ref()))?,
                 _ => self.url.clone(),
             };
-            let mut remote = repo.remote_anonymous(&url)?;
+            let mut remote = repo
+                .remote_anonymous(&url)
+                .inspect_err(|e| trace_err("remote-anonymous", e))?;
             let url_ok = remote.url()? == url && !remote.pushurl()?.is_some_and(|u| u != url);
             #[cfg(test)]
             debug_step(
@@ -310,7 +332,7 @@ impl<'a> Endpoint<'a> {
                 &if url_ok {
                     Ok(())
                 } else {
-                    Err(Box::new(std::io::Error::other("url mismatch")))
+                    Err("url mismatch".into())
                 },
             );
             if !url_ok {
@@ -331,6 +353,9 @@ impl<'a> Endpoint<'a> {
             let res = remote
                 .fetch(&[spec.as_str()], Some(&mut options), None)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>);
+            if let Err(e) = &res {
+                trace_err("fetch", e.as_ref());
+            }
             #[cfg(test)]
             debug_step("fetch", &res);
             res
@@ -347,8 +372,12 @@ impl<'a> Endpoint<'a> {
                         let _ = marker.delete();
                     }
                     // A valid tree object serves as the "branch absent" marker.
-                    let marker_tree = repo.treebuilder(None)?.write()?;
-                    repo.reference(EMPTY_MARK, marker_tree, true, "empty")?;
+                    let marker_tree = repo
+                        .treebuilder(None)?
+                        .write()
+                        .inspect_err(|e| trace_err("marker-tree", e))?;
+                    repo.reference(EMPTY_MARK, marker_tree, true, "empty")
+                        .inspect_err(|e| trace_err("marker-ref", e))?;
                     Ok(None)
                 } else {
                     Err(invalid())

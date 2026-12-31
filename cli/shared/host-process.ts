@@ -27,8 +27,15 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
   });
   let exited = false;
   let tail = '';
+  const traceStderr =
+    process.env.LIFELOG_HOST_TRACE === '1' ||
+    !!process.env.LIFELOG_TEST_TRANSPORT_TRACE;
   child.stderr.on('data', (chunk: Buffer) => {
-    tail = (tail + chunk.toString('utf8')).slice(-4096);
+    const text = chunk.toString('utf8');
+    tail = (tail + text).slice(-4096);
+    // Sidecar stderr only carries static-tag transport diagnostics when enabled.
+    if (traceStderr && process.env.LIFELOG_TEST_TRANSPORT_TRACE)
+      process.stderr.write(text);
   });
   type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
   const pending = new Map<number, Pending>();
@@ -93,15 +100,28 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
             const files = p ? Object.keys(p.files ?? {}).join(',') : '';
             process.stderr.write(
               `[lifelog-host] -> ${command}${(() => {
-                const op =
+                const g =
                   command === 'git_cache'
                     ? (
                         args as
-                          | { operation?: { command?: { op?: unknown } } }
+                          | {
+                              operation?: {
+                                command?: { op?: unknown };
+                                target?: { kind?: unknown; branch?: unknown };
+                              };
+                            }
                           | undefined
-                      )?.operation?.command?.op
+                      )?.operation
                     : undefined;
-                return typeof op === 'string' ? ':' + op : '';
+                const op = g?.command?.op;
+                const kind = g?.target?.kind;
+                const branch = g?.target?.branch;
+                const head = typeof op === 'string' ? ':' + op : '';
+                const meta =
+                  typeof kind === 'string' || typeof branch === 'string'
+                    ? `[${typeof kind === 'string' ? kind : 'hosted'}#${typeof branch === 'string' ? branch : ''}]`
+                    : '';
+                return head + meta;
               })()} ${JSON.stringify(selection)} files=${files}\n`,
             );
           }
