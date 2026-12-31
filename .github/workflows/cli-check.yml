@@ -20,6 +20,9 @@ on:
       - 'lib/**'
       - 'scripts/*cli*.mjs'
       - 'scripts/smoke-cli.mjs'
+      - 'scripts/*cli-install*'
+      - 'scripts/install-cli.*'
+      - 'tests/unit/install-cli.test.mjs'
       - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
       - 'docs/*/AGENT-SKILL.md'
@@ -34,6 +37,9 @@ on:
       - 'lib/**'
       - 'scripts/*cli*.mjs'
       - 'scripts/smoke-cli.mjs'
+      - 'scripts/*cli-install*'
+      - 'scripts/install-cli.*'
+      - 'tests/unit/install-cli.test.mjs'
       - 'tests/unit/cli-agent*.mjs'
       - 'skills/lifelog/**'
       - 'docs/*/AGENT-SKILL.md'
@@ -103,6 +109,19 @@ jobs:
           if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
           LIFELOG_HOST_TRACE=1 LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --test tests/unit/cli-agent-skill.test.mjs
+      - name: Smoke standalone CLI installer (POSIX, isolated HOME)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          if [[ '${{ matrix.target }}' == linux-x64 ]]; then node scripts/build-cli.mjs --node; fi
+          bash scripts/smoke-cli-install.sh "$PWD/outputs/releases/$version/cli" '${{ matrix.target }}'
+      - name: Smoke standalone CLI installer (Windows registry PATH)
+        if: runner.os == 'Windows'
+        run: |
+          $version = (node -p 'require("./package.json").version')
+          ./scripts/smoke-cli-install.ps1 -Assets "$PWD/outputs/releases/$version/cli"
       - name: Cross-build and inspect the other macOS architecture
         if: runner.os == 'macOS'
         shell: bash
