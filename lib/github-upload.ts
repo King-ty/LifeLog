@@ -11,6 +11,7 @@ import {
   MAX_OBJECT_BYTES,
 } from './sync-batches.ts';
 import type { Flight, RemoteConfig } from './local-state.ts';
+import { requireHostedRemote } from './remote-target.ts';
 import {
   digest,
   repoRoot,
@@ -262,6 +263,7 @@ export async function commitFiles(
   batchId: string,
   changes: Change[],
 ) {
+  const hosted = requireHostedRemote(config);
   const additions = changes.flatMap((change) =>
     'content' in change
       ? [{ path: change.path, contents: encode(change.content) }]
@@ -282,7 +284,7 @@ export async function commitFiles(
         variables: {
           input: {
             branch: {
-              repositoryNameWithOwner: config.owner + '/' + config.repo,
+              repositoryNameWithOwner: hosted.owner + '/' + hosted.repo,
               branchName: config.branch,
             },
             expectedHeadOid: head,

@@ -42,6 +42,25 @@ export const en = {
     'The cache includes shallow Git clones and up to {{size}} of temporary file contents. Sync will clone again after clearing. All offline records, pending edits, merge bases and download progress are kept.',
   'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。':
     'Git rejected this update. Check write access and branch rules. Your local changes are safe.',
+  '初始化这个同步仓库？': 'Initialize this sync repository?',
+  '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。':
+    'This folder or branch has no LifeLog data yet. Confirming creates the sync repository here and writes the first commit (including any records already on this device).',
+  确认初始化: 'Initialize',
+  '本机/直连仓库': 'Local / direct Git repository',
+  '该仓库目标仅支持 Git 同步，不支持走 GitHub/Gitee 接口，已停止本次请求。':
+    'This target syncs over Git only. GitHub/Gitee API requests are disabled for it, so this request was stopped.',
+  'Git 通道暂时不可用，已停止本次同步（本地与直连 Git 目标不回退到网络接口）；本机记录已保留，请稍后重试。':
+    'Git sync is temporarily unavailable. Local and direct Git targets never fall back to web APIs; your local records are kept, please retry.',
+  '所选仓库不是 LifeLog 同步仓库（缺少 LifeLog 清单），已拒绝写入，未改动其中任何文件。':
+    'The chosen repository is not a LifeLog sync repository (missing LifeLog manifest). Writing is refused and no files were modified.',
+  '所选文件夹非空且不是 Git 同步仓库，已拒绝初始化与写入，其中内容保持原样。':
+    'The chosen folder is non-empty and not a Git sync repository. Initialization and writing are refused; contents remain untouched.',
+  '该仓库格式或目标在当前设备不受支持，未写入任何内容。':
+    'This repository format or endpoint is unsupported on this device. Nothing was written.',
+  '远端分支状态已变化，已停止本次写入，本机记录已保留，请重新同步。':
+    'The remote branch changed. Writing stopped, your local records are kept; sync again.',
+  '目标仓库的分支尚无提交，需要确认后才能开始写入。':
+    'The target repository branch has no commits yet. Confirmation is required before writing.',
   '其余记录已同步，冲突和关联记录仍待处理':
     'Other records synced. Conflicting and linked records are still on hold.',
   '冲突和关联记录待处理，其余记录可继续同步':

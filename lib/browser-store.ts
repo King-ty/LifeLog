@@ -1,4 +1,5 @@
 import { AppError } from './errors.ts';
+import { remoteIdentityKey } from './remote-target.ts';
 import { localBackup } from './local-backup.ts';
 import { parseBackup, restoredProgress } from './backup-format.ts';
 export { parseBackup };
@@ -182,9 +183,7 @@ export const workspaceDirty = (s: LocalState) =>
     ? s.dirty
     : !s.baseline || !sameWorkspaceContent(s.workspace, s.baseline));
 export function remoteKey(c: RemoteConfig | null) {
-  return c
-    ? `${c.provider}:${c.owner.toLowerCase()}/${c.repo.toLowerCase()}:${c.branch}`
-    : '';
+  return remoteIdentityKey(c);
 }
 export function restoreBackupState(s: LocalState, value: unknown) {
   const parsed = parseBackup(value),

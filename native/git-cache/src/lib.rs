@@ -3,6 +3,9 @@
 #[cfg(target_env = "ohos")]
 mod harmony;
 #[cfg(test)]
+mod local_tests;
+mod system_git;
+#[cfg(test)]
 mod tests;
 mod transport;
 mod trust;
@@ -19,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use transport::{Endpoint, TRACK};
+use transport::{coded, CodedError, Endpoint, Mode, TRACK};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -27,13 +30,25 @@ fn invalid() -> Box<dyn std::error::Error> {
     "invalid cache operation".into()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Target {
+    #[serde(default)]
     provider: String,
+    #[serde(default)]
     owner: String,
+    #[serde(default)]
     repo: String,
     branch: String,
+    /// Omitted/"provider": hosted GitHub/Gitee endpoint (HTTPS + PAT, unchanged).
+    /// "path": a local git repository folder chosen by the user.
+    /// "url": custom git URL (desktop SSH agent or user git credential helpers).
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
 }
 #[derive(Deserialize)]
 struct Request {
@@ -45,7 +60,14 @@ struct Request {
 enum Operation {
     Size,
     Clear,
+    Inspect,
+    InitTarget {
+        // Struct-variant fields keep snake_case unless renamed explicitly.
+        #[serde(rename = "confirmedEmpty")]
+        confirmed_empty: bool,
+    },
     Fetch {
+        #[serde(default)]
         token: String,
     },
     Commit {
@@ -59,17 +81,24 @@ enum Operation {
         oids: Vec<String>,
     },
     Stage {
+        /// Commit oid, or "" only for explicit initialization of an empty branch
+        /// (non-provider endpoints; requires EMPTY_MARK present).
         head: String,
         batch: String,
         first: bool,
         changes: Vec<Change>,
         #[serde(default)]
         upgrade: bool,
+        #[serde(default)]
+        init: bool,
     },
     Push {
         head: String,
         batch: String,
+        #[serde(default)]
         token: String,
+        #[serde(default)]
+        init: bool,
     },
 }
 #[derive(Deserialize)]
@@ -78,36 +107,263 @@ struct Change {
     path: String,
     content: Option<String>,
 }
-impl Target {
-    fn endpoint(&self) -> Result<Endpoint<'_>> {
-        let host = match self.provider.as_str() {
-            "github" => "github.com",
-            "gitee" => "gitee.com",
-            _ => return Err(invalid()),
+pub(crate) enum Validated {
+    Provider { host: &'static str },
+    Path(PathBuf),
+    Url(String),
+}
+fn valid_branch(branch: &str) -> bool {
+    !branch.is_empty()
+        && branch.len() <= 1024
+        && !branch.contains('\0')
+        && Reference::is_valid_name(&format!("refs/heads/{branch}"))
+}
+/// Resolve a user-chosen directory. OS-managed ancestor links (e.g. macOS
+/// `/tmp`, `/var`) resolve normally, as they would on direct open; the chosen
+/// folder and every existing tail component below the deepest existing
+/// ancestor are checked *before* canonicalization and must not be symlinks.
+/// Repo-open guards additionally require a real `.git` directory inside root.
+fn canonical_nosymlink(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() || raw.len() > 4096 || raw.chars().any(|c| c.is_control() || c == '\0') {
+        return Err(invalid());
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute() || path == Path::new("/") || path.parent().is_none() {
+        return Err(invalid());
+    }
+    let mut tail = Vec::new();
+    let mut base = path.to_path_buf();
+    while !base.exists() {
+        let name = base.file_name().ok_or_else(invalid)?.to_os_string();
+        tail.push(name);
+        base = base.parent().ok_or_else(invalid)?.to_path_buf();
+    }
+    // Inspect the literal components (deepest existing ancestor -> chosen dir)
+    // with symlink_metadata, never following them.
+    let mut walk = base.clone();
+    for name in tail.iter().rev() {
+        walk.push(name);
+        if let Ok(meta) = fs::symlink_metadata(&walk) {
+            if meta.file_type().is_symlink() {
+                return Err(invalid());
+            }
+        }
+    }
+    // Any symlinked component below an OS alias (/x -> /private/x) could
+    // redirect us to an unintended location (e.g. ~/linkdir/repo); only those
+    // OS aliases are tolerated before canonicalization.
+    let mut prefix = PathBuf::new();
+    for part in path.components() {
+        prefix.push(part);
+        if let Ok(meta) = fs::symlink_metadata(&prefix) {
+            if meta.file_type().is_symlink() {
+                let resolved = prefix.canonicalize()?;
+                let alias = PathBuf::from(format!("/private{}", prefix.display()));
+                if resolved != alias {
+                    return Err(invalid());
+                }
+            }
+        }
+    }
+    let mut resolved = base.canonicalize()?;
+    for name in tail.iter().rev() {
+        resolved.push(name);
+    }
+    Ok(resolved)
+}
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
+        && !host.starts_with(['.', '-', ':'])
+}
+fn hosted_domains(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or(host.as_str());
+    host == "github.com" || host == "gitee.com"
+}
+/// SSH target (`ssh://user@host[:port]/path` or scp-like `user@host:path`) or
+/// custom `https://host/path` (hosted GitHub/Gitee must keep provider mode).
+/// Credentials in URLs, http/git/file protocols and blank paths are refused.
+fn validate_git_url(raw: &str) -> Result<String> {
+    if raw.is_empty()
+        || raw.len() > 2048
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\' || c == '\0')
+    {
+        return Err(invalid());
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("https://") {
+        let rest = &raw[8..];
+        let (authority, tail) = match rest.find('/') {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
         };
-        if self.owner.is_empty()
-            || self.repo.is_empty()
-            || self.owner.len() > 256
-            || self.repo.len() > 256
-            || !self
-                .owner
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-            || !self
-                .repo
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            || matches!(self.repo.as_str(), "." | "..")
-            || self.branch.len() > 1024
-            || self.branch.contains('\0')
-            || !Reference::is_valid_name(&format!("refs/heads/{}", self.branch))
+        if authority.is_empty()
+            || authority.contains('@')
+            || tail.len() < 2
+            || !valid_host(authority)
+            || hosted_domains(authority)
         {
             return Err(invalid());
         }
-        Ok(Endpoint {
-            target: self,
-            url: format!("https://{host}/{}/{}.git", self.owner, self.repo),
-        })
+        return Ok(raw.trim_end_matches('/').to_owned());
+    }
+    if lower.starts_with("ssh://") {
+        let rest = &raw[6..];
+        let (authority, tail) = match rest.find('/') {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
+        };
+        let (user, hostport) = authority.split_once('@').ok_or_else(invalid)?;
+        if user.is_empty()
+            || user.len() > 64
+            || !user
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            || tail.len() < 2
+            || !valid_host(hostport)
+        {
+            return Err(invalid());
+        }
+        return Ok(raw.to_owned());
+    }
+    if raw.contains("://") {
+        return Err(invalid());
+    }
+    // scp-like user@host:path (no passwords, no bracketed weirdness)
+    let (authority, tail) = raw.split_once(':').ok_or_else(invalid)?;
+    let (user, host) = authority.split_once('@').ok_or_else(invalid)?;
+    if tail.is_empty()
+        || user.is_empty()
+        || user.len() > 64
+        || !user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || !valid_host(host)
+        || host.contains(':')
+    {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "ssh://{user}@{host}/{}",
+        tail.trim_start_matches('/')
+    ))
+}
+fn ssh_user(raw: &str) -> Result<String> {
+    if let Some(rest) = raw.strip_prefix("ssh://") {
+        let authority = rest.split('/').next().ok_or_else(invalid)?;
+        let (user, _) = authority.split_once('@').ok_or_else(invalid)?;
+        return Ok(user.to_owned());
+    }
+    Err(invalid())
+}
+/// True only when libgit2's callback URL is the exact configured endpoint
+/// (never a redirect target or a different repository on the same host).
+fn urls_match(configured: &str, callback_url: &str) -> Result<()> {
+    let norm = |u: &str| u.trim_end_matches('/').trim_end_matches(".git").to_owned();
+    let expected = validate_git_url(configured)?;
+    if norm(&expected) == norm(callback_url) {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
+}
+/// Open a user-designated local git repository (bare dir or folder holding a
+/// `.git` directory) without searching parents, reading `.git` pointer files or
+/// touching any working-tree/untracked file. Fails with `git.notRepository` for
+/// plain folders; rejects gitdirs resolving outside the chosen folder.
+fn guard_designated_open(
+    root: &Path,
+) -> std::result::Result<git2::Repository, Box<dyn std::error::Error>> {
+    let canonical = canonical_nosymlink(&root.to_string_lossy())?;
+    if fs::symlink_metadata(&canonical)?.is_dir() == false {
+        return transport::coded("git.notRepository");
+    }
+    let dotgit = canonical.join(".git");
+    if let Ok(meta) = fs::symlink_metadata(&dotgit) {
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            // `.git` pointer files (linked worktrees/submodules) are refused.
+            return Err(invalid());
+        }
+    }
+    let is_bare = canonical.join("HEAD").is_file() && canonical.join("objects").is_dir();
+    if !is_bare && !dotgit.is_dir() {
+        return transport::coded("git.notRepository");
+    }
+    let repo = git2::Repository::open_ext(
+        &canonical,
+        git2::RepositoryOpenFlags::NO_SEARCH,
+        [] as [&str; 0],
+    )?;
+    let gitdir = repo.path().canonicalize()?;
+    if !gitdir.starts_with(&canonical) {
+        return Err(invalid());
+    }
+    Ok(repo)
+}
+impl Target {
+    #[cfg(test)]
+    fn endpoint(&self) -> Result<Endpoint<'_>> {
+        let validated = self.validate()?;
+        // Validated owns a PathBuf; provider tests only exercise provider targets.
+        match &validated {
+            Validated::Provider { host } => Ok(Endpoint {
+                target: self,
+                url: format!("https://{host}/{}/{}.git", self.owner, self.repo),
+                mode: Mode::Provider,
+            }),
+            _ => Err(invalid()),
+        }
+    }
+    fn validate(&self) -> Result<Validated> {
+        if !valid_branch(&self.branch) {
+            return Err(invalid());
+        }
+        let hosted = |s: &Self| -> Result<&'static str> {
+            if self.path.is_some() || self.url.is_some() {
+                return Err(invalid());
+            }
+            let host = match s.provider.as_str() {
+                "github" => "github.com",
+                "gitee" => "gitee.com",
+                _ => return Err(invalid()),
+            };
+            if s.owner.is_empty()
+                || s.repo.is_empty()
+                || s.owner.len() > 256
+                || s.repo.len() > 256
+                || !s
+                    .owner
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                || !s
+                    .repo
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                || matches!(s.repo.as_str(), "." | "..")
+            {
+                return Err(invalid());
+            }
+            Ok(host)
+        };
+        let bare_fields = self.provider.is_empty() && self.owner.is_empty() && self.repo.is_empty();
+        match self.kind.as_deref().unwrap_or("provider") {
+            "provider" => Ok(Validated::Provider {
+                host: hosted(self)?,
+            }),
+            "path" if bare_fields && self.url.is_none() => Ok(Validated::Path(
+                canonical_nosymlink(self.path.as_deref().ok_or_else(invalid)?)?,
+            )),
+            "url" if bare_fields && self.path.is_none() => Ok(Validated::Url(validate_git_url(
+                self.url.as_deref().ok_or_else(invalid)?,
+            )?)),
+            _ => Err(invalid()),
+        }
     }
 }
 
@@ -175,20 +431,36 @@ fn legacy_removal(path: &str, remove: bool, upgrade: bool) -> bool {
 
 fn stage(
     repo: &Repository,
-    head: Oid,
+    endpoint: &Endpoint<'_>,
+    head: Option<Oid>,
     batch: &str,
     first: bool,
     changes: Vec<Change>,
     upgrade: bool,
+    init: bool,
 ) -> Result<Value> {
-    let name = pending_ref(head, batch)?;
-    if repo.refname_to_id(TRACK)? != head || changes.is_empty() || changes.len() > 128 {
+    if init != head.is_none() || (init && matches!(endpoint.mode, Mode::Provider)) {
         return Err(invalid());
     }
-    let prior = if first {
-        repo.find_commit(head)?.tree()?
-    } else {
-        repo.find_tree(repo.refname_to_id(&name)?)?
+    let anchor = match head {
+        Some(h) => {
+            if repo.refname_to_id(TRACK)? != h {
+                return Err(invalid());
+            }
+            h
+        }
+        None => repo
+            .refname_to_id("refs/lifelog/empty")
+            .map_err(|_| invalid())?,
+    };
+    let name = pending_ref(anchor, batch)?;
+    if changes.is_empty() || changes.len() > 128 {
+        return Err(invalid());
+    }
+    let prior = match (first, head) {
+        (true, Some(h)) => repo.find_commit(h)?.tree()?,
+        (true, None) => repo.find_tree(repo.treebuilder(None)?.write()?)?,
+        (false, _) => repo.find_tree(repo.refname_to_id(&name)?)?,
     };
     let mut updates = TreeUpdateBuilder::new();
     let mut size = 0;
@@ -314,7 +586,65 @@ fn stored_parents(commit: &git2::Commit<'_>) -> Result<Vec<Oid>> {
         .collect()
 }
 
+// Never overwrite a repository that does not declare our format ("timelog").
+// Checked against the already-fetched head (offline); absent heads stay open
+// to explicit confirmed initialization only.
+fn guard_writable(repo: &Repository, endpoint: &Endpoint<'_>, init: bool) -> Result<()> {
+    if matches!(endpoint.mode, Mode::Provider) {
+        return Ok(());
+    }
+    let Some(dir_repo) = endpoint.open_designated()? else {
+        if init {
+            return Ok(());
+        }
+        if let Ok(head) = repo.refname_to_id(TRACK) {
+            if let Ok(commit) = repo.find_commit(head) {
+                return match commit.tree() {
+                    Ok(tree) => match tree.get_path(Path::new("manifest.json")) {
+                        Ok(entry) => {
+                            let blob = repo.find_blob(entry.id())?;
+                            let ok = serde_json::from_slice::<Value>(blob.content())
+                                .ok()
+                                .and_then(|v| v.get("format")?.as_str().map(str::to_owned))
+                                .as_deref()
+                                == Some("timelog");
+                            if ok {
+                                Ok(())
+                            } else {
+                                coded("git.foreignRepository")
+                            }
+                        }
+                        Err(_) => coded("git.foreignRepository"),
+                    },
+                    Err(_) => coded("git.unavailable"),
+                };
+            }
+        }
+        return Ok(());
+    };
+    let reference = format!("refs/heads/{}", endpoint.target.branch);
+    let head = match dir_repo.find_reference(&reference) {
+        Ok(reference) => Some(reference.peel_to_commit()?.id()),
+        Err(e) if e.code() == git2::ErrorCode::NotFound => None,
+        Err(_) => return coded("git.unavailable"),
+    };
+    match head {
+        None if init => Ok(()),
+        None => coded("git.branchMissing"),
+        Some(_) if init => coded("git.branchExists"),
+        Some(head) => {
+            let ours = transport::summary_repo(&dir_repo, head)?.ours;
+            if ours {
+                Ok(())
+            } else {
+                coded("git.foreignRepository")
+            }
+        }
+    }
+}
+
 fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
+    let allow_init_create = matches!(op, Operation::Fetch { .. } | Operation::Inspect);
     let path = location(root, endpoint);
     if path.is_symlink() {
         return Err(invalid());
@@ -323,7 +653,7 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
         // open() reads the shallow boundary on re-open as well.
         Repository::open(&path)?
     } else {
-        if !matches!(op, Operation::Fetch { .. }) {
+        if !allow_init_create {
             return Err(invalid());
         }
         fs::create_dir_all(root)?;
@@ -335,6 +665,7 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
         return Err(invalid());
     }
     match op {
+        Operation::Inspect => endpoint.inspect(&repo, &endpoint.target.branch),
         Operation::Fetch { token } => endpoint.fetch(&repo, &token),
         Operation::Commit { oid: raw } => {
             let c = repo.find_commit(oid(&raw)?)?;
@@ -354,8 +685,33 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
             first,
             changes,
             upgrade,
-        } => stage(&repo, oid(&head)?, &batch, first, changes, upgrade),
-        Operation::Push { head, batch, token } => endpoint.push(&repo, &token, oid(&head)?, &batch),
+            init,
+        } => {
+            guard_writable(&repo, endpoint, init)?;
+            let head = if head.is_empty() {
+                None
+            } else {
+                Some(oid(&head)?)
+            };
+            stage(&repo, endpoint, head, &batch, first, changes, upgrade, init)
+        }
+        Operation::Push {
+            head,
+            batch,
+            token,
+            init,
+        } => {
+            guard_writable(&repo, endpoint, init)?;
+            let expected = if head.is_empty() {
+                None
+            } else {
+                Some(oid(&head)?)
+            };
+            if expected.is_some() != !init {
+                return Err(invalid());
+            }
+            endpoint.push(&repo, &token, expected, &batch)
+        }
         _ => Err(invalid()),
     }
 }
@@ -377,9 +733,35 @@ pub fn execute(
             Operation::Size => return caches(root, false),
             _ => {}
         }
-        trust::initialize(root, system_roots)?;
         let target = target.ok_or_else(invalid)?;
-        run(root, &target.endpoint()?, command)
+        let validated = target.validate()?;
+        // Local folder inspection/initialization needs no trust store or cache.
+        if let Validated::Path(folder) = &validated {
+            match &command {
+                Operation::Inspect => {
+                    return transport::Endpoint::folder_state(folder, &target.branch)
+                }
+                Operation::InitTarget { confirmed_empty } => {
+                    if !confirmed_empty {
+                        return coded("git.confirmationRequired");
+                    }
+                    return Endpoint::init_designated(folder);
+                }
+                _ => {}
+            }
+        }
+        if matches!(command, Operation::InitTarget { .. }) {
+            return coded("git.unsupported");
+        }
+        trust::initialize(root, system_roots)?;
+        let endpoint = Endpoint::new(&target, &validated)?;
+        run(root, &endpoint, command)
     })();
-    result.map_err(|_| "git.unavailable")
+    result.map_err(|e| {
+        if let Some(coded) = e.downcast_ref::<CodedError>() {
+            coded.0
+        } else {
+            "git.unavailable"
+        }
+    })
 }

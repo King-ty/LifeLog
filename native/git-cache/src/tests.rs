@@ -70,6 +70,7 @@ fn shallow_commit_reports_stored_parents_without_fetching_them() {
         owner: "example".into(),
         repo: "synthetic".into(),
         branch: "main".into(),
+        ..Target::default()
     };
     let endpoint = target.endpoint().unwrap();
     let path = location(root.path(), &endpoint);

@@ -29,6 +29,7 @@ import {
 } from '@/lib/restore-workspace';
 import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
+import { isHostedRemote } from '@/lib/remote-target';
 import {
   parseBackup,
   readState,
@@ -246,7 +247,7 @@ export function SettingsWorkspace({
               )}
             </output>
           )}
-          {suggestedRemote && (
+          {isHostedRemote(suggestedRemote) && (
             <div
               className="microcopy mt-4"
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This status contains block paragraphs; output only permits phrasing content.
