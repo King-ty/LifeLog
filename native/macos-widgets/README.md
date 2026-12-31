@@ -88,7 +88,7 @@ and [WidgetKit extension documentation](https://developer.apple.com/documentatio
 requests, duplicate/stale links, workspace changes, and preservation of a damaged
 cache. Physical desktop behaviour is a separate later acceptance step.
 
-Habit behavior, limits and current acceptance: [system widgets](../../docs/WIDGETS.zh-CN.md).
+Habit behavior, limits and current acceptance: [system widgets](../../docs/en/WIDGETS.md).
 
 For a QA rebuild of the same release, `--build-number 63.1` can increase the
 extension version. Before replacing an already registered QA extension, quit

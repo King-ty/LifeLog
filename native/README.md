@@ -52,10 +52,10 @@ and system-bar/cutout/keyboard inset dispatch;
 the alarm test grants permissions only to the isolated test app. They are not a
 substitute for manufacturer-specific background behavior and physical-device UI QA.
 
-See [platform build guide](../docs/ALL-PLATFORMS.zh-CN.md) for build prerequisites, artifacts and verification.
+See [platform build guide](../docs/en/BUILD.md) for build prerequisites, artifacts and verification.
 
 Android now provides statistics + record, agenda, and note AppWidgets; legacy
 receiver identities remain upgrade-compatible. See
-[widget architecture](../docs/WIDGETS.zh-CN.md).
+[widget architecture](../docs/en/WIDGETS.md).
 The separate [macOS WidgetKit extension](macos-widgets/README.md) supports
 compile-only checks without an Apple account.

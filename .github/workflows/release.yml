@@ -43,6 +43,8 @@ jobs:
       - name: Native Windows storage and recovery tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
       - name: Build Windows CLI for install verification
+        env:
+          LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: node scripts/build-cli.mjs windows-x64
       - name: Build NSIS installer
         run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
@@ -97,6 +99,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Build standalone CLI for all targets and the Node bundle
+        env:
+          LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: node scripts/build-cli.mjs
       - name: Smoke test the Node bundle
         run: |

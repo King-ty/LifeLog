@@ -23,7 +23,11 @@ void test('Documented installation works in isolation and refuses to overwrite a
   mkdirSync(home);
   const windows = process.platform === 'win32';
   const lang = windows ? 'powershell' : 'sh';
-  const guide = readFileSync('docs/AGENT-SKILL.md', 'utf8');
+  const guide = readFileSync('docs/en/AGENT-SKILL.md', 'utf8');
+  const translated = readFileSync('docs/zh-CN/AGENT-SKILL.md', 'utf8');
+  const commands = (text) =>
+    text.match(/^```(?:sh|powershell)\r?\n[\s\S]*?^```/gm);
+  assert.deepEqual(commands(translated), commands(guide));
   const blocks = [...guide.matchAll(/^```(\w+)\r?\n([\s\S]*?)^```/gm)]
     .filter(([, tag]) => tag === lang)
     .map(([, , body]) => body);

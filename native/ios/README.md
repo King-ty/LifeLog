@@ -5,7 +5,7 @@ NWPathMonitor for connectivity and UserNotifications for scheduled reminders.
 
 The application requires iOS 16.4 or later and full Xcode. `swiftc -frontend -parse`
 only checks Swift syntax; it does not verify UIKit APIs, linking or signing.
-Build and device acceptance are tracked in [the platform guide](../../docs/ALL-PLATFORMS.zh-CN.md).
+Build and device acceptance are tracked in [the platform guide](../../docs/en/BUILD.md).
 
 Current scope: prepare and validate iOS locally. Publishing a Release,
 changing repository visibility and TestFlight distribution are deferred.
@@ -24,7 +24,7 @@ The standalone harness can be run with
 `node --experimental-strip-types scripts/check-ios-widget-runtime.mjs`; it uses
 temporary synthetic files and compiles only for the local Mac host. This does
 not establish iPhone gallery interaction or physical-device signing acceptance.
-See [widget architecture](../../docs/WIDGETS.zh-CN.md) for architecture and remaining boundaries.
+See [widget architecture](../../docs/en/WIDGETS.md) for architecture and remaining boundaries.
 
 Project preparation uses XcodeGen, CocoaPods, libimobiledevice and (without
 Xcode devicectl) ios-deploy on PATH. Run `npm run mobile:doctor -- --target ios`
@@ -55,5 +55,4 @@ name starts with `LifeLog QA`. The driver is excluded from device and release
 builds and rejects existing records/credentials. Do not run it against user data.
 
 Physical-device acceptance and document/notification UI checks are tracked
-separately from the simulated smoke results. Future public signing is described
-in the deferred plan at [release status](../../docs/PUBLIC-RELEASE.zh-CN.md).
+separately from the simulated smoke results. See [iOS distribution requirements](../../docs/en/INSTALL.md#ios).

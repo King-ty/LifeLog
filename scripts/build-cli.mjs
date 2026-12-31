@@ -10,6 +10,11 @@ const targets = {
   'macos-x64': 'bun-darwin-x64-baseline',
 };
 const NODE_BUNDLE = 'timeflow-cli-node.mjs';
+// Packages built from a release tag should continue to point at that tag.
+const docsTag =
+  process.env.LIFELOG_DOCS_TAG ||
+  (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME);
+const docsRef = docsTag ? encodeURIComponent(docsTag) : 'main';
 const selected = process.argv.slice(2);
 const compileTargets = selected.filter((arg) => arg !== '--node');
 // No arguments builds every standalone target plus the Node bundle;
@@ -85,21 +90,22 @@ The desktop app and CLI share ~/.local/share/timeflow by default. Use --path or 
   timeflow start --text "Focus" --path ./lifelog-demo
   timeflow stop --keep --path ./lifelog-demo
   timeflow report --week --path ./lifelog-demo
-  timeflow export --format zip --output ./demo.zip --path ./lifelog-demo
-  timeflow import ./demo.zip --replace --preview --path ./lifelog-demo
+  timeflow list --path ./lifelog-demo
 
---keep 保留短计时的实际时长。最后一条命令只预览恢复。主动补记须先询问用户。
---keep saves the actual duration of a short timer. The last command only previews a restore.
+--keep 保留短计时的实际时长。主动补记须先询问用户。
+--keep saves the actual duration of a short timer.
 Ask for permission before acting on a proactive suggestion.
 
 仓库同步需要 Git。请用凭据助手或 SSH，勿将令牌写入命令或仓库地址。
 Git is required for sync. Use a credential helper or SSH. Keep tokens out of commands and URLs.
 
 使用指南 · Guides
-  https://github.com/King-ty/LifeLog/blob/main/docs/AGENT-SKILL.md
-  https://github.com/King-ty/LifeLog/blob/main/docs/AGENT-CLI.md
-  https://github.com/King-ty/LifeLog/blob/main/docs/ENTRY-PATHS.md
-  https://github.com/King-ty/LifeLog/blob/main/docs/STATUS.zh-CN.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/en/INSTALL.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/en/AGENT-SKILL.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/en/AGENT-CLI.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/zh-CN/INSTALL.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/zh-CN/AGENT-SKILL.md
+  https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/zh-CN/AGENT-CLI.md
 `,
 );
 console.log(`CLI artifacts: ${output}`);
