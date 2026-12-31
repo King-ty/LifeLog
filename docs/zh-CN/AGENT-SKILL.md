@@ -6,6 +6,8 @@ v0.4.1 下载版没有 `agent` 命令。请使用支持协议 1 的构建。先�
 
 装好后，在常用项目里说“用 LifeLog 帮我补记，昨晚 23:40 到今天 00:20 在读书”。Agent 应按工作区时区记录一条 40 分钟的活动，并简短回报结果。按日统计两天各 20 分钟。也可以说“用 LifeLog 看看今天哪里没记，只查不补”。
 
+**恢复工作区**　仅在明确请求后使用[恢复预览](INSTALL.md#备份与恢复)。CLI 帮助必须包含 `restore-review-v1`。Agent 会先说明增删改和断开同步的影响，再询问是否导出备份并恢复、直接恢复或取消。数据变化后需要重新确认。
+
 **开始前**　把与你系统匹配的 LifeLog CLI 放进 Agent 能使用的 PATH。macOS 和 Linux 命名为 `timeflow`，Windows 为 `timeflow.exe`。需要支持[自动化接口](AGENT-CLI.md)的构建。桌面端默认与 CLI 共用本机工作区。自定义目录请在启动 Agent 前设置 `TIMEFLOW_DIR`，也可以每一步都指定相同的 `--path`。在远程容器里运行的 Agent 可能看不到你的本机文件。
 
 **从源码获取 CLI**　已有兼容版本可以跳过。安装 Node.js 和 Bun 后，在 LifeLog 根目录运行 `npm ci`，再执行 `npm run cli:build -- macos-arm64`。按操作系统与处理器替换最后一项，可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从 `outputs/releases/<版本>/cli/` 找到对应的可执行文件，按上面的命名放入 PATH。

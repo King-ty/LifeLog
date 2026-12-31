@@ -55,7 +55,9 @@ async function clients(t) {
   const importFile = async (client, value) => {
     await writeFile(file, JSON.stringify(value));
     cli(client, ['init']);
-    cli(client, ['import', file, '--replace']);
+    const replaceArgs = ['import', file, '--replace'];
+    const reviewToken = cli(client, [...replaceArgs, '--preview']).version;
+    cli(client, [...replaceArgs, '--expect-review', reviewToken]);
     assert.equal((await state(client)).remote, null);
   };
   git('init', '--bare');

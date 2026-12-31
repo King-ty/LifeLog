@@ -20,6 +20,13 @@ import {
 
 const id = (time) => `${time}-00000000-0000-0000-0000-000000000000.json`;
 const cli = resolve('cli/timeflow.mjs');
+function reviewed(path, args, extra = [], ok = true) {
+  const { preview, version } = JSON.parse(
+    run(path, [...args, '--preview']).stdout,
+  );
+  assert.equal(preview, true);
+  return run(path, [...args, '--expect-review', version, ...extra], ok);
+}
 function run(path, args, ok = true) {
   const result = spawnSync(
     process.execPath,
@@ -139,7 +146,7 @@ void test('CLI only saves explicitly requested snapshots and an optional ZIP bef
     const path = join(root, 'before.zip');
     await writeFile(path, 'existing');
     assert.notEqual(
-      run(root, ['backup', 'restore', saved.id, '--backup', path], false)
+      reviewed(root, ['backup', 'restore', saved.id], ['--backup', path], false)
         .status,
       0,
     );
@@ -149,7 +156,7 @@ void test('CLI only saves explicitly requested snapshots and an optional ZIP bef
       'third',
     );
     await rm(path);
-    run(root, ['backup', 'restore', saved.id, '--backup', path]);
+    reviewed(root, ['backup', 'restore', saved.id], ['--backup', path]);
     assert.equal(
       JSON.parse(run(root, ['list']).stdout)[0].description,
       'second',
@@ -166,12 +173,12 @@ void test('CLI only saves explicitly requested snapshots and an optional ZIP bef
     assert.equal(recovery.workspace.entries[0].description, 'third');
     const second = join(root, 'second.zip');
     run(root, ['export', '--format', 'zip', '--output', second]);
-    run(root, ['import', path, '--replace']);
+    reviewed(root, ['import', path, '--replace']);
     assert.equal(
       JSON.parse(run(root, ['list']).stdout)[0].description,
       'third',
     );
-    run(root, ['import', second, '--replace']);
+    reviewed(root, ['import', second, '--replace']);
     assert.equal(
       JSON.parse(run(root, ['list']).stdout)[0].description,
       'second',
@@ -283,7 +290,7 @@ void test('CLI repeat completion and plan outcome survive backup export, edit an
         '2026-09-16',
         '--repeat',
         'weekly',
-        '--tz',
+        '--timezone',
         'UTC',
       ]).stdout,
     );
@@ -306,7 +313,7 @@ void test('CLI repeat completion and plan outcome survive backup export, edit an
     const b = JSON.parse(run(root, ['backup', 'create']).stdout);
     run(root, ['plan', 'skip', p.id]);
     run(root, ['task', 'edit', done.nextTaskId, '--repeat', 'none']);
-    run(root, ['backup', 'restore', b.id]);
+    reviewed(root, ['backup', 'restore', b.id]);
     const w = JSON.parse(run(root, ['export']).stdout).workspace;
     assert.equal(w.plans[0].outcome.status, 'completed');
     assert.equal(
@@ -321,4 +328,57 @@ void test('CLI repeat completion and plan outcome survive backup export, edit an
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+void test('replacement and snapshot restores reject unreviewed writes, typos and switched sources', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'lifelog-reviewed-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'work');
+  const cliJSON = (args) => JSON.parse(run(path, args).stdout);
+  const rejected = (args) =>
+    assert.notEqual(run(path, args, false).status, 0, args.join(' '));
+  rejected(['init', '--mispelled']);
+  assert.deepEqual(await readdir(root), []);
+  cliJSON(['init']);
+  const first = join(root, 'first.zip'),
+    copy = join(root, 'other.zip');
+  cliJSON(['export', '--format', 'zip', '--output', first]);
+  await writeFile(copy, await readFile(first));
+  const saved = cliJSON(['backup', 'create']);
+  const file = ['import', first, '--replace'],
+    snap = ['backup', 'restore', saved.id];
+  cliJSON(['note', 'add', '--text', 'Keep until confirmed']);
+  const state = join(path, '.timeflow-local', 'state.json');
+  const before = await readFile(state);
+  const p = cliJSON([...file, '--preview']);
+  const q = cliJSON([...snap, '--preview']);
+  assert.ok(p.preview && q.preview);
+  assert.notEqual(p.version, q.version);
+  for (const args of [file, snap]) {
+    rejected(args);
+    rejected([...args, '--preveiw']);
+    rejected([...args, '--preview', '--expect-review', p.version]);
+    rejected([...args, '--expect-review']);
+    rejected([
+      ...args,
+      '--expect-review',
+      args === file ? q.version : p.version,
+    ]);
+  }
+  rejected(['import', copy, '--replace', '--expect-review', p.version]);
+  rejected([...file, '--expect-review', p.version, '--bakcup', copy]);
+  rejected([...file, '--expect-review', p.version, '--apply']);
+  rejected([...file, '--expect-review', p.version, '--replace']);
+  rejected(['import', first, '--repalce']);
+  rejected(['import', first, '--preview']);
+  rejected(['note', 'add', '--text', 'Unwanted', '--preveiw']);
+  assert.deepEqual(await readFile(state), before);
+  assert.equal(cliJSON(['note', 'list']).length, 1);
+  cliJSON(['import', first]);
+  assert.equal(cliJSON(['note', 'list']).length, 1);
+  rejected([...snap, '--expect-review', q.version]);
+  const next = cliJSON([...snap, '--preview']);
+  cliJSON([...snap, '--expect-review', next.version]);
+  assert.equal(cliJSON(['note', 'list']).length, 0);
+  rejected([...snap, '--expect-review', next.version]);
 });
