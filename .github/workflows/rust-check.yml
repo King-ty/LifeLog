@@ -8,6 +8,7 @@ on:
       - 'native/**'
       - 'scripts/verify-native-git.mjs'
       - 'scripts/verify-local-git.mjs'
+      - 'scripts/verify-cli-host.mjs'
       - '.github/workflows/rust-check.yml'
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - 'native/**'
       - 'scripts/verify-native-git.mjs'
       - 'scripts/verify-local-git.mjs'
+      - 'scripts/verify-cli-host.mjs'
       - '.github/workflows/rust-check.yml'
 
 permissions:
@@ -54,3 +56,5 @@ jobs:
         run: node --experimental-strip-types scripts/verify-native-git.mjs
       - name: Exercise local-folder Git sync through the shared orchestrator
         run: node --experimental-strip-types scripts/verify-local-git.mjs
+      - name: Exercise the headless CLI host with shared store, sync and ZIP
+        run: node --experimental-strip-types scripts/verify-cli-host.mjs

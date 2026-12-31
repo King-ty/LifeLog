@@ -5,6 +5,7 @@ let windowId: string | undefined;
 const sourceId = () => (windowId ??= crypto.randomUUID());
 
 export function announceWorkspace(state: LocalState) {
+  if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('timeflow-changed', { detail: state }));
 }
 
@@ -34,6 +35,7 @@ export function broadcastWorkspace() {
 }
 
 export function observeWorkspace(refresh: (state?: LocalState) => void) {
+  if (typeof window === 'undefined') return () => {};
   const ownSource = sourceId();
   const channel = openChannel();
   // Only same-window commits carry their already validated snapshot. Other

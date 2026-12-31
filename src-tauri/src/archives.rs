@@ -1,75 +1,33 @@
 //! Private, short-lived ZIP spools. Webviews exchange opaque handles and
 //! bounded blocks only. Document locations come exclusively from a picker.
-use base64::{engine::general_purpose::STANDARD, Engine};
-use std::{
-    collections::HashMap,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
-};
+//! Pure I/O lives in `lifelog_store::archive_spool`; this file only binds it to
+//! Tauri commands, pickers and mobile document intents.
+use lifelog_store::archive_spool as spool;
 use tauri::Manager;
-use tempfile::NamedTempFile;
-use uuid::Uuid;
 
 const ERROR: &str = "storage.write";
-const BLOCK: usize = 192 * 1024;
-static FILES: LazyLock<Mutex<HashMap<String, NamedTempFile>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn create(root: &Path) -> Result<String, String> {
-    std::fs::create_dir_all(root).map_err(|_| ERROR)?;
-    let file = NamedTempFile::new_in(root).map_err(|_| ERROR)?;
-    let id = Uuid::new_v4().to_string();
-    FILES.lock().map_err(|_| ERROR)?.insert(id.clone(), file);
-    Ok(id)
-}
-fn path(id: &str) -> Result<PathBuf, String> {
-    let files = FILES.lock().map_err(|_| ERROR)?;
-    let file = files.get(id).ok_or(ERROR)?;
-    file.as_file().sync_all().map_err(|_| ERROR)?;
-    Ok(file.path().to_path_buf())
-}
-fn append(id: &str, encoded: &str) -> Result<(), String> {
-    if encoded.len() > BLOCK * 4 / 3 {
-        return Err(ERROR.into());
-    }
-    let data = STANDARD.decode(encoded).map_err(|_| ERROR)?;
-    let mut files = FILES.lock().map_err(|_| ERROR)?;
-    files
-        .get_mut(id)
-        .ok_or(ERROR)?
-        .write_all(&data)
-        .map_err(|_| ERROR.into())
+fn staging(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_cache_dir()
+        .map_err(|_| ERROR)?
+        .join("zip-staging"))
 }
 
 #[tauri::command]
 pub async fn archive_create(app: tauri::AppHandle) -> Result<String, String> {
-    create(
-        &app.path()
-            .app_cache_dir()
-            .map_err(|_| ERROR)?
-            .join("zip-staging"),
-    )
+    spool::create(&staging(&app)?)
 }
 #[tauri::command]
 pub async fn archive_append(id: String, data: String) -> Result<(), String> {
-    append(&id, &data)
+    spool::append(&id, &data)
 }
 #[tauri::command]
 pub async fn archive_discard(id: String) -> Result<(), String> {
-    FILES.lock().map_err(|_| ERROR)?.remove(&id);
-    Ok(())
+    spool::discard(&id)
 }
 
-#[cfg(desktop)]
-fn save_copy(from: &Path, to: &Path) -> Result<(), String> {
-    let mut temp = NamedTempFile::new_in(to.parent().ok_or(ERROR)?).map_err(|_| ERROR)?;
-    let mut src = std::fs::File::open(from).map_err(|_| ERROR)?;
-    std::io::copy(&mut src, &mut temp).map_err(|_| ERROR)?;
-    temp.as_file().sync_all().map_err(|_| ERROR)?;
-    temp.persist(to).map_err(|_| ERROR)?;
-    Ok(())
-}
 #[tauri::command]
 pub async fn archive_save(app: tauri::AppHandle, id: String, name: String) -> Result<(), String> {
     if !name.ends_with(".zip")
@@ -79,7 +37,7 @@ pub async fn archive_save(app: tauri::AppHandle, id: String, name: String) -> Re
     {
         return Err(ERROR.into());
     }
-    let from = path(&id)?;
+    let from = spool::path(&id)?;
     #[cfg(desktop)]
     {
         use tauri_plugin_dialog::DialogExt;
@@ -92,7 +50,7 @@ pub async fn archive_save(app: tauri::AppHandle, id: String, name: String) -> Re
             .ok_or("file.cancelled")?
             .into_path()
             .map_err(|_| ERROR)?;
-        save_copy(&from, &target)
+        spool::save_copy(&from, &target)
     }
     #[cfg(mobile)]
     {
@@ -111,70 +69,59 @@ pub async fn archive_save(app: tauri::AppHandle, id: String, name: String) -> Re
 pub async fn archive_choose(app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
     let id = archive_create(app.clone()).await?;
     let selected = async {
-        let file = path(&id)?;
+        let file = spool::path(&id)?;
         let outcome =
             crate::mobile::perform(app, "importFile", serde_json::json!({"archivePath":file}))
                 .await?;
         if outcome.get("value").and_then(|v| v.as_str()) != Some("zip") {
             return Ok(None);
         }
-        let size = std::fs::metadata(file).map_err(|_| ERROR)?.len();
+        let size = spool::spool_size(&id)?;
         Ok(Some(serde_json::json!({"id":id,"size":size})))
     }
     .await;
     if !matches!(selected, Ok(Some(_))) {
-        archive_discard(id).await?;
+        spool::discard(&id)?;
     }
     selected
 }
 
-#[cfg(any(mobile, test))]
-fn read(id: &str, offset: u64, length: usize) -> Result<String, String> {
-    use std::io::{Read, Seek, SeekFrom};
-    if length > BLOCK {
-        return Err(ERROR.into());
-    }
-    let files = FILES.lock().map_err(|_| ERROR)?;
-    let mut file = std::fs::File::open(files.get(id).ok_or(ERROR)?.path()).map_err(|_| ERROR)?;
-    let mut bytes = vec![0; length];
-    file.seek(SeekFrom::Start(offset)).map_err(|_| ERROR)?;
-    file.read_exact(&mut bytes).map_err(|_| ERROR)?;
-    Ok(STANDARD.encode(bytes))
-}
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn archive_read(id: String, offset: u64, length: usize) -> Result<String, String> {
-    read(&id, offset, length)
+    spool::read(&id, offset, length)
 }
 
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    const BLOCK: usize = 192 * 1024;
     #[test]
     fn binary_pages_are_bounded_and_opaque_and_failure_keeps_the_destination() {
         let root = tempfile::tempdir().unwrap();
-        let id = create(root.path()).unwrap();
+        let id = spool::create(root.path()).unwrap();
         let first = vec![0xff; BLOCK];
-        append(&id, &STANDARD.encode(&first)).unwrap();
-        append(&id, &STANDARD.encode([0, 1, 0xff])).unwrap();
+        spool::append(&id, &STANDARD.encode(&first)).unwrap();
+        spool::append(&id, &STANDARD.encode([0, 1, 0xff])).unwrap();
         assert_eq!(
-            read(&id, BLOCK as u64 - 1, 4).unwrap(),
+            spool::read(&id, BLOCK as u64 - 1, 4).unwrap(),
             STANDARD.encode([0xff, 0, 1, 0xff])
         );
-        assert!(read(&id, 0, BLOCK + 1).is_err());
-        assert!(append(&id, &STANDARD.encode(vec![0; BLOCK + 1])).is_err());
-        assert!(path("../../outside").is_err());
+        assert!(spool::read(&id, 0, BLOCK + 1).is_err());
+        assert!(spool::append(&id, &STANDARD.encode(vec![0; BLOCK + 1])).is_err());
+        assert!(spool::path("../../outside").is_err());
         let target = root.path().join("fixture.zip");
         std::fs::write(&target, b"previous").unwrap();
-        assert!(save_copy(&root.path().join("missing"), &target).is_err());
+        assert!(spool::save_copy(&root.path().join("missing"), &target).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"previous");
-        let source = path(&id).unwrap();
-        save_copy(&source, &target).unwrap();
+        let source = spool::path(&id).unwrap();
+        spool::save_copy(&source, &target).unwrap();
         assert_eq!(
             std::fs::metadata(&target).unwrap().len(),
             (BLOCK + 3) as u64
         );
-        FILES.lock().unwrap().remove(&id);
+        spool::discard(&id).unwrap();
         assert!(!source.exists());
     }
 }
