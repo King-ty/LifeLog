@@ -1,5 +1,4 @@
 mod archives;
-mod backups;
 mod git_cache;
 #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
 mod ios_smoke;
@@ -9,11 +8,13 @@ mod mobile;
 mod notifications;
 #[cfg(all(desktop, debug_assertions))]
 mod smoke;
-mod storage;
 #[cfg(target_os = "android")]
 mod widget_android;
 #[cfg(desktop)]
 mod widgets;
+
+// Shared, Tauri-independent file store lives in its own crate (GUI and CLI).
+pub(crate) use lifelog_store::{backups, storage};
 
 use serde::{Deserialize, Serialize};
 #[cfg(desktop)]

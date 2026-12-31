@@ -45,7 +45,7 @@ void test('manual snapshot retention is bounded, strict about IDs and robust to 
   }));
   assert.equal(expiredBackupIds(snapshots).length, 5);
   assert.ok(expiredBackupIds(snapshots).includes(snapshots[0].id));
-  // Same vector as src-tauri/src/backups.rs::tiered_retention_keeps_daily_and_weekly_snapshots.
+  // Same vector as native/store/src/backups.rs::tiered_retention_keeps_daily_and_weekly_snapshots.
   const day = 24 * 60 * 60 * 1000;
   const latest = now + 34 * BACKUP_INTERVAL_MS;
   const tiered = [

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-// In-memory mirror of src-tauri/src/transfer.rs for desktop host doubles.
+// In-memory mirror of native/store/src/transfer.rs for desktop host doubles.
 // Rust measures UTF-8 bytes, and IPC drops undefined object members, so this
 // double reproduces both to keep sync safety tests faithful to the real host.
 const measure = (body) =>

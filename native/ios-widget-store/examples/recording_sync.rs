@@ -2,10 +2,10 @@
 //! Only a fresh temporary directory is opened. No workspace argument or
 //! credential commands are accepted. The directory disappears on exit.
 #[allow(dead_code)]
-#[path = "../../../src-tauri/src/backups.rs"]
+#[path = "../../../native/store/src/backups.rs"]
 mod backups;
 #[allow(dead_code)]
-#[path = "../../../src-tauri/src/storage.rs"]
+#[path = "../../../native/store/src/storage.rs"]
 mod storage;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
