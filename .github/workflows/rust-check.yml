@@ -50,6 +50,8 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
       - name: Test the installed clients' Git cache
         run: cargo test --manifest-path native/git-cache/Cargo.toml --locked --lib
+      - name: Test the iOS widget store bridge (shared lifelog-store)
+        run: cargo test --manifest-path native/ios-widget-store/Cargo.toml --locked --all-targets
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
