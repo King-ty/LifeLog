@@ -25,6 +25,7 @@ import {
 } from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
 import { budgetedBodies, SYNC_CACHE_BYTES } from './platform/sync-cache.ts';
+import { DAY_FEATURE, legacyEntryPath } from './entry-path.ts';
 import { SyncError } from './sync-error.ts';
 import { remoteKey, type RemoteConfig } from './browser-store.ts';
 
@@ -148,6 +149,9 @@ export type SnapshotBase = {
   workspace: Workspace | null;
   download?: ReportDownload;
   partialDays?: Set<string>;
+  // Only an explicit full sync may review the old tree. Never expose it to
+  // history checkpoints, ordinary merges or the current-layout cache.
+  upgrade?: (files: Record<string, string>, head: string) => Promise<Workspace>;
   duringHistory?: (
     fetchHistory: () => Promise<void>,
     head: string,
@@ -190,7 +194,13 @@ export async function readSnapshot(
     },
     known,
     !source,
+    !!baseline?.upgrade,
   );
+  const oldPaths = versions.files.some((p) => legacyEntryPath.test(p.path));
+  const hasDays = versions.files.some(
+    (p) => p.path.startsWith('entries/') && !legacyEntryPath.test(p.path),
+  );
+  if (hasDays && oldPaths) throw new SyncError('migration.invalid', 'blocked');
   if (
     !versions.files.some((p) => p.path === 'manifest.json') &&
     versions.files.some((p) => p.path.startsWith('entries/'))
@@ -228,7 +238,7 @@ export async function readSnapshot(
     }
   }
   const download =
-    baseline?.download && paths.length
+    baseline?.download && hasDays
       ? await prepareDownload(
           key,
           head,
@@ -385,6 +395,23 @@ export async function readSnapshot(
       if (body === undefined)
         throw new SyncError('sync.invalidSnapshot', 'blocked');
       yield [p.path, body];
+    }
+  }
+  if (!hasDays) {
+    const manifest = paths.find((p) => p.path === 'manifest.json');
+    if (manifest) {
+      const raw = contents.get(manifest.sha);
+      if (raw === undefined)
+        throw new SyncError('sync.invalidSnapshot', 'blocked');
+      const features = JSON.parse(raw)?.requiredFeatures;
+      if (!Array.isArray(features))
+        throw new SyncError('sync.invalidSnapshot', 'blocked');
+      if (!features.includes(DAY_FEATURE)) {
+        if (!baseline?.upgrade || days)
+          throw new SyncError('migration.remoteRequired', 'blocked');
+        return baseline.upgrade(Object.fromEntries(rows()), head);
+      }
+      if (oldPaths) throw new SyncError('migration.invalid', 'blocked');
     }
   }
   const workspace = paths.some((p) => p.path === 'manifest.json')

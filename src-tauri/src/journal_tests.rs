@@ -16,7 +16,7 @@ fn interrupted_bulk_replay_keeps_original_state_until_the_last_group_succeeds() 
         let id = format!("bulk-{i:03}");
         let tombstone = (i == 5).then_some("2025-02-07T00:00:00Z");
         writes.insert(
-            format!("entries/2025/{:02}/{:02}.json", 1+i/27,1+i%27),
+            format!("entries/2025/{:02}/{:02}.json", 1 + i / 27, 1 + i % 27),
             json!([{"id":id,"description":"合成记录","deletedAt":tombstone}]).to_string(),
         );
     }
@@ -149,4 +149,58 @@ fn isolated_edit_and_single_move_have_no_deferred_directory_syncs() {
         );
     }
     assert!(!root.0.join(from).exists());
+}
+
+#[test]
+fn upgrade_recovery_never_removes_an_entry_changed_after_interruption() {
+    let root = TestRoot::new();
+    let store = root.store();
+    let path = "entries/2026/09/test-record.json";
+    let mut old = files();
+    let day = "entries/2026/09/01.json";
+    let original = r#"{"id":"test-record","description":"中文记录"}"#;
+    old.remove(day);
+    old.insert(path.into(), original.into());
+    store
+        .commit(
+            &store.read().unwrap().version,
+            old.clone(),
+            json!({"revision":1}),
+        )
+        .unwrap()
+        .unwrap();
+    let mut writes = files();
+    writes.retain(|key, _| !key.contains('/') || key == day);
+    let mut hashes: BTreeMap<String, String> = writes
+        .keys()
+        .map(|key| {
+            let hash = old
+                .get(key)
+                .map(|s| format!("{:x}", Sha256::digest(s.as_bytes())))
+                .unwrap_or_default();
+            (key.clone(), hash)
+        })
+        .collect();
+    hashes.insert(
+        path.into(),
+        format!("{:x}", Sha256::digest(original.as_bytes())),
+    );
+    let tx = Transaction {
+        migration: Some(hashes),
+        files: writes,
+        removed: vec![path.into()],
+        meta: json!({"revision":2}),
+    };
+    let journal = store.local().join("transaction.json");
+    fs::write(&journal, serde_json::to_string(&tx).unwrap()).unwrap();
+    // The new day was written. Another program then edited the legacy file.
+    fs::write(root.0.join(day), &tx.files[day]).unwrap();
+    fs::write(root.0.join(path), "concurrent").unwrap();
+    assert!(root.store().manifest().is_err());
+    assert_eq!(fs::read_to_string(root.0.join(path)).unwrap(), "concurrent");
+    assert!(journal.exists());
+    fs::write(root.0.join(path), original).unwrap();
+    assert!(root.store().manifest().unwrap().is_some());
+    assert_eq!(root.store().read().unwrap().files, files());
+    assert!(!journal.exists());
 }

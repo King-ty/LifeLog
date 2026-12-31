@@ -20,7 +20,7 @@ const entry = ts.transpileModule(
   },
 ).outputText;
 
-async function start(t, failure, rebuilding = false) {
+async function start(t, failure, rebuilding = false, deferred = false) {
   const platform = getPlatform();
   const steps = [];
   t.mock.method(platform.workspace, 'read', async () => {
@@ -40,9 +40,9 @@ async function start(t, failure, rebuilding = false) {
         progress({ done: 2, total: 12 });
         assert.deepEqual(bar, { hidden: false, value: 2, max: 12 });
         assert.match(status.textContent, /正在检查本机记录/);
-        assert.deepEqual(steps, ['today', 'temporary']);
+        assert.deepEqual(steps, ['format', 'today', 'temporary']);
         progress({ done: 3, total: 12 });
-        assert.deepEqual(steps, ['today', 'temporary']);
+        assert.deepEqual(steps, ['format', 'today', 'temporary']);
       }
       if (failure) throw new AppError(failure);
     },
@@ -51,6 +51,12 @@ async function start(t, failure, rebuilding = false) {
     steps.push('credentials');
   });
   const modules = {
+    '../components/workspace-upgrade': {
+      async checkStartupUpgrade() {
+        steps.push('format');
+        if (deferred) await new Promise(() => {});
+      },
+    },
     '../lib/theme': { initTheme() {} },
     '../lib/i18n/locale': { browserLanguage: () => ({ locale: 'en' }) },
     '../lib/i18n/load-locale': { async loadLocaleCatalog() {} },
@@ -91,18 +97,24 @@ async function start(t, failure, rebuilding = false) {
 }
 
 void test('mobile startup checks the first recording window before credentials and rendering', async (t) => {
-  assert.deepEqual((await start(t)).steps, ['today', 'credentials', 'render']);
+  assert.deepEqual((await start(t)).steps, [
+    'format',
+    'today',
+    'credentials',
+    'render',
+  ]);
 });
 
 void test('mobile startup keeps write controls closed on a failed window read without a full retry', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt'), {
-    steps: ['today'],
+    steps: ['format', 'today'],
     status: 'mobile.corrupt',
   });
 });
 
 void test('recovery only mounts the temporary control once before handing off to the main view', async (t) => {
   assert.deepEqual((await start(t, undefined, true)).steps, [
+    'format',
     'today',
     'temporary',
     'credentials',
@@ -113,7 +125,11 @@ void test('recovery only mounts the temporary control once before handing off to
 
 void test('mobile recovery reports progress before credentials and clears it on failure', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt', true), {
-    steps: ['today', 'temporary'],
+    steps: ['format', 'today', 'temporary'],
     status: 'mobile.corrupt',
   });
+});
+
+void test('pending upgrade blocks the mobile recording window, credentials and write controls', async (t) => {
+  assert.deepEqual((await start(t, undefined, false, true)).steps, ['format']);
 });

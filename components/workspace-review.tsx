@@ -54,25 +54,32 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
   const target = 'target' in r ? r.target : undefined;
   const visibility = 'visibility' in r ? r.visibility : undefined;
   const title =
-    r.kind === 'merge'
-      ? tr('合并本机与这个仓库？')
-      : r.kind === 'upload'
-        ? tr('确认上传目标？')
-        : r.kind === 'replace'
-          ? tr('从仓库载入数据？')
-          : tr('批量修改记录？');
+    r.kind === 'upgrade'
+      ? tr('转换远端仓库？')
+      : r.kind === 'merge'
+        ? tr('合并本机与这个仓库？')
+        : r.kind === 'upload'
+          ? tr('确认上传目标？')
+          : r.kind === 'replace'
+            ? tr('从仓库载入数据？')
+            : tr('批量修改记录？');
   const text =
-    r.kind === 'merge'
+    r.kind === 'upgrade'
       ? tr(
-          '将合并两边已有的数据，并使用这个仓库继续同步。冲突时保留两个版本供你选择。',
+          '将仓库中的 {{count}} 条记录按 UTC 开始日整理为 {{days}} 个文件，提交一次并保留历史。旧版应用将无法继续同步。上传本机修改前会另行确认。',
+          { count: r.count, days: r.days },
         )
-      : r.kind === 'upload'
-        ? tr('确认后将把本机记录上传到以下分支。')
-        : r.kind === 'replace'
-          ? tr('将用仓库内容替换本机数据。尚未上传的修改和冲突将被移除。')
-          : tr('将同时修改 {{count}} 条记录，建议先导出备份。', {
-              count: r.count,
-            });
+      : r.kind === 'merge'
+        ? tr(
+            '将合并两边已有的数据，并使用这个仓库继续同步。冲突时保留两个版本供你选择。',
+          )
+        : r.kind === 'upload'
+          ? tr('确认后将把本机记录上传到以下分支。')
+          : r.kind === 'replace'
+            ? tr('将用仓库内容替换本机数据。尚未上传的修改和冲突将被移除。')
+            : tr('将同时修改 {{count}} 条记录，建议先导出备份。', {
+                count: r.count,
+              });
   async function protect() {
     if (!('original' in r)) return;
     setPhase('saving');
@@ -146,6 +153,8 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
           </Button>
           {phase === 'confirm' ? (
             <Button onClick={() => finish(true)}>{tr('已保存，继续')}</Button>
+          ) : r.kind === 'upgrade' ? (
+            <Button onClick={() => finish(true)}>{tr('确认转换仓库')}</Button>
           ) : r.kind === 'upload' ? (
             <Button onClick={() => finish(true)}>{tr('确认上传')}</Button>
           ) : (

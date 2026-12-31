@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { checkStartupUpgrade } from '../components/workspace-upgrade';
 import TimeFlowApp from '../components/timeflow-app';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
@@ -20,6 +21,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
+  await checkStartupUpgrade();
   const platform = getPlatform();
   const status = document.getElementById('startup-status')!;
   const bar = document.getElementById('index-progress') as HTMLProgressElement;

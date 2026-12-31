@@ -1,4 +1,4 @@
-import { validDay } from './entry-path.ts';
+import { validDay, legacyEntryPath } from './entry-path.ts';
 import { SyncError } from './sync-error.ts';
 
 export type GitFile = { path: string; sha: string; size?: number };
@@ -32,10 +32,13 @@ function supportedDay(path: string) {
     validDay(path.slice(8, -5))
   );
 }
-function validateNode(node: GitNode, path: string) {
+function validateNode(node: GitNode, path: string, reviewLegacy: boolean) {
+  const legacy = legacyEntryPath.test(path);
+  if (legacy && !reviewLegacy)
+    throw new SyncError('migration.remoteRequired', 'blocked');
   if (
     !path ||
-    !supportedDay(path) ||
+    (!legacy && !supportedDay(path)) ||
     path.split('/').some((n) => n === '..' || n === '.' || !n) ||
     !validOid(node.sha) ||
     (node.size !== undefined &&
@@ -93,6 +96,7 @@ export async function listDataTree(
   load: (oid: string, recursive: boolean) => Promise<GitListing>,
   previous: TreeVersions | null,
   recursiveFirst = true,
+  reviewLegacy = false,
 ): Promise<TreeVersions> {
   if (!validOid(root) || !validOid(head)) invalid();
   const prior = previous && validVersions(previous, key) ? previous : null;
@@ -103,7 +107,7 @@ export async function listDataTree(
   function accept(node: GitNode, path: string) {
     if (seen.has(path)) invalid();
     seen.add(path);
-    validateNode(node, path);
+    validateNode(node, path, reviewLegacy);
     if (node.type === 'tree' && directory.test(path)) {
       result.folders.push([path, node.sha]);
       return true;

@@ -72,6 +72,14 @@ impl Store {
         }
     }
 
+    /// Inspecting the format must not enumerate the entry directories.
+    pub fn manifest(&self) -> Result<Option<String>, String> {
+        self.prepare()?;
+        let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
+        self.recover()?;
+        self.read_text(&self.root.join("manifest.json"))
+    }
+
     pub fn read(&self) -> Result<Snapshot, String> {
         self.prepare()?;
         let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
@@ -109,6 +117,18 @@ impl Store {
         force_backup: bool,
         entry_index: Option<ImportIndex>,
     ) -> Result<Option<Snapshot>, String> {
+        self.commit_reviewed(expected, files, meta, force_backup, entry_index, false)
+    }
+
+    pub fn commit_reviewed(
+        &self,
+        expected: &str,
+        files: BTreeMap<String, String>,
+        meta: Value,
+        force_backup: bool,
+        entry_index: Option<ImportIndex>,
+        upgrade: bool,
+    ) -> Result<Option<Snapshot>, String> {
         validate_files(&files, &meta)?;
         self.prepare()?;
         let _guard = DirectoryLock::acquire(self.local().join("write.lock"), WRITE_LOCK_TIMEOUT)?;
@@ -117,7 +137,20 @@ impl Store {
         if before.version != expected {
             return Ok(None);
         }
-        if force_backup && before.files.contains_key("manifest.json") {
+        self.ensure_gitignore()?;
+        if upgrade {
+            // Keep the exact old bodies outside the Git tree. The same version
+            // may be retried after an I/O error, never overwrite a different copy.
+            let archived = self
+                .local()
+                .join(format!("before-entry-days-{}.json", before.version));
+            let raw = serde_json::to_string(&(&before.files, &before.meta)).map_err(display)?;
+            match self.read_text(&archived)? {
+                Some(saved) if saved != raw => return Err("migration.changed".into()),
+                Some(_) => (),
+                None => self.atomic(&archived, &raw)?,
+            }
+        } else if force_backup && before.files.contains_key("manifest.json") {
             self.backup_locked(&before)?;
         }
         let removed = before
@@ -126,7 +159,7 @@ impl Store {
             .filter(|p| !files.contains_key(*p))
             .cloned()
             .collect();
-        let tx = Transaction {
+        let mut tx = Transaction {
             migration: None,
             // A journal is a set of writes plus explicit removals, not a second
             // complete workspace. Keep the two root files for compatibility
@@ -143,8 +176,25 @@ impl Store {
             removed,
             meta,
         };
+        if upgrade {
+            // The existing CLI-compatible replay guard protects every source
+            // and destination across process termination, including deletions.
+            tx.migration = Some(
+                tx.files
+                    .keys()
+                    .chain(tx.removed.iter())
+                    .map(|path| {
+                        let digest = before
+                            .files
+                            .get(path)
+                            .map(|b| format!("{:x}", Sha256::digest(b.as_bytes())))
+                            .unwrap_or_default();
+                        (path.clone(), digest)
+                    })
+                    .collect(),
+            );
+        }
         let journal = serde_json::to_string(&tx).map_err(display)?;
-        self.ensure_gitignore()?;
         self.atomic(&self.local().join("transaction.json"), &journal)?;
         self.recover()?;
         if let Some(index) = entry_index {
@@ -892,6 +942,60 @@ mod tests {
                 r#"[{"id":"test-record","description":"中文记录"}]"#.into(),
             ),
         ])
+    }
+
+    #[test]
+    fn format_check_is_bounded_and_upgrade_archives_only_reviewed_bytes() {
+        let root = TestRoot::new();
+        let store = root.store();
+        assert!(store.manifest().unwrap().is_none());
+        let path = "entries/2026/09/test-record.json";
+        let mut old = files();
+        old.remove("entries/2026/09/01.json");
+        old.insert(
+            path.into(),
+            r#"{"id":"test-record","description":"中文记录"}"#.into(),
+        );
+        let before = store
+            .commit(
+                &store.read().unwrap().version,
+                old.clone(),
+                json!({"revision":1}),
+            )
+            .unwrap()
+            .unwrap();
+        let archive = store
+            .local()
+            .join(format!("before-entry-days-{}.json", before.version));
+        let convert = || {
+            store.commit_reviewed(
+                &before.version,
+                files(),
+                json!({"revision":2}),
+                false,
+                None,
+                true,
+            )
+        };
+        fs::write(root.0.join(path), [0xff]).unwrap();
+        assert_eq!(
+            store.manifest().unwrap().as_deref(),
+            Some(old["manifest.json"].as_str())
+        );
+        assert!(store.read().is_err());
+        fs::write(root.0.join(path), "{}").unwrap();
+        assert!(convert().unwrap().is_none());
+        assert!(!archive.exists());
+        fs::write(root.0.join(path), &old[path]).unwrap();
+        let after = convert().unwrap().unwrap();
+        assert_eq!(after.files, files());
+        assert_eq!(root.store().read().unwrap().files, files());
+        assert_eq!(
+            fs::read_to_string(&archive).unwrap(),
+            serde_json::to_string(&(&old, &before.meta)).unwrap()
+        );
+        assert!(convert().unwrap().is_none());
+        assert!(!root.0.join(path).exists());
     }
 
     #[test]

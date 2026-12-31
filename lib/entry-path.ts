@@ -5,6 +5,8 @@ import { AppError } from './errors.ts';
 // remain per record, including deleted records and intervals spanning midnight.
 export const DAY_FEATURE = 'entry-days-v1';
 type RecordTime = Pick<Entry, 'id' | 'startedAt'>;
+export const legacyEntryPath =
+  /^entries\/\d{4}\/(?:0[1-9]|1[0-2])\/([a-zA-Z0-9-]{8,80})\.json$/;
 const validId = /^[a-zA-Z0-9-]{8,80}$/;
 const invalid = () => new AppError('storage.entryDay');
 

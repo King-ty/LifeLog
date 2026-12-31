@@ -670,6 +670,7 @@ async function syncUnlocked(
     )
       throw new Error('工作区或连接在同步期间变化，已停止应用旧结果');
   };
+  let upgraded = false;
   let approved = false,
     reviewedMerge = false;
   const reviewTarget = async (s: LocalState, merge = false) => {
@@ -876,6 +877,58 @@ async function syncUnlocked(
     workspaceId = saved.workspace.manifest.workspaceId;
     previewReady = !!saved.historyProgress?.ready;
   };
+  const review = options.review;
+  const upgrade: SnapshotBase['upgrade'] =
+    !partial && !options.automatic && review
+      ? async (files, head) => {
+          if (
+            original.flight ||
+            original.historyRemaining ||
+            original.conflicts.length
+          )
+            throw new AppError('migration.pending');
+          const check = async () => {
+            const current = await readRecordingView();
+            guard(current);
+            guardReviewed(original, current);
+          };
+          const { upgradeRemote } = await import('./remote-upgrade.ts');
+          const converted = await upgradeRemote({
+            files,
+            head,
+            target: config,
+            token,
+            check,
+            signal: options.signal,
+            request: async (path, init) => {
+              await check();
+              return request(path, auth, init);
+            },
+            liveHead: () => branchHead(config, auth),
+            expectedWorkspaceId:
+              !options.forceJoin &&
+              (original.linkedWorkspaceId || original.baseline)
+                ? workspaceId
+                : undefined,
+            review: async (prompt, signal) => {
+              await review(prompt, signal);
+              // If the branch write succeeds but its acknowledgement is lost,
+              // even the next sync must ask before uploading any local data.
+              if (original.approvedTarget)
+                original = await transact(
+                  (s) => {
+                    guard(s);
+                    guardReviewed(original, s);
+                    delete s.approvedTarget;
+                  },
+                  { withBaseline: true },
+                );
+            },
+          });
+          upgraded = true;
+          return converted;
+        }
+      : undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     const initial =
       !partial &&
@@ -891,6 +944,7 @@ async function syncUnlocked(
         workspace: original.baseline,
         partialDays: projected(),
         download: initial ? report : undefined,
+        upgrade: attempt === 0 ? upgrade : undefined,
         duringHistory:
           initial && options.automatic
             ? (fetchHistory, head) =>
@@ -900,6 +954,9 @@ async function syncUnlocked(
             : undefined,
       },
     );
+    // A separate conversion authorizes neither a local upload nor a merge.
+    // Read the actual new tip, even if another client committed immediately.
+    if (upgraded && !attempt) continue;
     if (partial && base && remote) {
       // A peer may have moved an ID to an unloaded day. Its old day no
       // longer tells us where it went. Let the full pass reconcile it.

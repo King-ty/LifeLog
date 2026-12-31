@@ -4,6 +4,7 @@ import { browserLanguage } from '../lib/i18n/locale';
 import { LanguageProvider } from '../components/i18n-provider';
 import { AppErrorBoundary } from '../components/app-error-boundary';
 import { createRoot } from 'react-dom/client';
+import { checkStartupUpgrade } from '../components/workspace-upgrade';
 import TimeFlowApp from '../components/timeflow-app';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
@@ -18,6 +19,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
+  await checkStartupUpgrade();
   const host = getPlatform().host;
   if (host) {
     document.getElementById('startup-status')!.textContent = tr(

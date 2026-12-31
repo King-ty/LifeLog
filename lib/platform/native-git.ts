@@ -95,6 +95,7 @@ export function createNativeGit(invoke: NativeInvoke) {
       batch: string,
       changes: Change[],
       check: () => Promise<void>,
+      upgrade = false,
     ): Promise<Receipt | null> {
       if (objects(config)?.tip.head !== head || !changes.length) return null;
       let first = true;
@@ -109,7 +110,14 @@ export function createNativeGit(invoke: NativeInvoke) {
           content: 'content' in c ? c.content : null,
         }));
         const staged = await call<{ tree: string }>(
-          { op: 'stage', head, batch, first, changes: rows },
+          {
+            op: 'stage',
+            head,
+            batch,
+            first,
+            changes: rows,
+            ...(upgrade ? { upgrade } : {}),
+          },
           config,
         ).catch(() => null);
         if (!oid(staged?.tree)) return null; // Immutable objects only, no branch write.

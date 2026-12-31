@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import {
-  fromFiles,
-  workspaceFingerprint,
-  encodeDataFile,
-} from '../lib/core.ts';
-import { entryPath, entryDays, DAY_FEATURE } from '../lib/entry-path.ts';
+import { workspaceFingerprint, encodeDataFile } from '../lib/core.ts';
+import { entryPath, DAY_FEATURE } from '../lib/entry-path.ts';
 import { parseBackup } from '../lib/backup-format.ts';
+import {
+  inspectEntryLayout as inspect,
+  legacyEntryPath,
+} from '../lib/entry-upgrade.ts';
 import { AppError } from '../lib/errors.ts';
 
 const hash = (value) =>
@@ -49,57 +49,6 @@ function match(a, b) {
   if (hash(audit(a)) !== hash(audit(b))) invalid();
 }
 
-// This explicit converter is the only reader of one-record files. Normal
-// load, sync and journal paths never infer a layout or mix the two schemes.
-const legacy =
-  /^entries\/\d{4}\/(?:0[1-9]|1[0-2])\/([a-zA-Z0-9-]{8,80})\.json$/;
-function inspect(files) {
-  const manifest = JSON.parse(files['manifest.json']);
-  const current = manifest.requiredFeatures.includes(DAY_FEATURE);
-  if (current)
-    return {
-      workspace: fromFiles(files),
-      moves: [],
-      duplicates: [],
-      daily: files,
-      current,
-    };
-  const byId = new Map();
-  const daily = { ...files };
-  for (const path of Object.keys(files).sort()) {
-    if (!path.startsWith('entries/')) continue;
-    const row = JSON.parse(files[path]);
-    const match = legacy.exec(path);
-    if (!match || match[1] !== row?.id) invalid();
-    const group = byId.get(row.id) || [];
-    group.push({ path, row });
-    byId.set(row.id, group);
-    delete daily[path];
-  }
-  const moves = [],
-    duplicates = [],
-    entries = [];
-  for (const [id, rows] of byId) {
-    const first = rows[0];
-    if (rows.length > 1)
-      duplicates.push({
-        id,
-        paths: rows.map((r) => r.path),
-        identical: rows.every((r) => files[r.path] === files[first.path]),
-      });
-    else {
-      moves.push({ from: first.path, to: entryPath(first.row) });
-      entries.push(first.row);
-    }
-  }
-  if (duplicates.length) return { moves, duplicates };
-  manifest.requiredFeatures.push(DAY_FEATURE);
-  daily['manifest.json'] = encodeDataFile(manifest);
-  for (const [path, rows] of entryDays(entries))
-    daily[path] = encodeDataFile(rows);
-  return { workspace: fromFiles(daily), moves, duplicates, daily, current };
-}
-
 // Reconstruct only validated rows from the reviewed day files. Receipts
 // contain paths and digests, never user content. If the old files were
 // hand-formatted and their exact bytes cannot be reproduced, stop safely.
@@ -107,7 +56,7 @@ function rollbackFiles(files, workspace, moves) {
   const restored = { ...files };
   const entries = new Map(workspace.entries.map((e) => [e.id, e]));
   for (const { from, to } of moves) {
-    const id = legacy.exec(to)?.[1],
+    const id = legacyEntryPath.exec(to)?.[1],
       row = entries.get(id);
     if (!row || entryPath(row) !== from || Object.hasOwn(restored, to))
       invalid();

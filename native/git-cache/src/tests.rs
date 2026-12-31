@@ -1,6 +1,20 @@
 use super::*;
 #[test]
 fn boundaries() {
+    let old = "entries/2026/01/entry-0001.json";
+    assert!(legacy_removal(old, true, true));
+    assert!(!legacy_removal(old, true, false));
+    assert!(!legacy_removal(old, false, true));
+    assert!(!legacy_removal(
+        "entries/2026/13/entry-0001.json",
+        true,
+        true
+    ));
+    assert!(!legacy_removal(
+        "entries/2026/01/../entry-0001.json",
+        true,
+        true
+    ));
     assert!(allowed("entries/2026/01/01.json", true));
     assert!(allowed("entries/2024/02/29.json", false));
     for path in [

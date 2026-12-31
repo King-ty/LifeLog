@@ -63,6 +63,8 @@ enum Operation {
         batch: String,
         first: bool,
         changes: Vec<Change>,
+        #[serde(default)]
+        upgrade: bool,
     },
     Push {
         head: String,
@@ -163,12 +165,21 @@ fn allowed(path: &str, remove: bool) -> bool {
     }
 }
 
+fn legacy_removal(path: &str, remove: bool, upgrade: bool) -> bool {
+    if !upgrade || !remove {
+        return false;
+    }
+    matches!(path.split('/').collect::<Vec<_>>().as_slice(),
+        ["entries", year, month, filename] if valid_day(year, month, "01.json") && entity(filename))
+}
+
 fn stage(
     repo: &Repository,
     head: Oid,
     batch: &str,
     first: bool,
     changes: Vec<Change>,
+    upgrade: bool,
 ) -> Result<Value> {
     let name = pending_ref(head, batch)?;
     if repo.refname_to_id(TRACK)? != head || changes.is_empty() || changes.len() > 128 {
@@ -183,7 +194,10 @@ fn stage(
     let mut size = 0;
     for change in changes {
         let path = &change.path;
-        if path.len() > 256 || !allowed(path, change.content.is_none()) {
+        if path.len() > 256
+            || (!allowed(path, change.content.is_none())
+                && !legacy_removal(path, change.content.is_none(), upgrade))
+        {
             return Err(invalid());
         }
         if let Some(body) = change.content {
@@ -339,7 +353,8 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
             batch,
             first,
             changes,
-        } => stage(&repo, oid(&head)?, &batch, first, changes),
+            upgrade,
+        } => stage(&repo, oid(&head)?, &batch, first, changes, upgrade),
         Operation::Push { head, batch, token } => endpoint.push(&repo, &token, oid(&head)?, &batch),
         _ => Err(invalid()),
     }

@@ -7,6 +7,13 @@ import { AppError } from './errors.ts';
 export type Visibility = 'private' | 'public' | 'unknown';
 export type UploadApproval = { key: string; visibility: Visibility };
 export type ReviewRequest =
+  | {
+      kind: 'upgrade';
+      target: RemoteConfig;
+      visibility: Visibility;
+      count: number;
+      days: number;
+    }
   | { kind: 'upload'; target: RemoteConfig; visibility: Visibility }
   | {
       kind: 'merge';

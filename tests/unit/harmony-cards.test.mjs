@@ -467,3 +467,43 @@ void test('Harmony background worker uses the monthly file store, targets the sy
     assert.equal(store.peek().at, review.at);
     assert.equal(entry(first.id).endedAt, null);
   }));
+
+void test('Harmony upgrade keeps the original v1 file through failed publication and retry', async () => {
+  const { beforeDayFiles } = await import('../fixtures/pre-day.mjs');
+  const { createNativeStore } =
+    await import('../../lib/platform/native-store.ts');
+  await fixture(async ({ files, dir, failure }) => {
+    const { snapshot, workspace } = beforeDayFiles();
+    const host = files();
+    const file = path.join(dir, 'timeflow', 'workspace.json');
+    const original = JSON.stringify(snapshot);
+    fs.writeFileSync(file, original);
+    const client = createNativeStore(async (cmd, args) => {
+      if (cmd === 'workspace_manifest') return host.manifest();
+      if (cmd === 'workspace_read') return host.read(args?.upgrade);
+      assert.equal(cmd, 'workspace_commit');
+      return host.commit(args);
+    }, true);
+    const review = await client.reviewUpgrade();
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    failure.rename = true;
+    await assert.rejects(review.apply(), /storage.write/);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    failure.rename = false;
+    await (await client.reviewUpgrade()).apply();
+    assert.equal(await client.reviewUpgrade(), null);
+    assert.equal(
+      fs.readFileSync(
+        path.join(dir, 'timeflow', 'before-entry-days-old-layout.json'),
+        'utf8',
+      ),
+      original,
+    );
+    const records = (rows) => new Map(rows.map((row) => [row.id, row]));
+    assert.deepEqual(
+      records((await client.read()).workspace.entries),
+      records(workspace.entries),
+    );
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).format, 2);
+  });
+});

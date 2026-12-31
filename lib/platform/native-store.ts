@@ -1,3 +1,4 @@
+import { DAY_FEATURE } from '../entry-path.ts';
 import { createFileEntries } from './native-entries.ts';
 import { AppError } from '../errors.ts';
 import { announceWorkspace } from './workspace-events.ts';
@@ -55,6 +56,16 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
     return decodeDesktopState(saved, initialState);
   }
   return {
+    reviewUpgrade: async () => {
+      const text = await invoke<string | null>('workspace_manifest');
+      if (text === null) return null;
+      const manifest = JSON.parse(text);
+      if (!Array.isArray(manifest?.requiredFeatures))
+        throw new AppError('migration.invalid');
+      if (manifest.requiredFeatures.includes(DAY_FEATURE)) return null;
+      const { reviewNativeUpgrade } = await import('./native-upgrade.ts');
+      return reviewNativeUpgrade(invoke, text);
+    },
     ...(fileEntries ? createFileEntries(invoke, readState) : {}),
     read: readState,
     transact,

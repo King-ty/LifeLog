@@ -1,3 +1,8 @@
+import {
+  reviewWebUpgrade,
+  workspaceDbName,
+  workspaceDbVersion,
+} from './web-upgrade.ts';
 import { originalChanges, compactFlight, expandFlight } from '../merge-base.ts';
 import { checkEntryBase } from './web-base-version.ts';
 import { readBase, writeBase, preserveBase } from './web-base.ts';
@@ -72,7 +77,7 @@ function database() {
     const opening = new Promise<IDBDatabase>((resolve, reject) => {
       let r: IDBOpenDBRequest;
       try {
-        r = indexedDB.open('timeflow-workspaces-v1', 3);
+        r = indexedDB.open(workspaceDbName, workspaceDbVersion);
       } catch {
         reject(new AppError('storage.open'));
         return;
@@ -713,6 +718,7 @@ export async function rebuildEntryIndex() {
   broadcastWorkspace();
 }
 export const webStore = {
+  reviewUpgrade: reviewWebUpgrade,
   async saveUploadProgress(
     batchId: string,
     progress: import('../github-upload.ts').UploadProgress,
