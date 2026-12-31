@@ -96,6 +96,8 @@ For large first downloads the browser verifies each immutable object, saves resu
 
 ZIP imports stage current and baseline entries separately. The review holds change counts and IDs, loads up to 50 comparisons per screen and can stream a protective export before replacement. A single IndexedDB transaction publishes the entries, day indexes, pending changes and common base. Closing a review discards its staging area. An interrupted session expires on a later transfer. Page size adapts to local work and a byte budget. The ID index, active conflicts, one complete UTC day and individual large records still require memory. Legacy positional checkpoints and pending publication receipts use their existing recovery readers.
 
+On desktop, Android and iOS the file adapter fingerprints day files individually and streams verified pages to private storage. A durable journal references the replacement batches. Both the native host and CLI check every page and destination before replay, including changes made after an interruption. A later local edit stops recovery. HarmonyOS stages immutable objects and atomically swaps its workspace header. Both adapters derive month indexes while writing the replacement.
+
 ### How one edit reaches Git
 
 1. [Local recording](../../lib/browser-store.ts) declares the [transaction range](../../lib/entry-transaction.ts) and registers pending IDs. Keep the first shared original across edits. A new item has no original. Reconstruct unchanged data through the [merge base](../../lib/merge-base.ts).

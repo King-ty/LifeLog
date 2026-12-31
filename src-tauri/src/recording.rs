@@ -64,7 +64,7 @@ fn valid_day(day: &str) -> bool {
             .is_ok_and(|d| d.format("%Y/%m/%d").to_string() == day)
 }
 
-fn day_path(path: &str) -> bool {
+pub(super) fn day_path(path: &str) -> bool {
     path.strip_prefix("entries/")
         .and_then(|v| v.strip_suffix(".json"))
         .is_some_and(valid_day)
@@ -82,7 +82,7 @@ fn month_members(raw: &str) -> Option<BTreeMap<String, Vec<String>>> {
         .then_some(shard.members)
 }
 
-fn day_records(path: &str, text: &str) -> Result<BTreeMap<String, Value>, String> {
+pub(super) fn day_records(path: &str, text: &str) -> Result<BTreeMap<String, Value>, String> {
     if !day_path(path) {
         return Err("storage.path".into());
     }

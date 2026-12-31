@@ -54,6 +54,26 @@ function version(groups: Groups) {
   );
   return prefix + mark(body) + ':' + body;
 }
+// EntryPages yields complete days in ascending UTC order, sorted by ID.
+export async function pagedFileVersion(
+  w: Workspace,
+  days: AsyncIterable<Entry[]>,
+) {
+  const groups = summarize(w, []);
+  let last = '';
+  for await (const rows of days) {
+    const path = entryPath(rows[0]);
+    if (path <= last) throw new Error('storage.entryDay');
+    last = path;
+    const month = path.slice(8, 15);
+    const group: Group = groups.get(month) ?? [0, 0, 2166136261, 0];
+    add(group, path, encodeDataFile(rows));
+    group[3] += rows.length;
+    groups.set(month, group);
+  }
+  return version(groups);
+}
+
 export function fileBaseVersion(w: Workspace) {
   requireComplete(w);
   return version(summarize(w, w.entries));

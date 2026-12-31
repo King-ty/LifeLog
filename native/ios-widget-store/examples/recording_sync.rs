@@ -21,6 +21,7 @@ fn request(store: &Store, mut call: Value) -> Result<Value, String> {
             store.release_sync(args["token"].as_str().ok_or("token")?)?;
             Value::Null
         }
+        "workspace_transfer" => store.transfer(args["step"].take())?,
         "workspace_manifest" => json!(store.manifest()?),
         "workspace_read" => json!(store.read()?),
         "workspace_commit" => json!(store.commit_reviewed(

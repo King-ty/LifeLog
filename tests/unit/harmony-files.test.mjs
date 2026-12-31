@@ -331,3 +331,73 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
       saved.files['entries/2018/04/01.json'],
     );
   }));
+
+void test('Harmony transfer keeps the original header on publication failure and installs a complete month index on retry', async (t) => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  return fixture(async ({ store, failures, reopen }) => {
+    const { createNativeStore } =
+      await import('../../lib/platform/native-store.ts');
+    const { fileTransfer } = await import('../../lib/platform/native-bulk.ts');
+    const invoke = async (command, args) => {
+      if (command === 'workspace_transfer') return store.transfer(args.step);
+      if (command === 'workspace_catalog') return store.catalog(args.rebuild);
+      if (command === 'workspace_select')
+        return store.select(args.stamp, args.selection);
+      if (command === 'workspace_index')
+        return store.index(args.stamp, args.month, args.body);
+      if (command === 'workspace_index_page')
+        return store.indexPage(args.stamp, args.month, args.offset);
+      throw new Error(command);
+    };
+    const original = commit(store);
+    const client = createNativeStore(invoke, true, true);
+    const session = await fileTransfer(invoke, () => client.readView());
+    const source = await session.current();
+    const state = structuredClone(source.state);
+    const rows = session.table();
+    for (const day of ['2024-02-29', '2024-03-01']) {
+      const entry = addEntry(
+        state.workspace,
+        {
+          description: 'fixture',
+          timeZone: 'UTC',
+          startedAt: day + 'T00:00Z',
+          endedAt: day + 'T00:30Z',
+        },
+        'test',
+      );
+      await rows.append([[rows.count, entry]]);
+    }
+    state.workspace.entries = [];
+    state.revision++;
+    failures.phase = 'rename';
+    await assert.rejects(
+      session.commit(source, { state, entries: rows }),
+      /storage.write/,
+    );
+    assert.equal(reopen().read().version, original.version);
+    failures.phase = '';
+    const result = await session.commit(source, { state, entries: rows });
+    assert.equal(result.workspace.entryWindow.total, 2);
+    await assert.rejects(
+      session.check(source),
+      (e) => e.code === 'backup.staleReview',
+    );
+    await session.dispose();
+    const next = reopen();
+    assert.equal(next.catalog(false).repair, null);
+    const saved = decodeDesktopState(next.read(), initialState);
+    assert.equal(saved.workspace.entries.length, 2);
+    const again = await client.bulk();
+    try {
+      assert.equal((await again.current()).entries.count, 2);
+    } finally {
+      await again.dispose();
+    }
+  });
+});

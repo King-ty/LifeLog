@@ -59,7 +59,7 @@ export function createMobilePlatform(
     kind,
     git: createNativeGit(invoke),
     quickEntry: createQuickEntry(operation),
-    workspace: createNativeStore(invoke, true),
+    workspace: createNativeStore(invoke, true, true),
     archives: nativeArchives(invoke, true),
     credentials: createNativeCredentials(invoke, true),
     navigation: createNativeNavigation(() => operation<void>('background')),

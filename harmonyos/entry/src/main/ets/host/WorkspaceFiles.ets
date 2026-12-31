@@ -35,6 +35,26 @@ export interface EntrySyncStep {
   head: string;
   at: string;
 }
+export interface TransferStep {
+  op: string;
+  id: string;
+  slot: number;
+  body: string;
+  days: Record<string, string>;
+  expected: string;
+  status: Record<string, Object>;
+  parts: Record<string, string>;
+  files: Record<string, string>;
+  meta: Record<string, Object>;
+  entryIndex: ImportIndex;
+}
+interface TransferHeader {
+  files: Record<string, string>;
+  meta: Record<string, Object> | null;
+  version: string;
+  days: Record<string, string>;
+  legacy: boolean;
+}
 interface EntryProjection {
   snapshot: Snapshot;
   pending: Object;
@@ -197,6 +217,123 @@ export class WorkspaceFiles {
     if (!Object.keys((header as PageHeader).months).length) return this.expand(header);
     return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header(), undefined, upgrade));
   }
+  // Private scratch pages never enter a live month map. A reader can see
+  // either the old immutable graph or the new one after the header rename.
+  transfer(step: TransferStep): Object | null {
+    if (!/^[a-zA-Z0-9-]{8,80}$/.test(step.id)) throw new Error('mobile.corrupt');
+    const prefix = 'transfer-' + step.id + '-';
+    if (step.op === 'put' || step.op === 'get') {
+      if (!Number.isSafeInteger(step.slot) || step.slot < 0) throw new Error('mobile.corrupt');
+      const path = this.root + '/' + prefix + String(step.slot) + '.json';
+      if (step.op === 'get') return this.readStaged(path);
+      if (fs.accessSync(path)) throw new Error('mobile.corrupt');
+      this.atomic(path, step.body);
+      return this.checksum(prefix, step.body);
+    }
+    if (step.op === 'dispose') {
+      fs.listFileSync(this.root).forEach((key: string) => {
+        if (key.startsWith(prefix) && /^\d+\.json$/.test(key.slice(prefix.length))) {
+          try { fs.unlinkSync(this.root + '/' + key); } catch (_) {}
+        }
+      });
+      return null;
+    }
+    return withFileLock(this.root + '/workspace.lock', (): Object | null => {
+      const header = this.header() as PageHeader;
+      if (step.op === 'header' || step.op === 'inspect') {
+        const days: Record<string, string> = {};
+        if (step.op === 'inspect' && header.format === 2) {
+          Object.keys(header.months).sort().forEach((month: string) => {
+            const page = this.page(header, month);
+            Object.keys(page).sort().forEach((name: string) => {
+              const size = fs.statSync(this.objects + '/' + page[name]).size;
+              days[name] = String(size) + ':' + page[name];
+            });
+          });
+        }
+        const result: TransferHeader = { files: header.files, meta: header.meta, version: header.version, days, legacy: header.format === 1 };
+        return result;
+      }
+      if (step.op === 'read') {
+        const result: Record<string, string> = {};
+        const pages = new Map<string, Record<string, string>>();
+        const keys = Object.keys(step.days);
+        for (let i = 0; i < keys.length; i++) {
+          const name = keys[i];
+          if (!entryName.test(name)) throw new Error('mobile.corrupt');
+          const month = name.slice(8, 15);
+          if (!pages.has(month)) pages.set(month, this.page(header, month));
+          const key = pages.get(month)![name];
+          if (!key || !step.days[name].endsWith(':' + key)) return null;
+          const text = this.object(key);
+          if (String(new util.TextEncoder().encodeInto(text).byteLength) + ':' + key !== step.days[name]) return null;
+          result[name] = text;
+        }
+        return result;
+      }
+      if (header.version !== step.expected || !header.meta) return null;
+      if (step.op === 'status') {
+        const fields: string[] = ['syncOwner','autoBlocked','autoBlockedError','autoFailures','nextAutoAttemptAt','approvedTarget'];
+        const meta = without<Object>(header.meta, fields);
+        fields.forEach((key: string) => {
+          if (step.status[key] !== undefined) meta[key] = step.status[key];
+        });
+        header.meta = meta;
+        header.version = util.generateRandomUUID(true);
+        this.atomic(this.file, JSON.stringify(header));
+        return true;
+      }
+      if (step.op === 'check') return true;
+      if (step.op !== 'commit' || header.format !== 2 || !step.files['manifest.json'] ||
+        !step.files['preferences.json'] || !step.meta || !step.entryIndex) throw new Error('mobile.corrupt');
+      this.replaceTransfer(header, step, prefix);
+      return true;
+    });
+  }
+  private readStaged(path: string): string {
+    if (!fs.accessSync(path) || fs.statSync(path).size > maxBytes) throw new Error('storage.journal');
+    return fs.readTextSync(path);
+  }
+  private replaceTransfer(prior: PageHeader, step: TransferStep, prefix: string): void {
+    if (!fs.accessSync(this.objects)) fs.mkdirSync(this.objects, true);
+    const header: PageHeader = { format: 2, version: util.generateRandomUUID(true), path: this.root,
+      files: step.files, meta: step.meta, catalog: '', entryBytes: 0, months: {} };
+    const created: string[] = [];
+    const retired: string[] = [];
+    const pages = new Map<string, Record<string, string>>();
+    Object.keys(prior.months).forEach((month: string) => {
+      const old = this.page(prior, month);
+      Object.keys(old).forEach((name: string) => { retired.push(old[name]); });
+      retired.push(prior.months[month]);
+    });
+    try {
+      Object.keys(step.parts).forEach((slot: string) => {
+        if (!/^\d+$/.test(slot)) throw new Error('storage.journal');
+        const text = this.readStaged(this.root + '/' + prefix + slot + '.json');
+        if (this.checksum(prefix, text) !== step.parts[slot]) throw new Error('storage.journal');
+        const files = JSON.parse(text) as Record<string, string>;
+        Object.keys(files).forEach((name: string) => {
+          if (!entryName.test(name)) throw new Error('mobile.corrupt');
+          const month = name.slice(8, 15);
+          if (!pages.has(month)) pages.set(month, {});
+          const page = pages.get(month)!;
+          if (page[name]) throw new Error('mobile.corrupt');
+          this.records(name, files[name]);
+          page[name] = this.storeObject(files[name], created);
+          header.entryBytes += this.entrySize(name, files[name]);
+        });
+      });
+      pages.forEach((page: Record<string, string>, month: string) => {
+        header.months[month] = this.storeObject(JSON.stringify(page), created);
+      });
+      this.atomic(this.file, JSON.stringify(header));
+    } catch (error) {
+      this.retire(created);
+      throw error as Error;
+    }
+    this.retire(retired);
+    this.installIndex(header, step.entryIndex);
+  }
   private storeObject(text: string, created: string[]): string {
     const key = util.generateRandomUUID(true) + '.json';
     this.atomic(this.objects + '/' + key, text);
@@ -246,8 +383,7 @@ export class WorkspaceFiles {
         else header.months = without<string>(header.months, [month]);
       });
       const raw = JSON.stringify(header);
-      if (header.entryBytes + new util.TextEncoder().encodeInto(raw).byteLength > maxBytes)
-        throw new Error('storage.write');
+      // The atomic writer bounds each immutable object and the header independently.
       this.atomic(this.file, raw);
     } catch (error) {
       this.retire(created);
@@ -409,7 +545,6 @@ export class WorkspaceFiles {
       } else return null;
       header.version = util.generateRandomUUID(true);
       const text = JSON.stringify(header);
-      if (header.entryBytes + new util.TextEncoder().encodeInto(text).byteLength > maxBytes) throw new Error('storage.write');
       this.atomic(this.file, text);
       return header.version;
     });
@@ -532,7 +667,10 @@ export class WorkspaceFiles {
     const stored = header.format === 2 && !input.upgrade ? this.paged(next, header as PageHeader, previous.files) : this.paged(next);
     // The new immutable month references exist only after publication. Index
     // persistence is optional and must not change the result of the commit.
-    const index = input.entryIndex;
+    this.installIndex(stored, input.entryIndex);
+    return next;
+  }
+  private installIndex(stored: PageHeader, index?: ImportIndex): void {
     if (index) {
       try {
         const months = Object.keys(stored.months);
@@ -545,7 +683,6 @@ export class WorkspaceFiles {
         this.saveIndex('', JSON.stringify(stored.months), index.catalog);
       } catch (_) {}
     }
-    return next;
   }
   private ids(): string[] {
     return fs.listFileSync(this.backups).filter((name: string) => backupPattern.test(name)).sort().reverse();

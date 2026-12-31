@@ -346,6 +346,42 @@ try {
   console.log(
     'PASS Gitee credential challenge, six stages, one push, paged re-clone',
   );
+  const largeHistory = clone(full.workspace);
+  const seedRow = largeHistory.entries[0];
+  for (let i = 0; i < 2100; i++) {
+    const time = Date.UTC(2012, 0, 1) + i * 2880000;
+    largeHistory.entries.push({
+      ...seedRow,
+      id: uid(),
+      startedAt: new Date(time).toISOString(),
+      endedAt: new Date(time + 60000).toISOString(),
+      description: 'paged-' + i,
+    });
+  }
+  const files = toFiles(largeHistory);
+  publish(
+    head(),
+    Object.fromEntries(
+      Object.entries(files).filter(([path]) =>
+        path.startsWith('entries/2012/'),
+      ),
+    ),
+    'paged history',
+  );
+  await clearSyncCaches();
+  await reset({ ...initialState(), remote: gitee.remote });
+  ops.length = 0;
+  const restored = await sync();
+  assert.equal(
+    restored.workspace.entryWindow.total,
+    largeHistory.entries.length,
+  );
+  assert.ok(ops.some((c) => c.op === 'fetch'));
+  assert.equal(stats.receive, count + 1);
+  assert.deepEqual(toFiles((await readState()).workspace), files);
+  console.log(
+    'PASS native Git initial download installs paged history without publishing',
+  );
 } finally {
   worker.stdin.end();
   await server.close();

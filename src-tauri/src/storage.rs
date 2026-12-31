@@ -8,6 +8,8 @@
 mod journal_files;
 #[path = "recording.rs"]
 mod recording;
+#[path = "transfer.rs"]
+mod transfer;
 pub use recording::{CatalogRead, EntryPatch, FileSelection, IndexPage};
 
 use crate::backups::{self, BackupInfo};
@@ -413,6 +415,17 @@ impl Store {
         files: &mut BTreeMap<String, String>,
         include_entries: bool,
     ) -> Result<(), String> {
+        self.scan_projected(directory, prefix, files, include_entries, false)
+    }
+
+    fn scan_projected(
+        &self,
+        directory: &Path,
+        prefix: &str,
+        files: &mut BTreeMap<String, String>,
+        include_entries: bool,
+        summarize_days: bool,
+    ) -> Result<(), String> {
         require_directory(directory)?;
         for item in fs::read_dir(directory).map_err(display)? {
             let item = item.map_err(display)?;
@@ -441,13 +454,23 @@ impl Store {
                 return Err(format!("数据路径不能是符号链接：{relative}"));
             }
             if is_directory && kind.is_dir() {
-                self.scan(&item.path(), &relative, files, include_entries)?;
+                self.scan_projected(
+                    &item.path(),
+                    &relative,
+                    files,
+                    include_entries,
+                    summarize_days,
+                )?;
             } else if is_file && kind.is_file() {
-                files.insert(
-                    relative,
-                    self.read_text(&item.path())?
-                        .ok_or("数据文件在读取时消失")?,
-                );
+                let text = self
+                    .read_text(&item.path())?
+                    .ok_or("数据文件在读取时消失")?;
+                let body = if summarize_days && relative.starts_with("entries/") {
+                    transfer::measure(&text)
+                } else {
+                    text
+                };
+                files.insert(relative, body);
             } else {
                 return Err(format!("数据路径类型错误：{relative}"));
             }
@@ -460,6 +483,9 @@ impl Store {
         let Some(text) = self.read_text(&path)? else {
             return Ok(());
         };
+        if text.starts_with("{\"transfer\":") {
+            return self.recover_transfer(&text);
+        }
         let tx: Transaction = serde_json::from_str(&text)
             .map_err(|e| format!("未完成事务损坏，已保留恢复文件：{e}"))?;
         validate_files(&tx.files, &tx.meta)?;

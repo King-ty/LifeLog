@@ -34,6 +34,7 @@ import { fileStore, commandScope } from './file-store.mjs';
 import { agentCommand } from './agent.mjs';
 import { compactRecovery, expandRecovery } from '../lib/merge-base.ts';
 import { createHash } from 'node:crypto';
+import { prepareTransfer } from './transfer-journal.mjs';
 import { exportBeforeChange, readZip } from './review-export.mjs';
 import { hasUserData } from '../lib/workspace-review.ts';
 import { checkOptions } from './options.mjs';
@@ -541,9 +542,19 @@ async function recover() {
   const p = join(local, 'transaction.json');
   const contents = await readWorkspaceText(p);
   if (contents !== null) {
-    let tx;
+    let tx, transfer;
     try {
       tx = JSON.parse(contents);
+      if (tx && Object.hasOwn(tx, 'transfer')) {
+        transfer = await prepareTransfer(
+          tx,
+          dir,
+          local,
+          readWorkspaceText,
+          dataPath,
+        );
+        tx.files = tx.catalog;
+      }
       const object = (value) =>
         value && typeof value === 'object' && !Array.isArray(value);
       if (
@@ -566,7 +577,8 @@ async function recover() {
         )
       )
         throw new Error('removal');
-    } catch {
+    } catch (error) {
+      if (error instanceof AppError) throw error;
       throw new AppError('storage.journal');
     }
     // Validate every destination before the first write, including paths that
@@ -608,7 +620,7 @@ async function recover() {
     // published a file (or removed one) without syncing its directory.
     const writes = Object.entries(tx.files);
     const batch =
-      writes.length > 3 || tx.removed.length > 1
+      transfer || writes.length > 3 || tx.removed.length > 1
         ? {
             dirs: new Set(),
             tag:
@@ -616,19 +628,20 @@ async function recover() {
               createHash('sha256').update(contents).digest('hex').slice(0, 32),
           }
         : undefined;
-    for (const [name, text] of writes) {
-      const path = join(dir, name);
-      const current = await readWorkspaceText(path);
-      if (batch) {
-        batch.dirs.add(dirname(path));
-        const tmp = path + '.tmp-' + batch.tag;
-        const kind = await statIfPresent(tmp);
-        if (kind && !kind.isFile())
-          throw new AppError('storage.path', { path: name });
-        if (kind) await rm(tmp);
+    for await (const page of transfer ? transfer.pages() : [writes])
+      for (const [name, text] of page) {
+        const path = join(dir, name);
+        const current = await readWorkspaceText(path);
+        if (batch) {
+          batch.dirs.add(dirname(path));
+          const tmp = path + '.tmp-' + batch.tag;
+          const kind = await statIfPresent(tmp);
+          if (kind && !kind.isFile())
+            throw new AppError('storage.path', { path: name });
+          if (kind) await rm(tmp);
+        }
+        if (current !== text) await atomicWorkspace(path, text, batch);
       }
-      if (current !== text) await atomicWorkspace(path, text, batch);
-    }
     for (const name of tx.removed) {
       const path = join(dir, name);
       await checkWorkspacePath(path);
@@ -655,6 +668,10 @@ async function recover() {
     await atomicWorkspace(statePath, JSON.stringify(tx.meta, null, 2));
     await rm(p);
     await syncDirectory(local);
+    if (transfer)
+      await rm(transfer.folder, { recursive: true, force: true }).catch(
+        () => {},
+      );
   }
 }
 async function lockOwner(path) {

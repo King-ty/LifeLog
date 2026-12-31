@@ -310,3 +310,64 @@ void test('CLI reuses healthy months, repairs only missing ones and moves a stab
     await rm(parent, { recursive: true, force: true });
   }
 });
+
+void test('CLI checks and replays every page of an interrupted native transfer before opening a workspace', async () => {
+  const { root, parent } = await fixture();
+  try {
+    for (const date of ['01', '02'])
+      run(root, [
+        'add',
+        '--from',
+        '2026-01-' + date + 'T12:00Z',
+        '--to',
+        '2026-01-' + date + 'T13:00Z',
+      ]);
+    const local = join(root, '.timeflow-local');
+    const transfer = 'fixture-transfer';
+    const dir = join(local, 'transfer-' + transfer);
+    await mkdir(dir);
+    const text = (name) => readFile(join(root, name), 'utf8');
+    const measure = (body) =>
+      Buffer.byteLength(body) +
+      ':' +
+      createHash('sha256').update(body).digest('hex');
+    const tx = {
+      transfer,
+      state: measure(await text('.timeflow-local/state.json')),
+      catalog: {},
+      meta: JSON.parse(await text('.timeflow-local/state.json')),
+      parts: {},
+      before: {},
+      removed: [],
+    };
+    for (const name of ['manifest.json', 'preferences.json']) {
+      tx.catalog[name] = await text(name);
+      tx.before[name] = measure(tx.catalog[name]);
+    }
+    const names = ['entries/2026/01/01.json', 'entries/2026/01/02.json'];
+    const pages = [];
+    for (const [i, name] of names.entries()) {
+      const body = await text(name);
+      const rows = JSON.parse(body);
+      rows[0].description = 'revision ' + i;
+      const page = JSON.stringify({ [name]: JSON.stringify(rows) });
+      pages.push(page);
+      tx.before[name] = measure(body);
+      tx.parts[i] = measure(page);
+      await writeFile(join(dir, i + '.json'), i === 0 ? page : '{}');
+    }
+    const journal = join(local, 'transaction.json');
+    await writeFile(journal, JSON.stringify(tx));
+    assert.notEqual(run(root, ['status'], false).status, 0);
+    assert.equal(measure(await text(names[0])), tx.before[names[0]]);
+    await writeFile(join(dir, '1.json'), pages[1]);
+    // Simulate the first day already having been published before a crash.
+    await writeFile(join(root, names[0]), JSON.parse(pages[0])[names[0]]);
+    run(root, ['status']);
+    assert.equal(JSON.parse(await text(names[1]))[0].description, 'revision 1');
+    await assert.rejects(readFile(journal), { code: 'ENOENT' });
+    await assert.rejects(readdir(dir), { code: 'ENOENT' });
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});
