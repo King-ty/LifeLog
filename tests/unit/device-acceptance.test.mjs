@@ -59,7 +59,7 @@ void test('Device checklist generates restorable ZIP fixtures and an untested pe
   ])
     await assert.rejects(readBackupImport(file(name)));
   const { cases } = JSON.parse(read('results.json'));
-  assert.equal(cases.length, 132);
+  assert.equal(cases.length, 156);
   assert.equal(
     new Set(cases.map((r) => r.id + '/' + r.platform)).size,
     cases.length,
@@ -70,7 +70,18 @@ void test('Device checklist generates restorable ZIP fixtures and an untested pe
       .map((r) => r.platform)
       .sort();
   const all = ['Android', 'HarmonyOS', 'Mac', 'Web', 'Windows', 'iOS'];
-  for (const id of ['DAY-01', 'DAY-02', 'DAY-03', 'SYN-09', 'BAK-04', 'AGT-04'])
+  for (const id of [
+    'BULK-01',
+    'BULK-02',
+    'BULK-03',
+    'BULK-04',
+    'DAY-01',
+    'DAY-02',
+    'DAY-03',
+    'SYN-09',
+    'BAK-04',
+    'AGT-04',
+  ])
     assert.deepEqual(platforms(id), all);
   assert.deepEqual(platforms('AGT-02'), ['Linux', 'Mac', 'Windows']);
   assert.deepEqual(platforms('AGT-03'), ['Mac', 'Windows']);
