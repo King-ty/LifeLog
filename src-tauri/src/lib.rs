@@ -121,6 +121,13 @@ async fn credential_write(vault: tauri::State<'_, Vault>, value: Credential) -> 
 }
 
 #[tauri::command]
+async fn workspace_transfer(
+    store: tauri::State<'_, Store>,
+    step: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    store.transfer(step)
+}
+#[tauri::command]
 async fn workspace_manifest(store: tauri::State<'_, Store>) -> Result<Option<String>, String> {
     store.manifest()
 }
@@ -603,6 +610,7 @@ pub fn run() {
             archives::archive_save,
             archives::archive_discard,
             git_cache::git_cache,
+            workspace_transfer,
             workspace_manifest,
             workspace_read,
             workspace_commit,

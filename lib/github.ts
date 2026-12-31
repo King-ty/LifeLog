@@ -298,12 +298,16 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
     const platform = getPlatform();
     const preview =
       platform.kind === 'web' ||
+      platform.workspace.bulk ||
       (options.automatic && platform.workspace.entryUploads)
         ? await readRecordingView()
         : undefined;
     const before =
       preview &&
       (platform.kind === 'web' ||
+        (platform.workspace.bulk &&
+          !preview.baselineHead &&
+          !preview.linkedWorkspaceId) ||
         !preview.workspace.entryWindow ||
         (preview.remote?.provider === 'github' && workspaceDirty(preview)))
         ? preview

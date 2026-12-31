@@ -44,6 +44,21 @@ node --max-old-space-size=4200 --experimental-strip-types scripts/benchmark-nati
 `node --experimental-strip-types scripts/check-ios-widget-runtime.mjs --benchmark`。
 这条命令先跑正确性检查，再用 Swift 优化构建、JavaScriptCore 和 Rust 文件存储测量小组件动作。只在新的临时目录创建合成记录，成功时自动清理。省略 `--benchmark` 则只跑正确性检查。
 
+## 首次同步、差异预览和保护导出
+
+浏览器参考[容量测试](WEB.md)。以下命令使用实际 Rust 文件存储与模拟 API。只接受测试桥接程序的路径与合成条数，桥接程序自动创建和清理临时目录。
+
+```sh
+cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --release --example recording_sync --target-dir work/recording-sync-target
+for rows in 10000 100000 330000
+do
+  node --experimental-strip-types scripts/verify-file-transfer.mjs work/recording-sync-target/release/examples/recording_sync "$rows"
+done
+node --experimental-strip-types scripts/verify-native-git.mjs
+```
+
+第一组每 48 分钟一条，保留未结束计时和删除标记。核对落盘后重读的每条记录、共同基线、差异计数、保护导出字节数、离线恢复、日文件和索引。`largest` 为最大暂存页字节数。`storageMiB` 每 250 毫秒采样一次 Rust 子进程的常驻内存，Windows 上为空。生成器、模拟服务、JS 调用方和系统文件缓存均不在此数值内。第二组使用本机 Git 服务检验原生传输，另测首次克隆大库的分批安装与远端无写入。
+
 ## 备份批量恢复
 
 [批量恢复脚本](../../scripts/benchmark-bulk-restore.mjs) 使用一个合成 ZIP，包含正在计时、跨月和软删除记录。每轮在新的临时目录调用实际的恢复和 Rust 存储逻辑。退出后删除临时工作区。三个数字依次表示月份数、每月记录数和轮数。

@@ -11,7 +11,11 @@ export type NativeInvoke = <T>(
   command: string,
   args?: Record<string, unknown>,
 ) => Promise<T>;
-export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
+export function createNativeStore(
+  invoke: NativeInvoke,
+  fileEntries = false,
+  transfers = false,
+) {
   async function transact(
     change: (state: LocalState) => void,
     options: { forceBackup?: boolean } = {},
@@ -55,7 +59,23 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
     if (!saved.meta || !saved.files['manifest.json']) return transact(() => {});
     return decodeDesktopState(saved, initialState);
   }
+  const projection = fileEntries
+    ? createFileEntries(invoke, readState)
+    : undefined;
+  const recent = () => projection?.readView(true) ?? readState();
   return {
+    ...(transfers && projection
+      ? {
+          bulk: async () =>
+            (await import('./native-bulk.ts')).fileTransfer(invoke, recent),
+          syncStatus: async (change: (s: LocalState) => void) =>
+            (await import('./native-bulk.ts')).fileStatus(
+              invoke,
+              recent,
+              change,
+            ),
+        }
+      : {}),
     reviewUpgrade: async () => {
       const text = await invoke<string | null>('workspace_manifest');
       if (text === null) return null;
@@ -66,7 +86,7 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
       const { reviewNativeUpgrade } = await import('./native-upgrade.ts');
       return reviewNativeUpgrade(invoke, text);
     },
-    ...(fileEntries ? createFileEntries(invoke, readState) : {}),
+    ...projection,
     read: readState,
     transact,
     backups: {
@@ -79,5 +99,5 @@ export function createNativeStore(invoke: NativeInvoke, fileEntries = false) {
     },
   };
 }
-export const nativeStore = createNativeStore(invokeDesktop, true);
+export const nativeStore = createNativeStore(invokeDesktop, true, true);
 export const transact = nativeStore.transact;

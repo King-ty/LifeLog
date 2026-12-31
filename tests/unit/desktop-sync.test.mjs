@@ -21,6 +21,7 @@ import {
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
 import { syncGithub, adoptRemote } from '../fixtures/approved-sync.mjs';
+import { createNativeTransfer } from '../fixtures/native-transfer.mjs';
 
 const config = {
   provider: 'github',
@@ -78,9 +79,28 @@ async function native(run, initial) {
       revision++;
     },
   };
+  const transfer = createNativeTransfer({
+    read: () => ({ files: disk.files, meta: disk.meta }),
+    writeMeta: (meta) => {
+      disk = { files: disk.files, meta };
+      revision++;
+    },
+    replace: (files, meta) => {
+      disk = clone({ files, meta });
+      revision++;
+      host.commitCount++;
+    },
+    beforeCommit: async () => {
+      if (!host.beforeCommit) return;
+      const before = host.beforeCommit;
+      host.beforeCommit = null;
+      await before();
+    },
+  });
   globalThis.window = new EventTarget();
   window.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'workspace_transfer') return transfer(args.step);
       if (command === 'workspace_catalog') return null;
       if (command === 'workspace_read') return host.snapshot();
       if (command === 'workspace_commit') {

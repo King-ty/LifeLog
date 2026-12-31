@@ -132,7 +132,8 @@ export class EntryPages {
     }
     let last = -1;
     const buckets = new Map<string, Entry[]>();
-    for (const [key, indexes] of days) {
+    for (const key of [...days.keys()].sort()) {
+      const indexes = days.get(key)!;
       const entries: Entry[] = [];
       for (const i of indexes) {
         if (i !== last) {

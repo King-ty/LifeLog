@@ -20,6 +20,8 @@ import { createQuickEntry } from './quick-entry.ts';
 
 const workspace = createNativeStore(
   async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+    if (command === 'workspace_transfer')
+      return invokeHarmony<T>(command, { transfer: args?.step });
     if (command === 'backups_read') {
       const snapshot = await invokeHarmony<DesktopSnapshot>(command, args);
       const state = decodeDesktopState(snapshot, initialState);
@@ -27,6 +29,7 @@ const workspace = createNativeStore(
     }
     return invokeHarmony<T>(command, args);
   },
+  true,
   true,
 );
 const lifecycle = createLifecycle(false);

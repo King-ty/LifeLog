@@ -95,6 +95,8 @@ function native(run, { unlinked = false, crowded = false } = {}) {
           return disk.record(args.patch);
         case 'workspace_entry_sync':
           return disk.entrySync(args.step);
+        case 'workspace_transfer':
+          return disk.transfer(args.step);
         default:
           assert.fail('Unexpected ' + command);
       }
