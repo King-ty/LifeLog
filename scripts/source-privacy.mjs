@@ -34,12 +34,20 @@ const maxTotalBytes = 128 * 1024 * 1024;
 // Only these reviewed, synthetic images belong in the README. Recheck the
 // visible content and metadata before updating a digest, even at the same path.
 const reviewedScreenshots = {
+  'docs/screenshots/daily-stats.en.png':
+    'c1db9bb198e7814f5068e668017f2b9bd7f45a7fccbdd14e241ea16e835526f3',
   'docs/screenshots/daily-stats.png':
     'e8b012f6355775d15037fd3ada276db4aa00eb4054da8228efa20698e0a6d06d',
+  'docs/screenshots/desktop-dark.en.png':
+    '934350f01f37d09f6214524a6f7343486a2af7a76652a8e3b35d82fdbbc9864f',
   'docs/screenshots/desktop-dark.png':
     'c7eb1c9e9c0c9a897626bc584001ecca746d6fb5b0e39c5630eaf24b8f474af7',
+  'docs/screenshots/time-dial.en.png':
+    '7bad2a29f10c304bf9e65a27eae3e2c280447e56b7e7788ae318b8ce30bceced',
   'docs/screenshots/time-dial.png':
     '53cd99d15c6947ad8ce91f588e893ea00db547da3d9d257ae81bd2ec5dbf509f',
+  'docs/screenshots/time-goals.en.png':
+    '75f4c0aa371a6cd4b8bfbf13b30bbfda7c2bce70ee12d3b0d66f18901dd9114a',
   'docs/screenshots/time-goals.png':
     'ce4c939b7e1ad00406db2d9f77678e1c713c657ee12c55505c9bca05e203c978',
 };
