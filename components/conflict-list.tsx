@@ -43,7 +43,9 @@ export function ConflictList({
   disabled,
   onReview,
   comparison,
+  total,
 }: {
+  total?: number;
   conflicts: Conflict[];
   comparison?: (item: Conflict) => string;
   focusedEntity?: string;
@@ -70,7 +72,7 @@ export function ConflictList({
     >
       <div className="panel-title">
         <h2>{comparison ? tr('恢复差异') : tr('待处理')}</h2>
-        <span className="conflict-count">{count}</span>
+        <span className="conflict-count">{total ?? count}</span>
       </div>
       {items.length ? (
         <>

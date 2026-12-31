@@ -280,7 +280,7 @@ async function approveUpload(
     current.approvedTarget?.key !== key ||
     current.approvedTarget.visibility !== visibility
   ) {
-    await transact((s) => {
+    await (getPlatform().workspace.syncStatus ?? transact)((s) => {
       guard(s);
       if (merge) guardReviewed(current, s);
       s.approvedTarget = approval;
@@ -342,6 +342,18 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
     const owner = uid();
     let claimed = false;
     let observedHead: string | undefined;
+    const largeLocal =
+      before.workspace.entryWindow &&
+      before.workspace.entryWindow.total > 1024 &&
+      !before.baselineHead &&
+      !before.historyRemaining &&
+      !before.linkedWorkspaceId &&
+      !before.recoveryPending &&
+      !before.conflicts.length &&
+      !options.forceJoin &&
+      platform.workspace.bulk &&
+      platform.workspace.syncStatus !== undefined;
+    const status = platform.workspace.syncStatus ?? transact;
     const incremental =
       options.automatic &&
       before.remote?.provider === 'github' &&
@@ -418,7 +430,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           if (result?.stale) observedHead = undefined;
         }
       }
-      await transact((s) => {
+      const claimedState = await (largeLocal ? status : transact)((s) => {
         if (
           remoteKey(s.remote) !== selectedKey ||
           (s.connectionRevision || 0) !== selectedRevision
@@ -434,6 +446,9 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
         owner,
         options,
         observedHead,
+        false,
+        undefined,
+        largeLocal ? claimedState : undefined,
       );
       await releaseSnapshotBodies();
       if (!integrated.historyRemaining)
@@ -449,7 +464,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
               'blocked',
             );
       let isolated = false;
-      const failed = await transact((s) => {
+      const failed = await status((s) => {
         if (
           (claimed ? s.syncOwner !== owner : !!s.syncOwner) ||
           (s.workspace.manifest.workspaceId !==
@@ -493,7 +508,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       throw failure;
     } finally {
       if (claimed)
-        await transact((s) => {
+        await status((s) => {
           if (s.syncOwner === owner) s.syncOwner = null;
         });
     }
@@ -600,8 +615,9 @@ async function syncUnlocked(
   observedHead?: string,
   partial = false,
   issued?: ReadonlySet<string>,
+  initialView?: LocalState,
 ): Promise<LocalState> {
-  let original = await readState();
+  let original = initialView ?? (await readState());
   if (
     partial &&
     (!original.historyProgress?.ready ||
@@ -830,7 +846,7 @@ async function syncUnlocked(
   let previewReady = !!original.historyProgress?.ready;
   const report: ReportDownload = async (status, preview, persist) => {
     options.onDownload?.(status);
-    if (!persist) return;
+    if (!persist || initialView) return;
     // Do not turn a populated local workspace into an incomplete one before
     // the user has had the opportunity to export the pre-join revision.
     const joining = !original.baseline && !previewReady;
@@ -935,25 +951,79 @@ async function syncUnlocked(
       !movingRepository &&
       (!!original.historyRemaining ||
         (!original.baseline && !original.linkedWorkspaceId));
-    const { head, workspace: remote } = await readAtHead(
-      config,
-      auth,
-      (attempt === 0 && observedHead) || (await branchHead(config, auth)),
-      {
-        head: original.baselineHead,
-        workspace: original.baseline,
-        partialDays: projected(),
-        download: initial ? report : undefined,
-        upgrade: attempt === 0 ? upgrade : undefined,
-        duringHistory:
-          initial && options.automatic
-            ? (fetchHistory, head) =>
-                whileDownloading(head, fetchHistory, (ids) =>
-                  syncUnlocked(token, owner, options, undefined, true, ids),
-                )
+    const open = initial && getPlatform().workspace.bulk;
+    const capture: {
+      session?: import('./bulk-workspace.ts').BulkSession;
+      rows?: import('./entry-pages.ts').EntryPages;
+    } = {};
+    let head: string, remote: Workspace | null;
+    try {
+      ({ head, workspace: remote } = await readAtHead(
+        config,
+        auth,
+        (attempt === 0 && observedHead) || (await branchHead(config, auth)),
+        {
+          head: original.baselineHead,
+          workspace: original.baseline,
+          partialDays: projected(),
+          download: initial ? report : undefined,
+          forcePages: !!initialView,
+          openPages: open
+            ? async () => {
+                capture.session = await open();
+                capture.rows = capture.session?.table();
+                return capture.rows;
+              }
             : undefined,
-      },
-    );
+          upgrade: attempt === 0 ? upgrade : undefined,
+          duringHistory:
+            initial && !initialView && options.automatic
+              ? (fetchHistory, head) =>
+                  whileDownloading(head, fetchHistory, (ids) =>
+                    syncUnlocked(token, owner, options, undefined, true, ids),
+                  )
+              : undefined,
+        },
+      ));
+      if (
+        capture.session &&
+        capture.rows &&
+        remote &&
+        (!upgraded || attempt > 0)
+      ) {
+        const view = await readRecordingView();
+        guard(view);
+        if (
+          !view.historyProgress?.ready &&
+          !reviewedMerge &&
+          (hasUserData(view.workspace) ||
+            !!view.workspace.entryWindow?.total) &&
+          (capture.rows.count || hasUserData(remote))
+        )
+          await reviewTarget(view, true);
+        const source = await capture.session.current(options.signal);
+        guard(source.state);
+        if (!source.state.historyProgress?.ready)
+          guardReviewed(view, source.state);
+        const { mergeInitial } = await import('./bulk-merge.ts');
+        const joined = await mergeInitial(
+          capture.session,
+          source,
+          remote,
+          capture.rows,
+          head,
+        );
+        if ((await branchHead(config, auth)) !== head) continue;
+        await auth.check();
+        const saved = await capture.session.commit(source, joined);
+        return saved;
+      }
+    } finally {
+      await capture.session?.dispose().catch(() => {});
+    }
+    if (initialView && (!remote || (!capture.rows && !upgraded))) {
+      return syncUnlocked(token, owner, options, head);
+    }
     // A separate conversion authorizes neither a local upload nor a merge.
     // Read the actual new tip, even if another client committed immediately.
     if (upgraded && !attempt) continue;
@@ -1033,6 +1103,7 @@ async function syncUnlocked(
         movingRepository ||
         remote.manifest.workspaceId !== local.manifest.workspaceId);
     if (
+      remote &&
       needsJoin &&
       !original.historyProgress?.ready &&
       hasUserData(original.workspace) &&

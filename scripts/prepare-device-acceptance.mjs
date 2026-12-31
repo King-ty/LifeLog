@@ -148,7 +148,7 @@ const definitions = planBytes
   });
 assert.equal(
   definitions.length,
-  47,
+  51,
   'Update preparation when the plan changes',
 );
 assert.equal(new Set(definitions.map((d) => d.id)).size, definitions.length);

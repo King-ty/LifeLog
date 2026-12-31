@@ -12,9 +12,13 @@ export async function readBackupImport(
   return readArchive(file, await createArchiveStage(), signal);
 }
 
-export async function saveBackupArchive(name: string, state: LocalState) {
+export async function saveBackupArchive(
+  name: string,
+  state: LocalState,
+  streams?: ReadonlyMap<string, import('./archive-backup.ts').ArchiveRows>,
+) {
   const { writeArchive } = await import('./archive-backup.ts');
   await getPlatform().archives.save(name, (stream) =>
-    writeArchive(state, stream),
+    writeArchive(state, stream, undefined, streams),
   );
 }

@@ -39,7 +39,8 @@ import { csv, type Workspace } from '@/lib/core';
 import { snapshotResult } from '@/lib/snapshot-result';
 import { workspaceSize } from '@/lib/github-snapshot';
 import { type ArchiveInput } from '@/lib/archive-backup';
-import { saveBackupArchive, readBackupImport } from '@/lib/backup-import';
+import { previewArchive, exportWorkspace } from '@/lib/bulk-restore';
+import { saveBackupArchive } from '@/lib/backup-import';
 import { readDeviceName, saveDeviceName } from '@/lib/device-settings';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 import type { SyncConnection } from '@/hooks/use-sync-connection';
@@ -127,6 +128,18 @@ export function SettingsWorkspace({
 
   const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState<RestorePreview>();
+  const activeImport = useRef<AbortController | null>(null);
+  const openPreview = useRef<RestorePreview | undefined>(undefined);
+  useEffect(() => {
+    openPreview.current = preview;
+  }, [preview]);
+  useEffect(
+    () => () => {
+      activeImport.current?.abort();
+      void openPreview.current?.paged?.dispose().catch(() => {});
+    },
+    [],
+  );
   const restoring = reading || !!preview;
   useEffect(() => {
     if (!restoring) return;
@@ -144,12 +157,26 @@ export function SettingsWorkspace({
   }
   async function importFile(file: ArchiveInput) {
     setReading(true);
+    const controller = new AbortController();
+    activeImport.current?.abort();
+    activeImport.current = controller;
     try {
-      await compare(await readBackupImport(file), true);
+      if (demo)
+        throw new Error(tr('示例模式不能替换真实工作区，请先返回我的数据'));
+      await beforeReplace();
+      const comparison = await previewArchive(file, controller.signal);
+      if (controller.signal.aborted) await comparison.paged?.dispose();
+      else {
+        openPreview.current = comparison;
+        setPreview(comparison);
+      }
     } catch (e) {
-      notify(localizeMessage(e), true);
+      if (!controller.signal.aborted) notify(localizeMessage(e), true);
     } finally {
-      setReading(false);
+      if (activeImport.current === controller) {
+        activeImport.current = null;
+        setReading(false);
+      }
     }
   }
   return (
@@ -159,8 +186,16 @@ export function SettingsWorkspace({
           preview={preview}
           zone={zone}
           busy={busy}
-          onClose={() => setPreview(undefined)}
-          onRefresh={() => compare(preview.parsed, preview.fromFile)}
+          onClose={() => {
+            void preview.paged?.dispose().catch(() => {});
+            setPreview(undefined);
+          }}
+          onRefresh={async () => {
+            if (!preview.paged)
+              return compare(preview.parsed, preview.fromFile);
+            await beforeReplace();
+            setPreview(await preview.paged.refresh());
+          }}
           web={getPlatform().kind === 'web'}
           onApply={async (protect, confirm) => {
             if (demo) throw new Error(tr('请先返回我的数据'));
@@ -168,10 +203,11 @@ export function SettingsWorkspace({
             const next = await applyRestore(
               preview,
               protect
-                ? async (original) => {
+                ? async (original, streams) => {
                     await saveBackupArchive(
                       'lifelog-before-import.zip',
                       original,
+                      streams,
                     );
                     await confirm();
                   }
@@ -500,16 +536,9 @@ export function SettingsWorkspace({
               onClick={() =>
                 void action(async () => {
                   if (!demo) await beforeReplace();
-                  const source = demo
-                    ? state
-                    : await readState({
-                        withBaseline: true,
-                        withJoinBackups: true,
-                      });
-                  await saveBackupArchive(
-                    'lifelog-backup-' + today + '.zip',
-                    source,
-                  );
+                  const name = 'lifelog-backup-' + today + '.zip';
+                  if (demo) await saveBackupArchive(name, state);
+                  else await exportWorkspace(name);
                   notify(tr('备份已导出，可在本机离线恢复。'));
                 })
               }

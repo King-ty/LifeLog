@@ -85,7 +85,10 @@ export function WorkspaceReviewDialog({ request: r, finish }: Pending) {
     setPhase('saving');
     setError('');
     try {
-      await saveBackupArchive('lifelog-before-change.zip', r.original);
+      if (r.original.workspace.entryWindow) {
+        const { exportWorkspace } = await import('@/lib/bulk-restore');
+        await exportWorkspace('lifelog-before-change.zip');
+      } else await saveBackupArchive('lifelog-before-change.zip', r.original);
       if (getPlatform().kind === 'web') setPhase('confirm');
       else finish(true);
     } catch (e) {

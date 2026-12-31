@@ -41,9 +41,31 @@ export function RestoreDialog({
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const { changes, counts, original, parsed } = preview;
+  const [offset, setOffset] = useState(0);
+  const [loaded, setLoaded] = useState<typeof changes>();
+  const total = filter
+    ? counts[filter]
+    : counts.added + counts.changed + counts.removed;
+  async function show(start: number, kind?: RestoreKind) {
+    if (working || busy) return;
+    setWorking(true);
+    try {
+      const page = await preview.paged?.page(start, kind);
+      setOffset(start);
+      setFilter(kind);
+      setLoaded(page);
+      setError('');
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setWorking(false);
+    }
+  }
   const visible = useMemo(
-    () => (filter ? changes.filter((c) => restoreKind(c) === filter) : changes),
-    [filter, changes],
+    () =>
+      loaded ??
+      (filter ? changes.filter((c) => restoreKind(c) === filter) : changes),
+    [filter, changes, loaded],
   );
   const item = selected && visible.find((c) => c.id === selected);
   const [awaitingFile, setAwaitingFile] = useState(false);
@@ -76,6 +98,8 @@ export function RestoreDialog({
         await onRefresh();
         setSelected(undefined);
         setFilter(undefined);
+        setOffset(0);
+        setLoaded(undefined);
         setError('');
       } else await onApply(protect, confirmSave);
     } catch (reason) {
@@ -100,7 +124,9 @@ export function RestoreDialog({
             {tr(
               '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。恢复会替换本机工作区，完成后保持离线。',
               {
-                count: number(parsed.workspace.entries.length),
+                count: number(
+                  preview.paged?.count ?? parsed.workspace.entries.length,
+                ),
                 notes: number(parsed.workspace.notes.length),
               },
             )}
@@ -112,7 +138,10 @@ export function RestoreDialog({
           )}
           <TemporaryTimer />
         </header>
-        <div className="restore-scroll" key={selected || filter || 'all'}>
+        <div
+          className="restore-scroll"
+          key={(selected || filter || 'all') + offset}
+        >
           {item ? (
             <>
               <Button
@@ -154,11 +183,11 @@ export function RestoreDialog({
                   <button
                     type="button"
                     key={kind}
-                    disabled={!counts[kind]}
+                    disabled={locked || !counts[kind]}
                     data-kind={kind}
                     aria-pressed={filter === kind}
                     onClick={() =>
-                      setFilter(filter === kind ? undefined : kind)
+                      void show(0, filter === kind ? undefined : kind)
                     }
                   >
                     <strong>{number(counts[kind])}</strong>
@@ -170,10 +199,33 @@ export function RestoreDialog({
               </div>
               <ConflictList
                 conflicts={visible}
+                total={total}
                 disabled={locked}
                 onReview={setSelected}
                 comparison={(c) => labels[restoreKind(c)]}
               />
+              {preview.paged && total > 50 && (
+                <div className="button-row">
+                  <Button
+                    variant="outline"
+                    disabled={locked || offset === 0}
+                    onClick={() => void show(offset - 50, filter)}
+                  >
+                    {tr('上一页')}
+                  </Button>
+                  <span>
+                    {number(offset + 1)}–{number(offset + visible.length)} /{' '}
+                    {number(total)}
+                  </span>
+                  <Button
+                    variant="outline"
+                    disabled={locked || offset + 50 >= total}
+                    onClick={() => void show(offset + 50, filter)}
+                  >
+                    {tr('下一页')}
+                  </Button>
+                </div>
+              )}
             </>
           )}
         </div>

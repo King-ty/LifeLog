@@ -148,6 +148,9 @@ export type SnapshotBase = {
   head: string | null;
   workspace: Workspace | null;
   download?: ReportDownload;
+  // Only the initial-join coordinator can accept a catalog without entries.
+  forcePages?: boolean;
+  openPages?: () => Promise<import('./entry-pages.ts').EntryPages | undefined>;
   partialDays?: Set<string>;
   // Only an explicit full sync may review the old tree. Never expose it to
   // history checkpoints, ordinary merges or the current-layout cache.
@@ -237,6 +240,19 @@ export async function readSnapshot(
       );
     }
   }
+  const dayBytes = paths.reduce(
+    (size, p) =>
+      p.path.startsWith('entries/') ? size + (p.size ?? BATCH_BYTES) : size,
+    0,
+  );
+  const pages =
+    baseline?.download &&
+    !days &&
+    !oldPaths &&
+    paths.some((p) => p.path === `manifest.json`) &&
+    (baseline.forcePages || (hasDays && dayBytes > BATCH_BYTES))
+      ? await baseline.openPages?.()
+      : undefined;
   const download =
     baseline?.download && hasDays
       ? await prepareDownload(
@@ -246,6 +262,7 @@ export async function readSnapshot(
           previous,
           blobOid,
           baseline.download,
+          pages,
         )
       : null;
   const batch: [string, string][] = [];
@@ -271,7 +288,7 @@ export async function readSnapshot(
       throw new SyncError('sync.invalidSnapshot', 'blocked');
     if (new TextEncoder().encode(text).length > MAX_READ_BYTES)
       throw new SyncError('sync.capacity', 'blocked');
-    contents.set(p.sha, text);
+    if (!pages || !p.path.startsWith('entries/')) contents.set(p.sha, text);
     if (download) batch.push([p.sha, text]);
   };
   const readBlob = async (p: Path) => {
@@ -391,6 +408,7 @@ export async function readSnapshot(
   await check();
   function* rows(): Generator<[string, string]> {
     for (const p of paths) {
+      if (pages && p.path.startsWith('entries/')) continue;
       const body = contents.get(p.sha);
       if (body === undefined)
         throw new SyncError('sync.invalidSnapshot', 'blocked');
@@ -417,6 +435,10 @@ export async function readSnapshot(
   const workspace = paths.some((p) => p.path === 'manifest.json')
     ? await runLocal(workspaceFromRows(rows()))
     : null;
+  if (pages) {
+    if (!workspace) throw new SyncError('sync.invalidSnapshot', 'blocked');
+    await pages.validate(workspace);
+  }
   if (days) {
     await check();
     return workspace;
