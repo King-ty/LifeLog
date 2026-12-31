@@ -45,6 +45,21 @@ function commit(root) {
   git(root, ['commit', '-qm', 'Synthetic fixture']);
 }
 
+await test('README screenshots require reviewed content outside app assets', () => {
+  const path = 'docs/screenshots/time-dial.png';
+  const image = readFileSync(new URL('../../' + path, import.meta.url));
+  assert.deepEqual(scanSourceEntry(entry(path, image)), []);
+  for (const file of [
+    entry('public/screenshots/time-dial.png', image),
+    entry('docs/screenshots/unreviewed.png', image),
+    entry(path, Buffer.concat([image, Buffer.from([0])])),
+  ]) {
+    assert.ok(
+      scanSourceEntry(file).some(({ rule }) => rule === 'unreviewed-binary'),
+    );
+  }
+});
+
 await test('source gate detects credentials even in binary data, and exposes no matched value', () => {
   const findings = scanSourceEntry(entry('fixture.bin', '\0' + secret));
   assert.ok(findings.some((finding) => finding.rule === 'github-token'));

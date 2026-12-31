@@ -2,9 +2,26 @@
 
 从记录时间开始，保存自己的生活。
 
-LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具，原名 TimeFlow。支持简体中文和英文；可以离线计时、补记、安排日程、写随手记和习惯打卡，再通过自己的 Git 仓库同步。项目采用 [MIT 许可证](LICENSE)。
+LifeLog（原名 TimeFlow）用来记录时间、安排计划、回顾生活。数据保存在本地，离线也能使用。你可以用自己的 Git 仓库跨设备同步。支持简体中文和英文，采用 [MIT 许可证](LICENSE)。
 
-**可直接打开[网页版](https://king-ty.github.io/LifeLog/)试用，或从 [Releases](https://github.com/King-ty/LifeLog/releases) 下载安装包。** macOS 包未经 Apple 公证、Windows 包未签名，放行方式与签名状态见 [安装指南](docs/INSTALL.zh-CN.md) 和 [发布状态](docs/PUBLIC-RELEASE.zh-CN.md)；鸿蒙版已在[华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)上架；iOS 暂不提供安装包，也不能把设备调试包当作公开安装包使用。[各端安装和迁移](docs/INSTALL.zh-CN.md) · [发布进度](docs/PUBLIC-RELEASE.zh-CN.md) · [开发指南](CONTRIBUTING.md)
+**[试用网页版](https://king-ty.github.io/LifeLog/) · [下载安装包](https://github.com/King-ty/LifeLog/releases) · [华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)**
+
+<p align="center">
+  <a href="docs/screenshots/time-dial.png"><img src="docs/screenshots/time-dial.png" width="32%" alt="记录页的 24 小时时间盘，正在计时的晚间阅读已持续 27 分钟"></a>
+  <a href="docs/screenshots/time-goals.png"><img src="docs/screenshots/time-goals.png" width="32%" alt="目标与习惯页，今天已阅读 57 分钟、运动 57 分钟"></a>
+  <a href="docs/screenshots/daily-stats.png"><img src="docs/screenshots/daily-stats.png" width="32%" alt="时间分析页，按分类比较近七天每天的时间投入"></a>
+</p>
+
+<p align="center">记录时间 · 追踪目标 · 回顾投入</p>
+
+<details>
+<summary>查看桌面布局（深色模式）</summary>
+
+![桌面深色布局，左侧查看时间盘，右侧计时并查看今晚的日程](docs/screenshots/desktop-dark.png)
+
+以上截图均来自 Web 版，使用示例数据。
+
+</details>
 
 ## 功能
 
@@ -20,6 +37,8 @@ LifeLog 是以本地数据为基础的时间记录、计划和生活档案工具
 当前不提供图片、WebDAV、内容端到端加密、Outlook 接入或多人权限管理。Git 数据仓库内是可读 JSON，不应视为加密存储；请使用私有仓库保存个人记录。
 
 ## 平台
+
+macOS 安装包未经 Apple 公证，Windows 安装包未签名。安装时如遇系统提示，请先查看[安装与迁移指南](docs/INSTALL.zh-CN.md)和[发布状态](docs/PUBLIC-RELEASE.zh-CN.md)。iOS 暂不提供公开安装包，设备调试包仅限调试使用。
 
 | 平台              | 已有验证记录                                                                                                                           | 分发说明                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
