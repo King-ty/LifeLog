@@ -14,7 +14,7 @@ void test('CLI previews, saves and reopens structural edits and undo without aut
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         path,
         '--timezone',
@@ -81,22 +81,22 @@ void test('CLI previews, saves and reopens structural edits and undo without aut
     assert.equal(timer.endedAt, null);
     ok(a, ['stop', '--keep']);
     ok(a, ['remote', 'set', remote, '--branch', 'main']);
-    ok(a, ['sync']);
+    ok(a, ['sync', '--yes']);
     ok(b, ['init']);
     ok(b, ['remote', 'set', remote, '--branch', 'main']);
-    ok(b, ['sync']);
+    ok(b, ['sync', '--yes']);
     const source = pieces[1];
     ok(a, ['split', source.id, '--at', '2025-01-01T10:20', '--apply']);
     ok(b, ['split', source.id, '--at', '2025-01-01T10:40', '--apply']);
-    ok(a, ['sync']);
-    assert.notEqual(run(b, ['sync']).status, 0);
+    ok(a, ['sync', '--yes']);
+    assert.notEqual(run(b, ['sync', '--yes']).status, 0);
     const conflicts = ok(b, ['conflicts', 'list']);
     assert.ok(conflicts.length >= 5);
     assert.equal(new Set(conflicts.map((c) => c.groupId)).size, 1);
     ok(b, ['conflicts', 'resolve', conflicts[0].id, '--use', 'local']);
     assert.equal(ok(b, ['conflicts', 'list']).length, 0);
-    ok(b, ['sync']);
-    ok(a, ['sync']);
+    ok(b, ['sync', '--yes']);
+    ok(a, ['sync', '--yes']);
     assert.deepEqual(
       ok(a, ['list'])
         .map((e) => e.id)

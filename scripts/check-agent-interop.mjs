@@ -49,7 +49,7 @@ function cli(root, args, input, status = 0) {
     process.execPath,
     [
       '--experimental-strip-types',
-      'cli/timeflow.mjs',
+      'cli/lifelog.mjs',
       ...args,
       '--json',
       '--path',
@@ -119,10 +119,10 @@ try {
   );
   git('init', '--bare', remote);
   cli(a, ['remote', 'set', remote]);
-  cli(a, ['sync']);
+  cli(a, ['sync', '--yes']);
   cli(b, ['init']);
   cli(b, ['remote', 'set', remote]);
-  cli(b, ['sync']);
+  cli(b, ['sync', '--yes']);
   const peer = cli(b, ['agent', 'context']);
   assert.notEqual(peer.workspace, workspace);
   assert.equal(
@@ -140,9 +140,9 @@ try {
   ).results[0];
   apply(preview({ op: 'note.add', date, text: 'Demo note' }));
   cli(b, ['edit', id, '--text', 'Peer']);
-  cli(a, ['sync']);
-  cli(b, ['sync']);
-  cli(a, ['sync']);
+  cli(a, ['sync', '--yes']);
+  cli(b, ['sync', '--yes']);
+  cli(a, ['sync', '--yes']);
   const both = cli(b, ['list']);
   assert.equal(both.length, 2);
   assert.equal(both.find((x) => x.id === other.id).description, 'Second row');
@@ -178,9 +178,13 @@ try {
       !raw.includes(commit.requestId) && !raw.includes('agentReceipts'),
     );
   }
-  const backup = join(scratch, 'export.json');
-  cli(a, ['export', '--output', backup]);
-  assert.ok(!readFileSync(backup, 'utf8').includes('agentReceipts'));
+  const backup = join(scratch, 'export.zip');
+  cli(a, ['export', '--format', 'zip', '--output', backup]);
+  {
+    const { readArchive } = await import('../lib/archive-backup.ts');
+    const parsed = await readArchive(new Blob([readFileSync(backup)]));
+    assert.ok(!JSON.stringify(parsed).includes('agentReceipts'));
+  }
   console.log(
     'PASS Offline Git peer, stable IDs, independent same-day changes, notes, one remote day and local-only receipts',
   );
@@ -196,8 +200,8 @@ try {
     }),
   );
   cli(b, ['edit', id, '--text', 'Peer edit']);
-  cli(a, ['sync']);
-  cli(b, ['sync'], undefined, 6);
+  cli(a, ['sync', '--yes']);
+  cli(b, ['sync', '--yes'], undefined, 6);
   const conflicts = cli(b, ['conflicts', 'list']);
   assert.equal(conflicts.length, 1);
   assert.equal(conflicts[0].remote.description, 'Agent edit');

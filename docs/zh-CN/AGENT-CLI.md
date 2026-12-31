@@ -4,10 +4,10 @@
 
 [安装 Skill](AGENT-SKILL.md) · [安装命令行工具](INSTALL.md)
 
-本机 `timeflow agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `timeflow.exe`，macOS 和 Linux 用 `timeflow`。也可以在完整源码目录运行 `node --experimental-strip-types cli/timeflow.mjs`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
+本机 `lifelog agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `lifelog.exe`，macOS 和 Linux 用 `lifelog`。也可以在完整源码目录运行 `node --experimental-strip-types cli/timeflow.mjs`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
 
-1. `timeflow agent help` 无需打开工作区。核对 `ok`、`protocol: 1`、`commands` 和 `actions`。旧版缺少命令时请升级，保留只读草稿。
-2. `timeflow agent context` 返回本机工作区代号 `workspace`、当前时刻 `now`、当地日期 `today`、`timeZone` 和 `running`。根据用户允许的目录选定工作区。不要自动初始化、导出或同步。
+1. `lifelog agent help` 无需打开工作区。核对 `ok`、`protocol: 1`、`commands` 和 `actions`。旧版缺少命令时请升级，保留只读草稿。
+2. `lifelog agent context` 返回本机工作区代号 `workspace`、当前时刻 `now`、当地日期 `today`、`timeZone` 和 `running`。根据用户允许的目录选定工作区。不要自动初始化、导出或同步。
 3. 下表命令均以 UTF-8 JSON 从标准输入读取一个对象，向标准输出写一个 JSON 对象。文本放在 JSON 字符串中，交给序列化工具处理。不要把记录拼接成命令。成功退出码为 0，失败为 1。用 `--lang zh-CN` 或 `--lang en` 切换提示。
 4. 明确指令可在指定范围内操作。推测、主动建议、重叠和有歧义的目标先询问。先预览，可逐条排除或修改，然后用最终选择重新预览。用户未授权就停止。确认后原样传回完整 `commit`。命令行无法代替用户确认，`confirmed` 只声明调用者已经取得授权。
 5. 提交前保存原 `commit` 到本次操作的私有上下文。成功时 `results` 给出每项真实 ID 和适用的时间，`replayed` 区分首次提交和重试。回复丢失时用原 `requestId` 查回执，或原样重试同一份提交。新预览表示新的意图，可产生相同时间和描述的并行记录。切勿凭文本相同自动合并或在结果未知时另建一份。
@@ -23,12 +23,12 @@
 
 | 命令                  | stdin                                                                                                      | 结果 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `timeflow agent query`   | `{"workspace":"W","from":"2024-01-01","to":"2024-01-02","include":["entries","daily","gaps","overlaps"]}`  | 当地日期，含首尾 |
-| `timeflow agent query`   | `{"workspace":"W","id":"ID"}`                                                                              | 按 ID 取得 `record` 和 `version`，提供原 `startedAt` 可加速查询 |
-| `timeflow agent query`   | `{"workspace":"W","collection":"tasks","search":"Review"}`                                                 | 候选 `records` |
-| `timeflow agent preview` | `{"workspace":"W","items":[{"op":"add","from":"2024-01-01T23:40","to":"2024-01-02T00:20","text":"Read"}]}` | UTC 格式的 `commit` 与从 0 编号的 `overlaps` |
-| `timeflow agent apply`   | `{"confirmed":true,"commit":C}`                                                                            | 整批一次提交，返回 `requestId`、`results` 和 `replayed` |
-| `timeflow agent receipt` | `{"workspace":"W","requestId":"R"}`                                                                        | 原始结果 |
+| `lifelog agent query`   | `{"workspace":"W","from":"2024-01-01","to":"2024-01-02","include":["entries","daily","gaps","overlaps"]}`  | 当地日期，含首尾 |
+| `lifelog agent query`   | `{"workspace":"W","id":"ID"}`                                                                              | 按 ID 取得 `record` 和 `version`，提供原 `startedAt` 可加速查询 |
+| `lifelog agent query`   | `{"workspace":"W","collection":"tasks","search":"Review"}`                                                 | 候选 `records` |
+| `lifelog agent preview` | `{"workspace":"W","items":[{"op":"add","from":"2024-01-01T23:40","to":"2024-01-02T00:20","text":"Read"}]}` | UTC 格式的 `commit` 与从 0 编号的 `overlaps` |
+| `lifelog agent apply`   | `{"confirmed":true,"commit":C}`                                                                            | 整批一次提交，返回 `requestId`、`results` 和 `replayed` |
+| `lifelog agent receipt` | `{"workspace":"W","requestId":"R"}`                                                                        | 原始结果 |
 
 默认只返回今日汇总。日期上限为 366 天。累计 `totalMs`、去重覆盖 `coveredMs`、重叠 `overlapMs` 统计已结束的记录，同时进行三项时重叠仅算一次。`occupiedMs` 还计入截至当前的计时。仅需要明细时请求 `entries`。`daily` 按本地午夜切分。`gaps` 只接受无筛选的区间，存在被排除的冲突记录时先核实，不推断空白。可按描述、分类或标签筛选。日程、习惯打卡与随手记也支持日期范围。
 

@@ -9,7 +9,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addEntry, createWorkspace, encodeDataFile, uid } from '../lib/core.ts';
 
-const cli = resolve('cli/timeflow.mjs');
+const cli = resolve('cli/lifelog.mjs');
 // Preload only in the child. Count filesystem operations without logging paths.
 if (resolve(process.argv[1]) === cli) {
   const calls = { read: 0, days: new Set(), bytes: 0, months: 0, writes: 0 };

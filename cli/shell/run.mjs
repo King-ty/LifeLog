@@ -15,7 +15,7 @@ import { createRemoteSyncCommands } from './sync-remote.mjs';
 import { createAgentStore } from './agent-adapter.mjs';
 import {
   openSessionForCli,
-  workspaceExists,
+  workspaceDirPresent,
   requireWorkspace,
 } from './ops.mjs';
 import { HELP_EN_NEW, HELP_ZH } from './help.mjs';
@@ -103,13 +103,35 @@ export async function dispatch(args) {
     return;
   }
   if (cmd === 'migrate-paths') throw new AppError('sync.unsupportedEndpoint');
-  const session = await openSessionForCli({ dir, flags });
+  let opening = null;
+  const getSession = () => (opening ??= openSessionForCli({ dir, flags }));
   try {
     if (pos[0] === 'agent') {
-      const store = createAgentStore(session);
+      const store = createAgentStore(getSession, dir);
       let locked = Promise.resolve();
+      // Cross-process serialization over the shared host's workspace sync lock:
+      // concurrent applies of one request observe the committed receipt and
+      // replay (instead of both racing past the read).
       const lock = (fn) => {
-        const next = locked.then(() => fn());
+        const next = locked.then(async () => {
+          const session = await getSession();
+          // Wait briefly for a concurrent workspace holder (bounded); agent
+          // replay after the winner commits comes from the serialized lock.
+          const deadline = Date.now() + 60_000;
+          let backoff = 80;
+          while (true) {
+            const ran = await session.context.platform.syncLock.run(
+              async (held) => (held ? { ran: true, value: await fn() } : null),
+            );
+            if (ran) return ran.value;
+            if (Date.now() >= deadline)
+              throw Object.assign(new Error(tr('同步中…')), { code: 3 });
+            await new Promise((resolveWait) =>
+              setTimeout(resolveWait, backoff),
+            );
+            backoff = Math.min(Math.round(backoff * 1.6), 400);
+          }
+        });
         locked = next.catch(() => {});
         return next;
       };
@@ -119,10 +141,10 @@ export async function dispatch(args) {
         args: pos.slice(1),
         flags: agentFlags,
         locale,
-        initialized: () => workspaceExists(session),
+        initialized: () => workspaceDirPresent(dir),
         preferences: async () => {
-          if (!(await workspaceExists(session))) return null;
-          return (await session.readView()).workspace.preferences;
+          if (!workspaceDirPresent(dir)) return null;
+          return (await (await getSession()).readView()).workspace.preferences;
         },
         lock,
         store,
@@ -133,7 +155,7 @@ export async function dispatch(args) {
     }
     if (cmd === 'convert-backup') {
       const info = await createDataCommands({
-        session,
+        session: await getSession(),
         dir,
         zone,
         flags,
@@ -146,7 +168,7 @@ export async function dispatch(args) {
     if (cmd === 'init') {
       out(
         await createDataCommands({
-          session,
+          session: await getSession(),
           dir,
           zone,
           flags,
@@ -156,6 +178,9 @@ export async function dispatch(args) {
       );
       return;
     }
+    // Refuse missing workspaces before spawning the host (host startup prepares dirs).
+    if (!workspaceDirPresent(dir)) throw new AppError('cli.uninitialized');
+    const session = await getSession();
     const d = createDomain({ flags, zone, tr, now, readText });
     const handlers = createHandlers({
       session,
@@ -255,6 +280,6 @@ export async function dispatch(args) {
     else if (cmd === 'doctor') emit(await data.doctor());
     else throw new Error('未知命令。运行 lifelog help 查看用法');
   } finally {
-    await session.close();
+    if (opening) await getSession().then((s) => s.close());
   }
 }

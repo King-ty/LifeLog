@@ -29,7 +29,7 @@ try {
         throw 'Release window or initialized workspace did not appear'
     }
     Get-Content $manifest -Raw | ConvertFrom-Json | Out-Null
-    $cli = "outputs/releases/$version/cli/timeflow-windows-x64.exe"
+    $cli = "outputs/releases/$version/cli/lifelog-windows-x64.exe"
     & $cli --path $root doctor --json
     if ($LASTEXITCODE -ne 0) { throw 'Installed workspace failed doctor' }
     [ordered]@{

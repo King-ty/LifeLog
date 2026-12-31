@@ -286,7 +286,7 @@ try {
         process.execPath,
         [
           '--experimental-strip-types',
-          'cli/timeflow.mjs',
+          'cli/lifelog.mjs',
           '--json',
           '--path',
           root,

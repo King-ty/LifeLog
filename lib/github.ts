@@ -61,6 +61,7 @@ import {
   isHostedRemote,
   requireHostedRemote,
   type HostedRemote,
+  remoteKeysEquivalent,
 } from './remote-target.ts';
 import {
   approveGitTarget,
@@ -285,6 +286,7 @@ async function approveUpload(
   current: LocalState,
   guard: (s: LocalState) => void,
   merge = false,
+  differentWorkspace = false,
 ) {
   const config = current.remote!;
   const key = remoteKey(config);
@@ -309,6 +311,7 @@ async function approveUpload(
       guardReviewed: async () =>
         guardReviewed(current, await readRecordingView()),
       merge,
+      differentWorkspace,
       check: () => checkAuth(auth),
       persist: persistApproval,
     });
@@ -326,7 +329,13 @@ async function approveUpload(
     if (!options.review) throw new AppError('review.cancelled');
     await options.review(
       merge
-        ? { kind: 'merge', target: config, original: current, visibility }
+        ? {
+            kind: 'merge',
+            target: config,
+            original: current,
+            visibility,
+            ...(differentWorkspace ? { differentWorkspace: true } : {}),
+          }
         : { kind: 'upload', target: config, visibility },
       options.signal,
     );
@@ -734,7 +743,8 @@ async function syncUnlocked(
   const connectionKey = remoteKey(config);
   const connectionRevision = original.connectionRevision || 0;
   const movingRepository =
-    !!original.linkedRemoteKey && original.linkedRemoteKey !== connectionKey;
+    !!original.linkedRemoteKey &&
+    !(await remoteKeysEquivalent(original.linkedRemoteKey, connectionKey));
   // On first link to a git-only target, fail closed with a clear reason before
   // parsing any workspace data (writes are independently gated as well).
   if (gitOnly && original.approvedTarget?.key !== connectionKey) {
@@ -760,9 +770,13 @@ async function syncUnlocked(
   let upgraded = false;
   let approved = false,
     reviewedMerge = false;
-  const reviewTarget = async (s: LocalState, merge = false) => {
+  const reviewTarget = async (
+    s: LocalState,
+    merge = false,
+    differentWorkspace = false,
+  ) => {
     if (approved && (!merge || reviewedMerge)) return;
-    await approveUpload(token, options, s, guard, merge);
+    await approveUpload(token, options, s, guard, merge, differentWorkspace);
     if (merge) reviewedMerge = true;
     approved = true;
   };
@@ -785,7 +799,7 @@ async function syncUnlocked(
           ? live.workspace
           : (await readAtHead(config, auth, saved)).workspace;
     if (!replaced)
-      verifyProgress(
+      await verifyProgress(
         original,
         connectionKey,
         workspaceId,
@@ -793,7 +807,7 @@ async function syncUnlocked(
         confirmed,
       );
     if (replaced && hasUserData(original.workspace))
-      await reviewTarget(original, true);
+      await reviewTarget(original, true, true);
     await transact(
       (s) => {
         guard(s);
@@ -936,7 +950,15 @@ async function syncUnlocked(
       guard(current);
       if (!current.historyProgress?.ready && !current.baseline) {
         original = current;
-        if (hasUserData(current.workspace)) await reviewTarget(current, true);
+        if (hasUserData(current.workspace))
+          await reviewTarget(
+            current,
+            true,
+            movingRepository ||
+              (!!preview &&
+                preview.manifest.workspaceId !==
+                  current.workspace.manifest.workspaceId),
+          );
       }
     }
     const saved = await transact(
@@ -1086,7 +1108,13 @@ async function syncUnlocked(
             !!view.workspace.entryWindow?.total) &&
           (capture.rows.count || hasUserData(remote))
         )
-          await reviewTarget(view, true);
+          await reviewTarget(
+            view,
+            true,
+            movingRepository ||
+              remote.manifest.workspaceId !==
+                view.workspace.manifest.workspaceId,
+          );
         const source = await capture.session.current(options.signal);
         guard(source.state);
         if (!source.state.historyProgress?.ready)
@@ -1195,7 +1223,12 @@ async function syncUnlocked(
       hasUserData(original.workspace) &&
       hasUserData(remote)
     )
-      await reviewTarget(original, true);
+      await reviewTarget(
+        original,
+        true,
+        movingRepository ||
+          remote.manifest.workspaceId !== local.manifest.workspaceId,
+      );
     if (
       remote &&
       (remote.manifest.workspaceId !== local.manifest.workspaceId ||
@@ -1308,7 +1341,9 @@ async function syncUnlocked(
       }
       if (pushed.status !== 'ok')
         // Keep the persisted flight for receipt recovery on retry; never fall back to APIs.
-        throw new SyncError('sync.gitUnavailable', 'retry');
+        throw new SyncError('sync.gitUnavailable', 'retry', 0, {
+          transport: 'git.pushUnavailable',
+        });
       return transact((s) => {
         guard(s);
         if (s.flight?.batchId !== batchId)

@@ -245,7 +245,7 @@ async function measure(count) {
         process.execPath,
         [
           '--experimental-strip-types',
-          'cli/timeflow.mjs',
+          'cli/lifelog.mjs',
           '--json',
           '--timezone',
           'UTC',

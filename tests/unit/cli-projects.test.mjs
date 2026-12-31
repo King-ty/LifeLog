@@ -1,3 +1,4 @@
+import { exportDoc } from '../fixtures/cli-export.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ void test('CLI long-term tasks, inherited recording, weekly default/override, po
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         dir,
         '--timezone',
@@ -98,7 +99,7 @@ void test('CLI long-term tasks, inherited recording, weekly default/override, po
     assert.equal(ok(['stop', '--id', running.id, '--keep']).projectId, a.id);
     const found = ok(['search', 'thesis', '--type', 'project']);
     assert.equal(found.items[0].id, a.id);
-    const data = ok(['export', '--format', 'json']);
+    const data = await exportDoc((a) => Promise.resolve(ok(a)));
     assert.equal((data.workspace || data).projects.length, 2);
     ok(['project', 'archive', a.id]);
     assert.ok(ok(['project', 'show', a.id]).archivedAt);

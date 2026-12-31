@@ -111,6 +111,8 @@ export type Platform = {
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
   archives: ArchiveFiles;
+  /** Optional host-provided archive staging (defaults to IndexedDB in webviews). */
+  stageArchive?: () => Promise<import('../archive-backup.ts').ArchiveStage>;
   credentials: CredentialPort;
   observeWorkspace: typeof observeWorkspace;
   temporaryTimers: typeof temporaryTimers;

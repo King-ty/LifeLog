@@ -19,7 +19,12 @@ import {
   projectReport,
   projectReportCsv,
 } from '../../lib/projects.ts';
-import { addTask, updateTask, recordTask, completeTask } from '../../lib/tasks.ts';
+import {
+  addTask,
+  updateTask,
+  recordTask,
+  completeTask,
+} from '../../lib/tasks.ts';
 import { addPlan, recordPlan } from '../../lib/plans.ts';
 import { createSeries, editOccurrence } from '../../lib/recurrence.ts';
 import { joinWorkspace } from '../../lib/join-workspace.ts';

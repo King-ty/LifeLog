@@ -124,24 +124,47 @@ export async function convertLegacyJsonToZip(
       workspace?: { entries?: unknown[] } & Record<string, unknown>;
       recovery?: Record<string, unknown>;
     };
-    if (
-      doc?.format !== 'timeflow-backup' ||
-      doc.version !== 1 ||
-      !doc.workspace
-    )
+    const isEnvelope = doc?.format === 'timeflow-backup' && doc.version === 1;
+    const bareWorkspace =
+      doc != null &&
+      typeof doc === 'object' &&
+      doc.format === undefined &&
+      doc.workspace === undefined;
+    if ((!isEnvelope && !bareWorkspace) || (isEnvelope && !doc.workspace))
       throw new AppError('file.backupInvalid');
-    const workspaceSpool = scan.spools['workspace.entries'];
-    const baselineSpool = scan.spools['recovery.baseline.entries'];
-    for await (const rows of spoolRows(workspaceSpool))
-      for (const [, row] of rows) validateEntryShape(row);
-    for await (const rows of spoolRows(baselineSpool))
-      for (const [, row] of rows) validateEntryShape(row);
+    const tableOf = (p: string): string => {
+      if (p === 'workspace.entries' || p === 'entries')
+        return 'workspace/entries';
+      if (p === 'recovery.baseline.entries') return 'baseline/entries';
+      let m = /^recovery\.flight\.(captured|sent)\.entries$/.exec(p);
+      if (m) return `flight/${m[1]}/entries`;
+      m =
+        /^recovery\.joinBackups\[(\d+)\]\.(workspace|baseline)\.entries$/.exec(
+          p,
+        );
+      if (m) return `joins/${m[1]}/${m[2]}/entries`;
+      throw new AppError('file.backupInvalid');
+    };
+    const spools = Object.entries(scan.spools).map(([p, spool]) => ({
+      table: tableOf(p),
+      spool,
+    }));
+    const workspaceSpool =
+      scan.spools['workspace.entries'] ?? scan.spools['entries'];
+    for (const { spool } of spools)
+      for await (const rows of spoolRows(spool))
+        for (const [, row] of rows) validateEntryShape(row);
     const docEntries = workspaceSpool?.count ?? 0;
     // Verify the shared backup contract (manifest/recovery rules) using the
     // workspace with its entries emptied, then stream entries into the ZIP.
     const parsedSkeleton = parseBackup({
-      ...doc,
-      workspace: { ...doc.workspace, entries: [] },
+      ...(bareWorkspace
+        ? {
+            format: 'timeflow-backup',
+            version: 1,
+            workspace: { ...doc, entries: [] },
+          }
+        : { ...doc, workspace: { ...(doc.workspace as object), entries: [] } }),
       recovery: doc.recovery
         ? {
             ...doc.recovery,
@@ -171,8 +194,7 @@ export async function convertLegacyJsonToZip(
           yield batch.map(([i, row]) => [i, row as Entry]);
       },
     });
-    if (workspaceSpool) streams.set('workspace/entries', rows(workspaceSpool));
-    if (baselineSpool) streams.set('baseline/entries', rows(baselineSpool));
+    for (const { table, spool } of spools) streams.set(table, rows(spool));
     // Entries are supplied through streams; the skeleton workspace stays empty.
     const written = await publishExclusive(destZipPath, async (temp) => {
       await ctx.archives.exportTo(temp, async (stream) => {

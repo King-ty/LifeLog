@@ -9,7 +9,11 @@ export async function readBackupImport(
   signal?: AbortSignal,
 ) {
   const { readArchive } = await import('./archive-backup.ts');
-  return readArchive(file, await createArchiveStage(), signal);
+  const provideStage = getPlatform().stageArchive;
+  const stage = provideStage
+    ? await provideStage()
+    : await createArchiveStage();
+  return readArchive(file, stage, signal);
 }
 
 export async function saveBackupArchive(

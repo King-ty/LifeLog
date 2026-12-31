@@ -1,5 +1,7 @@
+import { exportDoc } from '../fixtures/cli-export.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -28,7 +30,7 @@ async function clients(t) {
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         join(dir, client),
         ...args,
@@ -43,6 +45,23 @@ async function clients(t) {
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   }
+  const exportFrom = (client) =>
+    exportDoc((a) =>
+      Promise.resolve(
+        spawnSync(
+          process.execPath,
+          [
+            '--experimental-strip-types',
+            resolve('cli/lifelog.mjs'),
+            '--path',
+            join(dir, client),
+            ...a,
+            '--json',
+          ],
+          { encoding: 'utf8' },
+        ),
+      ),
+    );
   const state = async (client) =>
     JSON.parse(
       await readFile(
@@ -50,10 +69,33 @@ async function clients(t) {
         'utf8',
       ),
     );
-  const file = join(dir, 'portable.json');
+  const holder = { file: join(dir, 'portable.zip') };
+  let serial = 0;
+  const convert = (value) => {
+    serial++;
+    const raw = join(dir, `portable-${serial}.json`);
+    const out = join(dir, `portable-${serial}.zip`);
+    writeFileSync(raw, JSON.stringify(value));
+    const conv = spawnSync(process.execPath, [
+      '--experimental-strip-types',
+      resolve('cli/lifelog.mjs'),
+      '--path',
+      dir,
+      'convert-backup',
+      raw,
+      '--output',
+      out,
+      '--json',
+    ]);
+    assert.equal(conv.status, 0, conv.stderr);
+    return out;
+  };
+  let file = holder.file;
   const connect = (client) => cli(client, ['remote', 'set', remote]);
   const importFile = async (client, value) => {
-    await writeFile(file, JSON.stringify(value));
+    file = convert(value);
+    holder.file = file;
+    void writeFile;
     cli(client, ['init']);
     const replaceArgs = ['import', file, '--replace'];
     const reviewToken = cli(client, [...replaceArgs, '--preview']).version;
@@ -81,14 +123,26 @@ async function clients(t) {
     'removed',
   ]);
   connect('one');
-  cli('one', ['sync']);
-  return { cli, remote, git, item, removed, connect, importFile, file, state };
+  cli('one', ['sync', '--yes']);
+  return {
+    cli,
+    remote,
+    git,
+    item,
+    removed,
+    connect,
+    importFile,
+    file: () => file,
+    convert,
+    state,
+    exportFrom,
+  };
 }
 
 void test('CLI to GUI to a new CLI: offline edits and a tombstone merge with the original branch without exporting an origin path', async (t) => {
-  const { cli, remote, item, removed, connect, importFile, state } =
+  const { cli, remote, item, removed, connect, importFile, state, exportFrom } =
     await clients(t);
-  const json = cli('one', ['export']);
+  const json = await exportFrom('one');
   assert.ok(!JSON.stringify(json).includes(remote));
   assert.match(json.recovery.linkedRemoteKey, /^git-local:[a-f0-9]{64}$/);
   const device = initialState();
@@ -100,20 +154,20 @@ void test('CLI to GUI to a new CLI: offline edits and a tombstone merge with the
     deletedAt: '2026-12-01T09:00:00.000Z',
   });
   await importFile('two', backup(device));
-  const offline = cli('two', ['export']);
+  const offline = await exportFrom('two');
   assert.equal(
     workspaceFingerprint(offline.workspace),
     workspaceFingerprint(device.workspace),
   );
   assert.equal(offline.recovery.baselineHead, json.recovery.baselineHead);
   cli('one', ['edit', item.id, '--to', '2020-03-05T13:45:00Z']);
-  cli('one', ['sync']);
+  cli('one', ['sync', '--yes']);
   connect('two');
   assert.equal((await state('two')).recoveryPending, true);
-  cli('two', ['sync']);
+  cli('two', ['sync', '--yes']);
   assert.ok(!(await state('two')).recoveryPending);
-  cli('one', ['sync']);
-  const result = cli('one', ['export']);
+  cli('one', ['sync', '--yes']);
+  const result = await exportFrom('one');
   const row = result.workspace.entries.find((e) => e.id === item.id);
   assert.equal(row.description, 'offline');
   assert.equal(Date.parse(row.endedAt), Date.parse('2020-03-05T13:45:00Z'));
@@ -124,12 +178,12 @@ void test('CLI to GUI to a new CLI: offline edits and a tombstone merge with the
 });
 
 void test('an older unlinked backup opens offline and a different branch cannot reuse the old progress', async (t) => {
-  const { cli, remote, importFile, state } = await clients(t);
-  const original = cli('one', ['export']);
+  const { cli, remote, importFile, state, exportFrom } = await clients(t);
+  const original = await exportFrom('one');
   await importFile('older', original.workspace);
   assert.equal((await state('older')).baseline, null);
   assert.equal(
-    workspaceFingerprint(cli('older', ['export']).workspace),
+    workspaceFingerprint((await exportFrom('older')).workspace),
     workspaceFingerprint(original.workspace),
   );
   await importFile('other', original);
@@ -142,8 +196,9 @@ void test('an older unlinked backup opens offline and a different branch cannot 
 });
 
 void test('CLI verifies a restored receipt against actual Git history, even after another commit, without republishing', async (t) => {
-  const { git, item, cli, connect, importFile, state } = await clients(t);
-  const file = cli('one', ['export']);
+  const { git, item, cli, connect, importFile, state, exportFrom } =
+    await clients(t);
+  const file = await exportFrom('one');
   const expectedHead = file.recovery.baselineHead;
   const batchId = 'synthetic-batch';
   const tree = git('rev-parse', expectedHead + '^{tree}');
@@ -174,22 +229,24 @@ void test('CLI verifies a restored receipt against actual Git history, even afte
   await importFile('two', file);
   assert.ok(!JSON.stringify(await state('two')).includes('secret-marker'));
   connect('two');
-  cli('two', ['sync']);
+  cli('two', ['sync', '--yes']);
   assert.equal(git('rev-parse', 'refs/heads/main'), head);
   assert.equal((await state('two')).flight, null);
   assert.equal(
-    cli('two', ['export']).workspace.entries.find((e) => e.id === item.id)
+    (await exportFrom('two')).workspace.entries.find((e) => e.id === item.id)
       .description,
     'original',
   );
 });
 
 void test('CLI previews are read-only and bound to both the local revision and selected restore file', async (t) => {
-  const { cli, importFile, file, item } = await clients(t);
-  const original = cli('one', ['export']);
+  const ctx = await clients(t);
+  const { cli, importFile, item, exportFrom } = ctx;
+  const currentFile = () => ctx.file();
+  const original = await exportFrom('one');
   await importFile('target', original);
   cli('target', ['edit', item.id, '--text', 'edited after backup']);
-  const base = ['import', file, '--replace'];
+  let base = ['import', currentFile(), '--replace'];
   const preview = cli('target', [...base, '--preview', '--details']);
   assert.equal(preview.counts.changed, 1);
   assert.equal(preview.changes[0].current.description, 'edited after backup');
@@ -202,29 +259,34 @@ void test('CLI previews are read-only and bound to both the local revision and s
   const next = cli('target', [...base, '--preview']);
   const altered = clone(original);
   updateEntry(altered.workspace, item.id, { description: 'swapped file' });
-  await writeFile(file, JSON.stringify(altered));
+  base = ['import', ctx.convert(altered), '--replace'];
   assert.match(
     cli('target', [...base, '--expect-review', next.version], true),
     /重新比较|Compare again/,
   );
   assert.equal(
-    cli('target', ['export']).workspace.entries.find((e) => e.id === item.id)
+    (await exportFrom('target')).workspace.entries.find((e) => e.id === item.id)
       .description,
     'another change',
   );
-  await writeFile(file, JSON.stringify(original));
-  cli('target', [...base, '--expect-review', next.version]);
+  cli('target', [
+    'import',
+    currentFile(),
+    '--replace',
+    '--expect-review',
+    next.version,
+  ]);
   assert.equal(
-    cli('target', ['export']).workspace.entries.find((e) => e.id === item.id)
+    (await exportFrom('target')).workspace.entries.find((e) => e.id === item.id)
       .description,
     'original',
   );
 });
 
 void test('templates survive CLI Git sync, bounded recording and tombstones without exporting shortcut preferences', async (t) => {
-  const { cli, git, connect, importFile } = await clients(t);
+  const { cli, git, connect, importFile, exportFrom } = await clients(t);
   const device = initialState();
-  restoreBackupState(device, cli('one', ['export']));
+  restoreBackupState(device, await exportFrom('one'));
   const item = saveTemplate(device.workspace, device, {
     name: 'Template',
     description: 'Synthetic reading',
@@ -237,24 +299,24 @@ void test('templates survive CLI Git sync, bounded recording and tombstones with
   device.widgetSettings = { shortcuts: { boundTemplateId: item.id } };
   await importFile('two', backup(device));
   connect('two');
-  cli('two', ['sync']);
+  cli('two', ['sync', '--yes']);
   const path = 'templates/' + item.id + '.json';
   assert.deepEqual(JSON.parse(git('show', 'main:' + path)), item);
   assert.doesNotMatch(
     git('ls-tree', '-r', '--name-only', 'main'),
     /shortcuts|timeflow-local/,
   );
-  cli('one', ['sync']);
+  cli('one', ['sync', '--yes']);
   cli('one', ['start', '--text', 'Synthetic timer']);
-  const next = cli('one', ['export']);
+  const next = await exportFrom('one');
   assert.deepEqual(next.workspace.templates, [item]);
   restoreBackupState(device, next);
   deleteTemplate(device.workspace, device, item);
   await importFile('three', backup(device));
   connect('three');
-  cli('three', ['sync']);
-  cli('two', ['sync']);
-  const confirmed = cli('two', ['export']).workspace.templates;
+  cli('three', ['sync', '--yes']);
+  cli('two', ['sync', '--yes']);
+  const confirmed = (await exportFrom('two')).workspace.templates;
   assert.equal(confirmed[0].id, item.id);
   assert.ok(confirmed[0].deletedAt);
 });

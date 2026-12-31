@@ -60,70 +60,36 @@ Find LifeLog in [AppGallery](https://appgallery.huawei.com/app/C6917616652333600
 
 ## CLI
 
-Choose `timeflow-macos-arm64`, `timeflow-macos-x64`, `timeflow-linux-x64` or `timeflow-windows-x64.exe`. Standalone builds include the runtime. The Mac CLI requires macOS 13+, and Linux x64 requires SSE4.2.
+The v0.5.0 CLI runs on the shared backend (file storage, merge and sync engine) through a small native sidecar. Choose `lifelog-macos-arm64`, `lifelog-macos-x64`, `lifelog-linux-x64` or `lifelog-windows-x64.exe` together with the matching `lifelog-host-*` sidecar from the release. Standalone builds include the runtime. The Mac CLI requires macOS 13+, and Linux x64 requires SSE4.2.
 
-- On macOS or Linux, rename the verified executable to `timeflow`, run `chmod +x timeflow` and place it in a directory on your PATH. Check `command -v timeflow`.
-- On Windows rename it to `timeflow.exe`, add its directory to your user PATH and open a new terminal. Check `Get-Command timeflow`.
-- For the optional Node bundle, use Node.js 22.13+ and run `node timeflow-cli-node.mjs help`. For a source build see [Build](BUILD.md). Agents need a command named `timeflow` on PATH.
+- On macOS or Linux, rename the verified executable to `lifelog` and its sidecar to `lifelog-host`, place both in the same directory, run `chmod +x lifelog lifelog-host` and add that directory to your PATH. Check `command -v lifelog`.
+- On Windows rename them to `lifelog.exe` and `lifelog-host.exe`, add the folder to your user PATH and open a new terminal. Check `Get-Command lifelog`.
+- For the optional Node bundle (`lifelog-cli-node.mjs`), use Node.js 22.13+ and keep `lifelog-host` beside the bundle (or set `LIFELOG_HOST_BIN`). Run `node lifelog-cli-node.mjs help`. For a source build see [Build](BUILD.md). Agents need a command named `lifelog` on PATH.
 
-Read `timeflow help` first. The desktop app and CLI default to `~/.local/share/timeflow`. Specify `--path` on every call or set `TIMEFLOW_DIR` to avoid using the wrong workspace. Sync also requires Git and SSH or a credential helper. For [agent access](AGENT-SKILL.md), check `timeflow agent help` returns protocol 1 before granting access.
+Read `lifelog help` first. The desktop app and CLI default to `~/.local/share/timeflow` and share storage, merge/sync engine and OS-keychain credentials for the same workspace path. Specify `--path` on every call or set `TIMEFLOW_DIR` to avoid using the wrong workspace. Sync follows the GUI: hosted GitHub/Gitee repositories (`lifelog remote set OWNER/REPO --token TOKEN`, remembered in the OS keychain by default; Git-first with API fallback on transport failures, never on auth/permission errors) or local repository folders and self-hosted SSH/HTTPS Git URLs (via your SSH agent or Git credential helpers; direct targets never fall back to hosting APIs). Sync review prompts ask interactively on a terminal; pass `--yes` only for authorized non-interactive runs, and `--merge-workspace` when joining another workspace. For [agent access](AGENT-SKILL.md), check `lifelog agent help` returns protocol 1 before granting access.
 
 ## Backups
 
-**Never use a restore command to detect support.** In v0.4.1, `--format zip` can write JSON and `--preview` is ignored during replacement. An old CLI can overwrite the active workspace when given readable JSON even if the file ends in .zip.
-
-With a compatible build, use **Export backup** and **Restore backup**. Review the changes before choosing to export current data and restore, restore directly or cancel. The ZIP contains readable JSON and a checksum manifest. Reconnect manually only after verifying the restored data and repository.
-
-For a compatible CLI, use `timeflow --path DATA export --format zip --output FILE.zip` with a new filename outside the workspace. Use a copy for the first trial. Substitute the directory and backup path below. This macOS or Linux example checks support before requesting a preview. In PowerShell, check the same options in `timeflow --lang en help` before continuing.
+Current builds export ZIP archives (streaming entries in bounded batches; existing output files are never overwritten) and restore them through preview + batched confirmation. Older v0.4.1 single-file JSON backups are not imported directly; convert them on explicit request with `lifelog convert-backup OLD.json --output NEW.zip` (streaming through local disk spools), then import the ZIP. Use a copy for the first trial and check `lifelog --lang en help` before starting. This macOS or Linux example previews a replacement import (in PowerShell run the same arguments):
 
 ```sh
 (
   set -e
-  help="$(timeflow --lang en help)"
-  for option in 'restore-review-v1' 'json|csv|zip' '--preview' '--expect-review'; do
+  help="$(lifelog --lang en help)"
+  for option in '--preview' '--expect-review' 'convert-backup'; do
     case "$help" in
       *"$option"*) ;;
       *) echo "Incompatible CLI / CLI 版本不兼容" >&2; exit 1 ;;
     esac
   done
-  timeflow --path DATA import FILE.zip --replace --preview
+  lifelog --path DATA import FILE.zip --replace --preview
 )
 ```
 
-Proceed only when the result contains `preview: true`. Review the differences. To cancel, stop here. To confirm, use the same CLI, workspace and file and replace `--preview` with `--expect-review VERSION --backup BEFORE.zip`. Use the exact returned `version` and a new backup path. Preview again if anything changes.
+Proceed only when the result contains `preview: true` and an `r2-` confirmation code in `version` (legacy confirmation codes are not accepted). Review the batched diff summary. To cancel, stop here. To confirm, use the same CLI, workspace and file and replace `--preview` with `--expect-review r2-... --backup BEFORE.zip`. Use the exact returned `version` and a new backup path (replacement runs require that code; preview again if anything changes — the code is bound to the source file bytes and workspace state).
 
-For a direct restore, omit only `--backup BEFORE.zip`. An export failure stops the restore. Replacement disconnects local sync and leaves the remote unchanged. For a local snapshot, use `timeflow --path DATA backup restore ID --preview` and confirm the same way. Both replacements require a preview. File import without `--replace` still merges. The CLI rejects unknown options.
+For a direct restore, omit only `--backup BEFORE.zip`. An export failure stops the restore. Replacement disconnects local sync and leaves the remote unchanged. For a local snapshot, use `lifelog --path DATA backup restore ID --preview` and confirm the same way. Importing a ZIP of the same workspace identity without `--replace` merges it in bounded batches (cross-identity merges are refused). The CLI rejects unknown options; conflicts exit with code 6, busy storage exits with 3.
 
 ## Daily file migration
 
-For experienced users with access to a directory or a configured Git branch. Do not point these commands at a browser database, backup file or app sandbox.
-
-### Preview
-
-Current clients require `entry-days-v1` in the manifest. The commands below explicitly convert the previous `entries/YYYY/MM/<id>.json` format. Finish syncing and resolving conflicts in the previous version, close all writers and keep an original copy. Rehearse on that copy. Replace `DATA` with the local workspace. Review and confirm the local directory and the configured Git branch separately. Offline users only need the local step.
-
-```sh
-timeflow --path DATA migrate-paths
-timeflow --path DATA migrate-paths --git
-```
-
-Review the paths in `moves` and the entry count, tombstones, running timers and elapsed milliseconds in `summary`. If `blocked` is true, inspect the paths in `duplicates`. Even byte-identical duplicates require review. Preview leaves records and the remote branch unchanged.
-
-### Apply
-
-Replace `VERSION` with the `version` from that preview. These examples target Git. For local files omit `--git` and use the local preview version.
-
-```sh
-timeflow --path DATA migrate-paths --git --apply --expect-review VERSION
-```
-
-Optionally add `--backup BEFORE.zip` to export the logical data first. An export failure stops the operation. The local receipt under `.timeflow-local/path-backups/` contains paths and checksums. Keep the receipt, identified by `backup`, and preview output private. For Git, the tool creates a normal child commit from a temporary shallow checkout. Local conversion verifies the earlier merge base and preserves pending edits. The next sync rechecks the remote tree. Preview again after any change. Confirm zero remaining moves and matching counts and durations on each target. Resume syncing with upgraded clients.
-
-### Reverse
-
-Use the original `backup` value as `ID`. Review the reversal and confirm with the new version. Reversal requires unchanged data and byte-for-byte reconstruction of the original files. Keep original copies of any hand-formatted files. A reversed workspace needs the previous client. It preserves Git history. If another client edits files during interrupted recovery, preserve both copies and inspect those edits before proceeding. Keep the recovery journal intact.
-
-```sh
-timeflow --path DATA migrate-paths --git --rollback ID
-timeflow --path DATA migrate-paths --git --rollback ID --apply --expect-review REVERSE_VERSION
-```
+Workspaces from clients older than `entry-days-v1` convert through the shared startup conversion flow in the GUI (with preview and confirmation); the remote repository conversion runs through the shared native Git sync path. The standalone CLI keeps its surface focused: it refuses legacy per-entry workspace layouts with guidance rather than carrying a separate conversion loop (`migrate-paths` and `backup compact` from earlier development builds were removed). Export an archive from the GUI when you need a portable copy of an older workspace.

@@ -10,6 +10,7 @@ import { createLifecycle } from '../../lib/platform/lifecycle.ts';
 import { observeWorkspace } from '../../lib/platform/workspace-events.ts';
 import { webNotifications } from '../../lib/platform/notifications.ts';
 import { createFileSyncCache } from './sync-cache-file.ts';
+import { createFileArchiveStage } from './archive-stage-file.ts';
 import type { CliHost } from './host-process.ts';
 
 const BLOCK = 192 * 1024;
@@ -156,6 +157,7 @@ export async function createCliContext(
       throw new AppError('notification.unsupported');
     },
     syncCache: createFileSyncCache(join(cacheDir, 'sync-cache')),
+    stageArchive: () => createFileArchiveStage(cacheDir),
     prepare() {},
     lifecycle: createLifecycle(true),
     notifications,

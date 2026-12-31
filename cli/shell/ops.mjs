@@ -1,4 +1,5 @@
 import { createWriteStream } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import {
@@ -17,6 +18,23 @@ import { buildSearchIndex } from '../../lib/workspace-search.ts';
 import { sameContent } from '../../lib/content-equal.ts';
 import { openCliSession } from '../shared/session.ts';
 import { exportWorkspaceZip } from '../shared/backup-ops.ts';
+
+/** Read-only workspace presence probe (lstat only; never spawns the host or creates dirs). */
+export function workspaceDirPresent(dir) {
+  for (const rel of [
+    'manifest.json',
+    '.timeflow-local/state.json',
+    '.timeflow-local/transaction.json',
+  ]) {
+    try {
+      const s = lstatSync(join(dir, rel));
+      if (s.isFile() && !s.isSymbolicLink()) return true;
+    } catch {
+      /* missing */
+    }
+  }
+  return false;
+}
 
 export async function workspaceExists(session) {
   return (await session.context.host.invoke('workspace_manifest')) !== null;

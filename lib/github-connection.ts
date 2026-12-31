@@ -10,7 +10,7 @@ import {
 } from './github-credential.ts';
 
 import { githubRemoteFromKey } from './remote-identity.ts';
-import { isGitRemote } from './remote-target.ts';
+import { isGitRemote, remoteKeysEquivalent } from './remote-target.ts';
 export { githubRemoteFromKey };
 
 export function reconnectRemote(state: LocalState | null): RemoteConfig | null {
@@ -88,6 +88,11 @@ export async function saveGithubConnection(
   const credential: Credential = gitOnly
     ? { key: nextKey, token: '', remembered: false, generation: '' }
     : await saveConnectionCredential(nextKey, token, remembered, current);
+  // Restored backups carry a one-way portable hash for local/URL remotes;
+  // keep recovered progress when reconnecting that same repository.
+  const portableReconnect = original.recoveryPending
+    ? await remoteKeysEquivalent(nextKey, original.linkedRemoteKey)
+    : false;
   const state = await transact(
     (s) => {
       guard(s);
@@ -96,7 +101,13 @@ export async function saveGithubConnection(
       if (
         beforeKey !== nextKey &&
         !s.historyRemaining &&
-        !(s.recoveryPending && nextKey === s.linkedRemoteKey)
+        !(
+          s.recoveryPending &&
+          (nextKey === s.linkedRemoteKey ||
+            (portableReconnect &&
+              s.linkedRemoteKey === original.linkedRemoteKey &&
+              s.recoveryPending === original.recoveryPending))
+        )
       ) {
         if (s.baseline) {
           s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;

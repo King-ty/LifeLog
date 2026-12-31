@@ -200,7 +200,7 @@ export function restoredProgress(
 
 /** A file is never a Git acknowledgement. Read both endpoints from the
  * selected repository. No history walk or checkout is required. */
-export function verifyProgress(
+export async function verifyProgress(
   local: Pick<
     LocalState,
     | 'linkedRemoteKey'
@@ -214,9 +214,24 @@ export function verifyProgress(
   live: Workspace | null,
   confirmed: Workspace | null,
 ) {
+  const portable =
+    key && local.linkedRemoteKey?.startsWith('git-local:')
+      ? key.startsWith('git-local:')
+        ? key
+        : await (async () => {
+            const bytes = new TextEncoder().encode(
+              'lifelog-portable-remote\n' + key,
+            );
+            const hash = await crypto.subtle.digest('SHA-256', bytes);
+            const hex = Array.from(new Uint8Array(hash), (b) =>
+              b.toString(16).padStart(2, '0'),
+            ).join('');
+            return `git-local:${hex}`;
+          })()
+      : key;
   if (
-    !key ||
-    key !== local.linkedRemoteKey ||
+    !portable ||
+    portable !== local.linkedRemoteKey ||
     id !== local.linkedWorkspaceId ||
     live?.manifest.workspaceId !== id ||
     (local.baseline &&

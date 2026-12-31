@@ -12,7 +12,7 @@ import { report } from '../lib/core.ts';
 
 const count = Number(process.argv[2] || 2000);
 const samples = Number(process.argv[3] || 3);
-const cli = resolve(process.argv[4] || 'cli/timeflow.mjs');
+const cli = resolve(process.argv[4] || 'cli/lifelog.mjs');
 if (
   !Number.isInteger(count) ||
   count < 1 ||

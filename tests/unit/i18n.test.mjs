@@ -225,7 +225,7 @@ void test('CLI language flag overrides environment and leaves machine output and
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         root,
         ...args,

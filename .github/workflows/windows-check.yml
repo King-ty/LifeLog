@@ -59,14 +59,14 @@ jobs:
           node scripts/build-cli.mjs windows-x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = (Get-Content package.json | ConvertFrom-Json).version
-          node scripts/smoke-cli.mjs "outputs/releases/$version/cli/timeflow-windows-x64.exe"
+          node scripts/smoke-cli.mjs "outputs/releases/$version/cli/lifelog-windows-x64.exe"
       - name: Build isolated native WebView2 test app
         run: npx tauri build --debug --no-bundle --config src-tauri/tauri.windows.conf.json -- --locked
       - name: Run WebView2, credential vault, timer and CLI integration
         timeout-minutes: 4
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
-          node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop.exe "outputs/releases/$version/cli/timeflow-windows-x64.exe" "$env:QA_OUTPUT"
+          node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop.exe "outputs/releases/$version/cli/lifelog-windows-x64.exe" "$env:QA_OUTPUT"
       - name: Build release installer
         run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
       - name: Check installation and release launch
@@ -81,6 +81,6 @@ jobs:
           if-no-files-found: warn
           path: |
             outputs/windows-cloud/
-            outputs/releases/*/cli/timeflow-windows-x64.exe
-            outputs/releases/*/cli/timeflow-windows-x64.exe.sha256
+            outputs/releases/*/cli/lifelog-windows-x64.exe
+            outputs/releases/*/cli/lifelog-windows-x64.exe.sha256
             src-tauri/target/release/bundle/nsis/*-setup.exe

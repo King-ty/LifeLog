@@ -87,3 +87,39 @@ void test('legacy scanner rejects malformed JSON and trailing data', async () =>
       (e) => e.code === 'file.backupInvalid',
     );
 });
+
+void test('streaming scan keeps alignment across chunk boundaries, escaped quotes and long keys', async () => {
+  const { scanLegacyBackupSource } =
+    await import('../../cli/shared/legacy-json.ts');
+  const longKey = 'k'.repeat(9000);
+  const doc = {
+    [longKey]: 'v'.repeat(12000) + ' " \\ 🍅 end',
+    workspace: {
+      entries: Array.from({ length: 40 }, (_, i) => ({
+        id: `id-${i}`,
+        text: 'a"b\\c\n ' + 'x'.repeat(300 + i * 7),
+        n: -1.5e-3,
+        ok: i % 2 === 0,
+        nil: null,
+      })),
+      pad: 'z'.repeat(100000),
+    },
+  };
+  const raw = JSON.stringify(doc);
+  const bytes = Buffer.from(raw);
+  for (const size of [3, 17, 1024, 65536]) {
+    const chunks = (async function* () {
+      for (let i = 0; i < bytes.length; i += size)
+        yield bytes.subarray(i, i + size);
+    })();
+    const scan = await scanLegacyBackupSource(chunks);
+    const rows = [];
+    for await (const batch of spoolRows(scan.spools['workspace.entries']))
+      rows.push(...batch);
+    assert.equal(rows.length, 40);
+    assert.deepEqual(rows[39][1], doc.workspace.entries[39]);
+    assert.equal(scan.skeleton[longKey], doc[longKey]);
+    assert.equal(scan.skeleton.workspace.pad.length, 100000);
+    await scan.dispose();
+  }
+});

@@ -1,3 +1,5 @@
+import { exportDoc } from '../fixtures/cli-export.mjs';
+import { readArchive } from '../../lib/archive-backup.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -19,7 +21,7 @@ import {
 } from '../../lib/local-backup.ts';
 
 const id = (time) => `${time}-00000000-0000-0000-0000-000000000000.json`;
-const cli = resolve('cli/timeflow.mjs');
+const cli = resolve('cli/lifelog.mjs');
 function reviewed(path, args, extra = [], ok = true) {
   const { preview, version } = JSON.parse(
     run(path, [...args, '--preview']).stdout,
@@ -134,15 +136,15 @@ void test('CLI only saves explicitly requested snapshots and an optional ZIP bef
     assert.equal(JSON.parse(run(root, ['backup', 'list']).stdout).length, 0);
     const saved = JSON.parse(run(root, ['backup', 'create']).stdout);
     assert.equal(saved.entries, 1);
-    const exported = join(root, 'exported.json');
+    const exported = join(root, 'exported.zip');
     run(root, ['backup', 'export', saved.id, '--output', exported]);
     assert.equal(
-      JSON.parse(await readFile(exported, 'utf8')).workspace.entries[0]
-        .description,
+      (await readArchive(new Blob([await readFile(exported)]))).workspace
+        .entries[0].description,
       'second',
     );
     run(root, ['edit', entry.id, '--text', 'third']);
-    run(root, ['remote', 'set', 'https://github.com/example/data.git']);
+    run(root, ['remote', 'set', join(root, 'remote.git')]);
     const path = join(root, 'before.zip');
     await writeFile(path, 'existing');
     assert.notEqual(
@@ -168,7 +170,6 @@ void test('CLI only saves explicitly requested snapshots and an optional ZIP bef
     assert.equal(meta.baseline, null);
     const after = JSON.parse(run(root, ['backup', 'list']).stdout);
     assert.equal(after.length, 1);
-    const { readArchive } = await import('../../lib/archive-backup.ts');
     const recovery = await readArchive(new Blob([await readFile(path)]));
     assert.equal(recovery.workspace.entries[0].description, 'third');
     const second = join(root, 'second.zip');
@@ -231,7 +232,15 @@ void test('CLI retention caps snapshots and leaves unrelated files alone', async
     run(root, ['init']);
     run(root, ['backup', 'list']);
     const directory = join(root, '.timeflow-local', 'backups');
-    const workspace = JSON.parse(run(root, ['export']).stdout).workspace;
+    await (
+      await import('node:fs/promises')
+    ).mkdir(directory, { recursive: true });
+    const workspace = (
+      await exportDoc(async (a) => {
+        run(root, a);
+        return { status: 0 };
+      })
+    ).workspace;
     const now = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
     const start = now - 40 * BACKUP_INTERVAL_MS;
@@ -299,7 +308,12 @@ void test('CLI repeat completion and plan outcome survive backup export, edit an
     run(root, ['task', 'reopen', task.id]);
     run(root, ['task', 'done', task.id]);
     assert.equal(
-      JSON.parse(run(root, ['export']).stdout).workspace.tasks.length,
+      (
+        await exportDoc(async (a) => {
+          run(root, a);
+          return { status: 0 };
+        })
+      ).workspace.tasks.length,
       2,
     );
     const p = JSON.parse(
@@ -314,7 +328,12 @@ void test('CLI repeat completion and plan outcome survive backup export, edit an
     run(root, ['plan', 'skip', p.id]);
     run(root, ['task', 'edit', done.nextTaskId, '--repeat', 'none']);
     reviewed(root, ['backup', 'restore', b.id]);
-    const w = JSON.parse(run(root, ['export']).stdout).workspace;
+    const w = (
+      await exportDoc(async (a) => {
+        run(root, a);
+        return { status: 0 };
+      })
+    ).workspace;
     assert.equal(w.plans[0].outcome.status, 'completed');
     assert.equal(
       w.tasks.find((t) => t.id === done.nextTaskId).recurrence.frequency,

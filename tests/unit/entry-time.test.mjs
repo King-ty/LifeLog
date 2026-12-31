@@ -164,7 +164,7 @@ void test('CLI requires an explicit decision on short intervals and targets only
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         dir,
         '--timezone',

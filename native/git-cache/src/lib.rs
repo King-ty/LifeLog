@@ -169,7 +169,29 @@ fn canonical_nosymlink(raw: &str) -> Result<PathBuf> {
     for name in tail.iter().rev() {
         resolved.push(name);
     }
-    Ok(resolved)
+    Ok(strip_windows_verbatim(resolved))
+}
+
+/// Windows `fs::canonicalize` returns `\\?\`-prefixed verbatim paths, which
+/// confuse child tools/URL parsers and complicate equality; map drive-letter
+/// and UNC verbatim forms back to plain paths (Windows only).
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+            return PathBuf::from(format!("\\\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix("\\\\?\\") {
+            let mut chars = rest.chars();
+            if matches!((chars.next(), chars.next()), (Some(d), Some(':')) if d.is_ascii_alphabetic())
+                && !rest.starts_with("UNC\\")
+            {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
 }
 fn valid_host(host: &str) -> bool {
     !host.is_empty()
@@ -281,7 +303,7 @@ fn guard_designated_open(
     root: &Path,
 ) -> std::result::Result<git2::Repository, Box<dyn std::error::Error>> {
     let canonical = canonical_nosymlink(&root.to_string_lossy())?;
-    if fs::symlink_metadata(&canonical)?.is_dir() == false {
+    if !fs::symlink_metadata(&canonical)?.is_dir() {
         return transport::coded("git.notRepository");
     }
     let dotgit = canonical.join(".git");
@@ -300,7 +322,7 @@ fn guard_designated_open(
         git2::RepositoryOpenFlags::NO_SEARCH,
         [] as [&str; 0],
     )?;
-    let gitdir = repo.path().canonicalize()?;
+    let gitdir = strip_windows_verbatim(repo.path().canonicalize()?);
     if !gitdir.starts_with(&canonical) {
         return Err(invalid());
     }
@@ -545,18 +567,123 @@ fn total(path: &Path) -> Result<u64> {
     }
     Ok(size)
 }
-fn caches(root: &Path, clear: bool) -> Result<Value> {
+// libgit2 validates every Windows repository path against MAX_PATH (260)
+// reserving 92 chars for its longest static entry (pack lock name + max hex
+// OID), so repository directories must stay <= 168 chars (no verbatim-prefix
+// bypass exists). Keep compact hashed directory names (32 hex chars + ".git",
+// legacy 64-hex dirs stay clearable), use the caller-provided root whenever it
+// fits a conservative budget, and relocate over-long paths on Windows into a
+// short per-user directory keyed by the caller root's digest (keeping
+// isolation, size reporting and clearing scoped to the same caller root).
+const CACHE_HEX: usize = 32;
+const LEGACY_CACHE_HEX: usize = 64;
+const WINDOWS_REPO_BUDGET: usize = 150;
+
+fn cache_name(endpoint: &Endpoint<'_>) -> String {
+    let key = Sha256::digest(format!("{}\n{}", endpoint.url, endpoint.target.branch).as_bytes());
+    let hex = format!("{key:x}");
+    format!("{}.git", &hex[..CACHE_HEX])
+}
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn root_digest(root: &Path) -> String {
+    let hex = format!("{:x}", Sha256::digest(root.to_string_lossy().as_bytes()));
+    hex[..CACHE_HEX].to_owned()
+}
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn path_units(path: &Path) -> usize {
+    // Conservative UTF-16 unit count (libgit2 counts UTF-8 code points).
+    path.to_string_lossy().encode_utf16().count()
+}
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn choose_repo_dir(
+    root: &Path,
+    fallback: Option<&Path>,
+    root_hash: &str,
+    name: &str,
+    budget: usize,
+) -> PathBuf {
+    let primary = root.join(name);
+    // libgit2 appends a trailing separator to repository paths before checking.
+    if path_units(&primary) + 1 <= budget {
+        return primary;
+    }
+    match fallback {
+        Some(base) => base.join(root_hash).join(name),
+        None => primary,
+    }
+}
+#[cfg(windows)]
+fn windows_fallback_base() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("LifeLog").join("git"))
+}
+fn fallback_root(root: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        return windows_fallback_base().map(|base| base.join(root_digest(root)));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = root;
+        None
+    }
+}
+fn location(root: &Path, endpoint: &Endpoint<'_>) -> PathBuf {
+    let name = cache_name(endpoint);
+    #[cfg(windows)]
+    {
+        return choose_repo_dir(
+            root,
+            windows_fallback_base().as_deref(),
+            &root_digest(root),
+            &name,
+            WINDOWS_REPO_BUDGET,
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = WINDOWS_REPO_BUDGET;
+        root.join(name)
+    }
+}
+/// Create a cache parent directory without following symlinks in components
+/// created below `trusted` (for a relocated path the per-user folder chain is
+/// checked; the caller root was already symlink-checked by callers).
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn ensure_cache_parent(parent: &Path, trusted: &Path) -> Result<()> {
+    let mut checked = Vec::new();
+    let mut cur = Some(parent);
+    while let Some(p) = cur {
+        if p == trusted {
+            break;
+        }
+        checked.push(p.to_path_buf());
+        cur = p.parent();
+    }
+    for p in checked.into_iter().rev() {
+        match fs::symlink_metadata(&p) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(invalid()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&p)?,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+fn scan_caches(dir: &Path, clear: bool) -> Result<u64> {
     let mut size = 0;
-    if root.exists() {
-        for item in fs::read_dir(root)? {
+    if dir.exists() && !dir.is_symlink() {
+        for item in fs::read_dir(dir)? {
             let item = item?;
             let name = item.file_name();
             let name = name.to_string_lossy();
-            if !item.file_type()?.is_dir()
-                || !name
-                    .strip_suffix(".git")
-                    .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-            {
+            let is_cache_dir = name.strip_suffix(".git").is_some_and(|id| {
+                matches!(id.len(), CACHE_HEX | LEGACY_CACHE_HEX)
+                    && id.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+            if !item.file_type()?.is_dir() || !is_cache_dir {
                 continue;
             }
             if clear {
@@ -566,11 +693,34 @@ fn caches(root: &Path, clear: bool) -> Result<Value> {
             }
         }
     }
+    Ok(size)
+}
+fn caches(root: &Path, clear: bool) -> Result<Value> {
+    let mut size = scan_caches(root, clear)?;
+    if let Some(extra) = fallback_root(root) {
+        if extra != root {
+            size += scan_caches(&extra, clear)?;
+            if clear && fs::symlink_metadata(&extra).is_ok_and(|m| m.is_dir()) {
+                let _ = fs::remove_dir(&extra);
+            }
+        }
+    }
     Ok(json!(size))
 }
-fn location(root: &Path, endpoint: &Endpoint<'_>) -> PathBuf {
-    let key = Sha256::digest(format!("{}\n{}", endpoint.url, endpoint.target.branch).as_bytes());
-    root.join(format!("{key:x}.git"))
+fn is_path_too_long(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cur = Some(e);
+    while let Some(err) = cur {
+        if let Some(g) = err.downcast_ref::<git2::Error>() {
+            if g.class() == git2::ErrorClass::Filesystem
+                && (g.message().starts_with("path too long")
+                    || g.message().contains("(path too long)"))
+            {
+                return true;
+            }
+        }
+        cur = std::error::Error::source(err);
+    }
+    false
 }
 
 // libgit2 hides parents at a shallow boundary when walking history. Receipt
@@ -651,17 +801,50 @@ fn run(root: &Path, endpoint: &Endpoint<'_>, op: Operation) -> Result<Value> {
     }
     let repo = if path.exists() {
         // open() reads the shallow boundary on re-open as well.
-        Repository::open(&path)?
+        Repository::open(&path).inspect_err(|e| transport::trace_err("cache-open", e))?
     } else {
         if !allow_init_create {
             return Err(invalid());
         }
-        fs::create_dir_all(root)?;
+        fs::create_dir_all(root).inspect_err(|e| transport::trace_err("cache-mkdir", e))?;
+        let parent = path.parent().ok_or_else(invalid)?;
+        if !parent.starts_with(root) {
+            #[cfg(windows)]
+            if let Some(base) = windows_fallback_base() {
+                // base = <LOCALAPPDATA>/LifeLog/git; anchor is LOCALAPPDATA.
+                let anchor = base.parent().and_then(|p| p.parent()).ok_or_else(invalid)?;
+                ensure_cache_parent(&base, anchor)
+                    .and_then(|()| ensure_cache_parent(parent, &base))
+                    .inspect_err(|e| transport::trace_err("cache-mkdir", e.as_ref()))?;
+            } else {
+                return Err(invalid());
+            }
+        }
         let mut init = RepositoryInitOptions::new();
         init.bare(true).external_template(false);
-        Repository::init_opts(&path, &init)?
+        Repository::init_opts(&path, &init).inspect_err(|e| {
+            transport::trace_err("cache-init", e);
+            if transport::trace_enabled() {
+                eprintln!(
+                    "transport-trace cache-init shape: ascii={} len={}",
+                    path.to_string_lossy().is_ascii(),
+                    path.as_os_str().len()
+                );
+                #[cfg(test)]
+                eprintln!("transport-trace cache-init test-detail: {}", e.message());
+            }
+        })?
     };
-    if !repo.is_bare() || repo.path().canonicalize()? != path.canonicalize()? {
+    let canonical_mismatch = strip_windows_verbatim(repo.path().canonicalize()?)
+        != strip_windows_verbatim(path.canonicalize()?);
+    if !repo.is_bare() || canonical_mismatch {
+        if transport::trace_enabled() {
+            eprintln!(
+                "transport-trace cache-check: bare={} mismatch={}",
+                repo.is_bare(),
+                canonical_mismatch
+            );
+        }
         return Err(invalid());
     }
     match op {
@@ -753,13 +936,21 @@ pub fn execute(
         if matches!(command, Operation::InitTarget { .. }) {
             return coded("git.unsupported");
         }
-        trust::initialize(root, system_roots)?;
+        trust::initialize(root, system_roots)
+            .inspect_err(|e| transport::trace_err("trust-init", e.as_ref()))?;
         let endpoint = Endpoint::new(&target, &validated)?;
         run(root, &endpoint, command)
     })();
     result.map_err(|e| {
+        transport::trace_err("execute", e.as_ref());
+        #[cfg(test)]
+        if transport::trace_enabled() {
+            eprintln!("transport-trace execute test-detail: {e}");
+        }
         if let Some(coded) = e.downcast_ref::<CodedError>() {
             coded.0
+        } else if is_path_too_long(e.as_ref()) {
+            "git.pathTooLong"
         } else {
             "git.unavailable"
         }

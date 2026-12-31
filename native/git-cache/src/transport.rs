@@ -46,6 +46,93 @@ pub(super) struct Endpoint<'a> {
 /// Local `path` endpoints address only the user-designated git directory (bare
 /// or containing a `.git` directory) through libgit2's object/ref protocol; we
 /// never read, create or rewrite its working tree, and never shell out to git.
+/// Well-formed local `file://` URL for a validated gitdir address: avoids
+/// git2 parsing Windows drive letters (colon right after the drive) as a
+/// scp/SSH endpoint while keeping POSIX, drive-letter and UNC shapes explicit.
+pub(crate) fn local_file_url(path: &str) -> Option<String> {
+    if path.is_empty() || path.chars().any(|c| c.is_control() || c == '#' || c == '?') {
+        return None;
+    }
+    // Keep literal '%' out of ambiguity only if valid escapes are absent? No:
+    // libgit2 accepts plain paths in file URLs, but '#'/'?' would be parsed as
+    // URL fragment/query, and '%' would need decoding; refuse those (fail closed).
+    if path.contains('%') {
+        return None;
+    }
+    if path.starts_with("//") {
+        // UNC share (//server/share/...): explicit host form.
+        let rest = path.trim_start_matches('/');
+        let (host, tail) = rest.split_once('/')?;
+        if host.is_empty() || tail.is_empty() {
+            return None;
+        }
+        return Some(format!("file://{host}/{tail}"));
+    }
+    if path.starts_with('/') {
+        return Some(format!("file://{path}"));
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        return Some(format!("file:///{path}"));
+    }
+    None
+}
+
+/// Diagnostic switch for field/CI triage. Output is strictly limited to static
+/// step labels, static error categories, our own static codes and git2 enum
+/// names (ErrorCode/ErrorClass) — never messages, paths, URLs or credentials.
+pub(super) fn trace_enabled() -> bool {
+    std::env::var_os("LIFELOG_TEST_TRANSPORT_TRACE").is_some()
+}
+
+/// Safe category label for any transport error (never includes text from it).
+pub(super) fn safe_err_kind(e: &(dyn std::error::Error + 'static)) -> String {
+    if let Some(c) = e.downcast_ref::<CodedError>() {
+        return format!("coded:{}", c.0);
+    }
+    if let Some(g) = e.downcast_ref::<git2::Error>() {
+        return format!("git2:{:?}/{:?}", g.code(), g.class());
+    }
+    if e.downcast_ref::<std::io::Error>().is_some() {
+        return "io".into();
+    }
+    if e.downcast_ref::<serde_json::Error>().is_some() {
+        return "serde".into();
+    }
+    // `Box<dyn Error>` from `&str`/`String` wraps a private type; compare
+    // against our own static literals (never printed) to label them safely.
+    let rendered = e.to_string();
+    if rendered == "invalid cache operation" {
+        return "static-invalid".into();
+    }
+    "other".into()
+}
+
+pub(super) fn trace_err(step: &str, e: &(dyn std::error::Error + 'static)) {
+    if trace_enabled() {
+        eprintln!("transport-trace {step}: {}", safe_err_kind(e));
+    }
+}
+
+#[cfg(test)]
+fn debug_step(step: &str, res: &Result<()>) {
+    match res {
+        Ok(()) => {
+            if trace_enabled() {
+                eprintln!("transport-trace {step}: ok");
+            }
+        }
+        Err(e) => {
+            trace_err(step, e.as_ref());
+            if trace_enabled() {
+                if let Some(g) = e.downcast_ref::<git2::Error>() {
+                    eprintln!("transport-trace {step} test-detail: {}", g.message());
+                }
+            }
+        }
+    }
+}
+
 impl<'a> Endpoint<'a> {
     pub fn new(target: &'a Target, validated: &'a Validated) -> Result<Self> {
         match validated {
@@ -67,9 +154,24 @@ impl<'a> Endpoint<'a> {
         }
     }
 
+    /// Canonical gitdir address for a validated local target: forward slashes,
+    /// no verbatim prefix, no trailing slash (avoids Windows path/UNC pitfalls).
+    fn local_address(&self) -> Result<String> {
+        let designated = self.open_designated()?;
+        let dir_repo = designated.ok_or_else(invalid)?;
+        let raw = dir_repo.path().to_str().ok_or_else(invalid)?;
+        let normalized = raw.replace('\\', "/");
+        let trimmed = normalized.trim_end_matches('/').to_owned();
+        local_file_url(&trimmed).ok_or_else(invalid)
+    }
+
     fn connect<'repo>(&self, repo: &'repo Repository) -> Result<Remote<'repo>> {
+        let owned;
         let url = match self.mode {
-            Mode::Path(root) => root.to_str().ok_or_else(invalid)?,
+            Mode::Path(_) => {
+                owned = self.local_address()?;
+                owned.as_str()
+            }
             _ => &self.url,
         };
         // Anonymous remote: no stored origin, helper or token-bearing URL.
@@ -159,10 +261,9 @@ impl<'a> Endpoint<'a> {
     pub fn inspect(&self, repo: &Repository, branch: &str) -> Result<Value> {
         let local_repo = self.open_designated()?;
         let head: Option<(RepositoryKind<'_>, Oid)> = match (&local_repo, self.mode) {
-            (Some(dir_repo), _) => match branch_oid(dir_repo, branch)? {
-                Some(oid) => Some((RepositoryKind::Designated(dir_repo), oid)),
-                None => None,
-            },
+            (Some(dir_repo), _) => {
+                branch_oid(dir_repo, branch)?.map(|oid| (RepositoryKind::Designated(dir_repo), oid))
+            }
             (None, Mode::Path(_)) => unreachable!("open_designated returns repo for paths"),
             _ => match self.fetch_inner(repo, branch, "") {
                 Ok(Some(oid)) => Some((RepositoryKind::Cache(repo), oid)),
@@ -215,18 +316,26 @@ impl<'a> Endpoint<'a> {
         let fetched = if empty_folder {
             Ok(())
         } else {
-            let designated = self.open_designated()?;
-            let url = match (&designated, self.mode) {
-                (Some(dir_repo), Mode::Path(_)) => dir_repo
-                    .path()
-                    .to_str()
-                    .ok_or_else(invalid)?
-                    .trim_end_matches('/')
-                    .to_owned(),
+            let url = match self.mode {
+                Mode::Path(_) => self
+                    .local_address()
+                    .inspect_err(|e| trace_err("address", e.as_ref()))?,
                 _ => self.url.clone(),
             };
-            let mut remote = repo.remote_anonymous(&url)?;
-            if remote.url()? != url || remote.pushurl()?.is_some_and(|u| u != url) {
+            let mut remote = repo
+                .remote_anonymous(&url)
+                .inspect_err(|e| trace_err("remote-anonymous", e))?;
+            let url_ok = remote.url()? == url && !remote.pushurl()?.is_some_and(|u| u != url);
+            #[cfg(test)]
+            debug_step(
+                "url-check",
+                &if url_ok {
+                    Ok(())
+                } else {
+                    Err("url mismatch".into())
+                },
+            );
+            if !url_ok {
                 return Err(invalid());
             }
             let spec = format!("+refs/heads/{branch}:{TRACK}");
@@ -241,7 +350,15 @@ impl<'a> Endpoint<'a> {
                 // Existing shallow bootstrap for provider endpoints is unchanged.
                 options.depth(1);
             }
-            remote.fetch(&[spec.as_str()], Some(&mut options), None)
+            let res = remote
+                .fetch(&[spec.as_str()], Some(&mut options), None)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>);
+            if let Err(e) = &res {
+                trace_err("fetch", e.as_ref());
+            }
+            #[cfg(test)]
+            debug_step("fetch", &res);
+            res
         };
         fetched?;
         match (!empty_folder)
@@ -255,8 +372,12 @@ impl<'a> Endpoint<'a> {
                         let _ = marker.delete();
                     }
                     // A valid tree object serves as the "branch absent" marker.
-                    let marker_tree = repo.treebuilder(None)?.write()?;
-                    repo.reference(EMPTY_MARK, marker_tree, true, "empty")?;
+                    let marker_tree = repo
+                        .treebuilder(None)?
+                        .write()
+                        .inspect_err(|e| trace_err("marker-tree", e))?;
+                    repo.reference(EMPTY_MARK, marker_tree, true, "empty")
+                        .inspect_err(|e| trace_err("marker-ref", e))?;
                     Ok(None)
                 } else {
                     Err(invalid())

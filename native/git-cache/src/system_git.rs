@@ -6,7 +6,8 @@
 //!  1. import objects into the target's own `.git` with `git fetch` from our
 //!     private bare cache (writes only object storage and a scratch ref; the
 //!     working tree and user branches are never checked out or moved), and
-//!  2. move `refs/heads/<branch>` with an atomic compare-and-swap
+//!
+//! 2. move `refs/heads/<branch>` with an atomic compare-and-swap
 //!     `git update-ref <ref> <new> <expected-old|zero>` — refusing checked-out
 //!     branches (never rewrites files on disk).
 //! No receive-pack runs, no shell interpolation is used, tokens are never

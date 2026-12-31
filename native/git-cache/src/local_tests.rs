@@ -557,3 +557,103 @@ fn non_empty_foreign_and_validation_guards() {
         Ok(Validated::Provider { .. })
     ));
 }
+
+#[test]
+fn local_file_url_shapes_and_special_chars_folder_roundtrip() {
+    use crate::transport::local_file_url;
+    assert_eq!(
+        local_file_url("/tmp/repo.git").as_deref(),
+        Some("file:///tmp/repo.git")
+    );
+    assert_eq!(
+        local_file_url("D:/a/repo.git").as_deref(),
+        Some("file:///D:/a/repo.git")
+    );
+    assert_eq!(
+        local_file_url("//server/share/r.git").as_deref(),
+        Some("file://server/share/r.git")
+    );
+    for bad in [
+        "relative/r.git",
+        "",
+        "D:relative",
+        "/tmp/a?b",
+        "/tmp/a#b",
+        "/tmp/a%20b",
+        "//onlyhost",
+    ] {
+        assert!(local_file_url(bad).is_none(), "{bad}");
+    }
+    // Spaces and Unicode folder names round-trip fetch/push through file:// URLs.
+    let tmp = tempfile::tempdir().unwrap();
+    let repo_dir = tmp.path().join("带 空格 repo.git");
+    let cache = tempfile::tempdir().unwrap();
+    let target = local_target(&repo_dir, "main");
+    assert_eq!(
+        run_ok(cache.path(), target.clone(), json!({"op":"inspect"}))["state"],
+        "empty-dir"
+    );
+    run_ok(
+        cache.path(),
+        target.clone(),
+        json!({"op":"initTarget","confirmedEmpty":true}),
+    );
+    assert_eq!(
+        run_ok(cache.path(), target.clone(), json!({"op":"fetch"}))["empty"],
+        true
+    );
+    let pushed = push_batch(
+        cache.path(),
+        target.clone(),
+        None,
+        "b1",
+        vec![
+            json!({"path":"manifest.json","content":MANIFEST}),
+            json!({"path":"preferences.json","content":"{\"theme\":\"auto\"}"}),
+        ],
+    );
+    assert_eq!(pushed["status"], "ok");
+    let tip = run_ok(cache.path(), target, json!({"op":"fetch"}));
+    assert!(tip["head"].is_string());
+}
+
+#[test]
+fn system_git_bare_repo_inspect_fetch_init_push_fetch_roundtrip() {
+    // Mirrors smoke-cli: a bare repo created by system git (possibly no
+    // commits and default HEAD), then inspect -> fetch -> init push -> fetch.
+    if std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let repo_dir = tmp.path().join("bare.git");
+    assert!(std::process::Command::new("git")
+        .args(["init", "--bare", repo_dir.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let cache_parent = tmp.path().join("中文 path A").join(".timeflow-local/cache");
+    let cache = cache_parent.join("lifelog-git");
+    let target = local_target(&repo_dir, "main");
+    let st = run_ok(&cache, target.clone(), json!({"op":"inspect"}));
+    assert_eq!(st["state"], "empty-repo");
+    let fetched = run_ok(&cache, target.clone(), json!({"op":"fetch"}));
+    assert_eq!(fetched["empty"], true);
+    let pushed = push_batch(
+        &cache,
+        target.clone(),
+        None,
+        "b1",
+        vec![
+            json!({"path":"manifest.json","content":MANIFEST}),
+            json!({"path":"preferences.json","content":"{\"theme\":\"auto\"}"}),
+        ],
+    );
+    assert_eq!(pushed["status"], "ok");
+    let tip = run_ok(&cache, target, json!({"op":"fetch"}));
+    assert!(tip["head"].is_string());
+}

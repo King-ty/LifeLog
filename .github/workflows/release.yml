@@ -33,6 +33,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
+      - name: Install Linux D-Bus build dependency (OS keychain on Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -84,8 +89,21 @@ jobs:
           path: outputs/windows-release/*.json
 
   cli:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            targets: linux-x64
+            node-bundle: true
+          - os: windows-2022
+            targets: windows-x64
+          - os: macos-15
+            targets: macos-arm64
+          - os: macos-15
+            targets: macos-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,26 +116,52 @@ jobs:
           bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
-      - name: Build standalone CLI for all targets and the Node bundle
+      - name: Install Rust targets for the CLI host
+        if: matrix.targets == 'macos-x64'
+        run: rustup target add x86_64-apple-darwin
+      - name: Build shared-backend CLI + host (and optional Node bundle)
+        shell: bash
         env:
           LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: node scripts/build-cli.mjs
-      - name: Smoke test the Node bundle
+          TARGETS: ${{ matrix.targets }}
         run: |
+          set -euo pipefail
+          args="$TARGETS"
+          if [[ '${{ matrix.node-bundle }}' == 'true' ]]; then args="$args --node"; fi
+          # shellcheck disable=SC2086
+          node scripts/build-cli.mjs $args
+      - name: Smoke test the built CLI and Node bundle
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+          LIFELOG_HOST_EPHEMERAL_VAULT: '1'
+          LIFELOG_HOST_TRACE: '1'
+        run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          printf '#!/bin/sh\nexec node "%s/outputs/releases/%s/cli/timeflow-cli-node.mjs" "$@"\n' "$PWD" "$version" > /tmp/lifelog-cli-node
-          chmod +x /tmp/lifelog-cli-node
-          node scripts/smoke-cli.mjs /tmp/lifelog-cli-node
+          cli_dir="$PWD/outputs/releases/$version/cli"
+          ext=""
+          if [[ "$TARGETS" == windows-* ]]; then ext=".exe"; fi
+          cp "$cli_dir/lifelog-host-$TARGETS$ext" "$cli_dir/lifelog-host$ext"
+          if [[ -z "$ext" ]]; then chmod +x "$cli_dir/lifelog-host$ext"; fi
+          node "$PWD/scripts/smoke-cli.mjs" "$cli_dir/lifelog-$TARGETS$ext"
+          if [[ -f "$cli_dir/lifelog-cli-node.mjs" ]]; then
+            printf '#!/bin/sh\nexec node "%s" "$@"\n' "$cli_dir/lifelog-cli-node.mjs" > /tmp/lifelog-cli-node
+            chmod +x /tmp/lifelog-cli-node
+            node "$PWD/scripts/smoke-cli.mjs" /tmp/lifelog-cli-node
+          fi
       - name: Stage CLI binaries
+        shell: bash
         run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
           mkdir -p dist-release
-          cp "outputs/releases/$version/cli"/timeflow-* dist-release/
-          rm -f dist-release/*.sha256
+          cp "outputs/releases/$version/cli"/lifelog-* dist-release/ 2>/dev/null || true
+          rm -f dist-release/lifelog-host dist-release/lifelog-host.exe
           ls -la dist-release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-cli
+          name: release-cli-${{ matrix.targets }}
           retention-days: 7
           if-no-files-found: error
           path: dist-release/*

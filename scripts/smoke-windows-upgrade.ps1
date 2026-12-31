@@ -8,7 +8,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
 }
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 $installed = Join-Path $env:LOCALAPPDATA 'LifeLog/timeflow-desktop.exe'
-$cli = "outputs/releases/$version/cli/timeflow-windows-x64.exe"
+$cli = "outputs/releases/$version/cli/lifelog-windows-x64.exe"
 $root = Join-Path $env:RUNNER_TEMP ('lifelog-upgrade-qa-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $root, $env:QA_OUTPUT | Out-Null
 

@@ -132,7 +132,7 @@ function fixture(t, lang) {
     : [
         process.execPath,
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
       ];
   function run(args, input, expected = 0) {
     const result = spawnSync(

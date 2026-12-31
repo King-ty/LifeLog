@@ -82,70 +82,36 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 
 ## CLI
 
-根据平台下载 `timeflow-macos-arm64`、`timeflow-macos-x64`、`timeflow-linux-x64` 或 `timeflow-windows-x64.exe`。独立版本自带运行时，Mac 命令行工具要求 macOS 13+，Linux x64 需要 SSE4.2。
+v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存储、合并与同步引擎）。从发行页下载与平台匹配的 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`，以及配套的 `lifelog-host-*` 宿主程序。独立版本自带运行时；Mac 命令行要求 macOS 13+，Linux x64 需要 SSE4.2。
 
-- macOS 或 Linux 将已核验的文件改名为 `timeflow`，执行 `chmod +x timeflow`，放入 PATH 中的目录。用 `command -v timeflow` 核对。
-- Windows 改名为 `timeflow.exe`，将所在目录加入用户 PATH，重开终端，用 `Get-Command timeflow` 核对。
-- 可选 Node 版要求 Node.js 22.13+，使用 `node timeflow-cli-node.mjs help`。也可[从源码构建](BUILD.md)。Agent 需要在 PATH 中找到 `timeflow` 命令。
+- macOS 或 Linux：将校验后的可执行文件改名为 `lifelog`、宿主改名为 `lifelog-host` 放入同一目录，执行 `chmod +x lifelog lifelog-host` 并加入 PATH，用 `command -v lifelog` 检查。
+- Windows：改名为 `lifelog.exe` 与 `lifelog-host.exe`，把所在目录加入用户 PATH 并重新打开终端，用 `Get-Command lifelog` 检查。
+- 可选 Node 版（`lifelog-cli-node.mjs`）需要 Node.js 22.13+，并在同目录放置 `lifelog-host`（或设置 `LIFELOG_HOST_BIN`），用 `node lifelog-cli-node.mjs help` 运行；也可[从源码构建](BUILD.md)。Agent 需要 PATH 中的 `lifelog` 命令。
 
-先看 `timeflow help`。桌面端和 CLI 默认共用 `~/.local/share/timeflow`。可在每次调用时传入 `--path` 或设置 `TIMEFLOW_DIR` 选择目录。同步还需要 Git 和 SSH 或凭据助手。[使用 Agent](AGENT-SKILL.md) 前先运行 `timeflow agent help` 核对协议版本 1，再授权访问工作区。
+先阅读 `lifelog help`。桌面应用与 CLI 默认使用 `~/.local/share/timeflow`，同一工作区路径共享存储、合并／同步引擎与系统钥匙串凭据；每次显式传入 `--path` 或设置 `TIMEFLOW_DIR` 可避免误用工作区。同步行为与图形端一致：托管 GitHub/Gitee 仓库（如 `lifelog remote set OWNER/REPO --token TOKEN`，默认记住于系统钥匙串并与桌面端复用；传输失败时 Git 优先并可回退 API，认证或权限错误则直接报错不悄悄切换），也支持本机 Git 仓库文件夹或自建 SSH/HTTPS 地址（经 SSH 代理或 Git 凭据助手鉴权，直连与本地目标绝不回落托管接口）。终端中同步审阅会交互询问；仅在已获授权的非交互场景传 `--yes`，并入其他工作区时加 `--merge-workspace`。接入 [Agent](AGENT-SKILL.md) 前先确认 `lifelog agent help` 返回 protocol 1。
 
 ## 备份与恢复
 
-**不要用恢复命令试探版本。** v0.4.1 的 `--format zip` 可能写出 JSON，替换恢复时会忽略 `--preview`。只要文件内容是旧版能读取的 JSON，即使扩展名为 .zip，也可能直接覆盖当前工作区。
-
-兼容版本使用「导出备份」与「恢复备份」。查看差异后可导出当前数据并恢复、直接恢复或取消。ZIP 内含可读 JSON 和校验清单。恢复后保持离线，核对数据与目标仓库后再手动重连。
-
-兼容 CLI 可用 `timeflow --path DATA export --format zip --output FILE.zip` 导出到工作区之外的新文件。先在副本上试用。将下方目录和文件替换为实际路径。macOS 或 Linux 示例会先检查支持情况。使用 PowerShell 时，先在 `timeflow --lang en help` 中核对相同选项。
+当前构建导出 ZIP（按批流式写入，不覆盖既有文件），恢复采用预览加按批摘要确认（`r2-` 确认码）。v0.4.1 旧版单文件 JSON 备份不再直接导入；仅在明确请求时用 `lifelog convert-backup OLD.json --output NEW.zip` 经本机临时盘流式转换，再导入 ZIP。首次操作建议先对副本试用，并先用 `lifelog --lang en help` 核对能力。以下 macOS/Linux 示例预览替换导入（PowerShell 传入相同参数）：
 
 ```sh
 (
   set -e
-  help="$(timeflow --lang en help)"
-  for option in 'restore-review-v1' 'json|csv|zip' '--preview' '--expect-review'; do
+  help="$(lifelog --lang en help)"
+  for option in '--preview' '--expect-review' 'convert-backup'; do
     case "$help" in
       *"$option"*) ;;
       *) echo "Incompatible CLI / CLI 版本不兼容" >&2; exit 1 ;;
     esac
   done
-  timeflow --path DATA import FILE.zip --replace --preview
+  lifelog --path DATA import FILE.zip --replace --preview
 )
 ```
 
-仅当结果包含 `preview: true` 才继续核对差异。取消时直接停止。要确认替换，保持同一 CLI、目录和文件，把 `--preview` 换成 `--expect-review VERSION --backup BEFORE.zip`，填入原样返回的 `version` 和新的备份路径。如有变化，重新预览。
+仅当结果含 `preview: true` 且 `version` 为 `r2-` 确认码时继续（旧确认码不受支持），审阅按批差异摘要。取消则到此停止；确认时在同一 CLI、工作区与文件下把 `--preview` 换成 `--expect-review r2-... --backup BEFORE.zip`，严格使用返回的 `version` 与新的备份路径（替换恢复必须携带该码；文件内容或本机状态变化都会使旧码失效，需要重新预览并确认）。
 
-若明确选择「直接恢复」，只省略 `--backup BEFORE.zip`。导出失败会停止恢复。工作区替换会断开同步，不会改写远端。恢复本地快照时使用 `timeflow --path DATA backup restore ID --preview`，确认步骤相同。两类替换都必须先预览。未带 `--replace` 的文件导入仍是合并。CLI 拒绝未知选项。
+直接恢复只省略 `--backup BEFORE.zip`；导出失败会中止恢复。替换恢复会断开本机同步，不改动远端。恢复快照使用 `lifelog --path DATA backup restore ID --preview` 并按同样方式确认。不带 `--replace` 导入**同一工作区身份**的 ZIP 会分批合并（跨工作区身份的合并会被拒绝）。CLI 拒绝未知选项；同步冲突退出码为 6，存储忙退出码为 3。
 
 ## 日文件迁移
 
-适用于能访问文件目录或已配置 Git 分支的进阶用户。不能用这些命令处理浏览器数据库、备份文件或应用沙盒。
-
-### 预览
-
-新版要求清单声明 `entry-days-v1`，日常读写不会转换旧目录。仅在旧版 `entries/YYYY/MM/<id>.json` 文件工作区上使用下列专用命令。先用旧端完成同步，解决冲突，关闭所有写入端并保留原始副本。先在副本上试跑。将 `DATA` 换成本机工作区目录。本机和已配置的 Git 分支是两个独立目标，各自预览、确认和核对。无远端时只处理本机。
-
-```sh
-timeflow --path DATA migrate-paths
-timeflow --path DATA migrate-paths --git
-```
-
-查看 `moves` 中的新旧路径、`summary` 中的记录数、已删除数、计时器数和已结束的有效时长。若 `blocked` 为真，先核对 `duplicates` 中列出的所有版本。文件即便完全相同也不会自动删除。预览不写入记录或远端。
-
-### 执行
-
-用同一次预览的 `version` 替换 `VERSION`。以下例子针对 Git 分支。处理本机目录时，使用本机预览的版本并去掉 `--git`。
-
-```sh
-timeflow --path DATA migrate-paths --git --apply --expect-review VERSION
-```
-
-加上 `--backup BEFORE.zip` 可先导出逻辑数据，保存失败就停止。转换时在 `.timeflow-local/path-backups/` 保存反向路径表和摘要，`backup` 为其标识。请将路径表和预览结果保留在本机。工具在临时浅仓库向原分支添加普通子提交，分支或工作区变化后必须重新预览。本机会核对旧的合并基线并保留未同步修改。旧提交对应的文件路径已经变化，下一次同步会重新核对远端。再次预览应显示零个移动，核对各目标的记录数和时长后，再用新版客户端恢复同步。
-
-### 回退
-
-使用原执行结果的 `backup` 作为 `ID`。先预览反向操作，再用反向预览的版本确认。只有数据未变且能逐字节还原旧文件时才能回退。若旧文件曾手工调整排版，请保留原始副本。回退后需使用旧端。Git 历史保留。若异常中断后另有客户端改动文件，先保留工作区和反向路径表并核对变动，避免手动删除事务日志。
-
-```sh
-timeflow --path DATA migrate-paths --git --rollback ID
-timeflow --path DATA migrate-paths --git --rollback ID --apply --expect-review REVERSE_VERSION
-```
+早于 `entry-days-v1` 的旧格式工作区，经图形端共享启动转换流程（带预览与确认）升级；远端仓库布局转换经共享原生 Git 同步路径完成。命令行不再内置独立的旧格式转换或 JSON 紧凑化循环（此前开发版的 `migrate-paths` 与 `backup compact` 已随共享后端切换移除），遇到旧逐条布局时会给出明确指引并拒绝写入。需要旧工作区的可携带副本时，请在图形端导出归档。

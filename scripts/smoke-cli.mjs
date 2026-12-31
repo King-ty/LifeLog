@@ -47,9 +47,9 @@ try {
     run(a, 'report', '--date', '2026-01-01', '--timezone', 'UTC').totalMs,
     90 * 60000,
   );
-  const backup = join(scratch, '备份.json');
-  run(a, 'export', '--output', backup);
-  assert.ok(!(await readFile(backup, 'utf8')).includes('token'));
+  const backup = join(scratch, '备份.zip');
+  run(a, 'export', '--format', 'zip', '--output', backup);
+  assert.ok(!(await readFile(backup, 'latin1')).includes('token'));
   run(b, 'init');
   const restoreArgs = ['import', backup, '--replace'];
   for (const extra of [[], ['--preveiw']]) {
@@ -71,12 +71,12 @@ try {
   });
   assert.equal(git.status, 0, git.stderr);
   run(a, 'remote', 'set', remote);
-  run(a, 'sync');
+  run(a, 'sync', '--yes');
   run(b, 'remote', 'set', remote);
-  run(b, 'sync');
+  run(b, 'sync', '--yes');
   run(a, 'edit', entry.id, '--text', '同步后的中文记录');
-  run(a, 'sync');
-  run(b, 'sync');
+  run(a, 'sync', '--yes');
+  run(b, 'sync', '--yes');
   assert.equal(run(b, 'list')[0].description, '同步后的中文记录');
   const { workspace } = agent('context');
   const text = '读书 "Review" -- $(literal) & 🏷';
@@ -97,8 +97,8 @@ try {
     agent('query', { workspace, from: '2026-01-03' }).coveredMs,
     1200000,
   );
-  run(a, 'sync');
-  run(b, 'sync');
+  run(a, 'sync', '--yes');
+  run(b, 'sync', '--yes');
   assert.equal(run(b, 'list').filter((r) => r.id === results[0].id).length, 1);
   assert.deepEqual(
     agent('receipt', { workspace, requestId: commit.requestId }).results,

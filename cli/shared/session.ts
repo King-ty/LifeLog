@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliContext, type CliContext } from './cli-platform.ts';
 import { startCliHost } from './host-process.ts';
@@ -85,7 +84,6 @@ export async function openCliSession(
       dir ?? join(process.cwd(), '.lifelog-ephemeral'),
       '.timeflow-local/cache',
     );
-  if (dir) mkdirSync(dir, { recursive: true });
   const host = await startCliHost({
     binary,
     dir,

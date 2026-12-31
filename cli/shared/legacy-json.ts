@@ -78,20 +78,23 @@ export class JsonTokenizer {
     await this.skipWs();
     if ((await this.need()) === 0 || this.buf[this.pos] !== '"')
       throw invalid();
-    const start = this.pos;
-    let i = start + 1;
+    let start = this.pos;
+    let rel = 1;
     while (true) {
-      while (i >= this.buf.length && !this.eof)
-        await this.need(i - this.pos + 1);
-      if (i >= this.buf.length) throw invalid();
-      const ch = this.buf[i];
+      while (start + rel >= this.buf.length && !this.eof) {
+        const prevPos = this.pos;
+        await this.need(start - prevPos + rel + 1);
+        start -= prevPos; // need() compacts and resets pos to 0
+      }
+      if (start + rel >= this.buf.length) throw invalid();
+      const ch = this.buf[start + rel];
       if (ch === '\\') {
-        i += 2;
+        rel += 2;
         continue;
       }
       if (ch === '"') {
-        const raw = this.buf.slice(start, i + 1);
-        this.pos = i + 1;
+        const raw = this.buf.slice(start, start + rel + 1);
+        this.pos = start + rel + 1;
         let v: unknown;
         try {
           v = JSON.parse(raw);
@@ -101,7 +104,7 @@ export class JsonTokenizer {
         if (typeof v !== 'string') throw invalid();
         return v;
       }
-      i++;
+      rel++;
     }
   }
   /** Read any non-container token (string, number, true/false/null). */
@@ -110,15 +113,19 @@ export class JsonTokenizer {
     if ((await this.need()) === 0) throw invalid();
     const c = this.buf[this.pos];
     if (c === '"') return this.readString();
-    const start = this.pos;
-    let end = start;
+    let start = this.pos;
+    let rel = 0;
     while (true) {
-      while (end >= this.buf.length && !this.eof)
-        await this.need(end - this.pos + 1);
-      if (end >= this.buf.length) break;
-      if (/[\t\n\r ,[\]{}:]/.test(this.buf[end])) break;
-      end++;
+      while (start + rel >= this.buf.length && !this.eof) {
+        const prevPos = this.pos;
+        await this.need(start - prevPos + rel + 1);
+        start -= prevPos;
+      }
+      if (start + rel >= this.buf.length) break;
+      if (/[\t\n\r ,[\]{}:]/.test(this.buf[start + rel])) break;
+      rel++;
     }
+    const end = start + rel;
     const word = this.buf.slice(start, end);
     this.pos = end;
     if (word === 'true') return true;
@@ -204,7 +211,7 @@ async function readValue(
     if ((await tok.need(1)) > 0 && tok.peekChar() === '[') {
       tok.advanceChar();
       // Stream entries arrays (validated per element) to local spools.
-      if (key === 'entries' && !path.includes('[]')) {
+      if (key === 'entries') {
         const spoolPath = join(ctx.dir, `entries-${ctx.seq++}.ndjson`);
         const writer = createWriteStream(spoolPath, { mode: 0o600 });
         // Capture errors early (streams open lazily) so a rejection never emits
@@ -243,7 +250,15 @@ async function readValue(
       const arr: unknown[] = [];
       if ((await tok.peek()) !== ']')
         while (true) {
-          arr.push(await readValue(tok, ctx, path + '[]', null, depth + 1));
+          arr.push(
+            await readValue(
+              tok,
+              ctx,
+              `${path}[${arr.length}]`,
+              null,
+              depth + 1,
+            ),
+          );
           const after = await tok.peek();
           if (after === ',') {
             await tok.consumePunct(',');
@@ -262,12 +277,14 @@ async function readValue(
 /** Incrementally parse a v1 JSON backup: every `entries` array is spooled
  * (one NDJSON line per `[index, value]`) and replaced by [] in the skeleton. */
 export async function scanLegacyBackup(path: string): Promise<LegacyScan> {
-  return scanSource(createReadStream(path, { highWaterMark: 256 * 1024 }));
+  return scanLegacyBackupSource(
+    createReadStream(path, { highWaterMark: 256 * 1024 }),
+  );
 }
 export async function scanLegacyBackupText(text: string): Promise<LegacyScan> {
-  return scanSource(text);
+  return scanLegacyBackupSource(text);
 }
-async function scanSource(
+export async function scanLegacyBackupSource(
   source: AsyncIterable<Buffer> | string,
 ): Promise<LegacyScan> {
   const dir = await mkdtemp(join(tmpdir(), 'lifelog-legacy-convert-'));

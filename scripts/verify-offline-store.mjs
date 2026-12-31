@@ -11,13 +11,12 @@ import {
   backup,
   exportBackup,
   initialState,
-  readState,
   restoreBackupState,
   transact,
   readRecordingView,
   mutateWorkspace,
 } from '../lib/browser-store.ts';
-import { MAX_IMPORT_BYTES, readBackupImport } from '../lib/backup-import.ts';
+import { readBackupImport } from '../lib/backup-import.ts';
 import { applyQuickAction } from '../lib/quick-actions.ts';
 globalThis.window = new EventTarget();
 globalThis.BroadcastChannel = undefined;
@@ -30,53 +29,44 @@ const report = {
 };
 async function largeBackup() {
   const s = initialState();
-  const tiny = JSON.stringify(backup(s));
-  for (const bytes of [
-    MAX_IMPORT_BYTES - 1,
-    MAX_IMPORT_BYTES,
-    MAX_IMPORT_BYTES + 1,
-  ]) {
-    const file = new Blob([tiny, ' '.repeat(bytes - Buffer.byteLength(tiny))]);
-    assert.equal(file.size, bytes);
-    if (bytes > MAX_IMPORT_BYTES)
-      await assert.rejects(readBackupImport(file), {
-        code: 'file.importTooLarge',
-      });
-    else
-      assert.deepEqual((await readBackupImport(file)).workspace, s.workspace);
-  }
+  // ZIP import is the shared restore path; a legacy JSON blob is not read as an
+  // archive (callers use `lifelog convert-backup`).
+  const legacyBlob = new Blob([JSON.stringify(backup(s))]);
+  await assert.rejects(readBackupImport(legacyBlob), {
+    code: 'file.backupInvalid',
+  });
   s.workspace = mixedWorkspace(40000);
   s.baseline = s.workspace;
   s.baselineHead = 'synthetic';
   s.linkedRemoteKey = 'github:example/synthetic:main';
   const raw = JSON.stringify(backup(s), null, 2);
   const original = join(root, 'pretty.json'),
-    output = join(root, 'compact.json');
+    output = join(root, 'converted.zip');
   await writeFile(original, raw);
-  const blank = await readState();
-  await assert.rejects(readBackupImport(new Blob([raw])), {
-    code: 'file.importTooLarge',
-  });
-  assert.deepEqual(await readState(), blank);
+  // Shared replacement path: stream-convert the oversized legacy JSON to ZIP
+  // (CLI convert-backup), then restore the archive offline without touching
+  // the original JSON.
   const result = spawnSync(
     process.execPath,
     [
       '--experimental-strip-types',
-      resolve('cli/timeflow.mjs'),
+      resolve('cli/lifelog.mjs'),
       '--path',
       join(root, 'unused'),
-      'backup',
-      'compact',
+      'convert-backup',
       original,
       '--output',
       output,
       '--json',
     ],
-    { encoding: 'utf8' },
+    {
+      encoding: 'utf8',
+      env: { ...process.env, LIFELOG_HOST_EPHEMERAL_VAULT: '1' },
+    },
   );
   assert.equal(result.status, 0, result.stderr);
   const contents = await readFile(output);
-  assert.ok(contents.length < MAX_IMPORT_BYTES);
+  assert.ok(contents.length < raw.length);
   const parsed = await readBackupImport(new Blob([contents]));
   const fingerprint = workspaceFingerprint(s.workspace);
   assert.equal(workspaceFingerprint(parsed.recovery.baseline), fingerprint);
@@ -95,9 +85,8 @@ async function largeBackup() {
   assert.equal(saved.remote, null);
   assert.equal(await readFile(original, 'utf8'), raw);
   report.import = {
-    boundaries: [MAX_IMPORT_BYTES - 1, MAX_IMPORT_BYTES, MAX_IMPORT_BYTES + 1],
     legacyBytes: Buffer.byteLength(raw),
-    compactBytes: contents.length,
+    archiveBytes: contents.length,
     entries: saved.workspace.entries.length,
     offlineRestart: true,
   };

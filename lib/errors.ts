@@ -4,8 +4,8 @@ export const ERROR_MESSAGES = {
   'sync.mergeReview':
     '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
   'backup.destination': '请用 --backup FILE.zip 指定新的备份文件。',
-  'cli.uninitialized': '工作区未初始化，请先运行 lifelog init。',
-  'review.cancelled': '已取消操作。要继续同步，请手动重试。',
+  'cli.uninitialized': '尚未初始化工作区，请先运行 lifelog init。',
+  'review.cancelled': '已取消操作。要继续同步，请在终端确认或加 --yes 后重试。',
   'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
   'template.feature': '工作区缺少活动模板的能力声明，请检查数据来源。',
   'template.changed': '活动模板已变更、删除或存在冲突，请重新选择。',
@@ -14,12 +14,10 @@ export const ERROR_MESSAGES = {
     '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。',
   'migration.invalid': '工作区、路径或迁移副本未通过校验，请核对目标与备份。',
   'migration.changed': '工作区或远端版本已变化，请重新预览目录迁移。',
-  'migration.gitRequired':
-    '此仓库需要使用原生 Git 或命令行 migrate-paths --git 转换。',
+  'migration.gitRequired': '此仓库需要在图形端或原生 Git 同步下完成布局转换。',
   'migration.remoteRequired': '仓库仍使用旧格式，请手动同步并确认转换。',
   'migration.pending': '请先完成下载并处理同步冲突或待确认提交，再迁移目录。',
-  'migration.usage':
-    '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。',
+  'migration.usage': '请在图形端预览布局转换并确认后再继续同步。',
   'migration.duplicates': '多份记录使用同一 ID，请先核对重复文件。',
 
   'cli.invalidOption': '选项无效或重复，请运行 timeflow help 核对命令。',
@@ -28,6 +26,8 @@ export const ERROR_MESSAGES = {
   'backup.reviewUsage':
     '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。',
   'backup.staleReview': '本机数据或备份已变化，请重新比较后再恢复。',
+  'cli.mergeWorkspaceRequired':
+    '仓库属于另一个工作区，已保留本机数据；确认合并本机与仓库后运行 lifelog sync --merge-workspace（可加 --backup FILE.zip，非交互确认加 --yes）。',
   'backup.workspaceMismatch':
     '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。',
   'backup.confirmRequired':
@@ -90,7 +90,7 @@ export const ERROR_MESSAGES = {
   'storage.locked': '工作区正在写入，请稍后重试；本次操作尚未保存',
   'storage.path': '工作区数据路径不是普通文件或目录，已停止操作：{{path}}',
   'storage.entryDay':
-    '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件请先用 CLI 的 migrate-paths 命令转换。',
+    '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件工作区请在图形端打开以完成布局转换，或先导出备份再恢复。',
   'storage.journal': '未完成事务无效，本次未写入数据，恢复文件已保留',
   'backup.invalid': '备份 ID 无效',
   'backup.missing': '历史备份不存在',
@@ -135,6 +135,8 @@ export const ERROR_MESSAGES = {
     '该仓库格式或目标在当前设备不受支持，未写入任何内容。',
   'sync.branchStateChanged':
     '远端分支状态已变化，已停止本次写入，本机记录已保留，请重新同步。',
+  'sync.pathTooLong':
+    '所选仓库或本机缓存的文件夹路径过长（Windows 路径长度上限），请改用更浅的目录存放仓库或数据后重试；本机记录已保留。',
   'sync.emptyRepository': '目标仓库的分支尚无提交，需要确认后才能开始写入。',
   'sync.publishRejected':
     'GitHub 未允许发布，请检查 Contents 写入权限及分支规则，上传进度已保留',
