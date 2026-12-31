@@ -20,6 +20,8 @@ export type ReviewRequest =
       target: RemoteConfig;
       visibility: Visibility;
       original: LocalState;
+      /** True when this review covers joining/moving to another workspace. */
+      differentWorkspace?: boolean;
     }
   | { kind: 'replace'; target: RemoteConfig; original: LocalState }
   /** Explicit confirmation before initializing an empty local git folder. */

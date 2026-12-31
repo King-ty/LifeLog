@@ -716,7 +716,6 @@ export function createHandlers({
           scopeOverride: {
             ids: String(sub || '').split(','),
             running: true,
-            protect: true,
           },
         });
       return organizePreview(cmd);
@@ -730,7 +729,7 @@ export function createHandlers({
             undoEntryEdit(w, m);
             return { undone: true };
           },
-          { scopeOverride: { ids, running: true, protect: true } },
+          { scopeOverride: { ids, running: true } },
         );
       return transactWorkspace(session, (w, m) => {
         undoEntryEdit(w, m);
@@ -959,7 +958,7 @@ export function createHandlers({
     m.conflicts = m.conflicts.filter((x) => x.id !== arg);
     return { resolved: arg };
   }
-  function conflictHandler() {
+  async function conflictHandler() {
     if (sub === 'list')
       return session.readView().then((s) => s.conflicts || []);
     if (sub === 'resolve')

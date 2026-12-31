@@ -12,7 +12,7 @@ void test('CLI search supports types, trash, paging, English and JSON while leav
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         dir,
         ...args,

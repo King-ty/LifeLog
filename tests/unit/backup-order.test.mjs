@@ -1,3 +1,4 @@
+import { exportDoc } from '../fixtures/cli-export.mjs';
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,7 +67,7 @@ void test('CLI keeps a new recovery snapshot when the existing backup timestamps
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         root,
         ...args,
@@ -79,7 +80,12 @@ void test('CLI keeps a new recovery snapshot when the existing backup timestamps
   };
   try {
     run(['init']);
-    const workspace = run(['export']).workspace;
+    const workspace = (
+      await exportDoc(async (a) => {
+        run(a);
+        return { status: 0 };
+      })
+    ).workspace;
     const directory = join(root, '.timeflow-local/backups');
     await mkdir(directory, { recursive: true });
     const future = Date.now() + 3600000;

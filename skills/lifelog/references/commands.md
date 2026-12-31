@@ -1,10 +1,10 @@
-# timeflow agent · 命令参考
+# lifelog agent · 命令参考
 
-Follow [LifeLog](../SKILL.md) consent rules first. Run `timeflow agent help` and then `timeflow agent context` only as authorized. Keep the same workspace and zone. `W` is the returned `workspace`.
+Follow [LifeLog](../SKILL.md) consent rules first. Run `lifelog agent help` and then `lifelog agent context` only as authorized. Keep the same workspace and zone. `W` is the returned `workspace`.
 
 在授权范围内核对版本和工作区。将 `W` 换成工作区代号。下列命令通过标准输入接收一个 UTF-8 JSON 对象。正文不得拼入命令行。
 
-## timeflow agent query · 查询
+## lifelog agent query · 查询
 
 Use inclusive local dates, up to 366 days. Request `entries` only if needed. ID lookup returns `record`, collection searches return `records`. 用当地日期，含首尾，最长 366 天。汇总省略 `include`。重名时等用户选择。
 
@@ -19,7 +19,7 @@ Use inclusive local dates, up to 366 days. Request `entries` only if needed. ID 
 - Use `gaps` unfiltered. If `excludedCount` is positive, mention omitted conflicts and withhold gap conclusions. 只查无筛选的空白，排除冲突时不推断漏记。
 - Filter entries by `categoryId` or `tagId`. Other collections include `projects`, `tags`, `habits`, `plans`, `habitLogs` and `notes`. Only the last three accept dates. 日程、打卡和随手记支持日期范围。
 
-## timeflow agent preview · 预览
+## lifelog agent preview · 预览
 
 Send `{"workspace":"W","items":[ITEM]}`. Replace `ITEM` with a row below. Use the user's own text. Replace `ID` and `V` with the current `id` and `version`, `START` and `END` with `startedAt` and `endedAt` (JSON `null` for an open timer), `CAT` and `PROJECT` with the selected category and project IDs. Only `add` supports batches.
 
@@ -45,6 +45,6 @@ Use `from` to edit a start. Omit unchanged fields. Entries can link to `taskId`,
 
 1. Require `applied: false`. Check `localTimes` and convert overlaps to local time. `item` and `otherItem` start at zero. Preview an approved subset afresh. 预览未保存，缺字段先升级。核对当地时间。重叠从 0 编号。只保存部分时重新预览。
 2. For `short_timer` ask about `error.choices`. Preview again with `"short":"keep"` or `"short":"discard"` only on explicit choice. Continuing needs no write. 不足一分钟时提供返回的选项，放弃须明确同意。
-3. `timeflow agent apply` takes `{"confirmed":true,"commit":C}`. Use the entire approved commit unchanged. Check `ok`, `applied: true`, `requestId` and `results`. 确认后原样提交，核对成功标记和实际 ID。`replayed: true` 表示原请求已生效。
-4. `timeflow agent receipt` takes `{"workspace":"W","requestId":"R"}` with the original `commit.requestId`. On interruption, `busy` or `unknown_result` check the receipt first. Retry only the identical authorized commit. 最近 128 次成功提交的回执仅存本机。超窗、恢复或换设备后按 ID 和时间核实，不新建请求试错。
+3. `lifelog agent apply` takes `{"confirmed":true,"commit":C}`. Use the entire approved commit unchanged. Check `ok`, `applied: true`, `requestId` and `results`. 确认后原样提交，核对成功标记和实际 ID。`replayed: true` 表示原请求已生效。
+4. `lifelog agent receipt` takes `{"workspace":"W","requestId":"R"}` with the original `commit.requestId`. On interruption, `busy` or `unknown_result` check the receipt first. Retry only the identical authorized commit. 最近 128 次成功提交的回执仅存本机。超窗、恢复或换设备后按 ID 和时间核实，不新建请求试错。
 5. Resolve `stale`, `ambiguous`, `invalid_time` or `running` with the user. Stop on conflicts, wrong workspace, incomplete history or storage failures. 按 `error.code` 和 `error.action` 处理。数据不全或有冲突时停下核实。

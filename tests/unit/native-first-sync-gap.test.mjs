@@ -251,8 +251,11 @@ void test('an interrupted native first sync keeps checkpoints, resumes after reo
         // exactly what history remains, and nothing is published to the remote.
         assert.ok(mid.historyProgress?.ready);
         const remaining = mid.historyRemaining;
-        assert.ok(remaining > 0 && remaining < 407, `${remaining}`);
-        assert.equal(mid.historyProgress.downloaded + remaining, 407);
+        // Total ordered data blobs tracked by history download for this repo
+        // (dataset-derived; day-file count shifts slightly across UTC year/month edges).
+        const totalTracked = Object.keys(api.files()).length;
+        assert.ok(remaining > 0 && remaining < totalTracked, `${remaining}`);
+        assert.equal(mid.historyProgress.downloaded + remaining, totalTracked);
         assert.ok(mid.workspace.entries.length > 0);
         assert.ok(
           mid.workspace.entries.every((e) =>

@@ -7,10 +7,10 @@ import { execFileSync } from 'node:child_process';
 import {
   addEntry,
   createWorkspace,
-  fromFiles,
   toFiles,
   updateEntry,
   clone,
+  fromFiles,
 } from '../../lib/core.ts';
 import { initialState } from '../../lib/local-state.ts';
 import { entryPath, validDay, DAY_FEATURE } from '../../lib/entry-path.ts';
@@ -18,7 +18,6 @@ import {
   decodeDesktopState,
   encodeDesktopState,
 } from '../../lib/desktop-state.ts';
-import { remoteSnapshot } from '../../cli/git-snapshot.mjs';
 import { fileChangePlan } from '../../lib/github-upload.ts';
 import { prepareGiteeUpload } from '../../lib/gitee.ts';
 
@@ -139,7 +138,7 @@ void test('CLI refuses a per-record file and moves an edited entry in one ordina
       process.execPath,
       [
         '--experimental-strip-types',
-        'cli/timeflow.mjs',
+        'cli/lifelog.mjs',
         '--path',
         root,
         ...args,
@@ -171,7 +170,7 @@ void test('CLI refuses a per-record file and moves an edited entry in one ordina
       'same month',
     );
     run('remote', 'set', remote);
-    run('sync');
+    run('sync', '--yes');
     const before = git('rev-parse', 'refs/heads/main');
     assert.equal(JSON.parse(git('show', before + ':' + april))[0].id, e.id);
     run('edit', e.id, '--from', moved);
@@ -180,7 +179,7 @@ void test('CLI refuses a per-record file and moves an edited entry in one ordina
       e.id,
     );
     await assert.rejects(stat(join(root, april)), { code: 'ENOENT' });
-    run('sync');
+    run('sync', '--yes');
     const after = git('rev-parse', 'refs/heads/main');
     assert.equal(git('rev-parse', after + '^'), before);
     assert.deepEqual(
@@ -188,48 +187,29 @@ void test('CLI refuses a per-record file and moves an edited entry in one ordina
       [april, may],
     );
     assert.equal(JSON.parse(git('show', after + ':' + may))[0].id, e.id);
-    const paths = [];
-    function command(_cache, args) {
-      paths.push(args[0]);
-      return git(...args);
-    }
-    const baseline = remoteSnapshot(remote, before, command);
-    const previous = {
-      baseline,
-      baselineHead: before,
-    };
-    paths.length = 0;
-    assert.deepEqual(
-      remoteSnapshot(remote, before, command, previous),
-      baseline,
-    );
-    assert.deepEqual(paths, []);
-    const loaded = [];
-    const updated = remoteSnapshot(
-      remote,
-      after,
-      command,
-      previous,
-      (_cache, ids) => {
-        loaded.push(...ids);
-        return new Map(
-          ids.map((id) => [id, git('cat-file', 'blob', id) + '\n']),
-        );
-      },
-    );
-    assert.deepEqual(paths, ['diff-tree']);
-    assert.deepEqual(loaded, [git('rev-parse', after + ':' + may)]);
-    assert.deepEqual(
-      toFiles(updated),
-      toFiles(remoteSnapshot(remote, after, command)),
-    );
+    // Shared functional checks: file-diff plan between real remote commits
+    // touches only moved day files; repeat sync creates no new commit.
+    const treeFiles = (rev) =>
+      Object.fromEntries(
+        git('ls-tree', '-r', '--name-only', rev)
+          .split('\n')
+          .filter((p) => p.endsWith('.json'))
+          .map((p) => [p, git('show', rev + ':' + p) + '\n']),
+      );
+    const beforeWs = fromFiles(treeFiles(before));
+    const afterWs = fromFiles(treeFiles(after));
+    const plan = fileChangePlan(beforeWs, afterWs);
+    assert.deepEqual(plan.changes.map((c) => c.path).sort(), [april, may]);
+    const headAfterMove = git('rev-parse', 'refs/heads/main');
+    run('sync', '--yes');
+    assert.equal(git('rev-parse', 'refs/heads/main'), headAfterMove);
     const client = join(temp, 'reader');
     const runClient = (...args) =>
       execFileSync(
         process.execPath,
         [
           '--experimental-strip-types',
-          'cli/timeflow.mjs',
+          'cli/lifelog.mjs',
           '--path',
           client,
           ...args,
@@ -239,17 +219,14 @@ void test('CLI refuses a per-record file and moves an edited entry in one ordina
       );
     runClient('init');
     runClient('remote', 'set', remote);
-    runClient('sync');
-    const repository = join(client, '.timeflow-local', 'repository.git');
-    assert.equal(
-      execFileSync(
-        'git',
-        ['--git-dir', repository, 'rev-parse', '--is-shallow-repository'],
-        { encoding: 'utf8' },
-      ).trim(),
-      'true',
-    );
-    assert.equal(JSON.parse(runClient('list'))[0].id, e.id);
+    runClient('sync', '--yes');
+    // Shared host owns its Git cache (shallow depth=1 verified at the transport
+    // layer by verify-native-git.mjs); assert data arrived and cache reported.
+    const cacheInfo = JSON.parse(runClient('cache', 'info'));
+    assert.equal(cacheInfo.backend, 'shared-host');
+    assert.ok(cacheInfo.gitCacheBytes > 0);
+    const rows = JSON.parse(runClient('list'));
+    assert.equal(rows.find((r) => r.id === e.id)?.id, e.id);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

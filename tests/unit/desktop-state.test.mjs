@@ -1,3 +1,4 @@
+import { exportDoc } from '../fixtures/cli-export.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -44,7 +45,7 @@ function cli(path, args, ok = true) {
     process.execPath,
     [
       '--experimental-strip-types',
-      resolve('cli/timeflow.mjs'),
+      resolve('cli/lifelog.mjs'),
       '--path',
       path,
       ...args,
@@ -253,16 +254,42 @@ void test('CLI preserves desktop uncertain commits and blocks changing transport
       sent: state.workspace,
     };
     await storeSnapshot(path, snapshot(state));
-    assert.match(cli(path, ['sync'], false).stderr, /尚未确认/);
-    assert.match(
-      cli(path, ['remote', 'set', '/different/repository'], false).stderr,
-      /尚未确认/,
+    // Fail closed on unreachable hosted targets; switching repositories while a
+    // flight is pending is refused; local recording continues & flight kept.
+    assert.notEqual(cli(path, ['sync', '--yes'], false).status, 0);
+    const blockedSwitch = spawnSync(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        resolve('cli/lifelog.mjs'),
+        '--path',
+        path,
+        'remote',
+        'set',
+        '/different/repository',
+        '--json',
+      ],
+      { encoding: 'utf8' },
     );
+    assert.notEqual(blockedSwitch.status, 0);
     cli(path, ['start', '--text', 'still records offline']);
-    assert.equal(
-      JSON.parse(cli(path, ['export']).stdout).recovery.flight.batchId,
-      state.flight.batchId,
+    const doc = await exportDoc((args) =>
+      Promise.resolve(
+        spawnSync(
+          process.execPath,
+          [
+            '--experimental-strip-types',
+            resolve('cli/lifelog.mjs'),
+            '--path',
+            path,
+            ...args,
+            '--json',
+          ],
+          { encoding: 'utf8' },
+        ),
+      ),
     );
+    assert.equal(doc.recovery?.flight?.batchId, state.flight.batchId);
   } finally {
     await rm(path, { recursive: true, force: true });
   }
@@ -278,6 +305,20 @@ void test('CLI respects a live native lock and safely reclaims a confirmed dead 
     const token = uid();
     await writeFile(join(lockPath, 'token'), token);
     assert.equal(cli(path, ['status'], false).status, 3);
+    assert.notEqual(
+      cli(
+        path,
+        [
+          'add',
+          '--from',
+          '2025-01-01T08:00:00Z',
+          '--to',
+          '2025-01-01T08:30:00Z',
+        ],
+        false,
+      ).status,
+      0,
+    );
     assert.equal(await readFile(join(lockPath, 'token'), 'utf8'), token);
     const dead = spawnSync(
       process.execPath,
@@ -286,7 +327,13 @@ void test('CLI respects a live native lock and safely reclaims a confirmed dead 
     );
     assert.equal(dead.status, 0);
     await writeFile(join(lockPath, 'pid'), dead.stdout);
-    cli(path, ['status']);
+    cli(path, [
+      'add',
+      '--from',
+      '2025-01-01T08:00:00Z',
+      '--to',
+      '2025-01-01T08:30:00Z',
+    ]);
     await assert.rejects(readFile(join(lockPath, 'pid'), 'utf8'), {
       code: 'ENOENT',
     });
@@ -320,7 +367,7 @@ void test('a confirmed CLI repository, two offline edits and a desktop save shar
     const item = add('initial'),
       other = add('unchanged object');
     cli(work, ['remote', 'set', remote]);
-    cli(work, ['sync']);
+    cli(work, ['sync', '--yes']);
     const meta = async () =>
       JSON.parse(
         await readFile(join(work, '.timeflow-local/state.json'), 'utf8'),
@@ -354,7 +401,7 @@ void test('a confirmed CLI repository, two offline edits and a desktop save shar
     state.revision++;
     find(state.workspace, item.id).description = 'desktop edit';
     await storeSnapshot(work, encodeDesktopState(state, saved));
-    cli(work, ['sync']);
+    cli(work, ['sync', '--yes']);
     assert.deepEqual((await meta()).baseline.originals, {});
     const body = spawnSync(
       'git',

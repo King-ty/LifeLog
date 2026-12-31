@@ -110,6 +110,7 @@ export async function approveGitTarget({
   options,
   guardReviewed,
   merge = false,
+  differentWorkspace = false,
   target: known,
   check,
   persist,
@@ -119,6 +120,7 @@ export async function approveGitTarget({
   options: { review?: WorkspaceReview; signal?: AbortSignal };
   guardReviewed: () => Promise<void> | void;
   merge?: boolean;
+  differentWorkspace?: boolean;
   target?: GitTarget;
   check: () => Promise<void>;
   persist: (approval: UploadApproval) => Promise<void>;
@@ -148,6 +150,7 @@ export async function approveGitTarget({
               target: config,
               original: state,
               visibility: 'local',
+              ...(differentWorkspace ? { differentWorkspace: true } : {}),
             }
           : { kind: 'upload', target: config, visibility: 'local' },
         options.signal,

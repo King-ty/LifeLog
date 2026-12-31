@@ -132,6 +132,12 @@ export function createRemoteSyncCommands({
       const review = async (req) => {
         const summary = summarizeRequest(req, locale);
         notes.push(summary);
+        if (
+          req.kind === 'merge' &&
+          req.differentWorkspace &&
+          !flags['merge-workspace']
+        )
+          throw new AppError('cli.mergeWorkspaceRequired');
         if (yes) return;
         if (!interactive) throw new AppError('review.cancelled');
         const rl = createInterface({

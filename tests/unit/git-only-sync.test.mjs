@@ -581,7 +581,11 @@ void test('native-git bridge maps transport codes and forwards init flag', async
 });
 
 void test('desktop metadata round-trips local and URL git targets while keeping hosted format', () => {
-  const local = { kind: 'path', path: '/tmp/lifelog-example/sync.git', branch: 'main' };
+  const local = {
+    kind: 'path',
+    path: '/tmp/lifelog-example/sync.git',
+    branch: 'main',
+  };
   const url = {
     kind: 'url',
     url: 'git@host.example.invalid:team/data.git',

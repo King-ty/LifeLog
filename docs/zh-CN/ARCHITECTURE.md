@@ -16,7 +16,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 ## 开放数据
 
-图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。无界面 CLI 的备份工具同样遵循该格式与恢复校验：恢复预览改用按批汇总的 `r2-` 确认码（不兼容旧整库哈希码），旧版 JSON 备份需先经 `convert-backup` 逐块转换为 ZIP（记录元素经本机临时文件流式落盘，不整体载入内存），不直接导入。基于同一宿主的共享后端 `lifelog` 入口（`cli/lifelog.mjs` 与 `cli/shell/`）正并行引入；非替换合并导入继续遵循共享合并约定（同一工作区身份，写前先校验归档头）。记录通道的提交在既有 `data_path` 与日志校验下放通全部共享数据目录（身份文件不可移除），记录短 ID 经本地月度 ID 清单解析；旧备份转换保留源导出时间，使跨进程快照恢复确认码保持确定。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
+图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。无界面 CLI 的备份工具同样遵循该格式与恢复校验：恢复预览改用按批汇总的 `r2-` 确认码（不兼容旧整库哈希码），旧版 JSON 备份需先经 `convert-backup` 逐块转换为 ZIP（记录元素经本机临时文件流式落盘，不整体载入内存），不直接导入。共享后端 `lifelog` CLI（`cli/lifelog.mjs` 与 `cli/shell/`）只经该宿主运行（旧系统 Git 外壳与逐文件同步循环已随切换移除）；非替换 ZIP 合并导入遵循共享合并约定（同一工作区身份，写前先校验归档头），跨进程 agent 提交在宿主工作区锁内串行（重复请求按回执重放），本地／直连仓库备份携带不可逆哈希关联键（经 `portableKey` 接受且不泄露路径或地址）以在核对后续接进度。记录通道的提交在既有 `data_path` 与日志校验下放通全部共享数据目录（身份文件不可移除），记录短 ID 经本地月度 ID 清单解析；旧备份转换保留源导出时间，使跨进程快照恢复确认码保持确定。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
 
 凭据和设备偏好不属于工作区数据；令牌不进入完整 JSON、CSV 或 Git 文件。删除通过软删除保留跨端语义；手工删除已同步文件可能触发完整性检查，不能当作普通同步删除。
 
@@ -34,7 +34,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 桌面、Android、iOS 和 CLI 共用日文件和本机恢复协议。首次同步或恢复备份时，持锁端先将完整事务写入本机 `.timeflow-local/transaction.json`，校验所有路径和迁移条件，然后分批处理有变化的文件。单次计时和跨日移动仍逐文件确认。Web 沿用 IndexedDB 事务，鸿蒙沿用其私有存储的不可变文件与清单。
 
-[共享原生存储](../../native/store/src/journal_files.rs) 每次只在同一目录准备最多 128 个临时文件。Apple 平台先逐文件调用 `fsync`，组尾通过 [Rust 的文件同步实现](https://doc.rust-lang.org/stable/src/std/sys/fs/unix.rs.html) 请求 [Apple 的设备缓存刷新](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)。其他平台每个文件都调用 `sync_all`，较大批次最多四路同时准备。整组准备成功后才按顺序替换。CLI 仍逐文件同步和替换。两个入口都在批量写入和删除后集中确认涉及的目录，先子目录再父目录，再写本机状态，最后移除日志。目录同步能力取决于平台。
+[共享原生存储](../../native/store/src/journal_files.rs) 每次只在同一目录准备最多 128 个临时文件。Apple 平台先逐文件调用 `fsync`，组尾通过 [Rust 的文件同步实现](https://doc.rust-lang.org/stable/src/std/sys/fs/unix.rs.html) 请求 [Apple 的设备缓存刷新](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)。其他平台每个文件都调用 `sync_all`，较大批次最多四路同时准备。整组准备成功后才按顺序替换。原生宿主与共享后端 CLI 都在批量写入和删除后集中确认涉及的目录，先子目录再父目录，再写本机状态，最后移除日志。目录同步能力取决于平台。
 
 每次持锁打开都会先处理未完成的事务。临时文件后缀使用该日志原始字节的 SHA-256 前 32 个十六进制字符，两个入口可以接续处理，遇到链接或目录会停止并保留日志。内容已相同或目标已删除时仍确认目录，以覆盖文件刚替换就退出的情况。批次内逐文件替换，对外部任意文件读取程序不提供整批瞬时切换。故障恢复的保证适用于遵守同一写锁和日志协议的客户端。
 
@@ -72,7 +72,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 先保存本地。接入仓库并开启自动同步后，开始、结束和切换立即请求同步，普通编辑停顿 1 秒后合批，持续编辑最长等待 10 秒调度。恢复前台和重新联网时检查更新。前台有计时时每分钟检查，空闲时每 5 分钟检查，后台暂停轮询。正在上传时的新修改留待下一批。
 
-Web 通过 GitHub／Gitee API 同步。无界面运行（CLI）通过[无界面宿主](../../native/cli-host/src/main.rs)把同一套平台适配器接到共享[文件存储](../../native/store/src/lib.rs)、Git 模块、系统钥匙串（按工作区路径推导账号）与 ZIP 暂存；下载检查点保存在可丢弃缓存目录中，中断后的首次同步可续传；CLI 外壳在迁移至共享后端期间仍暂用旧的系统 Git 通道。桌面安装版还可经同一同步编排接入本机 Git 仓库文件夹或直连 Git 地址（使用 SSH 代理或 Git 凭据助手，无需令牌）；本机文件夹选择仅在桌面端开放（移动端／鸿蒙文档 URI 为沙盒路径），SSH 仅在桌面构建中启用。本地与直连目标不回退托管 API，空文件夹需确认后才初始化为裸仓库，非空非仓库与外来仓库会被拒绝，用户文件保持不动，非裸仓库以引用原子比较交换发布且不运行仓库钩子。桌面、Android、iOS 和鸿蒙安装版通过[平台接口](../../lib/platform/native-git.ts)调用[共享 Git 模块](../../native/git-cache/src/lib.rs)，首次拉取目标分支深度为 1，后续按分支增量获取。浅克隆包含当前版本各年份的数据，首次仍需下载当前版本的 Git 对象。拿到目录后先校验并导入基础资料和近期记录，后台分批补齐历史。未补齐的范围会标明，不能据此推断远端删除或导出不完整的工作区备份。
+Web 通过 GitHub／Gitee API 同步。无界面运行（CLI）通过[无界面宿主](../../native/cli-host/src/main.rs)把同一套平台适配器接到共享[文件存储](../../native/store/src/lib.rs)、Git 模块、系统钥匙串（按工作区路径推导账号）与 ZIP 暂存；下载检查点保存在可丢弃缓存目录中，中断后的首次同步可续传。桌面安装版还可经同一同步编排接入本机 Git 仓库文件夹或直连 Git 地址（使用 SSH 代理或 Git 凭据助手，无需令牌）；本机文件夹选择仅在桌面端开放（移动端／鸿蒙文档 URI 为沙盒路径），SSH 仅在桌面构建中启用。本地与直连目标不回退托管 API，空文件夹需确认后才初始化为裸仓库，非空非仓库与外来仓库会被拒绝，用户文件保持不动，非裸仓库以引用原子比较交换发布且不运行仓库钩子。桌面、Android、iOS 和鸿蒙安装版通过[平台接口](../../lib/platform/native-git.ts)调用[共享 Git 模块](../../native/git-cache/src/lib.rs)，首次拉取目标分支深度为 1，后续按分支增量获取。浅克隆包含当前版本各年份的数据，首次仍需下载当前版本的 Git 对象。拿到目录后先校验并导入基础资料和近期记录，后台分批补齐历史。未补齐的范围会标明，不能据此推断远端删除或导出不完整的工作区备份。
 
 Git 与 API 都按文件传输，按稳定记录 ID 做三方合并。两台设备在同一天新增或编辑不同记录时，保留各自的变更。改到同一条记录的同一字段时沿用现有差异展示。上传前汇集涉及日期的其他记录，跨日移动同时核对原日和目标日。文件端用对应月份的摘要核验变更，Web 在同一事务中通过日期索引读取相关记录。
 

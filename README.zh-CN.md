@@ -112,11 +112,11 @@ npm run harmony:prepare
 
 想在常用 Agent 里说“帮我补记昨晚的阅读”或“今天哪里没记”，可以[安装 LifeLog Skill](docs/zh-CN/AGENT-SKILL.md)。主动建议会先询问，写入沿用本机 CLI 和已有工作区。
 
-LifeLog 原名 TimeFlow，macOS 和 Linux 使用 `timeflow`，Windows 使用 `timeflow.exe`。v0.4.1 的 CLI 尚无 Agent 命令。
+LifeLog 原名 TimeFlow（旧构建使用 `lifelog` 命令）。当前命令行名为 `lifelog`（Windows 为 `lifelog.exe`），以发行可执行文件搭配同目录 `lifelog-host` 宿主提供，复用图形端同款存储与同步引擎。v0.4.1 的 CLI 尚无 Agent 命令，共享后端构建已支持。
 
-支持本地自动化的版本可先运行 `timeflow agent help` 检查能力。通过[接口说明](docs/zh-CN/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
+支持本地自动化的版本可先运行 `lifelog agent help` 检查能力。通过[接口说明](docs/zh-CN/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
 
-以下示例在 macOS 或 Linux 的临时目录中试用，不读取日用数据。计时不足一分钟时，`--keep` 表示保留实际时长。Windows 也可以使用 `timeflow.exe` 并通过 `--path` 选择工作区。
+以下示例在 macOS 或 Linux 的临时目录中试用，不读取日用数据。计时不足一分钟时，`--keep` 表示保留实际时长。Windows 也可以使用 `lifelog.exe` 并通过 `--path` 选择工作区。
 
 ```sh
 (
@@ -132,7 +132,7 @@ LifeLog 原名 TimeFlow，macOS 和 Linux 使用 `timeflow`，Windows 使用 `ti
 )
 ```
 
-上述示例退出后，临时设置随之结束。默认目录为 `~/.local/share/timeflow`，可用 `TIMEFLOW_DIR` 或 `--path` 指定。桌面应用与 CLI 可以共用同一本机工作区，手机和浏览器各自存储。需要同步时请另行核对目标目录、自己的数据仓库和分支。CLI 需要 Git 及已配置的 SSH 或凭据助手。
+上述示例退出后，临时设置随之结束。默认目录为 `~/.local/share/timeflow`，可用 `TIMEFLOW_DIR` 或 `--path` 指定。桌面应用与 CLI 可以共用同一本机工作区，手机和浏览器各自存储。需要同步时请另行核对目标目录、自己的数据仓库和分支。同步复用共享引擎：可接入托管 GitHub/Gitee 仓库（令牌默认存系统钥匙串并与桌面端共用，Git 优先、API 回退照图形端），也可经 SSH 代理或 Git 凭据助手连接本机 Git 文件夹或自建仓库；切勿把令牌写入仓库地址，仅在获授权时传 `--yes`，并入其他工作区时加 `--merge-workspace`。
 
 ```sh
 npm run cli -- remote set git@github.com:YOUR_NAME/my-life-data.git --branch main

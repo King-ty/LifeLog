@@ -96,7 +96,7 @@ let preview;
 try {
   await writeFile(
     cli,
-    `#!/bin/sh\nexec "${process.execPath}" --experimental-strip-types "${join(root, 'cli/timeflow.mjs')}" "$@"\n`,
+    `#!/bin/sh\nexec "${process.execPath}" --experimental-strip-types "${join(root, 'cli/lifelog.mjs')}" "$@"\n`,
   );
   chmodSync(cli, 0o755);
 

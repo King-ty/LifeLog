@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspace, addEntry, report, rangeBounds } from '../../lib/core.ts';
+import {
+  createWorkspace,
+  addEntry,
+  report,
+  rangeBounds,
+} from '../../lib/core.ts';
 import {
   daySegments,
   trendSeries,

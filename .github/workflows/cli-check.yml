@@ -61,6 +61,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
+      - name: Install Rust (shared CLI host) and macOS cross target
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain || rustup toolchain install stable --profile minimal
+          if [[ '${{ matrix.target }}' == macos-x64 && "$(uname -m)" == arm64 ]]; then
+            rustup target add x86_64-apple-darwin
+          fi
       - run: npm ci --ignore-scripts --no-fund --no-audit
       - name: Build and execute the native CLI on its target OS
         shell: bash
@@ -70,10 +78,10 @@ jobs:
           target='${{ matrix.target }}'
           test "$(node -p 'process.arch')" = "${target##*-}"
           node scripts/build-cli.mjs "$target"
-          binary="outputs/releases/$version/cli/timeflow-$target"
+          binary="outputs/releases/$version/cli/lifelog-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
-          node scripts/smoke-cli.mjs "$binary"
-          LIFELOG_TEST_CLI="$binary" node --test tests/unit/cli-agent-skill.test.mjs
+          LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
+          LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --test tests/unit/cli-agent-skill.test.mjs
       - name: Cross-build and inspect the other macOS architecture
         if: runner.os == 'macOS'
         shell: bash
@@ -84,8 +92,8 @@ jobs:
           if [[ "${{ matrix.target }}" == macos-arm64 ]]; then target=macos-x64; fi
           node scripts/build-cli.mjs "$target"
           cd "outputs/releases/$version/cli"
-          lipo timeflow-macos-arm64 -verify_arch arm64
-          lipo timeflow-macos-x64 -verify_arch x86_64
-          shasum -a 256 -c timeflow-macos-{x64,arm64}.sha256
+          lipo lifelog-macos-arm64 -verify_arch arm64
+          lipo lifelog-macos-x64 -verify_arch x86_64
+          shasum -a 256 -c lifelog-{,host-}macos-{x64,arm64}.sha256 2>/dev/null || shasum -a 256 -c lifelog-macos-{x64,arm64}.sha256 lifelog-host-macos-{x64,arm64}.sha256
       - name: Check agent protocol with Node
         run: node --experimental-strip-types --test tests/unit/cli-agent.test.mjs

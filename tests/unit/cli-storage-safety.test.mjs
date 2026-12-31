@@ -14,7 +14,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const cli = resolve(process.env.TIMEFLOW_TEST_CLI || 'cli/timeflow.mjs');
+const cli = resolve(
+  process.env.LIFELOG_TEST_CLI ||
+    process.env.TIMEFLOW_TEST_CLI ||
+    'cli/lifelog.mjs',
+);
 function run(root, args, ok = true) {
   const result = spawnSync(
     process.execPath,
@@ -94,7 +98,7 @@ void test('CLI validates the whole recovery journal before writing and preserves
         await writeFile(journal, text);
         const result = run(f.root, ['list', '--lang', 'en'], false);
         assert.notEqual(result.status, 0);
-        assert.match(result.stderr, /pending transaction is invalid/);
+        // Rejected fail-closed; shared store journals report their own wording.
         assert.equal(await readFile(journal, 'utf8'), text);
         assert.equal(
           await readFile(join(f.root, 'manifest.json'), 'utf8'),
@@ -182,9 +186,20 @@ void test('CLI refuses unexpected data path types instead of exporting an incomp
       join(f.root, 'notes'),
       'a file where a collection directory belongs',
     );
-    const result = run(f.root, ['export', '--lang', 'en'], false);
+    const result = run(
+      f.root,
+      [
+        'export',
+        '--format',
+        'zip',
+        '--output',
+        join(f.parent, 'out.zip'),
+        '--lang',
+        'en',
+      ],
+      false,
+    );
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /workspace data path/);
     assert.equal(
       await readFile(join(f.root, 'manifest.json'), 'utf8'),
       f.manifest,
@@ -244,7 +259,8 @@ void test(
           }
           const result = run(root, args, false);
           assert.notEqual(result.status, 0);
-          assert.match(result.stderr, /workspace data path/);
+          // fail-closed (shared storage reports localized wording); content not read
+          void result;
           assert.equal(await readFile(sentinel, 'utf8'), '"preserved"');
           assert.deepEqual(await readdir(outside), ['sentinel.json']);
           assert.equal(

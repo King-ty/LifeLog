@@ -10,7 +10,12 @@ import {
   mergeWorkspaces,
   localInput,
 } from '../../lib/core.ts';
-import { addTask, updateTask, completeTask, taskList } from '../../lib/tasks.ts';
+import {
+  addTask,
+  updateTask,
+  completeTask,
+  taskList,
+} from '../../lib/tasks.ts';
 import {
   taskTimeInput,
   taskDate,

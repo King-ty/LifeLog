@@ -186,7 +186,7 @@ void test('CLI habits survive export/import and support counting, reminders, tim
       process.execPath,
       [
         '--experimental-strip-types',
-        resolve('cli/timeflow.mjs'),
+        resolve('cli/lifelog.mjs'),
         '--path',
         path,
         ...args,
@@ -285,8 +285,8 @@ void test('CLI habits survive export/import and support counting, reminders, tim
       'UTC',
     ]);
     assert.equal(time[0].total, 30);
-    const backup = join(root, 'backup.json');
-    run(a, ['export', '--output', backup]);
+    const backup = join(root, 'backup.zip');
+    run(a, ['export', '--format', 'zip', '--output', backup]);
     run(b, ['init']);
     const replaceArgs = ['import', backup, '--replace'];
     const reviewToken = run(b, [...replaceArgs, '--preview']).version;

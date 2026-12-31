@@ -10,7 +10,8 @@ import { parseBackup } from './backup-format.ts';
 import { portableDocument } from './local-backup.ts';
 import { collections } from './merge-base.ts';
 import { AppError } from './errors.ts';
-import { remoteIdentityKey } from './remote-target.ts';
+import { portableIdentityKey } from './remote-target.ts';
+import { portableKey } from './remote-identity.ts';
 import type { LocalState } from './local-state.ts';
 import type { Entry, Workspace } from './core.ts';
 import { entryPath } from './entry-path.ts';
@@ -154,16 +155,19 @@ export async function writeArchive(
 ) {
   if (state.historyRemaining) throw new AppError('storage.incomplete');
   const config = state.remote;
+  const candidateKey =
+    (state.linkedRemoteKey && portableKey(state.linkedRemoteKey)
+      ? state.linkedRemoteKey
+      : null) ||
+    (state.remote && (state.baseline || state.flight || state.linkedRemoteKey)
+      ? await portableIdentityKey(state.remote)
+      : null) ||
+    (config && (state.baseline || state.flight)
+      ? await portableIdentityKey(config)
+      : null);
   const document = portableDocument(
     state.workspace,
-    {
-      ...state,
-      linkedRemoteKey:
-        state.linkedRemoteKey ||
-        (config && (state.baseline || state.flight)
-          ? remoteIdentityKey(config)
-          : null),
-    },
+    { ...state, linkedRemoteKey: candidateKey },
     exportedAt,
   );
   const { catalog, lists } = tables(document);

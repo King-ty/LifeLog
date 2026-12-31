@@ -114,3 +114,41 @@ export function describeRemote(remote: RemoteConfig): string {
   if (remote.kind === 'path') return `${remote.path}#${remote.branch}`;
   return `${remote.url}#${remote.branch}`;
 }
+
+/** Portable backup linkage key: hosted keys stay unchanged; local/URL remotes
+ * become a one-way hash (accepted by portableKey without leaking paths/URLs). */
+export async function portableIdentityKey(
+  remote: RemoteConfig | null | undefined,
+): Promise<string | null> {
+  const key = remoteIdentityKey(remote);
+  if (!key) return null;
+  if (/^(github|gitee):/.test(key)) return key;
+  return hashedPortableKey(key);
+}
+
+async function hashedPortableKey(key: string): Promise<string> {
+  const bytes = new TextEncoder().encode('lifelog-portable-remote\n' + key);
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+  return `git-local:${hex}`;
+}
+
+/** Identity-key equivalence including one-way portable hashes (from backups). */
+export async function remoteKeysEquivalent(
+  a?: string | null,
+  b?: string | null,
+): Promise<boolean> {
+  if (!a || !b) return !a && !b;
+  if (a === b) return true;
+  const [ha, hb] = await Promise.all([
+    !a.startsWith('git-local:') && !/^(github|gitee):/.test(a)
+      ? hashedPortableKey(a)
+      : null,
+    !b.startsWith('git-local:') && !/^(github|gitee):/.test(b)
+      ? hashedPortableKey(b)
+      : null,
+  ]);
+  return (ha !== null && ha === b) || (hb !== null && hb === a);
+}

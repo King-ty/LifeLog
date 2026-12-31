@@ -6,8 +6,8 @@ export const en = {
   确认转换仓库: 'Upgrade repository',
   '仓库仍使用旧格式，请手动同步并确认转换。':
     'This repository uses the old format. Start a manual sync to review the upgrade.',
-  '此仓库需要使用原生 Git 或命令行 migrate-paths --git 转换。':
-    'Use native Git or the CLI command migrate-paths --git to upgrade this repository.',
+  '此仓库需要在图形端或原生 Git 同步下完成布局转换。':
+    'Open this repository through the GUI or native Git sync to convert its entry layout first.',
   升级本机数据格式: 'Upgrade local storage',
   '未能完成检查或转换。请重新检查本机数据。':
     'The check or upgrade could not finish. Check the workspace again.',
@@ -64,8 +64,10 @@ export const en = {
     'Authenticates via your local SSH agent or Git credential helpers—no token needed. For public hosting domains, use the hosted repository mode instead.',
   '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化':
     'Connection saved. You will be asked to confirm the target before first sync; an empty folder is initialized only after confirmation.',
-  '工作区未初始化，请先运行 lifelog init。':
-    'The workspace is not initialized yet. Run lifelog init first.',
+  '尚未初始化工作区，请先运行 lifelog init。':
+    'Workspace not initialized yet. Run lifelog init first.',
+  '仓库属于另一个工作区，已保留本机数据；确认合并本机与仓库后运行 lifelog sync --merge-workspace（可加 --backup FILE.zip，非交互确认加 --yes）。':
+    'This repository belongs to another workspace; local data is kept. To merge local records into it, run lifelog sync --merge-workspace (add --backup FILE.zip to export first, --yes to confirm non-interactively).',
   '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。':
     'Import refused because the backup belongs to a different workspace identity; local data is kept. To load it, use replace import (import FILE.zip --replace) with preview confirmation.',
   '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
@@ -134,8 +136,8 @@ export const en = {
   确认上传: 'Confirm upload',
   直接继续: 'Continue directly',
   导出备份并继续: 'Export backup and continue',
-  '已取消操作。要继续同步，请手动重试。':
-    'Operation canceled. Retry manually to resume sync.',
+  '已取消操作。要继续同步，请在终端确认或加 --yes 后重试。':
+    'Cancelled. To sync, confirm interactively or re-run with --yes.',
   '已连接的仓库工作区发生变化。请确认仓库后使用“合并本机与仓库”。':
     'The connected repository has a different workspace. Verify the repository, then choose “Merge device and repository”.',
   '已合并两个工作区，有内容冲突需要选择版本':
@@ -255,8 +257,8 @@ export const en = {
     'The workspace or remote revision changed. Preview path migration again.',
   '请先完成下载并处理同步冲突或待确认提交，再迁移目录。':
     'Finish downloads, resolve conflicts and confirm pending commits before migrating paths.',
-  '请先运行 migrate-paths 预览，再加 --apply --expect-review 和预览版本值。':
-    'Preview with migrate-paths, then add --apply --expect-review and the preview version.',
+  '请在图形端预览布局转换并确认后再继续同步。':
+    'Preview and confirm the entry-layout conversion in the GUI before syncing again.',
   '多份记录使用同一 ID，请先核对重复文件。':
     'Multiple records have the same ID. Review duplicate files before moving them.',
   '迁移中断后文件发生变化。已保留原文件和恢复日志，请先核对保护副本。':
@@ -876,8 +878,8 @@ export const en = {
     'Showing up to {{count}} options. Type a name to search.',
   '工作区数据路径不是普通文件或目录，已停止操作：{{path}}':
     'A workspace data path is not a regular file or directory. The operation was stopped: {{path}}',
-  '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件请先用 CLI 的 migrate-paths 命令转换。':
-    'The entry file has an invalid date or format. Existing records are safe. For older per-entry files, run the CLI migrate-paths command first.',
+  '记录文件的日期或格式有误，现有记录已保留。旧版逐条文件工作区请在图形端打开以完成布局转换，或先导出备份再恢复。':
+    'The entry file has an invalid date or format. Existing records are safe. Open older per-entry workspaces in the GUI to convert the layout, or restore from an exported backup.',
   '未完成事务无效，本次未写入数据，恢复文件已保留':
     'The pending transaction is invalid. No data was written this time; the recovery journal was preserved.',
   '关闭窗口后应用留在菜单栏或系统托盘，计时和自动同步继续；选择“退出 LifeLog”可完全退出。':

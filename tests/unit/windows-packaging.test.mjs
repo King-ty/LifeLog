@@ -17,7 +17,13 @@ void test('NSIS installer hooks expand quote escapes instead of writing literal 
 
   const command = source
     .split(/\r?\n/)
-    .find((line) => line.includes('shell\\open\\command') && line.includes('WriteRegStr'));
+    .find(
+      (line) =>
+        line.includes('shell\\open\\command') && line.includes('WriteRegStr'),
+    );
   assert.ok(command, 'protocol open command must be registered');
-  assert.match(command, /"\$\\"\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe\$\\" \$\\"%1\$\\""/);
+  assert.match(
+    command,
+    /"\$\\"\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe\$\\" \$\\"%1\$\\""/,
+  );
 });

@@ -1,5 +1,6 @@
 import { clone } from '../../lib/core.ts';
-import { workspaceExists } from './ops.mjs';
+import { sameContent } from '../../lib/content-equal.ts';
+import { workspaceDirPresent } from './ops.mjs';
 
 function mergeEntries(...lists) {
   const map = new Map();
@@ -9,9 +10,10 @@ function mergeEntries(...lists) {
 
 /** Bounded, shared-backend storage adapter matching the agent protocol's
  * `store.read/save` contract (no full-workspace scans for scoped requests). */
-export function createAgentStore(session) {
+export function createAgentStore(getSession, dir) {
   const read = async (scope = {}) => {
-    if (!(await workspaceExists(session))) return null;
+    if (!workspaceDirPresent(dir)) return null;
+    const session = await getSession();
     const base = await session.readView();
     const ranges = [
       ...(scope.ranges || []),
@@ -41,50 +43,44 @@ export function createAgentStore(session) {
     };
   };
   const save = async (loaded, workspace, meta) => {
-    const scope = loaded?.scope || {};
-    const ids = (workspace.entries || []).map((e) => e.id);
+    const session = await getSession();
+    // Persist only what this batch changed relative to its loaded snapshot:
+    // re-injecting untouched window rows would collide with destination-day
+    // sibling expansion in the shared recorder (duplicate IDs).
+    const priorEntries = new Map(
+      (loaded?.workspace?.entries || []).map((e) => [e.id, e]),
+    );
+    const changed = (workspace.entries || []).filter(
+      (e) => !priorEntries.has(e.id) || !sameContent(priorEntries.get(e.id), e),
+    );
+    const changedById = new Map(changed.map((e) => [e.id, e]));
+    const removedIds = new Set(
+      [...priorEntries.keys()].filter(
+        (id) => !(workspace.entries || []).some((e) => e.id === id),
+      ),
+    );
+    const loadedIds = [...priorEntries.keys()];
     const stateView = await session.readView();
     const change = (s) => {
-      const requestedRanges = [
-        ...(scope.ranges || []),
-        ...(scope.range ? [scope.range] : []),
-      ];
-      const keep = new Set(ids);
-      for (const e of s.workspace.entries)
-        if (
-          !keep.has(e.id) &&
-          (requestedRanges.length === 0 || !scope.readOnly)
-        )
-          keep.add(e.id);
-      // Keep every row in the loaded selection, replacing/adding edited ones.
-      const edited = new Map(workspace.entries.map((e) => [e.id, e]));
-      const merged = [];
-      const done = new Set();
-      for (const e of s.workspace.entries) {
-        if (edited.has(e.id)) {
-          merged.push(edited.get(e.id));
-          done.add(e.id);
-        } else merged.push(e);
-      }
-      for (const e of workspace.entries)
-        if (!done.has(e.id)) {
-          merged.push(e);
-          done.add(e.id);
-        }
-      s.workspace = { ...workspace, entries: merged };
+      s.workspace = { ...workspace, entries: s.workspace.entries };
+      const present = new Set(s.workspace.entries.map((e) => e.id));
+      s.workspace.entries = s.workspace.entries
+        .filter((e) => !removedIds.has(e.id))
+        .map((e) => changedById.get(e.id) ?? e);
+      for (const row of changed)
+        if (!present.has(row.id)) s.workspace.entries.push(clone(row));
       s.agentReceipts = meta.agentReceipts;
       s.entryUndo = meta.entryUndo ?? undefined;
       s.localRevision = (s.localRevision || 0) + 1;
     };
-    if (stateView.workspace.entryWindow) {
+    // Select existing (loaded) rows only; brand-new rows are added inside the
+    // commit callback (the shared recorder requires selected IDs to exist).
+    if (stateView.workspace.entryWindow)
       await session.write(
-        {
-          running: true,
-          ...(scope.ids ? { ids: [...new Set([...ids, ...scope.ids])] } : {}),
-        },
+        { running: true, ...(loadedIds.length ? { ids: loadedIds } : {}) },
         change,
       );
-    } else await session.transact(change);
+    else await session.transact(change);
   };
   return { read, save };
 }

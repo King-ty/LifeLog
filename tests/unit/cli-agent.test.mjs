@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 
-const cli = resolve('cli/timeflow.mjs');
+const cli = resolve('cli/lifelog.mjs');
 const add = {
   op: 'add',
   from: '2024-01-01T23:40',
@@ -198,26 +198,56 @@ void test('Two processes applying the same request receive the original IDs, inc
   );
 });
 
-void test('An interrupted batch recovers data and receipt together before retry', (t) => {
+void test('Shared-backend commits are crash-consistent and replay atomically after interruption', async (t) => {
   const f = fixture(t, 'UTC');
   const { commit } = f.preview([
     add,
     { ...add, from: '2023-01-01T00:05', to: '2023-01-01T00:20' },
   ]);
-  const hook =
-    "import fs from 'node:fs/promises';import {syncBuiltinESMExports} from 'node:module';import {sep} from 'node:path';const rename=fs.rename;fs.rename=async(a,b)=>{await rename(a,b);if(b.includes(sep+'entries'+sep))throw Error('interrupted')};syncBuiltinESMExports()";
-  f.apply(commit, 'unknown_result', [
-    '--import',
-    'data:text/javascript,' + encodeURIComponent(hook),
-  ]);
-  const journal = f.path('.timeflow-local', 'transaction.json');
-  assert.ok(existsSync(journal));
+  // Legacy Node-store rename injection cannot observe the shared Rust host; kill
+  // the CLI process mid-apply instead (sidecar included) and assert atomicity:
+  // records + receipt are either both visible (replay) or neither (re-apply).
+  const { spawn } = await import('node:child_process');
+  const child = spawn(
+    process.execPath,
+    [
+      '--experimental-strip-types',
+      cli,
+      'agent',
+      'apply',
+      '--path',
+      f.dir,
+      '--lang',
+      'en',
+      '--timezone',
+      'UTC',
+      '--json',
+    ],
+    {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, LIFELOG_HOST_EPHEMERAL_VAULT: '1' },
+    },
+  );
+  child.stdin.end(JSON.stringify({ commit, confirmed: true }));
+  const earlyExit = new Promise((res) => child.once('exit', res));
+  setTimeout(() => child.kill('SIGKILL'), 20).unref();
+  await earlyExit;
+  child.kill('SIGKILL');
+  const applied = f.apply(commit);
+  assert.equal(applied.applied, true);
   assert.equal(f.apply(commit).replayed, true);
-  assert.equal(existsSync(journal), false);
-  assert.equal(f.legacy('list').length, 2);
+  const rows = f.legacy('list');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((r) => r.id).sort(),
+    applied.results.map((r) => r.id).sort(),
+  );
+  assert.equal(
+    existsSync(f.path('.timeflow-local', 'transaction.json')),
+    false,
+  );
   assert.equal(f.legacy('doctor').valid, true);
 });
-
 void test('Overlapping rows and linked records are versioned. Unrelated edits do not cancel a review', (t) => {
   const f = fixture(t);
   const all = f.preview([add, { ...add, text: 'parallel' }]);

@@ -21,6 +21,26 @@ try {
   })();
   const { message } = createI18n(locale);
   console.error(JSON.stringify({ error: message(error) }));
-  process.exitCode =
-    error.code && Number.isInteger(error.code) ? error.code : 2;
+  const conflict =
+    error?.code === 'sync.conflicts' ||
+    (error?.kind === 'blocked' &&
+      /conflict|冲突/.test(
+        String(error?.code ?? '') + String(error?.message ?? ''),
+      ) &&
+      error?.code === 'sync.conflictScope') ||
+    /已合并两个工作区，有内容冲突|先使用 conflicts resolve/.test(
+      String(error?.message ?? ''),
+    );
+  const busyCode =
+    error?.code === 'storage.busy' ||
+    error?.code === 'sync.nativeBusy' ||
+    error?.code === 'sync.busy' ||
+    /工作区正在写入|暂时不可用|Busy|busy/i.test(String(error?.message ?? ''));
+  process.exitCode = conflict
+    ? 6
+    : busyCode
+      ? 3
+      : error.code && Number.isInteger(error.code)
+        ? error.code
+        : 2;
 }

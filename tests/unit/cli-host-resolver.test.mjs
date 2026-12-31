@@ -10,12 +10,19 @@ void test('host binary candidates honour explicit/env, adjacent installs and rep
     resourcesDir: '/opt/lifelog/res',
     repoRoot: '/src/LifeLog',
     platform: 'darwin',
+    arch: process.arch,
   });
   assert.deepEqual(list, [
     '/opt/x/lifelog-host',
     '/opt/env/lifelog-host',
     '/opt/lifelog/bin/lifelog-host',
+    ...(process.arch === 'arm64'
+      ? ['/opt/lifelog/bin/lifelog-host-macos-arm64']
+      : []),
     '/opt/lifelog/res/lifelog-host',
+    ...(process.arch === 'arm64'
+      ? ['/opt/lifelog/res/lifelog-host-macos-arm64']
+      : []),
     '/Applications/LifeLog.app/Contents/Resources/lifelog-host',
     '/src/LifeLog/native/cli-host/target/release/lifelog-host',
     '/src/LifeLog/native/cli-host/target/debug/lifelog-host',

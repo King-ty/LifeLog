@@ -89,9 +89,9 @@ For an older workspace, [back up and check all connected devices](docs/en/INSTAL
 
 ## CLI and agents
 
-LifeLog was originally called TimeFlow. The command is still `timeflow` on macOS and Linux, or `timeflow.exe` on Windows. [Install the CLI](docs/en/INSTALL.md#cli) and check which commands your build supports.
+LifeLog was originally called TimeFlow (older builds used the `lifelog` command). The current CLI is `lifelog` (`lifelog.exe` on Windows), shipped as a release executable with its `lifelog-host` sidecar and running on the same storage and sync engine as the GUI. [Install the CLI](docs/en/INSTALL.md#cli) and run `lifelog help`.
 
-[Install the LifeLog skill](docs/en/AGENT-SKILL.md) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The v0.4.1 CLI lacks these commands. The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `timeflow agent help` to check support. The [agent CLI guide](docs/en/AGENT-CLI.md) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
+[Install the LifeLog skill](docs/en/AGENT-SKILL.md) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The v0.4.1 CLI lacks these commands; builds with the shared backend include them. The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `lifelog agent help` to check support. The [agent CLI guide](docs/en/AGENT-CLI.md) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
 
 ### Try the CLI in a temporary workspace
 
@@ -116,10 +116,10 @@ The temporary settings expire when the subshell exits. The files stay in the tem
 
 ### Sync from the CLI
 
-Check your workspace, data repository, and branch first. Install Git and configure SSH or a credential helper. Replace the example remote with your own private repository before running these commands.
+Check your workspace, data repository, and branch first. Sync uses the shared engine: connect a private hosted GitHub/Gitee repository (token remembered in the OS keychain and shared with the desktop app), or use an SSH / self-hosted Git remote or a local repository folder via your SSH agent or Git credential helpers. Never embed tokens in URLs; pass `--yes` only for authorized non-interactive runs, and `--merge-workspace` when joining another workspace.
 
 ```sh
-npm run cli -- remote set git@github.com:YOUR_NAME/my-life-data.git --branch main
+npm run cli -- remote set YOUR_NAME/my-life-data --token TOKEN --branch main
 npm run cli -- sync
 npm run cli -- conflicts list
 ```

@@ -15,7 +15,7 @@ import { mixedWorkspace } from './mixed-workspace.mjs';
 import { encodeDesktopState } from '../../lib/desktop-state.ts';
 import { initialState } from '../../lib/local-state.ts';
 
-const cli = resolve('cli/timeflow.mjs');
+const cli = resolve('cli/lifelog.mjs');
 const round = (x) => Number(x.toFixed(1));
 const percentile = (values, p) =>
   [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];

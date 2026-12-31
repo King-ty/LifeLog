@@ -11,7 +11,7 @@
     "start": "vite preview",
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt",
-    "cli": "node --experimental-strip-types cli/timeflow.mjs",
+    "cli": "node --experimental-strip-types cli/lifelog.mjs",
     "test": "node --experimental-strip-types --test tests/unit/*.test.mjs",
     "test:ui": "node scripts/smoke-web.mjs",
     "test:e2e": "playwright test --project=chromium",
@@ -81,7 +81,7 @@
   },
   "type": "module",
   "bin": {
-    "timeflow": "cli/timeflow.mjs"
+    "lifelog": "cli/lifelog.mjs"
   },
   "license": "MIT"
 }

@@ -68,6 +68,19 @@ export async function clearCredentialIfMatch(remote) {
   await getPlatform().credentials.save({ key, token: '', remembered: false });
 }
 
+/** Translate the shared GUI-oriented repository-moved guard into CLI flag guidance. */
+function cliSyncGuarded(promise) {
+  return promise.catch((error) => {
+    if (
+      /已更换数据仓库|仓库属于另一个工作区|仓库工作区发生变化/.test(
+        String(error?.message ?? ''),
+      )
+    )
+      throw new AppError('cli.mergeWorkspaceRequired');
+    throw error;
+  });
+}
+
 export async function syncWithReview({
   session,
   review,
@@ -87,26 +100,30 @@ export async function syncWithReview({
   };
   const { syncGithub } = await import('../../lib/github.ts');
   if (isGitRemote(remote))
-    return syncGithub('', {
-      review: guardedReview,
-      forceJoin,
-      expectedRemoteKey: key,
-    });
+    return cliSyncGuarded(
+      syncGithub('', {
+        review: guardedReview,
+        forceJoin,
+        expectedRemoteKey: key,
+      }),
+    );
   const token = oneOffToken?.trim() || readCredential(key).token;
   if (oneOffToken?.trim() && remember)
     await saveConnectionCredential(key, oneOffToken.trim(), true);
   if (!token) throw new AppError('sync.tokenRequired');
   const generation = readCredential(key).generation;
-  return syncGithub(token, {
-    review: guardedReview,
-    forceJoin,
-    expectedRemoteKey: key,
-    credentialValid: () => {
-      const current = readCredential(key);
-      return (
-        current.generation === generation &&
-        (current.token === token || !!oneOffToken?.trim())
-      );
-    },
-  });
+  return cliSyncGuarded(
+    syncGithub(token, {
+      review: guardedReview,
+      forceJoin,
+      expectedRemoteKey: key,
+      credentialValid: () => {
+        const current = readCredential(key);
+        return (
+          current.generation === generation &&
+          (current.token === token || !!oneOffToken?.trim())
+        );
+      },
+    }),
+  );
 }
