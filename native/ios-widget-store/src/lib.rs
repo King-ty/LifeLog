@@ -1,9 +1,6 @@
 //! Widget extension uses exactly the host's lock, journal, CAS and backups.
 //! No Tauri, credentials, networking, or separate mutation implementation.
-#[path = "../../../src-tauri/src/backups.rs"]
-mod backups;
-#[path = "../../../src-tauri/src/storage.rs"]
-mod storage;
+use lifelog_store::storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -164,10 +161,11 @@ mod bridge_tests {
             ("preferences.json".into(), "{}".into()),
         ]);
         let first = store
-            .commit(
+            .commit_with_backup(
                 &store.read().unwrap().version,
                 files.clone(),
                 json!({"revision":1}),
+                false,
             )
             .unwrap()
             .unwrap();
