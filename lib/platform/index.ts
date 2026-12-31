@@ -99,8 +99,15 @@ const desktopHost = {
   updateTray: (state: { running: boolean; label: string; status: string }) =>
     invokeDesktop<void>('tray_update', state),
 };
+export type GitTargetSupport = {
+  /** Desktop folder picker for a local Git repository (sandbox URIs are not filesystem paths on mobile). */
+  pickFolder?: () => Promise<string | null>;
+  /** Direct SSH / credential-helper Git endpoints are enabled on desktop builds. */
+  customUrl: boolean;
+};
 export type Platform = {
   git?: ReturnType<typeof createNativeGit>;
+  gitTargets?: GitTargetSupport;
   kind: 'web' | 'desktop' | 'harmonyos' | 'android' | 'ios';
   workspace: WorkspaceStore;
   archives: ArchiveFiles;
@@ -214,6 +221,10 @@ const web: Platform = {
 const native: Platform = {
   kind: 'desktop',
   git: createNativeGit(invokeDesktop),
+  gitTargets: {
+    pickFolder: () => invokeDesktop<string | null>('pick_git_folder'),
+    customUrl: true,
+  },
   get quickEntry() {
     return typeof navigator !== 'undefined' &&
       /Macintosh|Mac OS X/.test(navigator.userAgent)

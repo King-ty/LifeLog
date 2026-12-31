@@ -15,3 +15,27 @@ pub async fn git_cache(app: tauri::AppHandle, operation: Value) -> Result<Value,
     .await
     .map_err(|_| "git.unavailable".to_string())?
 }
+
+/// Desktop-only folder picker for a local Git sync repository. Mobile/HarmonyOS
+/// return sandboxed document URIs rather than filesystem paths, so they do not
+/// expose this command.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pick_git_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("选择同步仓库文件夹")
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|_| "git.unavailable".to_string())?;
+    match picked {
+        None => Ok(None),
+        Some(folder) => folder
+            .into_path()
+            .map(|path| Some(path.to_string_lossy().into_owned()))
+            .map_err(|_| "git.unsupported".to_string()),
+    }
+}

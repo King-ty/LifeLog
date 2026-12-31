@@ -611,6 +611,7 @@ pub fn run() {
             archives::archive_save,
             archives::archive_discard,
             git_cache::git_cache,
+            git_cache::pick_git_folder,
             workspace_transfer,
             workspace_manifest,
             workspace_read,

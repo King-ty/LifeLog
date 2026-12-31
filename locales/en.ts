@@ -42,6 +42,28 @@ export const en = {
     'The cache includes shallow Git clones and up to {{size}} of temporary file contents. Sync will clone again after clearing. All offline records, pending edits, merge bases and download progress are kept.',
   'Git 仓库拒绝了这次提交，请检查写入权限和分支规则。本机修改已保留。':
     'Git rejected this update. Check write access and branch rules. Your local changes are safe.',
+  连接方式: 'Connection type',
+  '托管仓库（GitHub / Gitee）': 'Hosted repository (GitHub / Gitee)',
+  '本机 Git 仓库文件夹': 'Local Git repository folder',
+  '直连 Git 地址（SSH / HTTPS）': 'Direct Git URL (SSH / HTTPS)',
+  '网页版仅支持 GitHub / Gitee 托管仓库；本机文件夹与直连 Git 请使用桌面端或 CLI。':
+    'The web app connects to hosted GitHub / Gitee repositories only. Use the desktop app or CLI for local folders and direct Git URLs.',
+  '移动端与鸿蒙暂不支持本机文件夹或 SSH 直连仓库，请使用 GitHub / Gitee 托管仓库。':
+    'Local folders and direct SSH repositories are not available on mobile or HarmonyOS yet; use a hosted GitHub / Gitee repository.',
+  当前同步目标: 'Active sync target',
+  '当前设备不支持此连接方式。':
+    'This connection type is not available on this device.',
+  仓库文件夹: 'Repository folder',
+  点击选择或输入本机仓库文件夹路径:
+    'Choose a folder or type a local repository path',
+  '选择文件夹…': 'Choose folder…',
+  'Git 地址': 'Git URL',
+  '仅读写 LifeLog 数据文件，不会改动仓库里的其他文件，也不会执行仓库钩子。空文件夹需确认后才会初始化；非空且非 LifeLog 仓库的文件夹会被拒绝。':
+    'Only LifeLog data files are read or written; other repository files stay untouched and Git hooks are never run. Empty folders are initialized only after confirmation, and non-empty non-LifeLog folders are refused.',
+  '使用本机 SSH 代理或 Git 凭据助手鉴权，无需令牌。公开托管域名请改用托管仓库方式。':
+    'Authenticates via your local SSH agent or Git credential helpers—no token needed. For public hosting domains, use the hosted repository mode instead.',
+  '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化':
+    'Connection saved. You will be asked to confirm the target before first sync; an empty folder is initialized only after confirmation.',
   '初始化这个同步仓库？': 'Initialize this sync repository?',
   '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。':
     'This folder or branch has no LifeLog data yet. Confirming creates the sync repository here and writes the first commit (including any records already on this device).',

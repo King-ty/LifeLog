@@ -4,7 +4,8 @@ import { useI18n } from '@/components/i18n-provider';
 import type { ConfirmRequest } from '@/components/confirm-request';
 import { readState, remoteKey, type LocalState } from '@/lib/browser-store';
 import { reconnectRemote } from '@/lib/github-connection';
-import { isHostedRemote } from '@/lib/remote-target';
+import { isHostedRemote, type RemoteConfig } from '@/lib/remote-target';
+import { getPlatform } from '@/lib/platform';
 import type { useGithubSync } from '@/hooks/use-github-sync';
 
 export type RemoteForm = {
@@ -13,6 +14,8 @@ export type RemoteForm = {
   repo: string;
   branch: string;
 };
+export type ConnectionMode = 'hosted' | 'path' | 'url';
+export type GitTargetForm = { path: string; url: string; branch: string };
 
 const emptyRemote = (): RemoteForm => ({
   provider: 'github',
@@ -20,6 +23,22 @@ const emptyRemote = (): RemoteForm => ({
   repo: '',
   branch: 'main',
 });
+const emptyGitForm = (): GitTargetForm => ({
+  path: '',
+  url: '',
+  branch: 'main',
+});
+const modeOf = (remote: RemoteConfig | null | undefined): ConnectionMode =>
+  !remote || isHostedRemote(remote) ? 'hosted' : remote.kind;
+const gitFormFrom = (
+  remote: RemoteConfig | null | undefined,
+): GitTargetForm => {
+  if (!remote || isHostedRemote(remote)) return emptyGitForm();
+  const base = emptyGitForm();
+  return remote.kind === 'path'
+    ? { ...base, path: remote.path, branch: remote.branch }
+    : { ...base, url: remote.url, branch: remote.branch };
+};
 
 export function useSyncConnection({
   state,
@@ -40,6 +59,9 @@ export function useSyncConnection({
   const [token, setToken] = useState('');
   const [rememberToken, setRememberToken] = useState(true);
   const [remoteForm, setRemoteForm] = useState<RemoteForm>(emptyRemote);
+  const [mode, setMode] = useState<ConnectionMode>('hosted');
+  const [gitForm, setGitForm] = useState<GitTargetForm>(emptyGitForm);
+  const gitTargets = getPlatform().gitTargets;
   const credentialKey = JSON.stringify([
     githubSync.credential.key,
     githubSync.credential.remembered,
@@ -64,6 +86,8 @@ export function useSyncConnection({
         (isHostedRemote(suggested) ? suggested : null) ||
         emptyRemote(),
     );
+    setMode(modeOf(saved));
+    setGitForm(gitFormFrom(saved));
     setToken('');
   }
   const suggestedRemote = reconnectRemote(state);
@@ -134,6 +158,36 @@ export function useSyncConnection({
     } else await run();
   }
 
+  async function pickGitFolder() {
+    const folder = await gitTargets?.pickFolder?.();
+    if (folder) setGitForm((f) => ({ ...f, path: folder }));
+  }
+
+  async function saveGitForm() {
+    if (!state) return;
+    const branch = gitForm.branch.trim();
+    const target = gitForm.path.trim();
+    const url = gitForm.url.trim();
+    if (!branch || (mode === 'path' ? !target : !url))
+      throw new Error(tr('请完整填写连接配置'));
+    const remote: RemoteConfig =
+      mode === 'path'
+        ? { kind: 'path', path: target, branch }
+        : { kind: 'url', url, branch };
+    setState(
+      await githubSync.saveConnection(remote, '', false, {
+        workspaceId: state.workspace.manifest.workspaceId,
+        connectionRevision: state.connectionRevision || 0,
+      }),
+    );
+    notify(tr('连接已保存；首次同步前会确认目标，空文件夹需确认后初始化'));
+  }
+
+  async function saveConnectionForm() {
+    if (mode === 'hosted') await saveRemoteForm();
+    else await saveGitForm();
+  }
+
   return {
     token,
     setToken,
@@ -141,12 +195,19 @@ export function useSyncConnection({
     setRememberToken,
     remoteForm,
     setRemoteForm,
+    mode,
+    setMode,
+    gitForm,
+    setGitForm,
+    gitTargets,
+    pickGitFolder,
     suggestedRemote,
     reconnecting,
     savedFormCredential,
     syncing,
     doSync,
     saveRemoteForm,
+    saveConnectionForm,
   };
 }
 export type SyncConnection = ReturnType<typeof useSyncConnection>;

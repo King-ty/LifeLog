@@ -29,7 +29,11 @@ import {
 } from '@/lib/restore-workspace';
 import AppearanceSettings from '@/components/appearance-settings';
 import { getPlatform } from '@/lib/platform';
-import { isHostedRemote } from '@/lib/remote-target';
+import {
+  describeRemote,
+  isGitRemote,
+  isHostedRemote,
+} from '@/lib/remote-target';
 import {
   parseBackup,
   readState,
@@ -100,13 +104,24 @@ export function SettingsWorkspace({
     setRememberToken,
     remoteForm,
     setRemoteForm,
+    mode,
+    setMode,
+    gitForm,
+    setGitForm,
+    gitTargets,
+    pickGitFolder,
     suggestedRemote,
     reconnecting,
     savedFormCredential,
     syncing,
     doSync,
-    saveRemoteForm,
+    saveConnectionForm,
   } = sync;
+  const hostedMode = mode === 'hosted';
+  const supportsGitMode = !!(
+    (mode === 'path' && gitTargets?.pickFolder) ||
+    (mode === 'url' && gitTargets?.customUrl)
+  );
   const workspaceZone = w.preferences.fixedTimeZone;
   const [fixedZone, setFixedZone] = useState(workspaceZone);
   const [previousWorkspaceZone, setPreviousWorkspaceZone] =
@@ -265,90 +280,197 @@ export function SettingsWorkspace({
               </p>
             </div>
           )}
-          <Field label={tr('仓库服务')}>
-            <select
-              value={remoteForm.provider}
-              onChange={(e) => {
-                setRemoteForm({
-                  ...remoteForm,
-                  provider: e.target.value as 'github' | 'gitee',
-                });
-                setToken('');
-              }}
-            >
-              <option value="github">GitHub</option>
-              <option value="gitee">Gitee</option>
-            </select>
-          </Field>
-          <GitHubSetupGuide
-            key={remoteForm.provider}
-            provider={remoteForm.provider}
-          />
-          <div className="form-grid mt-5">
-            <Field label={tr('仓库所有者')}>
-              <Input
-                placeholder={tr('仓库所有者或组织地址')}
-                value={remoteForm.owner}
-                onChange={(e) =>
-                  setRemoteForm({
-                    ...remoteForm,
-                    owner: e.target.value.trim(),
-                  })
-                }
-              />
-            </Field>
-            <Field label={tr('仓库名称')}>
-              <Input
-                placeholder="my-time-data"
-                value={remoteForm.repo}
-                onChange={(e) =>
-                  setRemoteForm({
-                    ...remoteForm,
-                    repo: e.target.value.trim(),
-                  })
-                }
-              />
-            </Field>
-            <Field label={tr('分支')}>
-              <Input
-                value={remoteForm.branch}
-                onChange={(e) =>
-                  setRemoteForm({
-                    ...remoteForm,
-                    branch: e.target.value.trim(),
-                  })
-                }
-              />
-            </Field>
-            <Field
-              label={
-                remoteForm.provider === 'gitee'
-                  ? tr('访问令牌（projects 权限）')
-                  : tr('访问令牌（Contents 读写权限）')
-              }
-            >
-              <Input
-                type="password"
-                autoComplete="off"
-                placeholder={
-                  savedFormCredential
-                    ? tr('已保存令牌，留空即可复用')
-                    : tr('粘贴令牌后保存连接')
-                }
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-            </Field>
-          </div>
-          <output className="microcopy mt-3">
-            {savedFormCredential
-              ? tr(
-                  '此仓库已有可用的本机令牌。留空会复用，填写新令牌会替换；清除请使用下方按钮。',
-                )
-              : tr(
-                  '未找到此仓库的本机令牌，请填写后保存连接。其他仓库的令牌不会自动套用。',
+          {gitTargets && (
+            <Field label={tr('连接方式')}>
+              <select
+                value={mode}
+                disabled={demo || syncing}
+                onChange={(e) => {
+                  setMode(e.target.value as typeof mode);
+                  setToken('');
+                }}
+              >
+                <option value="hosted">
+                  {tr('托管仓库（GitHub / Gitee）')}
+                </option>
+                {gitTargets.pickFolder && (
+                  <option value="path">{tr('本机 Git 仓库文件夹')}</option>
                 )}
-          </output>
+                {gitTargets.customUrl && (
+                  <option value="url">
+                    {tr('直连 Git 地址（SSH / HTTPS）')}
+                  </option>
+                )}
+              </select>
+            </Field>
+          )}
+          {!gitTargets &&
+            (getPlatform().navigation || getPlatform().kind === 'web') && (
+              <p className="microcopy mt-2">
+                {getPlatform().kind === 'web'
+                  ? tr(
+                      '网页版仅支持 GitHub / Gitee 托管仓库；本机文件夹与直连 Git 请使用桌面端或 CLI。',
+                    )
+                  : tr(
+                      '移动端与鸿蒙暂不支持本机文件夹或 SSH 直连仓库，请使用 GitHub / Gitee 托管仓库。',
+                    )}
+              </p>
+            )}
+          {isGitRemote(state.remote) && (
+            <p className="microcopy mt-2" data-testid="active-git-target">
+              {tr('当前同步目标')}:{' '}
+              <strong>{describeRemote(state.remote)}</strong> ·{' '}
+              {tr('本机/直连仓库')}
+            </p>
+          )}
+          {!hostedMode && !supportsGitMode && (
+            <p role="alert" className="microcopy mt-2 text-destructive">
+              {tr('当前设备不支持此连接方式。')}
+            </p>
+          )}
+          {!hostedMode && supportsGitMode && (
+            <div className="form-grid mt-4">
+              {mode === 'path' ? (
+                <Field label={tr('仓库文件夹')}>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      placeholder={tr('点击选择或输入本机仓库文件夹路径')}
+                      value={gitForm.path}
+                      onChange={(e) =>
+                        setGitForm({ ...gitForm, path: e.target.value })
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={demo || syncing}
+                      onClick={() => void action(pickGitFolder)}
+                    >
+                      {tr('选择文件夹…')}
+                    </Button>
+                  </div>
+                </Field>
+              ) : (
+                <Field label={tr('Git 地址')}>
+                  <Input
+                    placeholder="ssh://git@example.com/team/lifelog-data.git"
+                    autoComplete="off"
+                    value={gitForm.url}
+                    onChange={(e) =>
+                      setGitForm({ ...gitForm, url: e.target.value.trim() })
+                    }
+                  />
+                </Field>
+              )}
+              <Field label={tr('分支')}>
+                <Input
+                  value={gitForm.branch}
+                  onChange={(e) =>
+                    setGitForm({ ...gitForm, branch: e.target.value.trim() })
+                  }
+                />
+              </Field>
+            </div>
+          )}
+          {!hostedMode && supportsGitMode && (
+            <p className="microcopy mt-2">
+              {mode === 'path'
+                ? tr(
+                    '仅读写 LifeLog 数据文件，不会改动仓库里的其他文件，也不会执行仓库钩子。空文件夹需确认后才会初始化；非空且非 LifeLog 仓库的文件夹会被拒绝。',
+                  )
+                : tr(
+                    '使用本机 SSH 代理或 Git 凭据助手鉴权，无需令牌。公开托管域名请改用托管仓库方式。',
+                  )}
+            </p>
+          )}
+          {hostedMode && (
+            <>
+              <Field label={tr('仓库服务')}>
+                <select
+                  value={remoteForm.provider}
+                  onChange={(e) => {
+                    setRemoteForm({
+                      ...remoteForm,
+                      provider: e.target.value as 'github' | 'gitee',
+                    });
+                    setToken('');
+                  }}
+                >
+                  <option value="github">GitHub</option>
+                  <option value="gitee">Gitee</option>
+                </select>
+              </Field>
+              <GitHubSetupGuide
+                key={remoteForm.provider}
+                provider={remoteForm.provider}
+              />
+              <div className="form-grid mt-5">
+                <Field label={tr('仓库所有者')}>
+                  <Input
+                    placeholder={tr('仓库所有者或组织地址')}
+                    value={remoteForm.owner}
+                    onChange={(e) =>
+                      setRemoteForm({
+                        ...remoteForm,
+                        owner: e.target.value.trim(),
+                      })
+                    }
+                  />
+                </Field>
+                <Field label={tr('仓库名称')}>
+                  <Input
+                    placeholder="my-time-data"
+                    value={remoteForm.repo}
+                    onChange={(e) =>
+                      setRemoteForm({
+                        ...remoteForm,
+                        repo: e.target.value.trim(),
+                      })
+                    }
+                  />
+                </Field>
+                <Field label={tr('分支')}>
+                  <Input
+                    value={remoteForm.branch}
+                    onChange={(e) =>
+                      setRemoteForm({
+                        ...remoteForm,
+                        branch: e.target.value.trim(),
+                      })
+                    }
+                  />
+                </Field>
+                <Field
+                  label={
+                    remoteForm.provider === 'gitee'
+                      ? tr('访问令牌（projects 权限）')
+                      : tr('访问令牌（Contents 读写权限）')
+                  }
+                >
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    placeholder={
+                      savedFormCredential
+                        ? tr('已保存令牌，留空即可复用')
+                        : tr('粘贴令牌后保存连接')
+                    }
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <output className="microcopy mt-3">
+                {savedFormCredential
+                  ? tr(
+                      '此仓库已有可用的本机令牌。留空会复用，填写新令牌会替换；清除请使用下方按钮。',
+                    )
+                  : tr(
+                      '未找到此仓库的本机令牌，请填写后保存连接。其他仓库的令牌不会自动套用。',
+                    )}
+              </output>
+            </>
+          )}
           <div className="auto-sync-settings">
             <div className="auto-sync-switch-row">
               <div>
@@ -374,36 +496,40 @@ export function SettingsWorkspace({
                 }
               />
             </div>
-            <label className="remember-token-label">
-              <input
-                type="checkbox"
-                checked={rememberToken}
-                disabled={demo}
-                onChange={(e) => setRememberToken(e.target.checked)}
-              />
-              <span>{tr('记住此设备的令牌，重新打开后也能自动同步')}</span>
-            </label>
-            <p className="microcopy">
-              {getPlatform().navigation
-                ? tr(
-                    '令牌保存在设备安全存储中；取消勾选后仅本次运行有效。令牌不会进入记录、数据仓库或备份。',
-                  )
-                : getPlatform().kind === 'desktop'
-                  ? tr(
-                      '点击“保存连接”应用此选项。勾选后令牌保存在系统钥匙串；不勾选仅在本次运行中使用。可随时清除，不会进入记录文件、数据仓库或备份。',
-                    )
-                  : tr(
-                      '点击“保存连接”应用此选项。令牌保存在当前浏览器，可随时清除；不会进入数据仓库或备份。共享设备建议不勾选。',
-                    )}
-            </p>
-            {getPlatform().kind === 'web' &&
-              location.hostname.endsWith('.github.io') && (
-                <p className="microcopy text-amber-700">
-                  {tr(
-                    '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。',
-                  )}
+            {hostedMode && (
+              <>
+                <label className="remember-token-label">
+                  <input
+                    type="checkbox"
+                    checked={rememberToken}
+                    disabled={demo}
+                    onChange={(e) => setRememberToken(e.target.checked)}
+                  />
+                  <span>{tr('记住此设备的令牌，重新打开后也能自动同步')}</span>
+                </label>
+                <p className="microcopy">
+                  {getPlatform().navigation
+                    ? tr(
+                        '令牌保存在设备安全存储中；取消勾选后仅本次运行有效。令牌不会进入记录、数据仓库或备份。',
+                      )
+                    : getPlatform().kind === 'desktop'
+                      ? tr(
+                          '点击“保存连接”应用此选项。勾选后令牌保存在系统钥匙串；不勾选仅在本次运行中使用。可随时清除，不会进入记录文件、数据仓库或备份。',
+                        )
+                      : tr(
+                          '点击“保存连接”应用此选项。令牌保存在当前浏览器，可随时清除；不会进入数据仓库或备份。共享设备建议不勾选。',
+                        )}
                 </p>
-              )}
+                {getPlatform().kind === 'web' &&
+                  location.hostname.endsWith('.github.io') && (
+                    <p className="microcopy text-amber-700">
+                      {tr(
+                        '当前网页位于共享的 github.io 域名下，同域名下其他页面也能读取浏览器存储，建议不要勾选记住令牌，或为网页绑定独立域名。',
+                      )}
+                    </p>
+                  )}
+              </>
+            )}
             {getPlatform().kind === 'desktop' && (
               <p className="microcopy">
                 {tr(
@@ -411,21 +537,22 @@ export function SettingsWorkspace({
                 )}
               </p>
             )}
-            {(githubSync.credential.token || savedFormCredential) && (
-              <Button
-                variant="link"
-                onClick={() =>
-                  void action(async () => {
-                    await githubSync.clearCredential();
-                    setToken('');
-                    setRememberToken(false);
-                    notify(tr('已清除本机令牌，记录仍保留'));
-                  })
-                }
-              >
-                {tr('清除已保存的令牌')}
-              </Button>
-            )}
+            {hostedMode &&
+              (githubSync.credential.token || savedFormCredential) && (
+                <Button
+                  variant="link"
+                  onClick={() =>
+                    void action(async () => {
+                      await githubSync.clearCredential();
+                      setToken('');
+                      setRememberToken(false);
+                      notify(tr('已清除本机令牌，记录仍保留'));
+                    })
+                  }
+                >
+                  {tr('清除已保存的令牌')}
+                </Button>
+              )}
             <output className="auto-sync-status">
               {localizeMessage(githubSync.status)}
             </output>
@@ -433,10 +560,12 @@ export function SettingsWorkspace({
           <div className="button-row">
             <Button
               variant="outline"
-              disabled={demo || syncing}
-              onClick={() => void action(saveRemoteForm)}
+              disabled={demo || syncing || (!hostedMode && !supportsGitMode)}
+              onClick={() => void action(saveConnectionForm)}
             >
-              {reconnecting ? tr('重新连接并同步') : tr('保存连接')}
+              {hostedMode && reconnecting
+                ? tr('重新连接并同步')
+                : tr('保存连接')}
             </Button>
             <Button
               className="primary"
