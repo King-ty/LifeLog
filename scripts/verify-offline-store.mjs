@@ -11,7 +11,6 @@ import {
   backup,
   exportBackup,
   initialState,
-  readState,
   restoreBackupState,
   transact,
   readRecordingView,

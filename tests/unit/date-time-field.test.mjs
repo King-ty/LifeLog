@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replaceDateTimePart } from '../../lib/date-time-field.ts';
-import {
-  newTaskTimes,
-  changeTaskTimeFields,
-} from '../../lib/task-time-form.ts';
+import { newTaskTimes, changeTaskTimeFields } from '../../lib/task-time-form.ts';
 import { linkScheduleTime } from '../../lib/schedule-time-form.ts';
 
 const options = { reference: '2026-09-21T09:37', optionalTime: true };

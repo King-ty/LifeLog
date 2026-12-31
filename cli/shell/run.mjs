@@ -103,9 +103,8 @@ export async function dispatch(args) {
     return;
   }
   if (cmd === 'migrate-paths') throw new AppError('sync.unsupportedEndpoint');
-  let sessionPromise = null;
-  const getSession = () =>
-    (sessionPromise ??= openSessionForCli({ dir, flags }));
+  let opening = null;
+  const getSession = () => (opening ??= openSessionForCli({ dir, flags }));
   try {
     if (pos[0] === 'agent') {
       const store = createAgentStore(getSession, dir);
@@ -281,9 +280,6 @@ export async function dispatch(args) {
     else if (cmd === 'doctor') emit(await data.doctor());
     else throw new Error('未知命令。运行 lifelog help 查看用法');
   } finally {
-    if (sessionPromise) {
-      const session = await sessionPromise;
-      await session.close();
-    }
+    if (opening) await getSession().then((s) => s.close());
   }
 }

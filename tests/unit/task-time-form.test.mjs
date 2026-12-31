@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  newTaskTimes,
-  changeTaskTimeFields,
-} from '../../lib/task-time-form.ts';
+import { newTaskTimes, changeTaskTimeFields } from '../../lib/task-time-form.ts';
 import { taskTimeInput, taskReminderTime } from '../../lib/task-time.ts';
 import { addTask } from '../../lib/tasks.ts';
 import { createWorkspace, fromFiles, toFiles } from '../../lib/core.ts';

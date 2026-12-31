@@ -15,10 +15,7 @@ import {
   habitDay,
   habitIndex,
 } from '../../lib/habits.ts';
-import {
-  applyHabitWidgetRequest,
-  widgetHabits,
-} from '../../lib/widget-habits.ts';
+import { applyHabitWidgetRequest, widgetHabits } from '../../lib/widget-habits.ts';
 import {
   encodeDesktopState,
   decodeDesktopState,

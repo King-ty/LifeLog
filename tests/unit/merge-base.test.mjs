@@ -173,9 +173,6 @@ void test('Git enumeration order is immaterial, while omitted IDs and backup ord
   add(current, 'local only');
   const changed = compactBase(current, base, undefined, 'by-id');
   assert.deepEqual(changed.originals['entries/' + missing.id], missing);
-  assert.deepEqual(
-    changed.order.entries,
-    base.entries.map((e) => e.id),
-  );
+  assert.deepEqual(changed.order.entries, base.entries.map((e) => e.id));
   assert.deepEqual(expandBase(current, changed).entries, base.entries);
 });

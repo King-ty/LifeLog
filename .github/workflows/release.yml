@@ -33,6 +33,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
+      - name: Install Linux D-Bus build dependency (OS keychain on Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -130,6 +135,7 @@ jobs:
         env:
           TARGETS: ${{ matrix.targets }}
           LIFELOG_HOST_EPHEMERAL_VAULT: '1'
+          LIFELOG_HOST_TRACE: '1'
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")

@@ -93,11 +93,11 @@ void test('streaming scan keeps alignment across chunk boundaries, escaped quote
     await import('../../cli/shared/legacy-json.ts');
   const longKey = 'k'.repeat(9000);
   const doc = {
-    [longKey]: 'v'.repeat(12000) + ' \" \\ 🍅 end',
+    [longKey]: 'v'.repeat(12000) + ' " \\ 🍅 end',
     workspace: {
       entries: Array.from({ length: 40 }, (_, i) => ({
         id: `id-${i}`,
-        text: 'a\"b\\c \n ' + 'x'.repeat(300 + i * 7),
+        text: 'a"b\\c\n ' + 'x'.repeat(300 + i * 7),
         n: -1.5e-3,
         ok: i % 2 === 0,
         nil: null,

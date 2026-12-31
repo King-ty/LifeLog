@@ -20,7 +20,18 @@ try {
     }
   })();
   const { message } = createI18n(locale);
-  console.error(JSON.stringify({ error: message(error) }));
+  // Only safe machine codes (short enum identifiers) are surfaced, never text.
+  const rawCode = typeof error?.code === 'string' ? error.code : undefined;
+  const safeCode =
+    rawCode && /^[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+){0,4}$/.test(rawCode)
+      ? rawCode
+      : undefined;
+  console.error(
+    JSON.stringify({
+      error: message(error),
+      ...(safeCode ? { code: safeCode } : {}),
+    }),
+  );
   const conflict =
     error?.code === 'sync.conflicts' ||
     (error?.kind === 'blocked' &&

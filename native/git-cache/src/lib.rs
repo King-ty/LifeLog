@@ -169,7 +169,29 @@ fn canonical_nosymlink(raw: &str) -> Result<PathBuf> {
     for name in tail.iter().rev() {
         resolved.push(name);
     }
-    Ok(resolved)
+    Ok(strip_windows_verbatim(resolved))
+}
+
+/// Windows `fs::canonicalize` returns `\\?\`-prefixed verbatim paths, which
+/// confuse child tools/URL parsers and complicate equality; map drive-letter
+/// and UNC verbatim forms back to plain paths (Windows only).
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+            return PathBuf::from(format!("\\\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix("\\\\?\\") {
+            let mut chars = rest.chars();
+            if matches!((chars.next(), chars.next()), (Some(d), Some(':')) if d.is_ascii_alphabetic())
+                && !rest.starts_with("UNC\\")
+            {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
 }
 fn valid_host(host: &str) -> bool {
     !host.is_empty()

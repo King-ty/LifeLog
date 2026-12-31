@@ -8,10 +8,7 @@ import {
   conflictTitle,
   conflictDifferences,
 } from '../../lib/conflict-list.ts';
-import {
-  conflictSnapshot,
-  resolveConflict,
-} from '../../lib/conflict-review.ts';
+import { conflictSnapshot, resolveConflict } from '../../lib/conflict-review.ts';
 import { conflictListFixture } from '../fixtures/conflict-list.mjs';
 
 void test('deferred conflicts survive backup/reopen, and choosing one leaves the others intact', () => {

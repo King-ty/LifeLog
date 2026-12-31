@@ -67,9 +67,27 @@ impl<'a> Endpoint<'a> {
         }
     }
 
+    /// Canonical gitdir address for a validated local target: forward slashes,
+    /// no verbatim prefix, no trailing slash (avoids Windows path/UNC pitfalls).
+    fn local_address(&self) -> Result<String> {
+        let designated = self.open_designated()?;
+        let dir_repo = designated.ok_or_else(invalid)?;
+        let raw = dir_repo.path().to_str().ok_or_else(invalid)?;
+        let normalized = raw.replace('\\', "/");
+        let trimmed = normalized.trim_end_matches('/').to_owned();
+        if trimmed.is_empty() || trimmed.contains(['\n', '\r', '\0']) {
+            return Err(invalid());
+        }
+        Ok(trimmed)
+    }
+
     fn connect<'repo>(&self, repo: &'repo Repository) -> Result<Remote<'repo>> {
+        let owned;
         let url = match self.mode {
-            Mode::Path(root) => root.to_str().ok_or_else(invalid)?,
+            Mode::Path(_) => {
+                owned = self.local_address()?;
+                owned.as_str()
+            }
             _ => &self.url,
         };
         // Anonymous remote: no stored origin, helper or token-bearing URL.
@@ -215,14 +233,8 @@ impl<'a> Endpoint<'a> {
         let fetched = if empty_folder {
             Ok(())
         } else {
-            let designated = self.open_designated()?;
-            let url = match (&designated, self.mode) {
-                (Some(dir_repo), Mode::Path(_)) => dir_repo
-                    .path()
-                    .to_str()
-                    .ok_or_else(invalid)?
-                    .trim_end_matches('/')
-                    .to_owned(),
+            let url = match self.mode {
+                Mode::Path(_) => self.local_address()?,
                 _ => self.url.clone(),
             };
             let mut remote = repo.remote_anonymous(&url)?;
