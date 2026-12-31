@@ -64,6 +64,10 @@ export const en = {
     'Authenticates via your local SSH agent or Git credential helpers—no token needed. For public hosting domains, use the hosted repository mode instead.',
   '连接已保存；首次同步前会确认目标，空文件夹需确认后初始化':
     'Connection saved. You will be asked to confirm the target before first sync; an empty folder is initialized only after confirmation.',
+  '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
+    'Run with --preview to inspect the batched restore summary, then confirm with the matching r2- code (legacy confirmation codes are not supported).',
+  '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。':
+    'Direct import of v0.4.x JSON backups is no longer supported. Run lifelog convert-backup to convert them to ZIP first.',
   '初始化这个同步仓库？': 'Initialize this sync repository?',
   '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。':
     'This folder or branch has no LifeLog data yet. Confirming creates the sync repository here and writes the first commit (including any records already on this device).',

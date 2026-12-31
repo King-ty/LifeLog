@@ -226,6 +226,26 @@ console.log(
     ...(await sess.readView()).workspace.entries.map((e) => e.id),
   ]);
   assert.equal(collected.size, 14);
+  // Soft-delete one old row and check scoped reads / monthly streaming keep tombstones.
+  await sess.write({ ids: [targetId] }, (s) => {
+    const row = s.workspace.entries.find((e) => e.id === targetId);
+    row.deletedAt = new Date().toISOString();
+  });
+  const scoped = await sess.readScope({ ids: [targetId] });
+  assert.equal(
+    scoped.workspace.entries.find((e) => e.id === targetId)?.deletedAt !==
+      undefined,
+    true,
+  );
+  assert.equal(
+    scoped.workspace.entries.find((e) => e.id === targetId)?.deletedAt,
+    (await sess.readAll()).workspace.entries.find((e) => e.id === targetId)
+      .deletedAt,
+  );
+  const byMonth = [];
+  for await (const rows of sess.months()) byMonth.push(...rows);
+  assert.equal(byMonth.length, 14);
+  assert.ok(byMonth.find((e) => e.id === targetId)?.deletedAt);
   await sess.sync({ review: async () => {} });
   const after = await sess.readAll();
   assert.equal(
@@ -237,5 +257,149 @@ console.log(
   assert.equal(apiCalls, 0);
   console.log(
     'PASS shared CLI session (windowed view, scoped write, range/history streams, sync)',
+  );
+}
+
+// Backup conversion, exclusive ZIP export and batched (r2-) restore review on the real host.
+{
+  const { openCliSession } = await import('../cli/shared/session.ts');
+  const { localBackup } = await import('../lib/local-backup.ts');
+  const { writeFile, readFile } = await import('node:fs/promises');
+  const {
+    createWorkspace: mkWs,
+    addEntry: addE,
+    uid: makeId,
+  } = await import('../lib/core.ts');
+  const {
+    convertLegacyJsonToZip,
+    exportWorkspaceZip,
+    previewRestoreFromZip,
+    previewDiffPage,
+    computeRestoreSummaryCode,
+    applyRestorePreview,
+    assertBackupImportSupported,
+    verifyRestoreCode,
+  } = await import('../cli/shared/backup-ops.ts');
+  const { transact: tx } = await import('../lib/browser-store.ts');
+  const fill = (w, n, prefix) => {
+    for (let i = 0; i < n; i++) {
+      const s = Date.UTC(2025, 5, 1, 0) + i * 3600_000;
+      addE(
+        w,
+        {
+          startedAt: new Date(s).toISOString(),
+          endedAt: new Date(s + 900_000).toISOString(),
+          timeZone: 'UTC',
+          description: `${prefix}-${i}`,
+        },
+        makeId(),
+      );
+    }
+  };
+  const src = mkWs();
+  fill(src, 60, 'legacy');
+  const legacyJson = join(root, 'legacy.json');
+  await writeFile(
+    legacyJson,
+    JSON.stringify(localBackup(src, null, '2026-01-01T00:00:00.000Z'), null, 2),
+  );
+  const sessDir = join(root, 'restore-dev');
+  const sess = await openCliSession({
+    dir: sessDir,
+    hostBinary: binary,
+    ephemeralVault: true,
+  });
+  await tx((s) => {
+    const w = mkWs();
+    fill(w, 5, 'keep-old');
+    s.workspace = w;
+  });
+  const converted = join(root, 'converted.zip');
+  const info = await convertLegacyJsonToZip(
+    sess.context,
+    legacyJson,
+    converted,
+  );
+  assert.equal(info.entries, 60);
+  await assert.rejects(
+    convertLegacyJsonToZip(sess.context, legacyJson, converted),
+    (e) => e.code === 'backup.destination',
+  );
+  {
+    const opened = await sess.context.archives.open(converted);
+    const { workspace: ws } = await readArchive(opened.input);
+    await opened.dispose();
+    assert.equal(ws.entries.length, 60);
+    assert.equal(ws.entries[0].description, 'legacy-0');
+  }
+  assert.throws(
+    () => assertBackupImportSupported(legacyJson),
+    (e) => e.code === 'backup.legacyJsonImport',
+  );
+  const exported = join(root, 'exported.zip');
+  await exportWorkspaceZip(sess.context, exported);
+  await assert.rejects(
+    exportWorkspaceZip(sess.context, exported),
+    (e) => e.code === 'backup.destination',
+  );
+  let item = await previewRestoreFromZip(sess.context, converted);
+  const code = await computeRestoreSummaryCode(item);
+  assert.ok(code.startsWith('r2-'));
+  const page0 = await previewDiffPage(item, 0);
+  const page1 = await previewDiffPage(item, 50);
+  assert.equal(page0.length, 50);
+  assert.ok(page1.length >= 10);
+  assert.throws(
+    () => verifyRestoreCode('a'.repeat(64), code),
+    (e) => e.code === 'backup.confirmRequired',
+  );
+  await assert.rejects(
+    applyRestorePreview(item, code.slice(0, -1) + '0'),
+    (e) =>
+      e.code === 'sync.branchStateChanged' ||
+      e.code === 'backup.staleReview' ||
+      e.code === 'backup.confirmRequired',
+  );
+  // Local edit after preview invalidates the code (stale review), with no write.
+  await tx((s) => {
+    addE(
+      s.workspace,
+      {
+        startedAt: '2025-07-01T00:00:00Z',
+        endedAt: '2025-07-01T00:10:00Z',
+        timeZone: 'UTC',
+        description: 'edited',
+      },
+      makeId(),
+    );
+  });
+  await assert.rejects(
+    applyRestorePreview(item, code),
+    (e) => e.code === 'backup.staleReview',
+  );
+  assert.equal((await sess.readAll()).workspace.entries.length, 6);
+  await item.dispose();
+  item = await previewRestoreFromZip(sess.context, converted);
+  const code2 = await computeRestoreSummaryCode(item);
+  const protect = join(root, 'protect.zip');
+  const saved = await applyRestorePreview(item, code2, protect);
+  // Shared apply returns a bounded window view; persisted state holds all rows.
+  assert.equal(
+    saved.workspace.entryWindow?.total ?? saved.workspace.entries.length,
+    60,
+  );
+  assert.equal(
+    (await sess.readAll()).workspace.entries.filter((e) => !e.deletedAt).length,
+    60,
+  );
+  await item.dispose();
+  const opened = await sess.context.archives.open(protect);
+  const { workspace: protectedWs } = await readArchive(opened.input);
+  await opened.dispose();
+  assert.ok(protectedWs.entries.some((e) => e.description === 'edited'));
+  assert.ok((await readFile(protect)).length > 0);
+  await sess.close();
+  console.log(
+    'PASS legacy JSON → ZIP conversion, exclusive export, paged r2- restore review (rejects legacy/stale codes, protect backup)',
   );
 }

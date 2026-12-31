@@ -16,7 +16,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 ## 开放数据
 
-图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
+图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。无界面 CLI 的备份工具同样遵循该格式与恢复校验：恢复预览改用按批汇总的 `r2-` 确认码（不兼容旧整库哈希码），旧版 JSON 备份需先经 `convert-backup` 逐块转换为 ZIP（记录元素经本机临时文件流式落盘，不整体载入内存），不直接导入。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。
 
 凭据和设备偏好不属于工作区数据；令牌不进入完整 JSON、CSV 或 Git 文件。删除通过软删除保留跨端语义；手工删除已同步文件可能触发完整性检查，不能当作普通同步删除。
 

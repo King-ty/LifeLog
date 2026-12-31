@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createCliContext, type CliContext } from './cli-platform.ts';
 import { startCliHost } from './host-process.ts';
 import { resolveHostBinary } from './host-resolver.ts';
+import { createScopedReader } from './scoped-read.ts';
 import type { EntryScope } from '../../lib/entry-transaction.ts';
 import type { LocalState } from '../../lib/local-state.ts';
 import type { RemoteConfig } from '../../lib/remote-target.ts';
@@ -31,6 +32,10 @@ export type CliSession = {
   dir: string;
   context: CliContext;
   readView(): Promise<LocalState>;
+  /** Catalog-scoped read (e.g. an explicit date range, running rows, or ids) without scanning history. */
+  readScope(scope: EntryScope): Promise<LocalState>;
+  /** Yields all month files page-by-page (streaming) — bounded memory. */
+  months(): AsyncIterable<Entry[]>;
   readAll(): Promise<LocalState>;
   range(
     query: { start: number; end: number },
@@ -89,6 +94,7 @@ export async function openCliSession(
   const context = await createCliContext(host, cacheDir);
   const workspace = getPlatform().workspace;
   // Headless CLI sessions run one command and never own background timers.
+  const reader = createScopedReader(context.host.invoke);
   const writeScoped = async (
     scope: EntryScope,
     change: (state: LocalState) => void,
@@ -101,6 +107,18 @@ export async function openCliSession(
     dir: dir ?? '',
     context,
     readView: () => readRecordingView(),
+    readScope: (scope) => reader.readScope(scope),
+    async *months() {
+      const index = await reader.catalog();
+      if (!index) return;
+      for (const month of Object.keys(index.catalog.months).sort()) {
+        const state = await reader.selectSelection(index, {
+          folders: [month],
+          ids: [],
+        });
+        if (state.workspace.entries.length) yield state.workspace.entries;
+      }
+    },
     readAll: () => readState({ withBaseline: true, withJoinBackups: true }),
     range: (query, prior) =>
       workspace.range
