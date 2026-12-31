@@ -13,7 +13,12 @@ let links = 0;
 const failures = [];
 for (const file of files) {
   const text = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
-  for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
+  for (const match of [
+    ...text.matchAll(/\]\(([^)]+)\)/g),
+    ...text.matchAll(
+      /<(?:a|img)\b[^>]*?\s(?:href|src)\s*=\s*["']([^"']+)["']/gi,
+    ),
+  ]) {
     const href = match[1].replace(/^<|>$/g, '').split(/\s+["']/)[0];
     if (/^(?:[a-z]+:|#|\/\/)/i.test(href)) continue;
     const target = decodeURIComponent(href.split('#')[0]);

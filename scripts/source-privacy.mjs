@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 
@@ -29,6 +30,31 @@ const privatePaths =
   /(?:^|\/)(?:\.git|work|outputs|node_modules|\.timeflow-local|\.wrangler)(?:\/|$)|(?:^|\/)\.env(?:\.|$)|\.(?:pem|key|p12|pfx|jks|keystore|mobileprovision|provisionprofile|p7b|cer|sqlite3?|db|log|apk|aab|ipa|hap|dmg|zip|tar|gz)$/i;
 const maxFileBytes = 8 * 1024 * 1024;
 const maxTotalBytes = 128 * 1024 * 1024;
+
+// Only these reviewed, synthetic images belong in the README. Recheck the
+// visible content and metadata before updating a digest, even at the same path.
+const reviewedScreenshots = {
+  'docs/screenshots/daily-stats.png':
+    'e8b012f6355775d15037fd3ada276db4aa00eb4054da8228efa20698e0a6d06d',
+  'docs/screenshots/desktop-dark.png':
+    'c7eb1c9e9c0c9a897626bc584001ecca746d6fb5b0e39c5630eaf24b8f474af7',
+  'docs/screenshots/time-dial.png':
+    '53cd99d15c6947ad8ce91f588e893ea00db547da3d9d257ae81bd2ec5dbf509f',
+  'docs/screenshots/time-goals.png':
+    'ce4c939b7e1ad00406db2d9f77678e1c713c657ee12c55505c9bca05e203c978',
+};
+
+function reviewedBinary(path, bytes) {
+  // Vite copies public/ into both Web and desktop builds.
+  if (path.startsWith('public/screenshots/')) return false;
+  if (/^(?:public|src-tauri\/icons)\/.*\.(?:png|ico|icns)$/.test(path))
+    return true;
+  return (
+    Object.hasOwn(reviewedScreenshots, path) &&
+    createHash('sha256').update(bytes).digest('hex') ===
+      reviewedScreenshots[path]
+  );
+}
 
 export function git(root, args, options = {}) {
   return execFileSync('git', ['-C', root, ...args], {
@@ -66,10 +92,7 @@ export function scanSourceEntry({ path, mode, bytes }) {
   }
   // Scan binary payloads too: a NUL byte must not bypass token detection.
   const text = bytes.toString('utf8');
-  if (
-    bytes.includes(0) &&
-    !/^(?:public|src-tauri\/icons)\/.*\.(?:png|ico|icns)$/.test(path)
-  )
+  if (bytes.includes(0) && !reviewedBinary(path, bytes))
     findings.push({ path, rule: 'unreviewed-binary' });
   for (const [rule, pattern] of rules) {
     for (const match of text.matchAll(pattern)) {
