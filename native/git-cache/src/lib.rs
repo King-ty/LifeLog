@@ -307,6 +307,7 @@ fn guard_designated_open(
     Ok(repo)
 }
 impl Target {
+    #[cfg(test)]
     fn endpoint(&self) -> Result<Endpoint<'_>> {
         let validated = self.validate()?;
         // Validated owns a PathBuf; provider tests only exercise provider targets.

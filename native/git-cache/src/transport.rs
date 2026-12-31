@@ -200,36 +200,56 @@ impl<'a> Endpoint<'a> {
         // For local paths, validate first (reject symlink targets, `.git`
         // pointer files, or gitdirs outside the chosen folder) and address the
         // validated gitdir directly instead of handing libgit2 an unchecked path.
-        let designated = self.open_designated()?;
-        let url = match (&designated, self.mode) {
-            (Some(dir_repo), Mode::Path(_)) => dir_repo
-                .path()
-                .to_str()
-                .ok_or_else(invalid)?
-                .trim_end_matches('/')
-                .to_owned(),
-            _ => self.url.clone(),
+        // A missing or empty chosen folder has nothing to fetch yet; treat it
+        // as an unborn branch (mark below) without creating or touching it.
+        // Writes still require explicit confirmation and path validation.
+        let empty_folder = match self.mode {
+            Mode::Path(root) => {
+                !root.exists()
+                    || fs::read_dir(root)
+                        .map(|mut d| d.next().is_none())
+                        .unwrap_or(false)
+            }
+            _ => false,
         };
-        let mut remote = repo.remote_anonymous(&url)?;
-        if remote.url()? != url || remote.pushurl()?.is_some_and(|u| u != url) {
-            return Err(invalid());
-        }
-        let spec = format!("+refs/heads/{branch}:{TRACK}");
-        let mut options = FetchOptions::new();
-        options
-            .download_tags(AutotagOption::None)
-            .follow_redirects(RemoteRedirect::None)
-            .remote_callbacks(self.callbacks(token))
-            .update_fetchhead(false);
-        let fresh = repo.refname_to_id(TRACK).is_err();
-        if fresh && matches!(self.mode, Mode::Provider) {
-            // Existing shallow bootstrap for provider endpoints is unchanged.
-            options.depth(1);
-        }
-        remote.fetch(&[spec.as_str()], Some(&mut options), None)?;
-        match repo.refname_to_id(TRACK) {
-            Ok(id) => Ok(Some(id)),
-            Err(_) => {
+        let fetched = if empty_folder {
+            Ok(())
+        } else {
+            let designated = self.open_designated()?;
+            let url = match (&designated, self.mode) {
+                (Some(dir_repo), Mode::Path(_)) => dir_repo
+                    .path()
+                    .to_str()
+                    .ok_or_else(invalid)?
+                    .trim_end_matches('/')
+                    .to_owned(),
+                _ => self.url.clone(),
+            };
+            let mut remote = repo.remote_anonymous(&url)?;
+            if remote.url()? != url || remote.pushurl()?.is_some_and(|u| u != url) {
+                return Err(invalid());
+            }
+            let spec = format!("+refs/heads/{branch}:{TRACK}");
+            let mut options = FetchOptions::new();
+            options
+                .download_tags(AutotagOption::None)
+                .follow_redirects(RemoteRedirect::None)
+                .remote_callbacks(self.callbacks(token))
+                .update_fetchhead(false);
+            let fresh = repo.refname_to_id(TRACK).is_err();
+            if fresh && matches!(self.mode, Mode::Provider) {
+                // Existing shallow bootstrap for provider endpoints is unchanged.
+                options.depth(1);
+            }
+            remote.fetch(&[spec.as_str()], Some(&mut options), None)
+        };
+        fetched?;
+        match (!empty_folder)
+            .then(|| repo.refname_to_id(TRACK))
+            .and_then(|r| r.ok())
+        {
+            Some(id) => Ok(Some(id)),
+            None => {
                 if !matches!(self.mode, Mode::Provider) {
                     if let Ok(mut marker) = repo.find_reference(TRACK) {
                         let _ = marker.delete();
