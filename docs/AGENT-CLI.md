@@ -1,6 +1,6 @@
 # LifeLog CLI for agents · 自动化接口
 
-[中文](#中文) · [English](#english) · [Reproducing the checks](benchmarks/README.md)
+[中文](#中文) · [English](#english) · [性能与互通 · Benchmarks](benchmarks/README.md) · [跨端验收 · Device tests](DEVICE-ACCEPTANCE-PLAN.zh-CN.md)
 
 [在常用 Agent 中安装 LifeLog · Install the LifeLog skill](AGENT-SKILL.md)
 

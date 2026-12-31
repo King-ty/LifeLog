@@ -6,6 +6,12 @@ React 界面位于 `components`、`hooks`：各页面拆为 `components/*-worksp
 
 Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 与恢复日志，手机使用平台沙盒。平台层负责系统 API，界面不直接散落调用原生 SDK。系统小组件详见 [卡片机制](WIDGETS.zh-CN.md)。
 
+### Agent 与 CLI
+
+[Skill](AGENT-SKILL.md) 负责把意图整理成命令，并在主动建议、时间有歧义或存在重叠时先询问。它调用[本机 CLI](AGENT-CLI.md)，无需常驻 MCP 服务。`help` 不打开数据，`context` 返回本机工作区代号。查询和预览复用核心时间规则，预览不保存记录。取得授权后原样提交预览，写入前复核目标和版本。若桌面应用已改动目标，重新查询、预览并确认。
+
+成功结果和请求回执随本机事务保存。响应丢失时先按原请求号查回执，或原样重试。回执只保留最近 128 次成功提交，不跨设备传播。换机或恢复后按记录 ID 核实结果。手机、浏览器通过同步接收变更，不直接访问电脑的工作区。复测见[设备验收计划](DEVICE-ACCEPTANCE-PLAN.zh-CN.md)。
+
 ## 开放数据
 
 图形端导出标准 ZIP，包内 `manifest.json` 使用 `format: "timeflow-backup"` 与 `version: 2`，逐块列出字节数、行数和 SHA-256。`catalog.json` 记录工作区和恢复进度，各集合按原始序号与内容分块写入，时间记录按开始时刻的 UTC 年月分组。恢复时先校验并暂存，再对比、重新核实工作区版本并通过事务替换。图形端不接受旧单文件 JSON 备份。工作区清单仍为 `format: "timelog"`。实体有稳定 ID、创建／更新时间以及软删除状态。Git 根目录保存 `manifest.json` 和 `preferences.json`。其余 JSON 按类型放入 `categories`、`tags`、`entries`、`tasks`、`plans`、`plan-series`、`notes`、`projects`、`project-budgets`、`habits`、`habit-logs` 和 `templates` 目录。模板文件采用 `templates/<id>.json`，首次保存时声明 `activity-templates-v1`。无法识别该能力的旧端须先升级。实际路径与协议以[序列化模块](../lib/core.ts)为准。应用更名没有更改包名、存储身份或数据协议。

@@ -2,6 +2,20 @@
 
 Windows 端与 macOS／Linux 共用同一套 Tauri 宿主和 React 界面，共享逻辑由 [Web 端测试](WEB-TESTING.zh-CN.md) 覆盖；本文只记录 Windows 宿主差异的验证方法、在 Apple Silicon Mac 上用 UTM 搭建可复现测试环境的步骤，以及实际验收结果。
 
+## 按天存储和 CLI 联测
+
+按[设备验收计划](DEVICE-ACCEPTANCE-PLAN.zh-CN.md)准备 D0。使用独立的交互式 Windows 会话，退出该会话原有实例。从同一个 PowerShell 窗口启动测试程序和 CLI，避免任务栏快捷方式复用其他工作区。以下设置仅作用于当前进程及其子进程。
+
+```powershell
+$env:TIMEFLOW_DIR = Join-Path $env:TEMP ("LifeLog 验收 " + [guid]::NewGuid())
+[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)
+.\timeflow.exe agent help
+```
+
+1. **DAY-01 至 03、BAK-01 至 04**　在应用中恢复 D0，核对 `entries\2026\09\18.json`。移时后关闭并重开，检查同一 ID 换日且其他记录完整。把 ZIP 另存到含中文和空格的路径，取消及损坏文件均须保留原数据。
+2. **AGT-01 至 03**　按[接口说明](AGENT-CLI.md)以 UTF-8 传递 JSON，核对授权、中文描述、回执及重复提交。应用修改后再提交旧预览应失败。关闭程序重开确认应用的修改仍在。
+3. **SYN-09、AGT-04**　从另一测试目录同步，同日不同 ID 都保留，同字段并发修改显示双方差异。回传时间修改后按 ID 核对。分别记录 x64 命令行、ARM 虚拟机转译和实体机结果。
+
 ## 测试环境
 
 | 项       | 配置                                                                                          |
@@ -54,6 +68,8 @@ AppleScript 建出来的虚拟机默认关闭 TPM，用 `export` → `plutil -re
 9. **原生弹出菜单会被截屏脚本冲掉**：计划任务直接启动 `powershell.exe` 会弹出控制台抢走焦点，导致托盘菜单瞬间关闭。改由 GUI 子系统的 `wscript.exe` 启动隐藏 PowerShell（`sh.Run "...", 0, True`），且截屏脚本不要再调用 `SetForegroundWindow`，即可拍到托盘菜单。另外托盘左键即弹出菜单，点溢出箭头前先确认菜单当前是开还是关，避免把它点关。
 
 ## 验收记录（2026-12-26，v0.3.1）
+
+> 以下记录保留当时版本的备份格式、按钮名称和性能结果。当前图形端按本文开头的 ZIP 流程复测。
 
 | 检查项           | 结果   | 说明                                                                                                                                       |
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |

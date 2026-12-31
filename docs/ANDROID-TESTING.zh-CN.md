@@ -4,6 +4,16 @@
 
 本文区分**模拟器**与**真机**结果。通知可见性、厂商后台与省电策略、系统文件选择器体验和真实性能以真机为准。
 
+## 按天存储和跨端回归
+
+按[设备验收计划](DEVICE-ACCEPTANCE-PLAN.zh-CN.md)生成 D0。用 `adb -s "$serial"` 明确选定一次性模拟器或专用测试设备。先通过系统文件选择器恢复 ZIP。
+
+1. **DAY-01 至 03、BAK-01 至 04**　验证跨午夜的两段各 30 分钟。修改补记起点跨过 UTC 午夜后重启应用，核对 ID 与原日其他记录。在离线状态启停计时，再导出并恢复到另一空白实例。另测选择与保存中途取消、损坏文件和删除标记。
+2. **系统入口**　从小组件启动计时，冷启动应用，核对同一计时，结束后刷新卡片。记录系统入口与应用内操作各自的结果。
+3. **SYN-09、AGT-04**　桌面 CLI 通过专用分支同步阅读记录。手机修改后回传，按 ID 核对两天时长。另测同日不同记录合并和同一字段冲突。手机不读取电脑目录。
+
+若 ARM64 模拟器在 OpenSSL 探测处退出，按[原生构建说明](../native/README.md)复测并记录构建选项。便携调试构建、常规安装包和真机分开验收。
+
 ## 构建与安装
 
 ```bash
@@ -87,9 +97,9 @@ adb -s emulator-5554 forward tcp:9222 localabstract:webview_devtools_remote_$PID
 
 导入导出走系统 DocumentsUI，是原生界面，可用 `uiautomator dump` + `input tap` 驱动：
 
-1. `adb push <file> /sdcard/Download/`（文件不会出现在「Recent」，需点左上角 `Show roots` → `Downloads`）
-2. 用 `uiautomator dump` 找到文件名的 `bounds` 后点中心；找不到时先下滑列表
-3. 保存框（保护文件／导出）点右下角 `SAVE`（约 `[812,2148][1043,2274]`）
+1. 用 `adb -s "$serial" push "$sample" /sdcard/Download/` 复制指定测试 ZIP，在「下载」中按完整文件名选取。
+2. 按当前辅助功能树的文件名、按钮文字与位置操作。不要使用其他机型的固定坐标。
+3. 先取消保存，确认当前记录不变。再点「导出备份并恢复」并完成保存，核对导出内容和恢复后的离线状态。
 
 ## 踩过的坑
 
@@ -106,6 +116,8 @@ adb -s emulator-5554 forward tcp:9222 localabstract:webview_devtools_remote_$PID
 | 补记保存后没有新记录                                      | 填了**未来**结束时间，被正确拒绝                            | 补记只能填已发生的时间                                             |
 
 ## 2026-12-25 第一阶段：模拟器全功能巡检
+
+> 以下记录保留当时版本的备份格式、按钮名称和性能结果。当前图形端按本文开头的 ZIP 流程复测。
 
 环境：`LifeLog_PublicRelease_API36`（Pixel 7 / Android 16 / arm64 / 1080×2400），`0.2.0-preview.70` debug APK，隔离合成数据。
 
