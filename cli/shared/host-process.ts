@@ -92,7 +92,17 @@ export async function startCliHost(options: HostOptions): Promise<CliHost> {
             const selection = p?.selection ?? args?.selection ?? null;
             const files = p ? Object.keys(p.files ?? {}).join(',') : '';
             process.stderr.write(
-              `[lifelog-host] -> ${command}${command === 'git_cache' ? ':' + String((args as { operation?: { command?: { op?: unknown } } } | undefined)?.operation?.command?.op ?? '') : ''} ${JSON.stringify(selection)} files=${files}\n`,
+              `[lifelog-host] -> ${command}${(() => {
+                const op =
+                  command === 'git_cache'
+                    ? (
+                        args as
+                          | { operation?: { command?: { op?: unknown } } }
+                          | undefined
+                      )?.operation?.command?.op
+                    : undefined;
+                return typeof op === 'string' ? ':' + op : '';
+              })()} ${JSON.stringify(selection)} files=${files}\n`,
             );
           }
           pending.set(id, {

@@ -46,6 +46,38 @@ pub(super) struct Endpoint<'a> {
 /// Local `path` endpoints address only the user-designated git directory (bare
 /// or containing a `.git` directory) through libgit2's object/ref protocol; we
 /// never read, create or rewrite its working tree, and never shell out to git.
+/// Well-formed local `file://` URL for a validated gitdir address: avoids
+/// git2 parsing Windows drive letters (colon right after the drive) as a
+/// scp/SSH endpoint while keeping POSIX, drive-letter and UNC shapes explicit.
+pub(crate) fn local_file_url(path: &str) -> Option<String> {
+    if path.is_empty() || path.chars().any(|c| c.is_control() || c == '#' || c == '?') {
+        return None;
+    }
+    // Keep literal '%' out of ambiguity only if valid escapes are absent? No:
+    // libgit2 accepts plain paths in file URLs, but '#'/'?' would be parsed as
+    // URL fragment/query, and '%' would need decoding; refuse those (fail closed).
+    if path.contains('%') {
+        return None;
+    }
+    if path.starts_with("//") {
+        // UNC share (//server/share/...): explicit host form.
+        let rest = path.trim_start_matches('/');
+        let (host, tail) = rest.split_once('/')?;
+        if host.is_empty() || tail.is_empty() {
+            return None;
+        }
+        return Some(format!("file://{host}/{tail}"));
+    }
+    if path.starts_with('/') {
+        return Some(format!("file://{path}"));
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        return Some(format!("file:///{path}"));
+    }
+    None
+}
+
 impl<'a> Endpoint<'a> {
     pub fn new(target: &'a Target, validated: &'a Validated) -> Result<Self> {
         match validated {
@@ -75,10 +107,7 @@ impl<'a> Endpoint<'a> {
         let raw = dir_repo.path().to_str().ok_or_else(invalid)?;
         let normalized = raw.replace('\\', "/");
         let trimmed = normalized.trim_end_matches('/').to_owned();
-        if trimmed.is_empty() || trimmed.contains(['\n', '\r', '\0']) {
-            return Err(invalid());
-        }
-        Ok(trimmed)
+        local_file_url(&trimmed).ok_or_else(invalid)
     }
 
     fn connect<'repo>(&self, repo: &'repo Repository) -> Result<Remote<'repo>> {
