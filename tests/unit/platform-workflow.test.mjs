@@ -34,6 +34,7 @@ import { syncGithub } from '../fixtures/approved-sync.mjs';
 import { getPlatform } from '../../lib/platform/index.ts';
 import { createI18n } from '../../lib/i18n/index.ts';
 import { syntheticRepository } from '../fixtures/synthetic-repository.mjs';
+import { createNativeTransfer } from '../fixtures/native-transfer.mjs';
 
 // Exercise the actual web/desktop adapters and shared sync service. Only the
 // native IPC host and GitHub HTTP responses are simulated. Rust and real UI
@@ -80,8 +81,20 @@ void test('Web ↔ desktop: record, restart-read, sync, offline recovery, confli
     const id = `${Date.now()}-${uid()}.json`;
     snapshots.set(id, JSON.stringify(localBackup(state.workspace, state)));
   };
+  const transfer = createNativeTransfer({
+    read: () => ({ files: disk.files, meta: disk.meta }),
+    writeMeta: (meta) => {
+      disk = { files: disk.files, meta };
+      version++;
+    },
+    replace: (files, meta) => {
+      disk = clone({ files, meta });
+      version++;
+    },
+  });
   desktop.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'workspace_transfer') return transfer(args.step);
       if (command === 'workspace_catalog') return null;
       if (command === 'workspace_read') return snapshot();
       if (command === 'workspace_commit') {
