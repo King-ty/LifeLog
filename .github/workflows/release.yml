@@ -158,6 +158,12 @@ jobs:
           mkdir -p dist-release
           cp "outputs/releases/$version/cli"/lifelog-* dist-release/ 2>/dev/null || true
           rm -f dist-release/lifelog-host dist-release/lifelog-host.exe
+          if [[ '${{ matrix.node-bundle }}' == 'true' ]]; then
+            cp scripts/install-cli.sh dist-release/lifelog-cli-install.sh
+            cp scripts/install-cli.ps1 dist-release/lifelog-cli-install.ps1
+            chmod +x dist-release/lifelog-cli-install.sh
+            (cd dist-release && for f in lifelog-cli-install.sh lifelog-cli-install.ps1; do shasum -a 256 "$f" > "$f.sha256"; done)
+          fi
           ls -la dist-release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
