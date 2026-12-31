@@ -67,8 +67,12 @@ jobs:
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
           node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop.exe "outputs/releases/$version/cli/lifelog-windows-x64.exe" "$env:QA_OUTPUT"
+      - name: Stage bundled CLI + host for the installer
+        run: |
+          node scripts/bundle-gui-cli.mjs windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build release installer
-        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json --config src-tauri/target/bundled-cli/windows/tauri-cli.json -- --locked
       - name: Check installation and release launch
         timeout-minutes: 4
         run: ./scripts/smoke-windows-install.ps1

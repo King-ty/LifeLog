@@ -36,6 +36,8 @@ Match the file to its entry in `SHA256SUMS.txt` on the same release. Run `shasum
 
 For macOS 14 or later, open `LifeLog_<version>_universal.dmg` and drag LifeLog to Applications. The Intel and Apple silicon build is ad hoc signed and has no Apple notarization. After verifying the file, use the system's **Privacy & Security → Open Anyway** option if available. Use the menu bar shortcut or compact window. Public disk images omit system widgets, which require [matching signing identities and an App Group](../../native/macos-widgets/README.md#sign-an-explicit-staging-app). The former TimeFlow app identity and data location are preserved.
 
+The disk image also bundles the `lifelog` CLI (and its sidecar), which shares the default workspace and OS keychain with the desktop app. Launching the app from Applications installs an owned `~/.local/bin/lifelog` link (never overwriting other tools) and appends a marked PATH block to your zsh profile if you have not configured `~/.local/bin` yourself (review, repair or remove it under Settings → Command-line interface (CLI); running directly from a mounted DMG does not create links). Dragging an app to Trash runs no uninstall hooks, so remove the terminal entry from Settings first, or delete that link and the `# >>> lifelog-cli >>>` block manually (workspace data is untouched). Set `LIFELOG_CLI_SETUP=off` to disable launch-time setup.
+
 ## Android
 
 Choose `LifeLog-<version>-android-arm64.apk` for Android 8+ on arm64. Use the system installer with permission only for your chosen installation source. USB debugging is unnecessary. A differently signed debug build cannot be upgraded in place. Keep the original installation until you have verified a restore elsewhere. Add widgets again and grant only the reminder permissions you need.
@@ -50,6 +52,8 @@ The release may not include a separate certificate file. Use the Android SDK's `
 
 Use `LifeLog_<version>_x64-setup.exe` for x64 Windows with WebView2. The installer is unsigned. Edge and SmartScreen may both warn you. Check the release and hash before proceeding. Avoid disabling security features. Managed devices may prohibit installation.
 
+The installer also bundles the `lifelog` CLI and its sidecar and adds them to your user PATH (writing the registry directly and keeping existing entries; takes effect in newly opened terminals). Uninstalling removes the entry and bundled files; in-place upgrades keep the PATH entry.
+
 ## iOS
 
 The project has no public installer yet. Check the release for a future TestFlight or App Store link. Simulator apps, unsigned IPA files and device-bound development builds cannot serve as general installers. See [building from source](BUILD.md) for Xcode requirements.
@@ -59,6 +63,8 @@ The project has no public installer yet. Check the release for a future TestFlig
 Find LifeLog in [AppGallery](https://appgallery.huawei.com/app/C6917616652333600505) on a HarmonyOS device. Android APKs are incompatible. Updates depend on store review. Development HAPs are tied to specific devices.
 
 ## CLI
+
+macOS (universal) and Windows installers already bundle the `lifelog` command (see those sections above); on Linux install the CLI directly. The steps below cover standalone installs from release assets.
 
 The v0.5.0 CLI runs on the shared backend (file storage, merge and sync engine) through a small native sidecar. Choose `lifelog-macos-arm64`, `lifelog-macos-x64`, `lifelog-linux-x64` or `lifelog-windows-x64.exe` together with the matching `lifelog-host-*` sidecar from the release. Standalone builds include the runtime. The Mac CLI requires macOS 13+, and Linux x64 requires SSE4.2.
 

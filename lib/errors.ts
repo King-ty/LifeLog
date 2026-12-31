@@ -135,6 +135,7 @@ export const ERROR_MESSAGES = {
     '该仓库格式或目标在当前设备不受支持，未写入任何内容。',
   'sync.branchStateChanged':
     '远端分支状态已变化，已停止本次写入，本机记录已保留，请重新同步。',
+  'cli.linkFailed': '命令行入口操作失败',
   'sync.pathTooLong':
     '所选仓库或本机缓存的文件夹路径过长（Windows 路径长度上限），请改用更浅的目录存放仓库或数据后重试；本机记录已保留。',
   'sync.emptyRepository': '目标仓库的分支尚无提交，需要确认后才能开始写入。',

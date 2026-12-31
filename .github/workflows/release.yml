@@ -33,11 +33,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
-      - name: Install Linux D-Bus build dependency (OS keychain on Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -51,8 +46,10 @@ jobs:
         env:
           LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: node scripts/build-cli.mjs windows-x64
-      - name: Build NSIS installer
-        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json -- --locked
+      - name: Stage bundled CLI + host for the installer
+        run: node scripts/bundle-gui-cli.mjs windows
+      - name: Build NSIS installer (bundles lifelog CLI + host, manages user Path)
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json --config src-tauri/target/bundled-cli/windows/tauri-cli.json -- --locked
       - name: Smoke test silent install and first launch
         timeout-minutes: 4
         run: ./scripts/smoke-windows-install.ps1
@@ -186,8 +183,24 @@ jobs:
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Install locked dependencies
         run: npm ci
-      - name: Build ad-hoc signed universal DMG (un-notarized, without system widgets)
-        run: npx tauri build --bundles dmg --target universal-apple-darwin -- --locked
+      - name: Set up Bun for the bundled CLI build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+      - name: Stage universal bundled CLI + host (lipo + ad-hoc sign)
+        run: node scripts/bundle-gui-cli.mjs macos
+      - name: Build ad-hoc signed universal DMG (un-notarized, without system widgets; bundles lifelog CLI)
+        run: npx tauri build --bundles dmg --target universal-apple-darwin --config src-tauri/target/bundled-cli/macos/tauri-cli.json -- --locked
+      - name: Verify bundled universal CLI inside the app bundle
+        run: |
+          set -euo pipefail
+          app="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -1)"
+          for b in lifelog lifelog-host; do
+            test -x "$app/Contents/Resources/cli/$b"
+            lipo "$app/Contents/Resources/cli/$b" -verify_arch arm64 x86_64
+            codesign --verify "$app/Contents/Resources/cli/$b"
+          done
+          ls -lh "$app/Contents/Resources/cli" dist-release 2>/dev/null || ls -lh "$app/Contents/Resources/cli"
       - name: Stage DMG
         run: |
           mkdir -p dist-release

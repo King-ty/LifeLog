@@ -1,30 +1,15 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {
+  NODE_BUNDLE,
+  buildCliExecutable,
+  buildHost,
+  isWindowsTarget,
+  targets,
+} from './cli-build-core.mjs';
 
-const targets = {
-  'linux-x64': { bun: 'bun-linux-x64-baseline', rust: null },
-  'windows-x64': { bun: 'bun-windows-x64-baseline', rust: null },
-  'macos-arm64': { bun: 'bun-darwin-arm64', rust: 'aarch64-apple-darwin' },
-  'macos-x64': { bun: 'bun-darwin-x64-baseline', rust: 'x86_64-apple-darwin' },
-};
-const hostTriples = {
-  'linux-x64': 'x86_64-unknown-linux-gnu',
-  'windows-x64': 'x86_64-pc-windows-msvc',
-  'macos-arm64': 'aarch64-apple-darwin',
-  'macos-x64': 'x86_64-apple-darwin',
-};
-const hostTriplesFor = (target) => {
-  if (process.platform === 'linux' && target === 'linux-x64') return null;
-  if (process.platform === 'win32' && target === 'windows-x64') return null;
-  if (process.platform === 'darwin' && target === 'macos-arm64') return null;
-  if (process.platform === 'darwin' && target === 'macos-x64')
-    return process.arch === 'x64' ? null : 'x86_64-apple-darwin';
-  return targets[target].rust ?? hostTriples[target];
-};
-const NODE_BUNDLE = 'lifelog-cli-node.mjs';
 // Packages built from a release tag should continue to point at that tag.
 const docsTag =
   process.env.LIFELOG_DOCS_TAG ||
@@ -38,7 +23,6 @@ const withNodeBundle = selected.includes('--node') || !selected.length;
 if (!selected.length) compileTargets.push(...Object.keys(targets));
 for (const target of compileTargets)
   if (!(target in targets)) throw new Error(`Unsupported target ${target}`);
-const bun = process.env.TIMEFLOW_BUN || 'bun';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const output = resolve('outputs/releases', version, 'cli');
 await mkdir(output, { recursive: true });
@@ -48,49 +32,13 @@ const digestFile = async (file, name) => {
     .digest('hex');
   await writeFile(file + '.sha256', `${digest}  ${name}\n`);
 };
-const isWindows = (target) => target.startsWith('windows');
 // Shared-backend builds pair every standalone CLI with its `lifelog-host`
 // sidecar (file store, Git transport, keychain, ZIP spools) from cargo.
-function buildHost(target) {
-  const triple = hostTriplesFor(target);
-  const cargo = process.env.CARGO || 'cargo';
-  const manifest = 'native/cli-host/Cargo.toml';
-  const args = ['build', '--release', '--locked', '--manifest-path', manifest];
-  if (triple) args.push('--target', triple);
-  const r = spawnSync(cargo, args, { stdio: 'inherit' });
-  if (r.status !== 0)
-    throw new Error(
-      `lifelog-host build failed for ${target}${triple ? ` (target ${triple}; run rustup target add ${triple} if missing)` : ''}`,
-    );
-  const hostExe = isWindows(target) ? 'lifelog-host.exe' : 'lifelog-host';
-  const dir = resolve(
-    'native/cli-host/target',
-    ...(triple ? [triple] : []),
-    'release',
-    hostExe,
-  );
-  if (!existsSync(dir))
-    throw new Error(`Missing built host binary for ${target}`);
-  return dir;
-}
 for (const target of compileTargets) {
-  const name = `lifelog-${target}${isWindows(target) ? '.exe' : ''}`;
-  const hostName = `lifelog-host-${target}${isWindows(target) ? '.exe' : ''}`;
+  const name = `lifelog-${target}${isWindowsTarget(target) ? '.exe' : ''}`;
+  const hostName = `lifelog-host-${target}${isWindowsTarget(target) ? '.exe' : ''}`;
   const file = join(output, name);
-  const result = spawnSync(
-    bun,
-    [
-      'build',
-      '--compile',
-      '--minify',
-      `--target=${targets[target].bun}`,
-      './cli/lifelog.mjs',
-      '--outfile',
-      file,
-    ],
-    { stdio: 'inherit' },
-  );
-  if (result.status !== 0) throw new Error(`CLI build failed: ${target}`);
+  buildCliExecutable(target, file);
   const hostOut = join(output, hostName);
   await copyFile(buildHost(target), hostOut);
   await digestFile(file, name);

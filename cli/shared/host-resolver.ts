@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,37 +20,59 @@ export function releaseTargetKey(
 export type HostBinarySearch = {
   explicit?: string;
   env?: NodeJS.ProcessEnv;
+  execPath?: string;
   execDir?: string;
   resourcesDir?: string;
   repoRoot?: string;
   platform?: NodeJS.Platform;
   arch?: string;
+  realpath?: (path: string) => string;
 };
 
-/** Ordered lookup: explicit/env override, installed next to the CLI executable,
- * packaged GUI bundle (macOS Resources / Windows/Linux install dir), then local
- * cargo build outputs (release before debug). */
+/** Ordered lookup: explicit/env override, installed next to the CLI executable
+ * (following symlinks, e.g. ~/.local/bin/lifelog -> GUI Resources/cli), packaged
+ * GUI bundle (macOS Resources/cli or Windows install dir/cli), then local cargo
+ * build outputs (release before debug). */
 export function hostBinaryCandidates({
   explicit,
   env = process.env,
-  execDir = dirname(process.execPath),
+  execPath = process.execPath,
+  execDir = dirname(execPath),
   resourcesDir,
   repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url))),
   platform = process.platform,
   arch = process.arch,
+  realpath = (path: string) => realpathSync(path),
 }: HostBinarySearch = {}): string[] {
   const name = hostBinaryName(platform);
   const target = releaseTargetKey(platform, arch);
   const bundledHost = target
     ? `lifelog-host-${target}${platform === 'win32' ? '.exe' : ''}`
     : null;
+  let realExecDir: string | undefined;
+  try {
+    const dir = dirname(realpath(execPath));
+    if (dir !== execDir) realExecDir = dir;
+  } catch {
+    // Missing executable (e.g. tests or non-installed dev runs) -> skip.
+  }
+  const dirCandidates = [execDir, realExecDir, resourcesDir].flatMap((dir) => {
+    if (!dir) return [];
+    // A symlink at ~/.local/bin/lifelog may point into <Resources>/cli/lifelog;
+    // also check a `cli/` child for callers passing the app Resources/install dir.
+    const dirs = dir === realExecDir ? [dir] : [dir, join(dir, 'cli')];
+    return dirs.flatMap((base) => [
+      join(base, name),
+      ...(bundledHost ? [join(base, bundledHost)] : []),
+    ]);
+  });
   const candidates = [
     explicit,
     env.LIFELOG_HOST_BIN,
-    join(execDir, name),
-    bundledHost ? join(execDir, bundledHost) : undefined,
-    resourcesDir ? join(resourcesDir, name) : undefined,
-    resourcesDir && bundledHost ? join(resourcesDir, bundledHost) : undefined,
+    ...dirCandidates,
+    platform === 'darwin'
+      ? '/Applications/LifeLog.app/Contents/Resources/cli/' + name
+      : undefined,
     platform === 'darwin'
       ? '/Applications/LifeLog.app/Contents/Resources/' + name
       : undefined,
