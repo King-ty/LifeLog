@@ -71,10 +71,7 @@ void test(
       );
       assert.equal(dry.status, 0, dry.stderr);
       assert.equal(existsSync(customDir), false);
-      const first = install(
-        ['--from', v1, '--dir', customDir, '--node'],
-        env,
-      );
+      const first = install(['--from', v1, '--dir', customDir, '--node'], env);
       assert.equal(first.status, 0, first.stderr);
       const cli = join(customDir, 'lifelog');
       const nodeFile = join(customDir, 'lifelog-cli-node.mjs');
@@ -87,10 +84,7 @@ void test(
       assert.equal(sh.status, 0, sh.stderr);
       assert.match(sh.stdout, new RegExp(`lifelog-${macTarget}-1`));
       // Re-install without --node keeps prior ownership; upgrade moves all to v2.
-      assert.equal(
-        install(['--from', v1, '--dir', customDir], env).status,
-        0,
-      );
+      assert.equal(install(['--from', v1, '--dir', customDir], env).status, 0);
       assert.equal(
         install(['--from', v2, '--dir', customDir, '--node'], env).status,
         0,
@@ -105,7 +99,10 @@ void test(
       );
       const un = install(['--uninstall', '--dir', customDir], env);
       assert.equal(un.status, 0, un.stderr);
-      assert.equal(readFileSync(join(home, '.zprofile'), 'utf8'), 'export KEEP=1');
+      assert.equal(
+        readFileSync(join(home, '.zprofile'), 'utf8'),
+        'export KEEP=1',
+      );
       assert.deepEqual(readdirSync(customDir), []);
 
       // Default dir + workspace reuse note + profile; refuse foreign files/links/bad sums.
@@ -182,11 +179,10 @@ void test('Linux profile planning writes ~/.profile and ~/.bashrc idempotently',
     assert.match(readFileSync(join(home, '.profile'), 'utf8'), /lifelog-cli/);
     assert.match(readFileSync(join(home, '.bashrc'), 'utf8'), /# user bashrc/);
     // Managed .profile exports the CLI on PATH (run stub via sh).
-    const sh = spawnSync(
-      '/bin/sh',
-      ['-c', '. "$HOME/.profile" && lifelog'],
-      { encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } },
-    );
+    const sh = spawnSync('/bin/sh', ['-c', '. "$HOME/.profile" && lifelog'], {
+      encoding: 'utf8',
+      env: { HOME: home, PATH: '/usr/bin:/bin' },
+    });
     assert.equal(sh.status, 0, sh.stderr);
     assert.match(sh.stdout, /lifelog-linux-x64-1/);
     install(['--from', lin], env);
@@ -202,5 +198,20 @@ void test('Linux profile planning writes ~/.profile and ~/.bashrc idempotently',
     );
   } finally {
     rmSync(qa, { recursive: true, force: true });
+  }
+});
+
+void test('Windows PowerShell 5.1-targeted scripts stay pure ASCII (no-BOM safety)', () => {
+  // Windows PowerShell 5.1 decodes BOM-less .ps1 files in the system ANSI code
+  // page; multibyte punctuation (e.g. em dashes) can decode into quote/brace
+  // characters and break parsing. Keep scripts invoked via powershell.exe ASCII.
+  for (const file of [
+    'scripts/install-cli.ps1',
+    'scripts/smoke-cli-install.ps1',
+    'scripts/smoke-windows-install.ps1',
+  ]) {
+    const text = readFileSync(resolve(file), 'utf8');
+    const offending = [...text].filter((c) => c.codePointAt(0) > 127);
+    assert.deepEqual(offending, [], `${file} contains non-ASCII characters`);
   }
 });

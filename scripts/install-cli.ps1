@@ -98,7 +98,7 @@ function Show-WorkspaceNote {
     if (Test-Path (Join-Path $ws 'manifest.json')) {
         Write-Host "Workspace: reusing existing workspace at $ws (shared storage & Windows Credential Manager; untouched)."
     } else {
-        Write-Host "Workspace: none yet at $ws — run 'lifelog init' to create it (shared default with desktop app)."
+        Write-Host "Workspace: none yet at $ws - run 'lifelog init' to create it (shared default with desktop app)."
     }
 }
 function Read-Manifest {
