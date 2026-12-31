@@ -616,3 +616,43 @@ fn local_file_url_shapes_and_special_chars_folder_roundtrip() {
     let tip = run_ok(cache.path(), target, json!({"op":"fetch"}));
     assert!(tip["head"].is_string());
 }
+
+#[test]
+fn system_git_bare_repo_inspect_fetch_init_push_fetch_roundtrip() {
+    // Mirrors smoke-cli: a bare repo created by system git (possibly no
+    // commits and default HEAD), then inspect -> fetch -> init push -> fetch.
+    if std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let repo_dir = tmp.path().join("bare.git");
+    assert!(std::process::Command::new("git")
+        .args(["init", "--bare", repo_dir.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let cache = tempfile::tempdir().unwrap();
+    let target = local_target(&repo_dir, "main");
+    let st = run_ok(cache.path(), target.clone(), json!({"op":"inspect"}));
+    assert_eq!(st["state"], "empty-repo");
+    let fetched = run_ok(cache.path(), target.clone(), json!({"op":"fetch"}));
+    assert_eq!(fetched["empty"], true);
+    let pushed = push_batch(
+        cache.path(),
+        target.clone(),
+        None,
+        "b1",
+        vec![
+            json!({"path":"manifest.json","content":MANIFEST}),
+            json!({"path":"preferences.json","content":"{\"theme\":\"auto\"}"}),
+        ],
+    );
+    assert_eq!(pushed["status"], "ok");
+    let tip = run_ok(cache.path(), target, json!({"op":"fetch"}));
+    assert!(tip["head"].is_string());
+}

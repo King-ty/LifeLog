@@ -87,6 +87,11 @@ jobs:
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
           LIFELOG_HOST_TRACE=1 LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --test tests/unit/cli-agent-skill.test.mjs
+      - name: Run Git-cache local repository tests (Windows diagnostics)
+        if: runner.os == 'Windows'
+        env:
+          LIFELOG_TEST_TRANSPORT_TRACE: '1'
+        run: cargo test --locked --lib --manifest-path native/git-cache/Cargo.toml -- --skip bridge --nocapture
       - name: Cross-build and inspect the other macOS architecture
         if: runner.os == 'macOS'
         shell: bash

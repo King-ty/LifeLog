@@ -78,6 +78,25 @@ pub(crate) fn local_file_url(path: &str) -> Option<String> {
     None
 }
 
+#[cfg(test)]
+fn debug_step(step: &str, res: &Result<()>) {
+    if std::env::var_os("LIFELOG_TEST_TRANSPORT_TRACE").is_some() {
+        if let Err(e) = res {
+            if let Some(g) = e.downcast_ref::<git2::Error>() {
+                eprintln!(
+                    "transport-trace {step}: git2 {:?} class={:?}",
+                    g.code(),
+                    g.class()
+                );
+            } else {
+                eprintln!("transport-trace {step}: {e}");
+            }
+        } else {
+            eprintln!("transport-trace {step}: ok");
+        }
+    }
+}
+
 impl<'a> Endpoint<'a> {
     pub fn new(target: &'a Target, validated: &'a Validated) -> Result<Self> {
         match validated {
@@ -266,8 +285,20 @@ impl<'a> Endpoint<'a> {
                 Mode::Path(_) => self.local_address()?,
                 _ => self.url.clone(),
             };
+            #[cfg(test)]
+            debug_step("address", &Ok(()));
             let mut remote = repo.remote_anonymous(&url)?;
-            if remote.url()? != url || remote.pushurl()?.is_some_and(|u| u != url) {
+            let url_ok = remote.url()? == url && !remote.pushurl()?.is_some_and(|u| u != url);
+            #[cfg(test)]
+            debug_step(
+                "url-check",
+                &if url_ok {
+                    Ok(())
+                } else {
+                    Err(Box::new(std::io::Error::other("url mismatch")))
+                },
+            );
+            if !url_ok {
                 return Err(invalid());
             }
             let spec = format!("+refs/heads/{branch}:{TRACK}");
@@ -282,7 +313,12 @@ impl<'a> Endpoint<'a> {
                 // Existing shallow bootstrap for provider endpoints is unchanged.
                 options.depth(1);
             }
-            remote.fetch(&[spec.as_str()], Some(&mut options), None)
+            let res = remote
+                .fetch(&[spec.as_str()], Some(&mut options), None)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>);
+            #[cfg(test)]
+            debug_step("fetch", &res);
+            res
         };
         fetched?;
         match (!empty_folder)
