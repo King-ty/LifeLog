@@ -161,7 +161,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     if super::initial::fresh(before) {
         return super::initial::first(&session, h, args);
     }
-    if args.has("merge-workspace") || !session.matches(before) {
+    if !session.matches(before) {
         return Ok(None);
     }
     let Some((head, tree)) = session.git.fetch()? else {
@@ -178,7 +178,12 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         return Ok(None);
     }
     if current["baselineHead"] != head {
-        return super::receive::receive(&session, current, &head, &tree);
+        if !args.has("merge-workspace") {
+            if let Some(result) = super::receive::receive(&session, current, &head, &tree)? {
+                return Ok(Some(result));
+            }
+        }
+        return super::reconcile::same(&session, args, current, &head, &tree).map(Some);
     }
     if current["dirty"] == false
         && current["pendingEntries"]
