@@ -96,12 +96,19 @@ function without<T>(source: Record<string, T>, excluded: string[]): Record<strin
   return kept;
 }
 const objectName = /^[0-9a-f-]{36}\.json$/;
+const objectTemp = /^[0-9a-f-]{36}\.json\.[0-9a-f-]{36}\.tmp$/;
 const monthName = /^\d{4}\/(0[1-9]|1[0-2])$/;
 const oldEntryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/[a-zA-Z0-9-]{8,80}\.json$/;
 const entryName = /^entries\/\d{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\.json$/;
 export interface BackupInfo { id: string; createdAt: string; entries: number; bytes: number; }
 const backupPattern = /^\d{13}-[0-9a-f-]{36}\.json$/;
 const maxBytes = 128 * 1024 * 1024;
+
+function yieldToUI(): Promise<void> {
+  // Zero-delay timers can run again in the same native event-loop task.
+  // Leave a gap for ArkUI and its watchdog between file batches.
+  return new Promise<void>((resolve: () => void) => { setTimeout(() => resolve(), 4); });
+}
 
 // UI and form processes share a stable file lock around CAS, backup and rename.
 // No await occurs while locked. A leftover .tmp is never treated as state.
@@ -110,6 +117,7 @@ export class WorkspaceFiles {
   private file: string;
   private backups: string;
   private objects: string;
+  private documentGeneration: number = 0;
   constructor(filesDir: string) {
     this.root = filesDir + '/timeflow';
     this.file = this.root + '/workspace.json';
@@ -218,6 +226,47 @@ export class WorkspaceFiles {
     if (!Object.keys((header as PageHeader).months).length) return this.expand(header);
     return withFileLock(this.root + '/workspace.lock', (): Snapshot => this.expand(this.header(), undefined, upgrade));
   }
+  // Only the foreground document owns transfers. A killed preview never
+  // runs dispose. Widgets open this same store, so do not clean on open.
+  discardDocumentTransfers(): void {
+    this.documentGeneration++;
+    const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
+    const scratch = new RegExp('^transfer-' + uuid + '-[0-9]+\\.json(?:\\.' + uuid + '\\.tmp)?$');
+    try {
+      const abandoned = fs.listFileSync(this.root).filter((key: string) => scratch.test(key));
+      if (!abandoned.length) return;
+      // Only a killed transfer can leave unpublished objects here. Inspect
+      // the active graph under the widget lock, never the daily bodies.
+      const unused = withFileLock(this.root + '/workspace.lock', (): string[] => {
+        const header = this.header() as PageHeader;
+        if (header.format !== 2 || !fs.accessSync(this.objects)) return [];
+        const live = new Set<string>(this.referencedObjects(header));
+        return fs.listFileSync(this.objects).filter((key: string) =>
+          objectTemp.test(key) || (objectName.test(key) && !live.has(key)));
+      });
+      void this.retireTransfer(unused, abandoned);
+    } catch (_) {}
+  }
+  private referencedObjects(header: PageHeader): string[] {
+    const names: string[] = [];
+    Object.keys(header.months).forEach((month: string) => {
+      const page = this.page(header, month);
+      Object.keys(page).forEach((name: string) => { names.push(page[name]); });
+      names.push(header.months[month]);
+    });
+    return names;
+  }
+  private async retireTransfer(objects: string[], scratch: string[]): Promise<null> {
+    for (let i = 0; i < objects.length; i += 128) {
+      if (i > 0) await yieldToUI();
+      this.retire(objects.slice(i, i + 128));
+    }
+    for (let i = 0; i < scratch.length; i++) {
+      if (i > 0 && i % 128 === 0) await yieldToUI();
+      try { fs.unlinkSync(this.root + '/' + scratch[i]); } catch (_) {}
+    }
+    return null;
+  }
   // Private scratch pages never enter a live month map. A reader can see
   // either the old immutable graph or the new one after the header rename.
   transfer(step: TransferStep): Object | null {
@@ -232,13 +281,11 @@ export class WorkspaceFiles {
       return this.checksum(prefix, step.body);
     }
     if (step.op === 'dispose') {
-      fs.listFileSync(this.root).forEach((key: string) => {
-        if (key.startsWith(prefix) && /^\d+\.json$/.test(key.slice(prefix.length))) {
-          try { fs.unlinkSync(this.root + '/' + key); } catch (_) {}
-        }
-      });
-      return null;
+      const scratch = fs.listFileSync(this.root).filter((key: string) =>
+        key.startsWith(prefix) && /^\d+\.json$/.test(key.slice(prefix.length)));
+      return this.retireTransfer([], scratch);
     }
+    if (step.op === 'commit') return this.replaceTransfer(step, prefix);
     return withFileLock(this.root + '/workspace.lock', (): Object | null => {
       const header = this.header() as PageHeader;
       if (step.op === 'header' || step.op === 'inspect') {
@@ -309,35 +356,46 @@ export class WorkspaceFiles {
         return true;
       }
       if (step.op === 'check') return true;
-      if (step.op !== 'commit' || header.format !== 2 || !step.files['manifest.json'] ||
-        !step.files['preferences.json'] || !step.meta || !step.entryIndex) throw new Error('mobile.corrupt');
-      this.replaceTransfer(header, step, prefix);
-      return true;
+      throw new Error('mobile.corrupt');
     });
   }
   private readStaged(path: string): string {
     if (!fs.accessSync(path) || fs.statSync(path).size > maxBytes) throw new Error('storage.journal');
     return fs.readTextSync(path);
   }
-  private replaceTransfer(prior: PageHeader, step: TransferStep, prefix: string): void {
+  // Only publish after the version check under the shared lock. Building
+  // thousands of private day files in one UI turn trips the OS watchdog.
+  private async replaceTransfer(step: TransferStep, prefix: string): Promise<boolean | null> {
+    const generation = this.documentGeneration;
+    const current = (): PageHeader | null => {
+      const prior = this.header() as PageHeader;
+      if (generation !== this.documentGeneration || prior.format !== 2 ||
+        prior.version !== step.expected || !prior.meta) return null;
+      return prior;
+    };
+    const lock = this.root + '/workspace.lock';
+    if (!withFileLock(lock, current)) return null;
+    if (!step.files['manifest.json'] || !step.files['preferences.json'] ||
+      !step.meta || !step.entryIndex) throw new Error('mobile.corrupt');
     if (!fs.accessSync(this.objects)) fs.mkdirSync(this.objects, true);
     const header: PageHeader = { format: 2, version: util.generateRandomUUID(true), path: this.root,
       files: step.files, meta: step.meta, catalog: '', entryBytes: 0, months: {} };
     const created: string[] = [];
-    const retired: string[] = [];
+    let retired: string[] = [];
+    let published = false;
     const pages = new Map<string, Record<string, string>>();
-    Object.keys(prior.months).forEach((month: string) => {
-      const old = this.page(prior, month);
-      Object.keys(old).forEach((name: string) => { retired.push(old[name]); });
-      retired.push(prior.months[month]);
-    });
     try {
-      Object.keys(step.parts).forEach((slot: string) => {
+      const slots = Object.keys(step.parts);
+      let until = Date.now() + 16;
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
         if (!/^\d+$/.test(slot)) throw new Error('storage.journal');
         const text = this.readStaged(this.root + '/' + prefix + slot + '.json');
         if (this.checksum(prefix, text) !== step.parts[slot]) throw new Error('storage.journal');
         const files = JSON.parse(text) as Record<string, string>;
-        Object.keys(files).forEach((name: string) => {
+        const names = Object.keys(files);
+        for (let j = 0; j < names.length; j++) {
+          const name = names[j];
           if (!entryName.test(name)) throw new Error('mobile.corrupt');
           const month = name.slice(8, 15);
           if (!pages.has(month)) pages.set(month, {});
@@ -346,18 +404,31 @@ export class WorkspaceFiles {
           this.records(name, files[name]);
           page[name] = this.storeObject(files[name], created);
           header.entryBytes += this.entrySize(name, files[name]);
-        });
+          if (Date.now() >= until || created.length % 32 === 0) {
+            await yieldToUI();
+            if (generation !== this.documentGeneration) return null;
+            until = Date.now() + 16;
+          }
+        }
+      }
+      const months = Array.from(pages.keys());
+      for (let i = 0; i < months.length; i++) {
+        const month = months[i];
+        header.months[month] = this.storeObject(JSON.stringify(pages.get(month)!), created);
+        if (i % 32 === 31) await yieldToUI();
+      }
+      return withFileLock(lock, (): boolean | null => {
+        const prior = current();
+        if (!prior) return null;
+        retired = this.referencedObjects(prior);
+        this.atomic(this.file, JSON.stringify(header));
+        published = true;
+        this.installIndex(header, step.entryIndex);
+        return true;
       });
-      pages.forEach((page: Record<string, string>, month: string) => {
-        header.months[month] = this.storeObject(JSON.stringify(page), created);
-      });
-      this.atomic(this.file, JSON.stringify(header));
-    } catch (error) {
-      this.retire(created);
-      throw error as Error;
+    } finally {
+      await this.retireTransfer(published ? retired : created, []);
     }
-    this.retire(retired);
-    this.installIndex(header, step.entryIndex);
   }
   private storeObject(text: string, created: string[]): string {
     const key = util.generateRandomUUID(true) + '.json';
@@ -367,7 +438,9 @@ export class WorkspaceFiles {
   }
   private retire(names: string[]): void {
     names.forEach((key: string) => {
-      if (objectName.test(key)) { try { fs.unlinkSync(this.objects + '/' + key); } catch (_) {} }
+      if (objectName.test(key) || objectTemp.test(key)) {
+        try { fs.unlinkSync(this.objects + '/' + key); } catch (_) {}
+      }
     });
   }
   private entrySize(key: string, text: string): number {

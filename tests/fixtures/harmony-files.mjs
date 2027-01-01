@@ -107,6 +107,7 @@ export async function fixture(run) {
     Uint8Array,
     ArrayBuffer,
     Date: HostDate,
+    setTimeout,
     JSON,
     Object,
     Error,

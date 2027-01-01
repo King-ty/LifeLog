@@ -32,6 +32,7 @@ export class MobileHost {
   private openReminders: boolean = false;
   private credentials: Credentials = new Credentials();
   private controller: webview.WebviewController | null = null;
+  private replies: webview.WebMessagePort | null = null;
   private lease: string = '';
   private pickerOpen: boolean = false;
   private archives: ArchiveIO = new ArchiveIO();
@@ -56,6 +57,8 @@ export class MobileHost {
   }
   invalidateDocument(): void {
     this.documentGeneration++;
+    this.closeReplies();
+    this.store.discardDocumentTransfers();
     this.archives.close();
     this.lease = '';
     this.backPending = false;
@@ -132,10 +135,28 @@ export class MobileHost {
       this.reply(generation, { id: request.id, ok: false, data: null, code });
     });
   }
+  private closeReplies(): void {
+    try { this.replies?.close(); } catch (_) {}
+    this.replies = null;
+  }
+  // One port per trusted document. Generating a new script containing each
+  // batch exhausts the ArkTS shared heap during large restores.
   private reply(generation: number, response: Response): void {
-    if (generation !== this.documentGeneration) return;
-    const json = JSON.stringify(response).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    this.emit("window.dispatchEvent(new CustomEvent('timeflow-native-result',{detail:" + json + '}))');
+    if (generation !== this.documentGeneration || !this.trusted()) return;
+    try {
+      if (!this.replies) {
+        const ports = this.controller!.createWebMessagePorts();
+        this.replies = ports[0];
+        this.replies.onMessageEvent(() => {});
+        this.controller!.postMessage('lifelog-native-v1', [ports[1]], 'https://timeflow.local');
+      }
+      this.replies.postMessageEvent(JSON.stringify(response));
+    } catch (_) {
+      this.closeReplies();
+      // Only send a fixed error and the validated request ID via script.
+      this.emit("window.dispatchEvent(new CustomEvent('timeflow-native-result',{detail:{id:'" +
+        response.id + "',ok:false,code:'mobile.bridge'}}))");
+    }
   }
   private async execute(request: Request): Promise<Object | null> {
     const args = request.args;

@@ -332,6 +332,82 @@ void test('Harmony upgrades a full snapshot, atomically changes one body, keeps 
     );
   }));
 
+void test('Harmony clears only abandoned document scratch pages, never on widget open', () =>
+  fixture(({ store, dir, reopen }) => {
+    const previous = commit(store);
+    const id = crypto.randomUUID();
+    const step = { id, op: 'put', slot: 0, body: 'synthetic' };
+    store.transfer(step);
+    const root = path.join(dir, 'timeflow');
+    const page = path.join(root, `transfer-${id}-0.json`);
+    const interrupted = `${page}.${crypto.randomUUID()}.tmp`;
+    const other = `${page}.keep`;
+    const incomplete = path.join(
+      root,
+      'entry-objects',
+      `${crypto.randomUUID()}.json.${crypto.randomUUID()}.tmp`,
+    );
+    fs.writeFileSync(interrupted, 'partial');
+    fs.writeFileSync(incomplete, 'partial');
+    fs.writeFileSync(other, 'unrelated');
+    assert.equal(reopen().transfer({ ...step, op: 'get' }), 'synthetic');
+    store.discardDocumentTransfers();
+    assert.equal(fs.existsSync(page), false);
+    assert.equal(fs.existsSync(interrupted), false);
+    assert.equal(fs.existsSync(incomplete), false);
+    assert.equal(fs.readFileSync(other, 'utf8'), 'unrelated');
+    assert.deepEqual(
+      structuredClone(reopen().read()),
+      structuredClone(previous),
+    );
+  }));
+
+for (const interrupt of ['new document', 'widget update', 'corrupt page']) {
+  void test(`Harmony staged day writes cannot publish after a ${interrupt}`, () =>
+    fixture(async ({ store, dir, reopen, clock }) => {
+      const id = crypto.randomUUID();
+      let current = commit(store);
+      const encoded = {};
+      for (let n = 1; n <= 42; n++) {
+        const startedAt = new Date(Date.UTC(2026, 0, n)).toISOString();
+        encoded[
+          'entries/' + startedAt.slice(0, 10).replaceAll('-', '/') + '.json'
+        ] = JSON.stringify([{ id: crypto.randomUUID(), startedAt }]);
+      }
+      const root = path.join(dir, 'timeflow');
+      const staged = { op: 'put', id, slot: 0, body: JSON.stringify(encoded) };
+      const checksum = store.transfer(staged);
+      if (interrupt === 'corrupt page')
+        fs.writeFileSync(path.join(root, `transfer-${id}-0.json`), '{}');
+      clock.now = 0;
+      const pending = store.transfer({
+        op: 'commit',
+        id,
+        expected: current.version,
+        parts: { 0: checksum },
+        files: current.files,
+        meta: current.meta,
+        entryIndex: { monthCatalogs: {} },
+      });
+      const objects = () => fs.readdirSync(path.join(root, 'entry-objects'));
+      if (interrupt === 'corrupt page') {
+        await assert.rejects(pending, /storage.journal/);
+      } else {
+        assert.ok(objects().length > 0 && objects().length < 42);
+        assert.equal(reopen().read().version, current.version);
+        if (interrupt === 'widget update') current = commit(reopen(), 'other');
+        else store.discardDocumentTransfers();
+        assert.equal(await pending, null);
+      }
+      assert.deepEqual(objects(), []);
+      assert.deepEqual(
+        structuredClone(reopen().read()),
+        structuredClone(current),
+      );
+      await store.transfer({ op: 'dispose', id });
+    }));
+}
+
 void test('Harmony transfer keeps the original header on publication failure and installs a complete month index on retry', async (t) => {
   const previous = globalThis.window;
   globalThis.window = new EventTarget();
