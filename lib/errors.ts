@@ -99,6 +99,7 @@ export const ERROR_MESSAGES = {
     '本次 Gitee 变更超过单次安全提交范围，请使用 CLI 同步；本机记录已保留',
   'sync.offline': '离线中，本机记录已保存',
   'sync.network': '网络连接失败或请求超时，本机记录已保留',
+  'cli.vault': '无法访问系统钥匙串，请解锁后重试。令牌不会保存为明文。',
   'sync.tokenRequired': '请填写令牌并保存连接',
   'sync.revoked': '令牌已清除或更新，当前同步已停止',
   'sync.connectionChanged': '连接已变化，请重新同步',

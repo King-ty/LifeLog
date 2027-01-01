@@ -2092,6 +2092,8 @@ export const en = {
   请填写仅用于此仓库的访问令牌:
     'Enter an access token scoped to this repository',
   '请填写仓库所有者、名称和分支': 'Enter the repository owner, name and branch',
+  '无法访问系统钥匙串，请解锁后重试。令牌不会保存为明文。':
+    'Cannot access the system keychain. Unlock it and try again. Tokens will never be stored in plain text.',
   请填写令牌并保存连接: 'Enter a token and save the connection',
   请填写分类名称: 'Enter a category name',
   请填写完整日期和时间: 'Enter a complete date and time',

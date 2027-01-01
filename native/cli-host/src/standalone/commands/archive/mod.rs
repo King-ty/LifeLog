@@ -1,6 +1,6 @@
 use super::transfer::DaySource;
 mod csv;
-mod document;
+pub(super) mod document;
 mod install;
 mod legacy;
 mod merge;
