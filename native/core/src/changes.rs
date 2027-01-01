@@ -15,12 +15,91 @@ type Members = BTreeMap<String, Vec<String>>;
 type SortedDays<'a> = BTreeMap<String, BTreeMap<&'a str, &'a Value>>;
 
 #[derive(Deserialize, Serialize)]
-struct Month {
+pub struct Month {
     #[serde(flatten)]
     summary: Catalog,
     members: Members,
 }
 impl Month {
+    pub fn empty() -> Self {
+        Self {
+            summary: Catalog::empty(),
+            members: Members::new(),
+        }
+    }
+
+    pub fn parse(raw: &str, folder: &str) -> Option<Self> {
+        let month: Self = serde_json::from_str(raw).ok()?;
+        month.checked(folder, &month.summary)?;
+        Some(month)
+    }
+
+    /// The adapter validates references against the corresponding portable
+    /// catalog. Never infer membership from the file count.
+    pub fn add_day(&mut self, folder: &str, day: &str, rows: &[Value]) -> Option<()> {
+        if !valid_day(day)
+            || &day[..7] != folder
+            || rows.is_empty()
+            || self.members.contains_key(&day[8..])
+        {
+            return None;
+        }
+        let mut ids = Vec::with_capacity(rows.len());
+        for entry in rows {
+            let id = entry["id"].as_str()?;
+            let start = at(&entry["startedAt"])?;
+            if utc_day(start)? != day {
+                return None;
+            }
+            let end = match entry.get("endedAt")? {
+                Value::Null => None,
+                time => Some(at(time)?),
+            };
+            self.summary
+                .add(id, start, end, !entry["deletedAt"].is_null())?;
+            ids.push(id.to_owned());
+        }
+        ids.sort();
+        self.members.insert(day[8..].to_owned(), ids);
+        Some(())
+    }
+
+    /// Merge a verified checkpoint or a newly scanned month, remembering
+    /// only the identities needed to reject duplicates in other months.
+    pub fn append_to(
+        &self,
+        folder: &str,
+        index: &mut Catalog,
+        seen: &mut BTreeSet<String>,
+    ) -> Option<()> {
+        self.checked(folder, &self.summary)?;
+        if index.months.contains_key(folder) {
+            return None;
+        }
+        for id in self.members.values().flatten() {
+            if !seen.insert(id.clone()) {
+                return None;
+            }
+        }
+        index.count = index.count.checked_add(self.summary.count)?;
+        index.months.extend(self.summary.months.clone());
+        index.counts.extend(self.summary.counts.clone());
+        index.exceptions.extend(self.summary.exceptions.clone());
+        Some(())
+    }
+
+    pub fn verify(&self, folder: &str, index: &Catalog) -> Option<()> {
+        self.checked(folder, index)?;
+        if index
+            .exceptions
+            .iter()
+            .any(|(id, v)| v.0 == folder && self.summary.exceptions.get(id) != Some(v))
+        {
+            return None;
+        }
+        Some(())
+    }
+
     fn checked(&self, folder: &str, index: &Catalog) -> Option<()> {
         self.summary.check()?;
         if self.summary.months.keys().any(|m| m != folder)
@@ -39,6 +118,11 @@ impl Month {
             }
             for id in rows {
                 if !valid_id(id)
+                    || self
+                        .summary
+                        .exceptions
+                        .get(id)
+                        .is_some_and(|x| utc_day(x.1).as_deref() != Some(day.as_str()))
                     || !ids.insert(id)
                     || self.summary.exceptions.get(id) != index.exceptions.get(id)
                 {
@@ -218,6 +302,26 @@ mod tests {
     use serde_json::json;
     fn row(id: &str, at: &str) -> Value {
         json!({"id":id,"startedAt":at,"endedAt":null,"deletedAt":null})
+    }
+    #[test]
+    fn checkpoint_membership_checks_ids_dates_and_exceptions() {
+        let mut jan = Month::empty();
+        let a = row("sample-01", "2026-01-31T23:45:00Z");
+        jan.add_day("2026/01", "2026/01/31", std::slice::from_ref(&a))
+            .unwrap();
+        let mut combined = Catalog::empty();
+        let mut seen = BTreeSet::new();
+        let mut part = Month::parse(&serde_json::to_string(&jan).unwrap(), "2026/01").unwrap();
+        part.append_to("2026/01", &mut combined, &mut seen).unwrap();
+        part.verify("2026/01", &combined).unwrap();
+        part.summary.exceptions.clear();
+        assert!(part.verify("2026/01", &combined).is_none());
+        let mut feb = Month::empty();
+        assert!(feb.add_day("2026/02", "2026/02/01", &[a]).is_none());
+        let b = row("sample-01", "2026-02-01T02:05:00Z");
+        feb.add_day("2026/02", "2026/02/01", &[b]).unwrap();
+        assert!(feb.append_to("2026/02", &mut combined, &mut seen).is_none());
+        assert_eq!(combined.count, 1);
     }
     #[test]
     fn move_needs_complete_destination_and_retains_unselected_days() {

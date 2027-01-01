@@ -44,6 +44,9 @@ impl Store {
         if !present(&root) {
             return None;
         }
+        Self::at(root)
+    }
+    pub fn at(root: PathBuf) -> Option<Self> {
         let host = Host::new(
             Some(root.clone()),
             Some(root.join(".timeflow-local/cache")),
@@ -63,28 +66,84 @@ impl Store {
         self.host.call(operation, args)
     }
     pub fn index(&self) -> Option<Index> {
-        let data = self
-            .call("workspace_catalog", json!({"rebuild":false}))
-            .ok()?;
-        if data["fresh"] != false || !data["repair"].is_null() {
-            return None;
+        let mut rebuild = false;
+        for _ in 0..3 {
+            let data = self
+                .call("workspace_catalog", json!({"rebuild":rebuild}))
+                .ok()?;
+            let stamp = data["stamp"].as_str()?.to_owned();
+            if !data["repair"].is_null() {
+                if let Some(catalog) = super::workspace::recover_index(self, &data)? {
+                    return Some(Index { stamp, catalog });
+                }
+                rebuild = false;
+            } else if let Some(catalog) = data["body"].as_str().and_then(Catalog::parse) {
+                return Some(Index { stamp, catalog });
+            } else {
+                rebuild = true;
+            }
         }
-        let stamp = data["stamp"].as_str()?.to_owned();
-        let catalog = Catalog::parse(data["body"].as_str()?)?;
-        Some(Index { stamp, catalog })
+        None
+    }
+    pub fn month(&self, index: &Index, view: &View, folder: &str) -> Option<Vec<Value>> {
+        if self.trace {
+            eprintln!("[lifelog-host] -> workspace_month");
+        }
+        let files = self.host.read_month(&index.stamp, folder).ok()??;
+        let mut rows = Vec::new();
+        let mut check = lifelog_core::changes::Month::empty();
+        for (key, body) in files {
+            let day = key.strip_prefix("entries/")?.strip_suffix(".json")?;
+            let page: Vec<Value> = serde_json::from_str(&body).ok()?;
+            check.add_day(folder, day, &page)?;
+            rows.extend(page);
+        }
+        check.verify(folder, &index.catalog)?;
+        validate_rows(&view.files, &rows)?;
+        Some(rows)
     }
     pub fn view(&self, index: &Index, scope: &Selection) -> Option<View> {
-        let snapshot = self
-            .call(
+        let load = || {
+            self.call(
                 "workspace_select",
                 json!({"stamp":index.stamp,"selection":scope}),
             )
-            .ok()?;
-        View::decode(&index.catalog, scope, snapshot)
+            .ok()
+        };
+        let mut view = View::decode(&index.catalog, scope, load()?)?;
+        if scope.write {
+            // A summary can remain valid after a single checkpoint is
+            // evicted. Never infer that an unselected sibling day is empty.
+            let mut folders = BTreeSet::new();
+            for key in &scope.days {
+                folders.insert(key.get(..7)?.to_owned());
+            }
+            for row in &view.entries {
+                folders.insert(
+                    lifelog_core::index::utc_day(instant(&row["startedAt"])?)?[..7].to_owned(),
+                );
+            }
+            if folders.iter().any(|folder| {
+                !scope.folders.contains(folder)
+                    && index.catalog.months.contains_key(folder)
+                    && !view.meta["entryMonths"][folder].is_string()
+            }) {
+                let data = self
+                    .call("workspace_catalog", json!({"rebuild":true}))
+                    .ok()?;
+                if data["stamp"] != index.stamp
+                    || super::workspace::recover_index(self, &data)?? != index.catalog
+                {
+                    return None;
+                }
+                view = View::decode(&index.catalog, scope, load()?)?;
+            }
+        }
+        Some(view)
     }
 }
 
-fn supported(manifest: &Value) -> Option<()> {
+pub(super) fn supported(manifest: &Value) -> Option<()> {
     if manifest["format"] != "timelog" || manifest["schemaVersion"] != 1 {
         return None;
     }
@@ -126,7 +185,6 @@ impl View {
         let mut entries = Vec::new();
         let mut ids = BTreeSet::new();
         let mut found = Catalog::empty();
-        let mut folders = BTreeMap::<&str, BTreeSet<String>>::new();
         let raw = snapshot["files"].as_object()?;
         for (path, body) in raw {
             let body = body.as_str()?;
@@ -161,12 +219,6 @@ impl View {
                     anchors.insert(path.to_owned(), body.to_owned());
                 }
                 let entity: Value = serde_json::from_str(body).ok()?;
-                if let Some((folder, _)) = path.split_once('/') {
-                    let id = entity["id"].as_str()?;
-                    if !folders.entry(folder).or_default().insert(id.to_owned()) {
-                        return None;
-                    }
-                }
                 files.insert(path.clone(), entity);
             }
         }
@@ -195,69 +247,8 @@ impl View {
                 return None;
             }
         }
-        let feature = |name: &str| {
-            manifest["requiredFeatures"]
-                .as_array()?
-                .iter()
-                .any(|f| f == name)
-                .then_some(())
-        };
         content_check(&files)?;
-        let mut zones = BTreeSet::new();
-        let check = |folder: &str, id: &str| folders.get(folder)?.contains(id).then_some(());
-        for row in &entries {
-            instant(&row["createdAt"])?;
-            row["description"].as_str()?;
-            row.get("endedAt")?;
-            row.get("taskId")?;
-            row.get("planId")?;
-            if !row["habitId"].is_null() {
-                feature("habits-v1")?;
-                let file = format!("habits/{}.json", row["habitId"].as_str()?);
-                if files.get(&file)?["kind"] != "duration" {
-                    return None;
-                }
-            }
-            let edit = &row["extensions"]["timeflow.entryEdit"];
-            if !edit.is_null() {
-                feature("entry-organization-v1")?;
-                let members = edit["members"].as_array()?;
-                let mut unique = BTreeSet::new();
-                if !day::valid_id(edit["id"].as_str()?)
-                    || !(3..=101).contains(&members.len())
-                    || !members.contains(&row["id"])
-                {
-                    return None;
-                }
-                for member in members {
-                    let id = member.as_str()?;
-                    if !day::valid_id(id) || !unique.insert(id) {
-                        return None;
-                    }
-                }
-            }
-            for (key, folder) in [
-                ("taskId", "tasks"),
-                ("planId", "plans"),
-                ("categoryId", "categories"),
-                ("projectId", "projects"),
-                ("habitId", "habits"),
-            ] {
-                if !row[key].is_null() {
-                    check(folder, row[key].as_str()?)?;
-                }
-            }
-            for tag in row["tagIds"].as_array()? {
-                check("tags", tag.as_str()?)?;
-            }
-            zones.insert(row["startTimeZone"].as_str()?);
-            if !row["endedAt"].is_null() {
-                zones.insert(row["endTimeZone"].as_str()?);
-            }
-        }
-        for zone in zones {
-            TimeZone::get(zone).ok()?;
-        }
+        validate_rows(&files, &entries)?;
         let meta = snapshot["meta"].take();
         meta["deviceId"].as_str()?;
         meta["revision"].as_u64()?;
@@ -285,4 +276,78 @@ pub fn content_check(files: &BTreeMap<String, Value>) -> Option<()> {
             ),
         }
     })
+}
+
+pub(super) fn validate_rows(files: &BTreeMap<String, Value>, entries: &[Value]) -> Option<()> {
+    let manifest = files.get("manifest.json")?;
+    let feature = |name: &str| {
+        manifest["requiredFeatures"]
+            .as_array()?
+            .iter()
+            .any(|f| f == name)
+            .then_some(())
+    };
+
+    let mut zones = BTreeSet::new();
+    let check = |folder: &str, id: &str| {
+        files
+            .get(&format!("{folder}/{id}.json"))
+            .filter(|row| row["id"] == id)
+            .map(|_| ())
+    };
+    for row in entries {
+        instant(&row["createdAt"])?;
+        row["description"].as_str()?;
+        row.get("endedAt")?;
+        row.get("taskId")?;
+        row.get("planId")?;
+        if !row["habitId"].is_null() {
+            feature("habits-v1")?;
+            let file = format!("habits/{}.json", row["habitId"].as_str()?);
+            if files.get(&file)?["kind"] != "duration" {
+                return None;
+            }
+        }
+        let edit = &row["extensions"]["timeflow.entryEdit"];
+        if !edit.is_null() {
+            feature("entry-organization-v1")?;
+            let members = edit["members"].as_array()?;
+            let mut unique = BTreeSet::new();
+            if !day::valid_id(edit["id"].as_str()?)
+                || !(3..=101).contains(&members.len())
+                || !members.contains(&row["id"])
+            {
+                return None;
+            }
+            for member in members {
+                let id = member.as_str()?;
+                if !day::valid_id(id) || !unique.insert(id) {
+                    return None;
+                }
+            }
+        }
+        for (key, folder) in [
+            ("taskId", "tasks"),
+            ("planId", "plans"),
+            ("categoryId", "categories"),
+            ("projectId", "projects"),
+            ("habitId", "habits"),
+        ] {
+            if !row[key].is_null() {
+                check(folder, row[key].as_str()?)?;
+            }
+        }
+        for tag in row["tagIds"].as_array()? {
+            check("tags", tag.as_str()?)?;
+        }
+        zones.insert(row["startTimeZone"].as_str()?);
+        if !row["endedAt"].is_null() {
+            zones.insert(row["endTimeZone"].as_str()?);
+        }
+    }
+    for zone in zones {
+        TimeZone::get(zone).ok()?;
+    }
+
+    Some(())
 }

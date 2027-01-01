@@ -534,6 +534,29 @@ impl Store {
         self.snapshot_value(files, Value::Object(projected))
     }
 
+    /// Read-only continuation of an already checked catalog view. Recheck
+    /// the guard on every page. Do not rescan taxonomy or clone metadata.
+    pub fn read_month(
+        &self,
+        stamp: &str,
+        month: &str,
+    ) -> Result<Option<BTreeMap<String, String>>, String> {
+        let folder = format!("entries/{month}");
+        if month.len() != 7 || !data_directory(&folder) {
+            return Err("storage.path".into());
+        }
+        let _lock = self.catalog_lock()?;
+        let Some(guard) = self.file_guard()? else {
+            return Ok(None);
+        };
+        if guard.stamp != stamp || !guard.folders.contains_key(&folder) {
+            return Ok(None);
+        }
+        let mut files = BTreeMap::new();
+        self.scan(&self.root.join(&folder), &folder, &mut files, true)?;
+        Ok(Some(files))
+    }
+
     pub fn select_entries(
         &self,
         stamp: &str,

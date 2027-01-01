@@ -5,12 +5,15 @@ mod agent;
 mod args;
 mod arrange;
 mod entry;
+mod occurrences;
 mod read;
 mod report;
+mod search;
 mod store;
 mod subjects;
 mod transaction;
 mod wire;
+mod workspace;
 
 use args::Args;
 use serde_json::{json, Value};
@@ -133,6 +136,9 @@ pub(super) fn dispatch() -> Option<Reply> {
     match cmd {
         "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
         "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
+        "init" => workspace::initialize(&args),
+        "doctor" | "cache" => workspace::inspect(&args),
+        "search" => search::run(&args),
         "report" => report::report(&args),
         "list" => read::list(&args),
         "status" => read::status(&args),

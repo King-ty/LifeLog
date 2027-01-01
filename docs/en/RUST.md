@@ -58,9 +58,17 @@ Run the [replica comparison](../../scripts/verify-replica.mjs) through `npm run 
 
 The [packaged CLI](../../native/cli-host/src/standalone/commands/mod.rs) checks native support before starting the embedded interpreter. The build embeds the same bilingual help, options, capabilities and error codes as the source CLI. Read commands share the storage host. Agent context uses its synchronization lock and computes the same workspace and record versions.
 
-The [index reader](../../native/core/src/index.rs) checks month and day counts, earlier cross-day intervals and running timers. A dated list or report selects the relevant UTC files. An unfiltered list returns all matching records. Status counts live rows month by month because physical counts include deleted rows. Missing or stale indexes and unsupported cases still go through the existing reader and its validation and repair rules. The command never switches implementations after starting a write.
+The [index reader](../../native/core/src/index.rs) checks month and day counts, earlier cross-day intervals and running timers. A dated list or report selects the relevant UTC files. An unfiltered list returns all matching records. Status counts live rows month by month because physical counts include deleted rows. The file host checks the same stamp before reading each month. Unsupported cases still use the existing diagnostic path. The command never switches implementations after starting a write.
 
 Run `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE` against the packaged binary. This [comparison](../../scripts/verify-cli-reads.mjs) checks the actual dispatch and compares list and report results with the source rules, including 23-hour and 25-hour days. It uses a temporary synthetic workspace and checks that normal reads never open credentials or a whole-workspace snapshot.
+
+## Initialization and search
+
+The [workspace commands](../../native/cli-host/src/standalone/commands/workspace.rs) create the initial files, local state and empty index in one versioned transaction. A checkout without local state must pass validation before the client attaches a device identity. Recovery reads missing months in pages, checks IDs against the other months and publishes the summary last. If only a month checkpoint is missing, a scoped edit repairs it before writing.
+
+Search keeps the best matches up to the requested offset and limit. A catalog-only search skips entry months. A full search or diagnostic check reads the catalog once and releases each month of entries before reading the next. The diagnostic check also keeps IDs to detect duplicate records.
+
+Run the [workspace comparison](../../scripts/verify-cli-workspace.mjs) with `node --experimental-strip-types scripts/verify-cli-workspace.mjs PATH_TO_EXECUTABLE`. It checks initialization, cache cleanup, monthly recovery, cross-month duplicate IDs, Unicode normalization and paginated search.
 
 ## Native recording
 

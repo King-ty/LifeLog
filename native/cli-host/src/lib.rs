@@ -159,6 +159,14 @@ struct SaveToArgs {
 }
 
 impl Host {
+    pub fn read_month(
+        &self,
+        stamp: &str,
+        folder: &str,
+    ) -> Result<Option<BTreeMap<String, String>>, String> {
+        self.store.read_month(stamp, folder)
+    }
+
     pub fn call(&self, cmd: &str, args: Value) -> Result<Value, String> {
         match cmd {
             "ping" => Ok(json!({"ok": true})),
