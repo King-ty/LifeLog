@@ -30,6 +30,8 @@ sha1 = { version = "0.10", optional = true }
 ureq = { version = "3", default-features = false, features = ["native-tls"], optional = true }
 url = { version = "2", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"], optional = true }
+tempfile = { version = "3", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
@@ -46,7 +48,7 @@ required-features = ["standalone"]
 [features]
 standalone = [
     "dep:rquickjs", "dep:base64", "dep:flate2", "dep:getrandom", "dep:jiff",
-    "dep:icu_normalizer", "dep:sha1", "dep:ureq", "dep:url", "dep:uuid",
+    "dep:icu_normalizer", "dep:sha1", "dep:ureq", "dep:url", "dep:uuid", "dep:zip", "dep:tempfile",
 ]
 
 [build-dependencies]

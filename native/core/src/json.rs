@@ -12,6 +12,23 @@ fn index(key: &str) -> u32 {
 pub fn canonical(data: &Value) -> Option<String> {
     format_value(data, None)
 }
+/// Values must be supplied in ASCII ID order. Day files have a single
+/// canonical record per line so edits leave adjacent records untouched.
+pub fn day_file<'a>(values: impl IntoIterator<Item = &'a Value>) -> Option<String> {
+    let mut out = String::from("[");
+    for row in values {
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str("\n  ");
+        out.push_str(&canonical(row)?);
+    }
+    if out.len() > 1 {
+        out.push('\n');
+    }
+    out.push_str("]\n");
+    Some(out)
+}
 pub fn data_file(data: &Value) -> Option<String> {
     Some(format!("{}\n", format_value(data, Some(0))?))
 }

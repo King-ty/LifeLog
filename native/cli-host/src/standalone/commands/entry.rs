@@ -192,9 +192,6 @@ pub(super) fn record(a: &Args) -> Option<Reply> {
 }
 
 pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
-    if a.has("backup") {
-        return None;
-    }
     let cmd = a.command();
     let label = cli_zone(a)?;
     let zone = TimeZone::get(&label).ok()?;
