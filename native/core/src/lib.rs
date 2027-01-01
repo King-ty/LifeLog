@@ -3,10 +3,14 @@
 pub mod agenda;
 pub mod analytics;
 pub mod calendar;
+pub mod changes;
+pub mod content;
 pub mod coverage;
 pub mod day;
+pub mod entry;
 pub mod goals;
 pub mod index;
+pub mod json;
 pub mod organize;
 pub mod recording;
 pub mod replica;

@@ -1,5 +1,5 @@
 use super::{wire::instant, Args};
-use jiff::tz::TimeZone;
+use jiff::{tz::TimeZone, Timestamp};
 use lifelog_cli_host::Host;
 use lifelog_core::{
     day,
@@ -17,7 +17,10 @@ pub struct Store {
     pub root: PathBuf,
     trace: bool,
 }
+#[derive(Clone)]
 pub struct View {
+    pub version: String,
+    pub anchors: BTreeMap<String, String>,
     pub meta: Value,
     pub entries: Vec<Value>,
     pub files: BTreeMap<String, Value>,
@@ -117,6 +120,8 @@ fn supported(manifest: &Value) -> Option<()> {
 }
 impl View {
     fn decode(index: &Catalog, scope: &Selection, mut snapshot: Value) -> Option<Self> {
+        let version = snapshot["version"].as_str()?.to_owned();
+        let mut anchors = BTreeMap::new();
         let mut files = BTreeMap::new();
         let mut entries = Vec::new();
         let mut ids = BTreeSet::new();
@@ -152,6 +157,9 @@ impl View {
                     entries.push(row);
                 }
             } else {
+                if matches!(path.as_str(), "manifest.json" | "preferences.json") {
+                    anchors.insert(path.to_owned(), body.to_owned());
+                }
                 let entity: Value = serde_json::from_str(body).ok()?;
                 if let Some((folder, _)) = path.split_once('/') {
                     let id = entity["id"].as_str()?;
@@ -174,6 +182,19 @@ impl View {
         }
         let manifest = files.get("manifest.json")?;
         supported(manifest)?;
+        // A selected exception missing from a day with the same row count
+        // must invalidate the selection, too.
+        for (id, (folder, start, _, _)) in &index.exceptions {
+            let key = lifelog_core::index::utc_day(*start)?;
+            if (scope.ids.contains(id)
+                || scope.folders.contains(folder)
+                || scope.days.contains(&key)
+                || found.day_count(&key).unwrap_or(0) > 0)
+                && found.exceptions.get(id) != index.exceptions.get(id)
+            {
+                return None;
+            }
+        }
         let feature = |name: &str| {
             manifest["requiredFeatures"]
                 .as_array()?
@@ -181,17 +202,8 @@ impl View {
                 .any(|f| f == name)
                 .then_some(())
         };
-        if folders.contains_key("templates") {
-            feature("activity-templates-v1")?;
-        }
-        if folders.contains_key("habits") || folders.contains_key("habit-logs") {
-            feature("habits-v1")?;
-        }
-        let preferences = files.get("preferences.json")?;
+        content_check(&files)?;
         let mut zones = BTreeSet::new();
-        if preferences["timezoneMode"] == "fixed" {
-            zones.insert(preferences["fixedTimeZone"].as_str()?);
-        }
         let check = |folder: &str, id: &str| folders.get(folder)?.contains(id).then_some(());
         for row in &entries {
             instant(&row["createdAt"])?;
@@ -250,9 +262,27 @@ impl View {
         meta["deviceId"].as_str()?;
         meta["revision"].as_u64()?;
         Some(Self {
+            version,
+            anchors,
             entries,
             meta,
             files,
         })
     }
+}
+
+pub fn content_check(files: &BTreeMap<String, Value>) -> Option<()> {
+    lifelog_core::content::validate(files, &|name, t| {
+        let zone = TimeZone::get(name).ok()?;
+        match t {
+            None => Some(String::new()),
+            Some(ms) => Some(
+                Timestamp::from_millisecond(ms)
+                    .ok()?
+                    .to_zoned(zone)
+                    .date()
+                    .to_string(),
+            ),
+        }
+    })
 }
