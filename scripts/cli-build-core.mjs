@@ -43,14 +43,15 @@ function buildEnv() {
     ...process.env,
     CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join('\x1f'),
   };
-  // cc-rs also maps C __FILE__ locations. Use its per-crate path
-  // mappings on Linux: OpenSSL intentionally opts out, since it embeds
-  // the full CFLAGS string (including any source paths) in libcrypto.
-  if (process.platform === 'linux') {
-    env.CARGO_TRIM_PATHS_SCOPE = 'object';
-    env.CARGO_TRIM_PATHS_REMAP = roots
-      .map(([root, alias]) => root + '=' + alias)
-      .join(':');
+  // Apply C __FILE__ maps without placing local paths in the flags
+  // string that the bundled Linux TLS library saves in its diagnostics.
+  if (process.platform === 'linux' && !env.CC) {
+    env.PATH = resolve('scripts/cli-toolchain') + ':' + env.PATH;
+    env.LIFELOG_BUILD_HOME = home;
+    env.LIFELOG_BUILD_CARGO = resolve(env.CARGO_HOME || home + '/.cargo');
+    env.LIFELOG_BUILD_SOURCE = process.cwd();
+    env.LIFELOG_REAL_CC = 'cc';
+    env.CC = 'lifelog-cc';
   }
   if (process.platform === 'win32') {
     if (!env.CC && spawnSync('clang-cl', ['--version']).status === 0)
@@ -76,9 +77,7 @@ function checkPaths(binary) {
         // Describe only known origins in public logs, never the path itself.
         const tail = bytes.subarray(at, at + 480).toString(encoding);
         const kind =
-          /quickjs|libgit2|openssl|libssh2|registry|target|\.rs\b|\.c\b/i.exec(
-            tail,
-          );
+          /quickjs|libgit2|openssl|libssh2|registry|\.rs\b|\.c\b/i.exec(tail);
         throw new Error(
           `CLI contains an absolute build path (${alias}, ${encoding}, ${kind?.[0] || 'other'})`,
         );

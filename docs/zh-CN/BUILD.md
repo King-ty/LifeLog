@@ -12,7 +12,7 @@
 | Android arm64  | `npm run android:build`                                                         | JDK、Android SDK／NDK、Rust Android 目标；诊断 `npm run mobile:doctor -- --target android`                                                                                                    |
 | iOS            | `npm run ios:prepare`；`npm run ios:build -- --debug --target aarch64-sim --ci` | macOS、完整 Xcode、Simulator runtime、XcodeGen、CocoaPods、相关 Rust 目标；见下方 iOS 指南                                                                                                 |
 | HarmonyOS NEXT | `npm run harmony:prepare`，再用 DevEco 构建 `harmonyos`                         | DevEco Studio／官方 CLI、HarmonyOS SDK、目标设备签名与能力                                                                                                                            |
-| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Rust 与 C 编译工具链。Linux 需 pkg-config 和 D-Bus 开发头文件。                                                                                                                                   |
+| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Rust 与 C 编译工具链。Windows 使用 LLVM clang-cl 和 MSVC。Linux 需 pkg-config 和 D-Bus 开发头文件。                                                                                                                                   |
 
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。
 
