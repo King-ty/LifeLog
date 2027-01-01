@@ -1,7 +1,7 @@
 //! Provider API transport only. Repository Git traffic continues to use
 //! lifelog-git-cache. Credentials are never forwarded through redirects.
 use rquickjs::{function::Func, Ctx, Error, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -16,13 +16,19 @@ fn parse_url(text: String) -> Result<String> {
     }).to_string())
 }
 #[derive(Deserialize)]
-struct Request {
-    url: String,
-    method: String,
-    headers: BTreeMap<String, String>,
-    body: Option<String>,
+pub(crate) struct Request {
+    pub url: String,
+    pub method: String,
+    pub headers: BTreeMap<String, String>,
+    pub body: Option<String>,
 }
-fn client() -> ureq::Agent {
+#[derive(Serialize)]
+pub(crate) struct Response {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: String,
+}
+pub(crate) fn client() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(
             TlsConfig::builder()
@@ -57,6 +63,12 @@ fn request(
     payload: String,
 ) -> std::result::Result<String, Box<dyn std::error::Error>> {
     let data: Request = serde_json::from_str(&payload)?;
+    Ok(serde_json::to_string(&send(agent, data)?)?)
+}
+pub(crate) fn send(
+    agent: &ureq::Agent,
+    data: Request,
+) -> std::result::Result<Response, Box<dyn std::error::Error>> {
     let url = provider_url(&data.url)?;
     let mut req = ureq::http::Request::builder()
         .method(data.method.as_str())
@@ -85,7 +97,7 @@ fn request(
     let mut headers = BTreeMap::new();
     for key in ["x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"] {
         if let Some(v) = res.headers().get(key).and_then(|v| v.to_str().ok()) {
-            headers.insert(key, v.to_owned());
+            headers.insert(key.to_owned(), v.to_owned());
         }
     }
     // A provider may wrap a full 64 MiB object in a base64 JSON envelope.
@@ -94,7 +106,11 @@ fn request(
         .with_config()
         .limit(128 * 1024 * 1024)
         .read_to_string()?;
-    Ok(json!({"status":res.status().as_u16(),"headers":headers,"body":text}).to_string())
+    Ok(Response {
+        status: res.status().as_u16(),
+        headers,
+        body: text,
+    })
 }
 pub fn register(ctx: &Ctx<'_>) -> Result<()> {
     let agent = std::cell::OnceCell::new();

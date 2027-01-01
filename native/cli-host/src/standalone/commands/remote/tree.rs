@@ -12,6 +12,14 @@ use lifelog_core::day::{day_path, valid_id};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub fn blob_oid(bytes: &[u8]) -> String {
+    use sha1::{Digest, Sha1};
+    let mut hash = Sha1::new();
+    hash.update(format!("blob {}\0", bytes.len()));
+    hash.update(bytes);
+    format!("{:x}", hash.finalize())
+}
+
 pub struct Snapshot {
     pub files: Files,
     pub rows: Rows,
@@ -51,7 +59,7 @@ fn kind(path: &str) -> Result<Kind> {
 #[derive(Clone)]
 pub struct Node {
     pub oid: String,
-    pub size: u64,
+    pub size: Option<u64>,
     pub directory: bool,
 }
 pub fn list(git: &Git<'_>, prefix: &str, tree: &str) -> Result<BTreeMap<String, Node>> {
@@ -93,9 +101,11 @@ fn walk(
                 Node {
                     oid: item["sha"].as_str().ok_or(INVALID)?.to_owned(),
                     size: if directory {
-                        0
+                        Some(0)
+                    } else if item.get("size").is_none() {
+                        None
                     } else {
-                        item["size"].as_u64().ok_or(INVALID)?
+                        Some(item["size"].as_u64().ok_or(INVALID)?)
                     },
                     directory,
                 },
@@ -132,16 +142,20 @@ pub fn visit(
 ) -> Result<()> {
     let mut it = files.iter().peekable();
     while it.peek().is_some() {
-        let mut size = 0;
+        let mut size = 0u64;
         let mut chunk = Vec::new();
         while let Some((_, node)) = it.peek() {
-            if !chunk.is_empty() && (chunk.len() >= 128 || size + node.size > 512 * 1024) {
+            // Some provider trees omit sizes. Fetch those blobs individually
+            // instead of accidentally reserving a batch of 128 large bodies.
+            let bytes = node.size.unwrap_or(64 * 1024 * 1024);
+            if !chunk.is_empty() && (chunk.len() >= 128 || size.saturating_add(bytes) > 512 * 1024)
+            {
                 break;
             }
-            if node.size > 64 * 1024 * 1024 {
+            if bytes > 64 * 1024 * 1024 {
                 return Err("sync.capacity".into());
             }
-            size += node.size;
+            size += bytes;
             chunk.push(it.next().ok_or(INVALID)?);
         }
         let oids = chunk
@@ -155,7 +169,7 @@ pub fn visit(
         }
         for ((name, node), item) in chunk.into_iter().zip(bodies) {
             let text = item.as_str().ok_or(INVALID)?;
-            if node.size != text.len() as u64 {
+            if node.size.is_some_and(|n| n != text.len() as u64) {
                 return Err(INVALID.into());
             }
             apply(name, text)?;

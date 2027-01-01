@@ -18,7 +18,6 @@ use lifelog_core::{
     json::{data_file, day_file},
 };
 use serde_json::{json, Value};
-use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Listing = BTreeMap<String, Node>;
@@ -72,7 +71,7 @@ fn changed(git: &Git<'_>, prev: &str, tree: &str) -> Result<Option<Delta>> {
                     result.old.insert(path.clone(), n);
                 }
                 if let Some(n) = b {
-                    size = size.saturating_add(n.size);
+                    size = size.saturating_add(n.size.unwrap_or(64 * 1024 * 1024));
                     if size > 64 * 1024 * 1024 {
                         return Ok(None);
                     }
@@ -96,10 +95,7 @@ fn days(rows: &[Value]) -> Result<BTreeMap<String, Vec<Value>>> {
     Ok(days)
 }
 fn same_blob(text: &str, node: &Node) -> bool {
-    let mut hash = Sha1::new();
-    hash.update(format!("blob {}\0", text.len()));
-    hash.update(text.as_bytes());
-    format!("{:x}", hash.finalize()) == node.oid
+    tree::blob_oid(text.as_bytes()) == node.oid
 }
 
 /// No existing entity can disappear, and links from unchanged days must
