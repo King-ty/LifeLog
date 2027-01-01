@@ -1,0 +1,241 @@
+{
+  "format": "timeflow-backup",
+  "version": 1,
+  "exportedAt": "2025-04-01T12:00:00.000Z",
+  "workspace": {
+    "manifest": {
+      "format": "timelog",
+      "schemaVersion": 1,
+      "workspaceId": "sample-000001",
+      "createdAt": "2025-04-01T12:00:00.000Z",
+      "requiredFeatures": [
+        "entries-v1",
+        "taxonomy-v1"
+      ]
+    },
+    "preferences": {
+      "timezoneMode": "auto",
+      "fixedTimeZone": "UTC",
+      "weekStartsOn": 1
+    },
+    "entries": [
+      {
+        "schemaVersion": 1,
+        "id": "sample-000002",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "startedAt": "2025-02-01T06:00:00.000Z",
+        "endedAt": "2025-02-01T06:30:00.000Z",
+        "startTimeZone": "Asia/Shanghai",
+        "endTimeZone": "Asia/Shanghai",
+        "description": "Synthetic sample 1",
+        "categoryId": null,
+        "tagIds": [],
+        "taskId": null,
+        "planId": null,
+        "projectId": null,
+        "source": "manual",
+        "createdOnDeviceId": "synthetic",
+        "deletedAt": null,
+        "extensions": {}
+      },
+      {
+        "schemaVersion": 1,
+        "id": "sample-000003",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "startedAt": "2025-02-02T06:00:00.000Z",
+        "endedAt": "2025-02-02T06:30:00.000Z",
+        "startTimeZone": "Asia/Shanghai",
+        "endTimeZone": "Asia/Shanghai",
+        "description": "Synthetic sample 2",
+        "categoryId": null,
+        "tagIds": [],
+        "taskId": null,
+        "planId": null,
+        "projectId": null,
+        "source": "manual",
+        "createdOnDeviceId": "synthetic",
+        "deletedAt": "2025-04-01T12:00:00.000Z",
+        "extensions": {}
+      },
+      {
+        "schemaVersion": 1,
+        "id": "sample-000004",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "startedAt": "2025-02-03T06:00:00.000Z",
+        "endedAt": null,
+        "startTimeZone": "Asia/Shanghai",
+        "endTimeZone": null,
+        "description": "Synthetic sample 3",
+        "categoryId": null,
+        "tagIds": [],
+        "taskId": null,
+        "planId": null,
+        "projectId": null,
+        "source": "manual",
+        "createdOnDeviceId": "synthetic",
+        "deletedAt": null,
+        "extensions": {}
+      }
+    ],
+    "tasks": [],
+    "notes": [],
+    "plans": [],
+    "planSeries": [],
+    "projects": [],
+    "projectBudgets": [],
+    "habits": [],
+    "habitLogs": [],
+    "categories": [
+      {
+        "id": "sample-000005",
+        "name": "工作",
+        "color": "#5865ec",
+        "icon": "code",
+        "style": "soft",
+        "parentId": null,
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "archivedAt": null
+      },
+      {
+        "id": "sample-000006",
+        "name": "学习",
+        "color": "#ed9c49",
+        "icon": "book",
+        "style": "soft",
+        "parentId": null,
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "archivedAt": null
+      },
+      {
+        "id": "sample-000007",
+        "name": "生活",
+        "color": "#2aa898",
+        "icon": "heart",
+        "style": "soft",
+        "parentId": null,
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "archivedAt": null
+      },
+      {
+        "id": "sample-000008",
+        "name": "休息",
+        "color": "#b475bd",
+        "icon": "coffee",
+        "style": "soft",
+        "parentId": null,
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "updatedAt": "2025-04-01T12:00:00.000Z",
+        "archivedAt": null
+      }
+    ],
+    "tags": []
+  },
+  "recovery": {
+    "baseline": {
+      "manifest": {
+        "format": "timelog",
+        "schemaVersion": 1,
+        "workspaceId": "sample-000001",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "requiredFeatures": [
+          "entries-v1",
+          "taxonomy-v1"
+        ]
+      },
+      "preferences": {
+        "timezoneMode": "auto",
+        "fixedTimeZone": "UTC",
+        "weekStartsOn": 1
+      },
+      "entries": [
+        {
+          "schemaVersion": 1,
+          "id": "sample-000002",
+          "createdAt": "2025-04-01T12:00:00.000Z",
+          "updatedAt": "2025-04-01T12:00:00.000Z",
+          "startedAt": "2025-02-01T06:00:00.000Z",
+          "endedAt": "2025-02-01T06:30:00.000Z",
+          "startTimeZone": "Asia/Shanghai",
+          "endTimeZone": "Asia/Shanghai",
+          "description": "Synthetic sample 1",
+          "categoryId": null,
+          "tagIds": [],
+          "taskId": null,
+          "planId": null,
+          "projectId": null,
+          "source": "manual",
+          "createdOnDeviceId": "synthetic",
+          "deletedAt": null,
+          "extensions": {}
+        }
+      ],
+      "tasks": [],
+      "notes": [],
+      "plans": [],
+      "planSeries": [],
+      "projects": [],
+      "projectBudgets": [],
+      "habits": [],
+      "habitLogs": [],
+      "categories": [
+        {
+          "id": "sample-000005",
+          "name": "工作",
+          "color": "#5865ec",
+          "icon": "code",
+          "style": "soft",
+          "parentId": null,
+          "createdAt": "2025-04-01T12:00:00.000Z",
+          "updatedAt": "2025-04-01T12:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "sample-000006",
+          "name": "学习",
+          "color": "#ed9c49",
+          "icon": "book",
+          "style": "soft",
+          "parentId": null,
+          "createdAt": "2025-04-01T12:00:00.000Z",
+          "updatedAt": "2025-04-01T12:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "sample-000007",
+          "name": "生活",
+          "color": "#2aa898",
+          "icon": "heart",
+          "style": "soft",
+          "parentId": null,
+          "createdAt": "2025-04-01T12:00:00.000Z",
+          "updatedAt": "2025-04-01T12:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "sample-000008",
+          "name": "休息",
+          "color": "#b475bd",
+          "icon": "coffee",
+          "style": "soft",
+          "parentId": null,
+          "createdAt": "2025-04-01T12:00:00.000Z",
+          "updatedAt": "2025-04-01T12:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "tags": []
+    },
+    "baselineHead": "sample-old-head",
+    "conflicts": [],
+    "flight": null,
+    "joinBackups": [],
+    "linkedWorkspaceId": "sample-000001",
+    "linkedRemoteKey": ""
+  }
+}

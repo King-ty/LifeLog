@@ -782,7 +782,27 @@ async function syncUnlocked(
   };
   if (original.recoveryPending) {
     // Never use the imported baseline to satisfy readAtHead's cache shortcut.
-    const live = await readRemote(config, auth);
+    // A converted backup can refer to a pre-day commit. Verify its logical
+    // contents without writing a migration or treating the old tree as daily.
+    const legacyHeads = new Set<string>();
+    const verification: SnapshotBase = {
+      head: null,
+      workspace: null,
+      upgrade:
+        !options.automatic && options.review
+          ? async (files, head) => {
+              const { inspectEntryLayout } = await import('./entry-upgrade.ts');
+              const plan = inspectEntryLayout(files);
+              if (plan.duplicates.length)
+                throw new AppError('migration.duplicates');
+              if (!plan.workspace || plan.current)
+                throw new AppError('migration.invalid');
+              legacyHeads.add(head);
+              return plan.workspace;
+            }
+          : undefined,
+    };
+    const live = await readRemote(config, auth, verification);
     const saved = original.baselineHead;
     const replaced =
       live.workspace && live.workspace.manifest.workspaceId !== workspaceId;
@@ -797,7 +817,7 @@ async function syncUnlocked(
         ? null
         : saved === live.head
           ? live.workspace
-          : (await readAtHead(config, auth, saved)).workspace;
+          : (await readAtHead(config, auth, saved, verification)).workspace;
     if (!replaced)
       await verifyProgress(
         original,
@@ -822,6 +842,8 @@ async function syncUnlocked(
         }
         if (confirmed) {
           s.baseline = confirmed;
+          // Require the normal, separately approved repository migration.
+          if (saved && legacyHeads.has(saved)) s.baselineHead = null;
         }
       },
       { withBaseline: true },

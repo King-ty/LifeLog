@@ -122,7 +122,7 @@ conflicts list                              Show local and remote conflict candi
 conflicts resolve ID --use local|remote
 doctor                                      Validate shared storage, references and local state
 
---path defaults to ~/.local/share/lifelog; override with TIMEFLOW_DIR. Tokens may also come from LIFELOG_SYNC_TOKEN (per-run, not persisted).
+--path defaults to ~/.local/share/timeflow; override with TIMEFLOW_DIR. Tokens may also come from LIFELOG_SYNC_TOKEN (per-run, not persisted).
 --lang overrides TIMEFLOW_LANG, then system locale (LC_ALL / LC_MESSAGES / LANG).
 Descriptions can be added before, during or after tracking. JSON data and exports
 retain their existing schema and user content, regardless of display language.

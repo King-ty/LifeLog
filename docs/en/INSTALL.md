@@ -9,7 +9,7 @@
 ## Before an upgrade
 
 1. Export from the original app, under **Data & settings** or **More → Sync & data** on mobile. Save outside the app and keep the original workspace. Test restoration on a separate instance of the matching version. Check IDs, running timers, links and deletion markers.
-2. Old single-file JSON backups cannot be restored in the new graphical client. Renaming or compressing the file will not convert it. Try the matching old version on an isolated copy. The directory migration tool cannot convert a backup file.
+2. For a single JSON backup from v0.4.1 or earlier, keep the original. Run `lifelog convert-backup OLD.json --output NEW.zip` on a copy with the v0.5.0 CLI. Preview and restore the resulting ZIP in the app or CLI. Renaming or manually compressing a JSON file will not convert it.
 3. Complete downloads, resolve conflicts and finish pending syncs in the old version. Stop other writers. Upgrade every device that shares this repository before using it again.
 
 ### Upgrade an existing workspace
@@ -24,7 +24,7 @@ On the web, desktop and mobile, an older workspace triggers **Upgrade local stor
 
 Local conversion pauses automatic sync for a connected workspace. It does not write to the remote. Choose **Sync now** and check the repository, branch, visibility and counts. Cancel to leave the branch unchanged. **Upgrade repository** groups only existing remote entries in one Git commit. If the branch changes, review again. A local upload or merge has its own confirmation. Verify the result before turning automatic sync back on.
 
-If only the Gitee API is available, use a client with native Git or [preview the Git operation in the CLI](#daily-file-migration). Per-file checks cannot rule out a new record on another device during conversion. The CLI also handles accessible directories. It cannot read browser storage or convert an old JSON backup.
+If only the Gitee API is available, use a client with native Git. Per-file checks cannot rule out a new record on another device during conversion. Use the graphical app to [upgrade the working directory](#daily-file-migration) or browser storage. The CLI converts exported JSON backups only.
 
 Installing an update alone does not convert data. Uninstalling can remove private files, reminders and widget configuration.
 
