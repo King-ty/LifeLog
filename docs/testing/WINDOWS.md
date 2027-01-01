@@ -139,3 +139,12 @@ cargo xwin build --release --target x86_64-pc-windows-msvc \
 ## 从已发布版本升级
 
 安装上一实际发布版本，用该版本的应用或配套 CLI 在专用目录建立已结束的记录、运行中的计时和一条随记。退出并保存副本后，覆盖安装候选版本，核对原 ID、内容、计时和离线恢复。确认测试中加载的 CLI 与安装包对应。仅用新版 CLI 预置数据，无法验证旧格式迁移。
+
+### v0.4.1 自动验收
+
+在 GitHub 的临时 Windows 运行器上运行 [Windows targeted check](../../.github/workflows/windows-check.yml)。查阅 [PowerShell 安装脚本](../../scripts/smoke-windows-upgrade.ps1)和 [WebView2 验收脚本](../../scripts/smoke-windows-upgrade.mjs)。该测试会安装和卸载应用，仅限专用运行器。
+
+1. 先完成新版本的全新安装和卸载。校验 v0.4.1 原版安装包与配套 CLI 的 SHA-256，用旧版应用初始化临时工作区。
+2. 用旧 CLI 按 Asia/Shanghai 写入 2 月 1 日早上两条记录和一条随记。确认两条记录最初各有一个文件。
+3. 覆盖安装候选版本。通过 WebView2 先暂缓转换，核对旧文件没变化。重开并确认，两条记录应进入同一个 1 月 31 日 UTC 文件。再次启动后核对 ID、内容、随记和工作区身份。
+4. 检查 `upgrade-release.json` 以及安装、卸载和 PATH 报告。自动用例覆盖已结束记录，运行中的计时按前面的步骤另验。

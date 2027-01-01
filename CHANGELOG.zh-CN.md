@@ -6,9 +6,9 @@
 
 暂无新增记录。
 
-## 0.5.0 — 待发布（已备妥，待检查）
+## 0.5.0 — 准备中
 
-相较 0.4.1，本版涵盖记录／目标／统计体验（并行计时、活动模板、时间盘与时间轴编辑、一键再做一次、提醒与锁屏／卡片隐私、时间目标）、按天存储、ZIP 备份、原生 Git 同步、共享后端 `lifelog` CLI、安装包自带 CLI 与 Agent 工具链。**本节仅作发版候选准备：尚未创建 tag、未发布 Release，也未部署网页。** 请先读[安装与升级](docs/zh-CN/INSTALL.md)，尤其多设备共用同一分支时的升级顺序。
+转换工作区或多台设备共用的分支前，请先阅读[升级指南](docs/zh-CN/INSTALL.md)。此版本尚未发布。
 
 ### 记录、目标与界面
 
@@ -19,24 +19,24 @@
 ### 存储、备份与同步
 
 - 时间记录按开始时刻的 UTC 日期存为日文件（`entries/YYYY/MM/DD.json`），按月维护可重建索引并按需读写，显示和统计按选定时区切日。旧版逐条目录须先[预览转换](docs/zh-CN/INSTALL.md#日文件迁移)；启动或手动同步会分别确认本机工作区与远端分支的转换，可暂缓。
-- 分块 ZIP 备份带校验清单，恢复前核对差异（可先导出当前数据），完成后保持离线。图形端仅接受兼容的 ZIP；v0.4.1 旧版单文件 JSON 备份改由 CLI 显式转换（见下）。
-- 安装版优先使用浅拉取原生 Git（按日期范围本机读取，首下载与恢复经 IndexedDB／原生存储分批分页），网页端继续使用托管接口；首次下载中可继续核实增删改与跨端计时；冲突按记录与范围暂停并保留双方候选。
-- 补齐原生首同步的合并与中断续传缺口验证；修复 33 万级工作区首上传停滞（状态解析／摘要根据文件身份记忆化）与大库首次下载失败（按天目标统一使用 `file-months-v2` 稀疏基线）。待观察：33 万分支的增量同步耗时与峰值内存仍偏高（一次 CLI 实测约 104 秒、约 7.7 GiB）。
+- 备份采用带校验清单的分块 ZIP。恢复前可预览差异，也可在同一窗口先导出本机数据，替换完成后保持离线。对于支持的旧版 JSON 导出文件，先运行 `lifelog convert-backup OLD.json --output NEW.zip` 转换，再预览并恢复 ZIP。
+- 安装版优先使用浅克隆 Git，网页端使用托管接口。首次下载和恢复分批处理。向空 Git 分支首次上传时，核验后的各批数据只产生一次提交。最近一次提交没有文件的分支也可同步。
+- 日常同步核对远端提交、变动目录与本机修改。使用其他工具编辑本地 JSON 后，在本地存储设置里运行「完整检查」，或执行 `lifelog --path DATA check --json`。冲突保留双方候选供核对。连接本机 Git 文件夹无需托管令牌。
 
 ### 共享后端 CLI（`lifelog`）、发行与 Agent
 
-- 命令由 `timeflow` 更名为 `lifelog`（Windows 为 `lifelog.exe`），单文件离线运行，复用桌面端存储、合并、同步、ZIP 逻辑与系统钥匙串凭据。传输失败 Git 优先可回退 API（认证／权限错误不回退），按需读取，恢复确认改用按批摘要的 `r2-` 码（不再兼容旧整库码），拒绝未知选项；旧 JSON 备份不直接导入，需经 `lifelog convert-backup OLD.json --output NEW.zip` 显式转换。
+- 命令由 `timeflow` 更名为 `lifelog`（Windows 为 `lifelog.exe`）。单个程序内置运行时，支持离线使用，与桌面应用共用存储、合并、同步、ZIP 和系统凭据管理。取消单独的 Node.js 发行附件，仍支持使用 Node.js 开发。
+- CLI 在传输失败时可回退到托管接口，认证失败时直接报错。命令拒绝未知选项，按指定范围读取。分批恢复使用 `r2-` 确认码，持有旧确认码时请重新预览。
 - 托管同步支持显式 `--remember false`（清空该工作区已存令牌、仅持久化连接信息，按次经 `--token` 或 `LIFELOG_SYNC_TOKEN` 传入，或用 `sync --remember true` 显式写入钥匙串）。
 - 桌面端与 CLI 经共享引擎支持本机 Git 仓库文件夹与自建 SSH／HTTPS 直连；手机与鸿蒙仅支持托管仓库（GitHub／Gitee）。
 - **安装包自带 CLI**：Windows NSIS 安装／卸载管理用户 PATH（就地升级保留），macOS 启动时在 `~/.local/bin/lifelog` 建立受管链接与可逆 PATH 块（状态查看／修复／移除在「数据与设置」，可用 `LIFELOG_CLI_SETUP=off` 关闭）。下载的安装包包含 CLI 运行时。
 - 提供 macOS／Linux／Windows 单装脚本（`lifelog-cli-install.sh` / `.ps1`），校验发行页 SHA-256，自动复用既有工作区与钥匙串，卸载按哈希可逆清理。
 - [Agent CLI](docs/zh-CN/AGENT-CLI.md) 支持查询、预览、授权提交、本机防重与回执核对；[LifeLog Skill](docs/zh-CN/AGENT-SKILL.md) 要求主动建议先取得同意。
-- 修复鸿蒙原生 Git 桥接失败与回执丢失、ArkWeb 无响应后的手动恢复，以及手机端启动过多读取历史记录的问题；iOS 小组件存储改依赖 `lifelog-store` 修复构建并纳入 CI。文档按英文／简体中文分语言整理（[设备验收计划](docs/testing/ACCEPTANCE.md)）。
+### 平台修复和验证范围
 
-### 验证范围与已知限制（如实说明）
-
-- 已验证：三浏览器 E2E（Chromium／Firefox／WebKit）、单测与 Rust 测试、CI，以及托管 GitHub Runner（Ubuntu／macOS／Windows——含 Windows NSIS 装／升／卸与 CLI 流程；本机未用 Windows 虚拟机）、私有 QA 库真实 GitHub 同步、33 万条 CLI 全链路，以及 Android／iOS／鸿蒙模拟器（本轮未测真机）。
-- 尚未验证：鸿蒙／Android／iOS 真机安装与运行、Gitee 真实账号联测、macOS 图形端本机 Git 模式下系统文件夹选择面板的实际点击（待人工复核），以及鸿蒙模拟器托管同步全链路（本机界面流程已通过；自动化驱动同步表单受 ArkWeb 软键盘／滚动与读回限制未走完，既未证实也未证伪，待人工或真机复测）。
+- 鸿蒙改用消息端口传递大批量响应，分批准备日文件，避免恢复时界面卡死。修复原生 Git 出错时回执丢失的问题，支持手动恢复无响应的 ArkWeb 页面。Android 原生 Git 能加载系统证书，并修复部分 ARM64 模拟器上的启动问题。移动端启动减少了历史数据读取。iOS 小组件存储构建已纳入 CI。
+- [设备验收计划](docs/testing/ACCEPTANCE.md)记录了 Chromium、Firefox、WebKit、macOS、Linux 和 Windows 的验证范围，包含从 Windows 0.4.1 就地升级。Android、iOS 与鸿蒙使用模拟器，包含合成数据的 GitHub 同步联测。
+- 本轮尚未验证移动真机、真实 Gitee 账号和 macOS 系统文件夹选择面板的实际点击。项目指南提供英文和简体中文两种版本。
 
 ## 0.4.1 — 2026-12-28
 

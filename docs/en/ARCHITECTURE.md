@@ -100,7 +100,9 @@ For large first downloads the browser verifies each immutable object, saves resu
 
 ZIP imports stage current and baseline entries separately. The review holds change counts and IDs, loads up to 50 comparisons per screen and can stream a protective export before replacement. A single IndexedDB transaction publishes the entries, day indexes, pending changes and common base. Closing a review discards its staging area. An interrupted session expires on a later transfer. Page size adapts to local work and a byte budget. The ID index, active conflicts, one complete UTC day and individual large records still require memory. Legacy positional checkpoints and pending publication receipts use their existing recovery readers.
 
-On desktop, Android and iOS the file adapter fingerprints day files individually and streams verified pages to private storage. A durable journal references the replacement batches. Both the native host and CLI check every page and destination before replay, including changes made after an interruption. A later local edit stops recovery. HarmonyOS stages immutable objects and atomically swaps its workspace header. Both adapters derive month indexes while writing the replacement.
+On desktop, Android and iOS the file adapter fingerprints day files individually and streams verified pages to private storage. A durable journal references the replacement batches. Both the native host and CLI check every page and destination before replay, including changes made after an interruption. A later local edit stops recovery. Both file adapters build monthly indexes during import.
+
+HarmonyOS sends native responses through one ArkWeb message port per trusted document. It prepares immutable day files in short batches outside the shared lock. Under the lock it rechecks the active document and workspace version before replacing the header once. A concurrent widget edit invalidates the review. A new document reclaims abandoned staging pages and unreferenced objects without reading daily record bodies.
 
 ### First upload into an empty workspace
 
