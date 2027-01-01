@@ -612,3 +612,70 @@ void test('manual Web sync with auto sync disabled proves only pending entries',
   );
   await check(api);
 });
+
+void test('a remote move, deletion and subsequent edit preserve the complete day without a Web store scan', async (t) => {
+  const { w, api } = await seed(74);
+  const [first, second] = w.entries;
+  const peer = clone(w);
+  updateEntry(peer, first.id, {
+    startedAt: '2008-11-11T10:00:00Z',
+    endedAt: '2008-11-11T11:00:00Z',
+  });
+  updateEntry(peer, second.id, { deletedAt: new Date().toISOString() });
+  api.advance(peer);
+  const io = operations(t);
+  await syncGithub('synthetic');
+  assert.equal(api.blobs, 2);
+  assert.equal(api.commits, 0);
+  assert.equal(
+    io.some(([op]) => op === 'openCursor' || op === 'getAll'),
+    false,
+  );
+  assert.equal(io.filter(([op]) => op === 'put').length, 2);
+  await check(api);
+  await edit(first.id, { description: 'after pull' });
+  io.length = 0;
+  await send();
+  assert.deepEqual(io, [['get', first.id]]);
+  await check(api);
+});
+
+void test('a local edit between downloading the remote day and applying it remains a conflict', async () => {
+  const { w, api } = await seed(2);
+  const id = w.entries[0].id;
+  const peer = clone(w);
+  updateEntry(peer, id, { description: 'remote' });
+  api.advance(peer);
+  api.beforeBlob = async () => {
+    api.beforeBlob = null;
+    await edit(id, { description: 'local' });
+  };
+  await send();
+  const saved = await readState();
+  assert.equal(api.commits, 0);
+  assert.equal(saved.conflicts.length, 1);
+  assert.equal(saved.conflicts[0].local.description, 'local');
+  assert.equal(saved.conflicts[0].remote.description, 'remote');
+});
+
+void test('a remote move retiring the source file updates the Web baseline before the next pull', async (t) => {
+  const { w, api } = await seed();
+  const id = w.entries[0].id;
+  const peer = clone(w);
+  updateEntry(peer, id, {
+    startedAt: '2013-11-11T10:00:00Z',
+    endedAt: '2013-11-11T11:00:00Z',
+  });
+  const io = operations(t);
+  api.advance(peer);
+  await send();
+  updateEntry(peer, id, { description: 'second change' });
+  api.advance(peer);
+  await send();
+  assert.equal(
+    io.some(([op]) => op === 'openCursor' || op === 'getAll'),
+    false,
+  );
+  assert.equal(api.blobs, 2);
+  await check(api);
+});

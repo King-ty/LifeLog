@@ -45,10 +45,12 @@ void test('manual CLI sync skips cold files and an explicit check safely recover
         res.stderr || res.stdout,
       );
       if (mode === 'error') return;
-      if (mode === 'push' || mode === 'clean') {
+      if (['push', 'clean', 'receive'].includes(mode)) {
         assert.doesNotMatch(res.stderr, /-> workspace_(read|commit)\b/);
         if (mode === 'push')
           assert.match(res.stderr, /-> workspace_entry_sync\b/);
+        else if (mode === 'receive')
+          assert.match(res.stderr, /-> workspace_record\b/);
         else assert.doesNotMatch(res.stderr, /-> workspace_entry_sync\b/);
       }
       return res.stdout.trim() ? JSON.parse(res.stdout) : undefined;
@@ -96,7 +98,7 @@ void test('manual CLI sync skips cold files and an explicit check safely recover
     'entries/2010/03/04.json',
   );
   assert.equal(a(['check']).pending, false);
-  assert.equal(b(sync).head, last.head);
+  assert.equal(b(sync, 'receive').head, last.head);
   const [copy] = JSON.parse(
     await readFile(
       join(root, 'peer', 'entries', '2010', '03', '04.json'),

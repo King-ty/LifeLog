@@ -393,3 +393,34 @@ void test('Gitee incremental updates retain unrelated concurrent changes under t
     'peer edit',
   ]);
 });
+
+void test('Gitee manual pull applies a remote-only day with no full Web scan', async (t) => {
+  const w = createWorkspace();
+  makeEntry(w, 'base');
+  const api = server(w);
+  globalThis.fetch = api.fetch;
+  await reset(w, {
+    baseline: clone(w),
+    baselineHead: api.head(),
+    autoSync: false,
+    linkedWorkspaceId: w.manifest.workspaceId,
+    linkedRemoteKey: remoteKey(remote),
+    approvedTarget: { key: remoteKey(remote), visibility: 'unknown' },
+    lastSyncedAt: new Date(Date.now() - 90000).toISOString(),
+  });
+  const peer = clone(w);
+  makeEntry(peer, 'second');
+  api.commit(toFiles(peer), 'remote-only edit');
+  const { IDBObjectStore } = await import('fake-indexeddb');
+  const getAll = t.mock.method(IDBObjectStore.prototype, 'getAll');
+  const cursor = t.mock.method(IDBObjectStore.prototype, 'openCursor');
+  await syncGithub('synthetic-gitee-only');
+  for (const mock of [getAll, cursor]) {
+    assert.equal(
+      mock.mock.calls.some((c) => c.this.name === 'entries'),
+      false,
+    );
+  }
+  assert.equal(api.posts, 0);
+  assert.deepEqual(toFiles((await readState()).workspace), toFiles(peer));
+});

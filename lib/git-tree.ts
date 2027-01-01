@@ -173,3 +173,66 @@ export async function listDataTree(
   await descend('', root, recursiveFirst && !known.size);
   return result;
 }
+
+/** Compare two local Git commits even when the disposable inventory is absent.
+ * The returned file lists are partial and must never be persisted as inventories.
+ * Unchanged directories require no expansion. */
+export async function changedDays(
+  previous: string,
+  current: string,
+  load: (oid: string) => Promise<GitListing>,
+  limit: number,
+) {
+  if (!validOid(previous) || !validOid(current)) invalid();
+  const before: GitFile[] = [],
+    after: GitFile[] = [];
+  let reads = 0;
+  async function children(prefix: string, id?: string) {
+    const nodes = new Map<string, GitNode>();
+    if (!id) return nodes;
+    const page = await load(id);
+    if (!Array.isArray(page?.tree) || page.truncated) invalid();
+    for (const node of page.tree) {
+      if (
+        !node ||
+        typeof node.path !== 'string' ||
+        !node.path ||
+        node.path.includes('/')
+      )
+        invalid();
+      const path = prefix + node.path;
+      if (nodes.has(path)) invalid();
+      validateNode(node, path, false);
+      nodes.set(path, node);
+    }
+    return nodes;
+  }
+  async function visit(
+    prefix: string,
+    older?: string,
+    newer?: string,
+  ): Promise<boolean> {
+    if (++reads > limit * 3 + 2) return false;
+    const a = await children(prefix, older);
+    const b = await children(prefix, newer);
+    if (!prefix && (!a.has('manifest.json') || !b.has('manifest.json')))
+      return false;
+    for (const path of new Set([...a.keys(), ...b.keys()])) {
+      const left = a.get(path),
+        right = b.get(path);
+      if (left?.sha === right?.sha) continue;
+      const folder = directory.test(path);
+      if (!folder && !dataPath(path)) continue;
+      if (path !== 'entries' && !path.startsWith('entries/')) return false;
+      if (folder) {
+        if (!(await visit(path + '/', left?.sha, right?.sha))) return false;
+      } else {
+        if (left) before.push({ ...left, path });
+        if (right) after.push({ ...right, path });
+        if (before.length > limit || after.length > limit) return false;
+      }
+    }
+    return true;
+  }
+  return (await visit('', previous, current)) ? { before, after } : null;
+}

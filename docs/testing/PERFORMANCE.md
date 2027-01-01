@@ -21,6 +21,16 @@ Apple Silicon 上的源码 CLI 与 release 模式原生宿主联测结果如下�
 | 100,000 | 3,334 | 13.90 秒 | 366 MiB | 359 毫秒 | 211 毫秒 |
 | 330,000 | 11,000 | 52.86 秒 | 457 MiB | 550 毫秒 | 267 毫秒 |
 
+### 接收另一端的单日变化
+
+用两个独立临时工作区连接同一本机 Git 仓库。第二端完整拉取后，各端轮流向一个新日期添加一条，上传，另一端接收。检查两份日文件逐字节一致、ID 保留、接收不新增提交。设置 LIFELOG_HOST_TRACE=1，接收应有 workspace_record，不应调用 workspace_read 或 workspace_commit。运行以下回归用例检查无目录缓存、跨月移动、删除标记、同时修改和其他月份未被读取。
+
+```sh
+node --experimental-strip-types --test tests/unit/{git-tree,cli-incremental-sync,github-entry-upload,file-entry-upload,gitee-sync}.test.mjs
+```
+
+在同一台 Apple Silicon 上用 33 万条合成数据。新 CLI 进程对比两次提交，从根到月份只读 8 个目录对象，两个方向的单次接收为 815 和 577 毫秒，进程树采样峰值均约 135 MiB。原先缺目录清单时同类操作读 401 个目录对象，耗时 3.09 秒。该测量只覆盖本地 Git，受磁盘缓存及并行任务影响。跨设备传输另记网络时间。
+
 ## Agent CLI 日常读写
 
 在项目根目录执行以下命令。所有脚本只使用临时合成数据。第二项使用桌面应用的 Rust 存储实现、两个 CLI 客户端和本机临时 Git 仓库。构建要求与下方月索引测试相同。

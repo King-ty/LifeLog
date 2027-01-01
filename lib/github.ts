@@ -508,6 +508,43 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
           return current;
         if (
           incremental &&
+          head &&
+          head !== before.baselineHead &&
+          current.baselineHead === before.baselineHead &&
+          !current.conflicts.length &&
+          !workspaceDirty(current) &&
+          !current.syncOwner
+        ) {
+          const store = await incremental();
+          if (store.receive) {
+            const config = before.remote;
+            const { pullEntries } = await import('./entry-pull.ts');
+            const saved = await pullEntries({
+              config,
+              head,
+              previous: before.baselineHead,
+              key: selectedKey,
+              manual: !options.automatic,
+              view: current,
+              check: ensureCurrent,
+              receive: store.receive,
+              request: (path, init) =>
+                providerRequest(
+                  path,
+                  {
+                    token,
+                    signal: options.signal,
+                    check: async () => ensureCurrent(current),
+                  },
+                  init,
+                  requireHostedRemote(config).provider,
+                ),
+            });
+            if (saved) return saved;
+          }
+        }
+        if (
+          incremental &&
           head === before.baselineHead &&
           current.baselineHead === head
         ) {

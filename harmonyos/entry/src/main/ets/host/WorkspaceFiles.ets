@@ -533,14 +533,14 @@ export class WorkspaceFiles {
       const base = meta['baseline'] as Record<string, Object>;
       const conflicts = meta['conflicts'] as Object[];
       if (!base || base['kind'] !== 'timeflow-base-v1' || !String(base['checksum']).startsWith('file-months-v2:') ||
-        (step.manual !== true && meta['autoSync'] === false) || meta['dirty'] !== true ||
+        (step.manual !== true && meta['autoSync'] === false) || meta['dirty'] !== (step.action !== 'pull') ||
         meta['recoveryPending'] || meta['historyProgress'] || meta['historyRemaining'] || !conflicts || conflicts.length) return null;
       // expand materializes selected objects into files. Keep the actual
       // header isolated; its file map must never acquire entry bodies.
       const selected = this.expand(this.header(), step.selection);
       const expected = projectionVersion(selected.files);
-      if (step.action === 'read') {
-        if (meta['flight'] || meta['syncOwner'] || !meta['pendingEntries']) return null;
+      if (step.action === 'read' || step.action === 'pull') {
+        if (meta['flight'] || meta['syncOwner'] || (step.action === 'read' && !meta['pendingEntries'])) return null;
         selected.meta = without<Object>(meta, ['baseline','joinBackups','flight','pendingEntries']);
         return { snapshot: selected, base, expected, pending: meta['pendingEntries'] } as EntryProjection;
       }
@@ -585,7 +585,17 @@ export class WorkspaceFiles {
       const changed: Record<string, string> = {};
       const pending = (meta['pendingEntries'] || {}) as Record<string, number>;
       const base = meta['baseline'] as Record<string, Object>;
-      if (base && base['kind'] === 'timeflow-base-v1') {
+      const pull = input.meta['pull'] as Record<string, Object>;
+      if (pull) {
+        if (!base || meta['dirty'] !== false || input.meta['dirty'] !== false || meta['syncOwner'] || meta['flight'] ||
+          base['kind'] !== 'timeflow-base-v1' || base['checksum'] !== pull['base'] ||
+          meta['linkedRemoteKey'] !== pull['key'] || meta['baselineHead'] !== pull['previous'] ||
+          !pull['head'] || !String(pull['checksum']).startsWith('file-months-v2:') ||
+          Object.keys(base['originals']).length || Object.keys(pending).length) return null;
+        base['checksum'] = pull['checksum'];
+        meta['baselineHead'] = pull['head'];
+        meta['lastSyncedAt'] = pull['at'];
+      } else if (base && base['kind'] === 'timeflow-base-v1') {
         const originals = base['originals'] as Record<string, Object | null>;
         const additions = input.meta['originals'] as Record<string, Object | null>;
         if (!originals || !additions) throw new Error('mobile.corrupt');
@@ -630,7 +640,7 @@ export class WorkspaceFiles {
         if (!next.has(id)) throw new Error('mobile.corrupt');
       });
       next.forEach((value: string, id: string) => {
-        if (prior.get(id) !== value) pending[id] = Number(meta['revision']);
+        if (!pull && prior.get(id) !== value) pending[id] = Number(meta['revision']);
       });
       meta['pendingEntries'] = pending;
       header.version = util.generateRandomUUID(true);

@@ -1,4 +1,10 @@
-import { type Entry, storedEntryValidator } from '../core.ts';
+import { currentBase, proveDays, type IncomingDays } from '../entry-pull.ts';
+import {
+  type Entry,
+  type Workspace,
+  uid,
+  storedEntryValidator,
+} from '../core.ts';
 import {
   entryUploadLimit,
   planEntries,
@@ -21,7 +27,13 @@ import {
   originalMark,
 } from './web-base-version.ts';
 import { canAdvanceHead } from './web-checkpoints.ts';
-import { readView, request, STORES, type Header } from './web-entries.ts';
+import {
+  readView,
+  request,
+  indexed,
+  STORES,
+  type Header,
+} from './web-entries.ts';
 import { announceWorkspace, broadcastWorkspace } from './workspace-events.ts';
 
 const limit = entryUploadLimit;
@@ -268,10 +280,114 @@ async function confirm(
   return after;
 }
 
+// Check the old byte representation outside IndexedDB. The second
+// transaction rechecks the exact header before installing any new body.
+async function receiveDays(
+  open: () => Promise<IDBDatabase>,
+  delta: IncomingDays,
+) {
+  const db = await open();
+  const tx = db.transaction(STORES);
+  const store = tx.objectStore('state');
+  const index = tx.objectStore('entries').index('byDay');
+  type Row = ReturnType<typeof indexed>;
+  const [snapshot, catalog, days] = await Promise.all([
+    request<Header>(store.get('active')),
+    request<Omit<Workspace, 'entries'>>(store.get('catalog')),
+    Promise.all(
+      [...delta.before.keys()].map((path) =>
+        request<Row[]>(index.getAll(path)),
+      ),
+    ),
+  ]);
+  if (
+    !snapshot?.storage ||
+    !catalog ||
+    snapshot.dirty ||
+    snapshot.baselineHead !== delta.previous
+  )
+    return null;
+  const selected = days.flat();
+  const proof = await proveDays(delta, {
+    ...catalog,
+    entries: selected.map((row) => row.entry),
+  });
+  if (!proof) return null;
+  const positions = new Map(
+    selected.map((row) => [row.entry.id, row.position]),
+  );
+  return transaction(open, async (tx) => {
+    const state = tx.objectStore('state'),
+      bodies = tx.objectStore('entries');
+    const [header, base, backups, pending, originals] = await Promise.all([
+      request<Header>(state.get('active')),
+      request(state.get('baseline')),
+      request(state.get('backup-index')),
+      request(tx.objectStore('pending').count()),
+      request(state.count(originalRange())),
+    ]);
+    if (
+      !header?.sparseBase ||
+      !header.hasBaseline ||
+      header.hasFlight ||
+      header.dirty ||
+      header.storage.stamp !== snapshot.storage.stamp ||
+      header.revision !== snapshot.revision ||
+      pending ||
+      originals ||
+      !canAdvanceHead(backups ?? []) ||
+      !sparse(base) ||
+      base.order ||
+      base.id !== header.linkedWorkspaceId ||
+      Object.keys(base.originals).length
+    )
+      return null;
+    const current = await readView(tx, Date.now(), true);
+    if (!current || !currentBase(delta, current)) return null;
+    const metrics = baseSummary(base.checksum);
+    if (
+      !metrics ||
+      metrics.entries !== header.storage.count ||
+      metrics.catalog !== catalogMark(catalog)
+    )
+      return null;
+    for (const rows of proof.old.values()) adjustDay(metrics, rows, -1);
+    for (const rows of delta.after.values()) adjustDay(metrics, rows, 1);
+    for (const { entry, original } of proof.rows) {
+      if (!original && (await request(bodies.get(entry.id)))) return null;
+    }
+    for (const { entry } of proof.rows) {
+      const position = positions.get(entry.id) ?? header.storage.count++;
+      bodies.put(indexed(entry, position));
+    }
+    if (metrics.entries !== header.storage.count)
+      throw new AppError('sync.baseInvalid');
+    header.revision++;
+    header.storage.stamp = uid();
+    header.baselineHead = delta.head;
+    header.lastSyncedAt = new Date().toISOString();
+    delete header.entryUndo;
+    state.put({ ...base, checksum: baseVersion(metrics) }, 'baseline');
+    state.put(header, 'active');
+    const saved = await readView(tx, Date.now(), true);
+    if (!saved) throw new AppError('storage.journal');
+    delta.check(saved);
+    return saved;
+  });
+}
+
 export function entryUploads(
   open: () => Promise<IDBDatabase>,
 ): EntryUploadStore {
   return {
+    async receive(delta) {
+      const result = await receiveDays(open, delta);
+      if (result) {
+        announceWorkspace(result);
+        broadcastWorkspace();
+      }
+      return result;
+    },
     async begin(options) {
       const batch = await transaction(open, (tx) => prepare(tx, options));
       if (!batch) return null;
