@@ -193,6 +193,7 @@ async function readValue(
       }
       while (true) {
         const k = await tok.readString();
+        if (k === '__proto__' || Object.hasOwn(obj, k)) throw invalid();
         await tok.consumePunct(':');
         const childPath = path ? `${path}.${k}` : k;
         obj[k] = await readValue(tok, ctx, childPath, k, depth + 1);
@@ -221,6 +222,7 @@ async function readValue(
         });
         ctx.writers.push(writer);
         const spool: LegacySpool = { path: spoolPath, count: 0 };
+        if (Object.hasOwn(ctx.spools, path)) throw invalid();
         ctx.spools[path] = spool;
         let index = 0;
         if ((await tok.peek()) !== ']')
@@ -329,14 +331,17 @@ export async function* spoolRows(
   const file = await open(spool.path, 'r');
   const { size } = await file.stat();
   const buf = Buffer.alloc(Math.max(1, Math.min(size, 1 << 20)));
+  const decoder = new TextDecoder('utf-8', { fatal: true });
   let offset = 0,
     pending = '';
   try {
     while (offset < size) {
       const { bytesRead } = await file.read(buf, 0, buf.length, offset);
-      if (!bytesRead) break;
+      if (!bytesRead) throw invalid();
       offset += bytesRead;
-      const lines = (pending + buf.toString('utf8', 0, bytesRead)).split('\n');
+      const lines = (
+        pending + decoder.decode(buf.subarray(0, bytesRead), { stream: true })
+      ).split('\n');
       pending = lines.pop()!;
       let batch: [number, unknown][] = [];
       for (const line of lines) {
@@ -349,6 +354,7 @@ export async function* spoolRows(
       }
       if (batch.length) yield batch;
     }
+    pending += decoder.decode();
     if (pending.trim()) yield [JSON.parse(pending)];
   } finally {
     await file.close();

@@ -15,9 +15,14 @@ import {
 import { getPlatform } from '../../lib/platform/index.ts';
 import { restoreKind } from '../../lib/restore-review.ts';
 import { writeArchive, type ArchiveRows } from '../../lib/archive-backup.ts';
-import type { Entry } from '../../lib/core.ts';
+import {
+  storedEntryValidator,
+  type Entry,
+  type Workspace,
+} from '../../lib/core.ts';
+import { DAY_FEATURE, entryPath } from '../../lib/entry-path.ts';
 import type { CliContext } from './cli-platform.ts';
-import { scanLegacyBackup, spoolRows } from './legacy-json.ts';
+import { scanLegacyBackup, spoolRows, type LegacyScan } from './legacy-json.ts';
 
 export const REVIEW_PREFIX = 'r2-';
 
@@ -104,6 +109,91 @@ export async function exportWorkspaceZip(ctx: CliContext, dest: string) {
   return resolve(dest);
 }
 
+// The scanner owns this skeleton. A v1 export contains complete workspaces
+// (including recovery snapshots), with each entries array staged separately.
+// Only this explicit conversion may promote an old manifest before validation.
+function legacyTables(scan: LegacyScan) {
+  const doc = scan.skeleton as {
+    format?: unknown;
+    version?: unknown;
+    exportedAt?: unknown;
+    workspace?: Workspace;
+    recovery?: Partial<LocalState>;
+  };
+  const bare = doc?.format === undefined && doc?.workspace === undefined;
+  if (!bare && (doc.format !== 'timeflow-backup' || doc.version !== 1))
+    throw new AppError('file.backupInvalid');
+  const workspace = bare ? (scan.skeleton as Workspace) : doc.workspace;
+  const recovery = bare ? undefined : doc.recovery;
+  const streams = new Map<string, ArchiveRows>();
+  function register(w: Workspace | undefined, path: string, table: string) {
+    const spool = scan.spools[path];
+    const features = w?.manifest?.requiredFeatures;
+    if (!w || !Array.isArray(w.entries) || !spool || !Array.isArray(features))
+      throw new AppError('file.backupInvalid');
+    if (!features.includes(DAY_FEATURE)) features.push(DAY_FEATURE);
+    streams.set(table + '/entries', {
+      async *[Symbol.asyncIterator]() {
+        const validate = storedEntryValidator(w);
+        const seen = new Set<string>();
+        for await (const batch of spoolRows(spool)) {
+          yield batch.map(([index, value]): [number, Entry] => {
+            const entry = value as Entry;
+            entryPath(entry);
+            validate(entry);
+            if (seen.has(entry.id)) throw new AppError('file.backupInvalid');
+            seen.add(entry.id);
+            return [index, entry];
+          });
+        }
+        if (seen.size !== spool.count) throw new AppError('file.backupInvalid');
+      },
+    });
+  }
+  const current = bare ? 'entries' : 'workspace.entries';
+  register(workspace, current, 'workspace');
+  if (recovery?.baseline)
+    register(recovery.baseline, 'recovery.baseline.entries', 'baseline');
+  if (recovery?.flight) {
+    for (const key of ['captured', 'sent'] as const)
+      register(
+        recovery.flight[key],
+        'recovery.flight.' + key + '.entries',
+        'flight/' + key,
+      );
+  }
+  if (Array.isArray(recovery?.joinBackups)) {
+    for (const [i, snapshot] of recovery.joinBackups.entries()) {
+      const prefix = 'recovery.joinBackups[' + i + '].';
+      register(
+        snapshot?.workspace,
+        prefix + 'workspace.entries',
+        'joins/' + i + '/workspace',
+      );
+      if (snapshot.baseline)
+        register(
+          snapshot.baseline,
+          prefix + 'baseline.entries',
+          'joins/' + i + '/baseline',
+        );
+    }
+  }
+  if (Object.keys(scan.spools).length !== streams.size)
+    throw new AppError('file.backupInvalid');
+  const parsed = parseBackup({
+    format: 'timeflow-backup',
+    version: 1,
+    workspace,
+    recovery,
+  });
+  return {
+    parsed,
+    streams,
+    entries: scan.spools[current].count,
+    exportedAt: doc.exportedAt,
+  };
+}
+
 /** Convert a v0.4.x (v1) JSON backup into a v2 ZIP backup, streaming entry
  * arrays through disk spools so entries are never held in memory at once. */
 export async function convertLegacyJsonToZip(
@@ -115,66 +205,12 @@ export async function convertLegacyJsonToZip(
     throw new AppError('backup.destination');
   const scan = await scanLegacyBackup(resolve(sourcePath));
   try {
-    // Validate structure, metadata, collections and recovery rules on the
-    // skeleton (entries are validated row-by-row while streaming below).
-    const doc = scan.skeleton as {
-      format?: unknown;
-      version?: unknown;
-      exportedAt?: unknown;
-      workspace?: { entries?: unknown[] } & Record<string, unknown>;
-      recovery?: Record<string, unknown>;
-    };
-    const isEnvelope = doc?.format === 'timeflow-backup' && doc.version === 1;
-    const bareWorkspace =
-      doc != null &&
-      typeof doc === 'object' &&
-      doc.format === undefined &&
-      doc.workspace === undefined;
-    if ((!isEnvelope && !bareWorkspace) || (isEnvelope && !doc.workspace))
-      throw new AppError('file.backupInvalid');
-    const tableOf = (p: string): string => {
-      if (p === 'workspace.entries' || p === 'entries')
-        return 'workspace/entries';
-      if (p === 'recovery.baseline.entries') return 'baseline/entries';
-      let m = /^recovery\.flight\.(captured|sent)\.entries$/.exec(p);
-      if (m) return `flight/${m[1]}/entries`;
-      m =
-        /^recovery\.joinBackups\[(\d+)\]\.(workspace|baseline)\.entries$/.exec(
-          p,
-        );
-      if (m) return `joins/${m[1]}/${m[2]}/entries`;
-      throw new AppError('file.backupInvalid');
-    };
-    const spools = Object.entries(scan.spools).map(([p, spool]) => ({
-      table: tableOf(p),
-      spool,
-    }));
-    const workspaceSpool =
-      scan.spools['workspace.entries'] ?? scan.spools['entries'];
-    for (const { spool } of spools)
-      for await (const rows of spoolRows(spool))
-        for (const [, row] of rows) validateEntryShape(row);
-    const docEntries = workspaceSpool?.count ?? 0;
-    // Verify the shared backup contract (manifest/recovery rules) using the
-    // workspace with its entries emptied, then stream entries into the ZIP.
-    const parsedSkeleton = parseBackup({
-      ...(bareWorkspace
-        ? {
-            format: 'timeflow-backup',
-            version: 1,
-            workspace: { ...doc, entries: [] },
-          }
-        : { ...doc, workspace: { ...(doc.workspace as object), entries: [] } }),
-      recovery: doc.recovery
-        ? {
-            ...doc.recovery,
-            baseline:
-              doc.recovery.baseline && typeof doc.recovery.baseline === 'object'
-                ? { ...(doc.recovery.baseline as object), entries: [] }
-                : doc.recovery.baseline,
-          }
-        : undefined,
-    });
+    const {
+      parsed: parsedSkeleton,
+      streams,
+      entries,
+      exportedAt,
+    } = legacyTables(scan);
     const state: LocalState = {
       ...initialState(),
       workspace: parsedSkeleton.workspace,
@@ -187,15 +223,6 @@ export async function convertLegacyJsonToZip(
         parsedSkeleton.recovery?.linkedWorkspaceId ?? undefined,
       linkedRemoteKey: parsedSkeleton.recovery?.linkedRemoteKey,
     };
-    const streams = new Map<string, ArchiveRows>();
-    const rows = (s: Parameters<typeof spoolRows>[0]): ArchiveRows => ({
-      [Symbol.asyncIterator]: async function* () {
-        for await (const batch of spoolRows(s))
-          yield batch.map(([i, row]) => [i, row as Entry]);
-      },
-    });
-    for (const { table, spool } of spools) streams.set(table, rows(spool));
-    // Entries are supplied through streams; the skeleton workspace stays empty.
     const written = await publishExclusive(destZipPath, async (temp) => {
       await ctx.archives.exportTo(temp, async (stream) => {
         await writeArchive(
@@ -203,31 +230,18 @@ export async function convertLegacyJsonToZip(
           stream,
           undefined,
           streams,
-          typeof doc.exportedAt === 'string' &&
-            Number.isFinite(Date.parse(doc.exportedAt))
-            ? doc.exportedAt
+          typeof exportedAt === 'string' &&
+            Number.isFinite(Date.parse(exportedAt))
+            ? exportedAt
             : undefined,
         );
       });
     });
-    return { output: written, entries: docEntries };
+    return { output: written, entries };
   } finally {
     await scan.dispose();
   }
 }
-function validateEntryShape(row: unknown) {
-  const r = row as { id?: unknown; startedAt?: unknown } | null;
-  if (
-    !r ||
-    typeof r !== 'object' ||
-    typeof r.id !== 'string' ||
-    !r.id ||
-    typeof r.startedAt !== 'string' ||
-    Number.isNaN(Date.parse(r.startedAt))
-  )
-    throw new AppError('file.backupInvalid');
-}
-
 /** Direct legacy-JSON import is intentionally unsupported (see convert-backup). */
 export function assertBackupImportSupported(path: string) {
   if (!path.toLowerCase().endsWith('.zip'))

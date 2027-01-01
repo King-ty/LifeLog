@@ -1,0 +1,108 @@
+{
+  "format": "timeflow-backup",
+  "version": 1,
+  "exportedAt": "2025-04-01T12:00:00.000Z",
+  "workspace": {
+    "manifest": {
+      "createdAt": "2025-04-01T12:00:00.000Z",
+      "format": "timelog",
+      "requiredFeatures": [
+        "entries-v1",
+        "taxonomy-v1"
+      ],
+      "schemaVersion": 1,
+      "workspaceId": "sample-000001"
+    },
+    "preferences": {
+      "fixedTimeZone": "UTC",
+      "timezoneMode": "auto",
+      "weekStartsOn": 1
+    },
+    "habits": [],
+    "habitLogs": [],
+    "projects": [],
+    "projectBudgets": [],
+    "categories": [
+      {
+        "archivedAt": null,
+        "color": "#ed9c49",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "icon": "book",
+        "id": "sample-000002",
+        "name": "学习",
+        "parentId": null,
+        "style": "soft",
+        "updatedAt": "2025-04-01T12:00:00.000Z"
+      },
+      {
+        "archivedAt": null,
+        "color": "#5865ec",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "icon": "code",
+        "id": "sample-000003",
+        "name": "工作",
+        "parentId": null,
+        "style": "soft",
+        "updatedAt": "2025-04-01T12:00:00.000Z"
+      },
+      {
+        "archivedAt": null,
+        "color": "#2aa898",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "icon": "heart",
+        "id": "sample-000004",
+        "name": "生活",
+        "parentId": null,
+        "style": "soft",
+        "updatedAt": "2025-04-01T12:00:00.000Z"
+      },
+      {
+        "archivedAt": null,
+        "color": "#b475bd",
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "icon": "coffee",
+        "id": "sample-000005",
+        "name": "休息",
+        "parentId": null,
+        "style": "soft",
+        "updatedAt": "2025-04-01T12:00:00.000Z"
+      }
+    ],
+    "notes": [],
+    "planSeries": [],
+    "plans": [],
+    "tasks": [],
+    "tags": [],
+    "entries": [
+      {
+        "categoryId": null,
+        "createdAt": "2025-04-01T12:00:00.000Z",
+        "createdOnDeviceId": "synthetic",
+        "deletedAt": null,
+        "description": "Synthetic sample",
+        "endTimeZone": "Asia/Shanghai",
+        "endedAt": "2025-01-31T22:25:00.000Z",
+        "extensions": {},
+        "id": "sample-000006",
+        "planId": null,
+        "projectId": null,
+        "schemaVersion": 1,
+        "source": "manual",
+        "startTimeZone": "Asia/Shanghai",
+        "startedAt": "2025-01-31T22:10:00.000Z",
+        "tagIds": [],
+        "taskId": null,
+        "updatedAt": "2025-04-01T12:00:00.000Z"
+      }
+    ]
+  },
+  "recovery": {
+    "baseline": null,
+    "baselineHead": null,
+    "conflicts": [],
+    "flight": null,
+    "linkedRemoteKey": null,
+    "joinBackups": [],
+    "linkedWorkspaceId": null
+  }
+}

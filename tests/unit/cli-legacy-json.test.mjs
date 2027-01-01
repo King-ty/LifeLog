@@ -123,3 +123,27 @@ void test('streaming scan keeps alignment across chunk boundaries, escaped quote
     await scan.dispose();
   }
 });
+
+void test('a UTF-8 codepoint split at a spool page boundary survives conversion', async (t) => {
+  const prefix = '[0,{"text":"';
+  const text =
+    'a'.repeat((1 << 20) - Buffer.byteLength(prefix) - 1) + '📖 中文';
+  const scan = await scanLegacyBackupText(
+    JSON.stringify({ entries: [{ text }] }),
+  );
+  t.after(() => scan.dispose());
+  const rows = await collect(spoolRows(scan.spools.entries));
+  assert.equal(rows[0][1].text.length, text.length);
+  assert.ok(rows[0][1].text.endsWith('📖 中文'));
+});
+void test('ambiguous v1 entry sources are rejected', async () => {
+  for (const raw of [
+    '{"entries":[],"entries":[]}',
+    '{"recovery.baseline":{"entries":[]},"recovery":{"baseline":{"entries":[]}}}',
+    '{"__proto__":{"entries":[]}}',
+  ])
+    await assert.rejects(
+      scanLegacyBackupText(raw),
+      (e) => e.code === 'file.backupInvalid',
+    );
+});

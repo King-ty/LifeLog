@@ -300,3 +300,47 @@ void test('Gitee requires a pinned native Git update and stages only approved mi
   await attempt();
   assert.deepEqual(events, ['fetch', 'upgrade', 'stage', 'push']);
 });
+
+void test('a restored pre-day base is verified without granting permission to convert the remote', async () => {
+  const { api, base } = await fixture();
+  await transact((s) => {
+    s.recoveryPending = true;
+    s.baselineHead = api.head();
+  });
+  await assert.rejects(
+    sync(async (prompt) => {
+      assert.equal(prompt.kind, 'upgrade');
+      throw new AppError('review.cancelled');
+    }),
+    byCode('review.cancelled'),
+  );
+  assert.equal(api.commits, 0);
+  const checked = await readState({ withBaseline: true });
+  assert.equal(checked.baselineHead, null);
+  assert.deepEqual(toFiles(checked.baseline), toFiles(base));
+  const approvals = [];
+  await sync(async (prompt) => {
+    approvals.push(prompt.kind);
+  });
+  assert.equal(approvals[0], 'upgrade');
+  assert.equal(api.commits, 1);
+});
+
+void test('a forged pre-day backup base cannot authorize a repository conversion', async () => {
+  const { api, base } = await fixture();
+  await transact(
+    (s) => {
+      s.recoveryPending = true;
+      s.baselineHead = api.head();
+      s.baseline = clone(base);
+      s.baseline.entries[0].description = 'different';
+    },
+    { withBaseline: true },
+  );
+  await assert.rejects(
+    sync(async () => assert.fail('unexpected review')),
+    byCode('backup.unverified'),
+  );
+  assert.equal(api.commits, 0);
+  assert.equal((await readState()).recoveryPending, true);
+});
