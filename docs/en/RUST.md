@@ -164,6 +164,10 @@ The CLI inspects the chosen directory or URL before writing. Initializing a miss
 
 The process holds a synchronization lease. It checks the reviewed state, validates ordered UTC days and stages pages in a private Git cache. The store records the batch, connection, workspace and file checksum before a single guarded push. Confirmation installs the acknowledged base without replacing any day. An ambiguous response or concurrent edit leaves the receipt available for recovery.
 
+### First download on a fresh device
+
+For a device with only its original defaults, the CLI verifies the chosen Git tree and keeps the device identity. It spools validated entries in private temporary storage and builds each monthly checkpoint, the day file and the baseline checksum from the same rows. A final branch check precedes the guarded local installation. A download grants no upload permission. The fast path requires an unambiguous match for every original category.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
