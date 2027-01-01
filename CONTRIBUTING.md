@@ -35,6 +35,8 @@ Use `getPlatform()` for storage, networking, files, credentials and lifecycle se
 
 LifeLog follows the system language by default and keeps overrides local. Language changes leave records and time zones untouched. Put resources in `locales/zh-CN.ts` and `locales/en.ts`. The `lib/i18n` helpers handle locale selection and formatting. Chinese keys provide fallback text. The UI loads English on demand through `lib/i18n/load-locale.ts` and the Web service worker caches it for offline use. CLI, widget runtime and tests register English through `provideEnglishCatalog`. React uses `useI18n().tr`. Native menus reuse these resources. The OS controls its own prompts and pickers.
 
+In `locales/zh-CN.ts`, write a source message once when its key and fallback are identical. Keep pairs only for existing overrides. Add the matching English entry in `locales/en.ts` and preserve the order of existing messages.
+
 - Preserve user content. Use parameters and plural rules instead of concatenated fragments. Use stable IDs for control flow. Keep translation strings and user data out of raw HTML.
 - Use stable error codes with safe arguments. Translate at the display boundary and keep unknown system diagnostics intact.
 - Use `--lang en`, `--lang zh-CN` or `TIMEFLOW_LANG` for CLI output. The JSON protocol is language independent. Times use a 24-hour clock.
