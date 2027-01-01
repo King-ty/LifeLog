@@ -87,28 +87,30 @@ function checkPaths(binary) {
 }
 
 // CLI and desktop packages share one fully self-contained Rust executable.
-export function buildCliExecutable(target, outfile) {
+export function buildCliExecutable(target, outfile, { testHost = false } = {}) {
   if (!Object.hasOwn(targets, target))
     throw new Error(`Unsupported target ${target}`);
   const triple = target === host ? null : targets[target];
-  run(
-    process.env.CARGO || 'cargo',
-    [
-      'build',
-      '--profile',
-      'compact',
-      '--locked',
-      '--features',
-      'standalone',
-      '--bin',
-      'lifelog',
-      '--manifest-path',
-      'native/cli-host/Cargo.toml',
-      ...(triple ? ['--target', triple] : []),
-    ],
-    `CLI build (${target})`,
-    buildEnv(),
-  );
+  if (testHost && triple)
+    throw new Error('CLI tests require the native target');
+  const cargo = process.env.CARGO || 'cargo';
+  const options = [
+    '--profile',
+    'compact',
+    '--locked',
+    '--features',
+    'standalone',
+    '--bin',
+    'lifelog',
+    '--manifest-path',
+    'native/cli-host/Cargo.toml',
+    ...(triple ? ['--target', triple] : []),
+  ];
+  const env = buildEnv();
+  run(cargo, ['build', ...options], `CLI build (${target})`, env);
+  // Changing the path-remapping flags between build and test invalidates
+  // every dependency, including the native libraries, on a cold CI runner.
+  if (testHost) run(cargo, ['test', ...options], 'Embedded CLI tests', env);
   const binary = resolve(
     process.env.CARGO_TARGET_DIR || 'native/cli-host/target',
     ...(triple ? [triple] : []),
