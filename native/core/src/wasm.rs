@@ -187,3 +187,30 @@ pub extern "C" fn clock_overlaps(
 ) -> bool {
     recording::overlaps(start, end, active, from, until)
 }
+
+#[no_mangle]
+pub extern "C" fn clock_weekday(date: u32) -> u32 {
+    crate::agenda::weekday(date)
+}
+
+#[no_mangle]
+pub extern "C" fn clock_repeats(frequency: u32, anchor: u32, date: u32) -> bool {
+    crate::agenda::matches(frequency, anchor, date)
+}
+
+#[no_mangle]
+pub extern "C" fn task_visible(
+    view: u32,
+    deleted: bool,
+    complete: bool,
+    planned: u32,
+    deadline: u32,
+    today: u32,
+) -> bool {
+    crate::agenda::task_visible(view, deleted, complete, planned, deadline, today)
+}
+
+#[no_mangle]
+pub extern "C" fn goal_level(value: f64, target: f64, ceiling: f64, maximum: bool) -> i32 {
+    crate::goals::level(value, target, ceiling, maximum)
+}

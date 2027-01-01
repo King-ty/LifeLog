@@ -45,9 +45,9 @@ export function mixedWorkspace(count = 10000) {
     createdAt: at,
     updatedAt: at,
   }));
-  const projects = Math.min(100, Math.max(10, count / 100));
-  const tasks = Math.max(100, count / 10),
-    plans = Math.max(50, count / 20);
+  const projects = Math.min(100, Math.max(10, Math.floor(count / 100)));
+  const tasks = Math.max(100, Math.floor(count / 10)),
+    plans = Math.max(50, Math.floor(count / 20));
   w.projects = Array.from({ length: projects }, (_, i) => ({
     ...clone(common),
     id: id('project', i),

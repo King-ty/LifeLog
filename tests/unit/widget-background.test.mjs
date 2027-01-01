@@ -165,3 +165,68 @@ void test('repeated CAS contention stays retryable without overwriting storage',
   assert.equal(attempts, 8);
   assert.deepEqual(await f.port.read(), before);
 });
+
+void test('native habit planning replays a stale read and restores the previous engine before commit', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const f = fixture();
+  const guard = () => {
+    throw Error('unexpected rule');
+  };
+  const previous = setActionEngine(guard);
+  let planned = 0;
+  let committed = 0;
+  try {
+    const view = await runBackgroundWidget(
+      f.request,
+      {
+        read: f.port.read,
+        plan(input) {
+          const message = JSON.parse(input);
+          assert.equal(message.op, 'habitLog');
+          assert.equal(message.habit, f.request.habitId);
+          assert.equal(message.amount, 250);
+          ++planned;
+          return JSON.stringify({
+            id: null,
+            resume: message.habit + '-skip-' + message.day,
+            amount: message.amount,
+          });
+        },
+        async commit(expected, next) {
+          assert.equal(setActionEngine(guard), guard);
+          if (++committed === 1) return null;
+          return f.port.commit(expected, next);
+        },
+      },
+      'en',
+      'Asia/Shanghai',
+    );
+    assert.equal(planned, 2);
+    assert.equal(committed, 2);
+    assert.equal(view.habits.rows[0].value, 250);
+    assert.equal(f.read().workspace.habitLogs.length, 1);
+  } finally {
+    setActionEngine(previous);
+  }
+});
+void test('a failed widget rule leaves the queue retryable and never saves partial changes', async () => {
+  const f = fixture();
+  const before = f.read();
+  for (const plan of [
+    () => {
+      throw Error('private fixture data');
+    },
+    () => null,
+    () => '{',
+    () => '{}',
+  ]) {
+    await assert.rejects(
+      runBackgroundWidget(f.request, { ...f.port, plan }, 'en', 'UTC'),
+      (error) =>
+        error.code === 'storage.busy' && !error.message.includes('private'),
+    );
+    assert.deepEqual(f.read(), before);
+  }
+  await runBackgroundWidget(f.request, f.port, 'en', 'UTC');
+  assert.equal(f.read().workspace.habitLogs.length, 1);
+});

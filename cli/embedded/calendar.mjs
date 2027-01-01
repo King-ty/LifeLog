@@ -8,6 +8,10 @@ import { setActionEngine } from '../../lib/action-engine.ts';
 setActionEngine(__actionRule);
 setCalendarEngine({
   span: __clockSpan,
+  weekday: __clockWeekday,
+  repeats: __clockRepeats,
+  taskVisible: __taskVisible,
+  goal: __goalLevel,
   month: __clockMonth,
   overlaps: __clockOverlaps,
   index: __clockIndex,

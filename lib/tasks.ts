@@ -1,3 +1,5 @@
+import { calendarEngine, calendarNumber } from './calendar-engine.ts';
+import { recurrenceDates } from './agenda-dates.ts';
 import {
   addEntry,
   clone,
@@ -175,6 +177,16 @@ export function nextTaskDate(task: Task, at: string, instant = task.plannedAt) {
     ? dateKey(instant.at, r.timeZone)
     : task.plannedDate;
   const after = [today, task.plannedDate, scheduledDay].sort().at(-1)!;
+  const candidates = recurrenceDates(
+    r,
+    r.anchorDate,
+    shiftDate(after, 1),
+    shiftDate(after, 366),
+  );
+  if (candidates)
+    return (
+      candidates.find((date) => validNextTaskTimes(task, date, instant)) ?? null
+    );
   // A monthly day can be absent for one month (e.g. 31 January); skip that month.
   for (let i = 1; i <= 366; i++) {
     const date = shiftDate(after, i);
@@ -321,6 +333,12 @@ export function taskList(
   } = {},
 ) {
   const planIndex = new Map(w.plans.map((p) => [p.id, p]));
+  const engine = calendarEngine();
+  const viewCode =
+    { today: 0, inbox: 1, upcoming: 2, all: 3, completed: 4, deleted: 5 }[
+      view
+    ] ?? 3;
+  const todayCode = calendarNumber(today);
   const displayZone = filters.zone || systemZone();
   const days = new Map(
     w.tasks.map((t) => [
@@ -334,27 +352,43 @@ export function taskList(
   const day = (t: Task, kind: 'planned' | 'deadline') => days.get(t.id)![kind];
   return (w.tasks || [])
     .filter((t) => {
-      if (view === 'deleted' ? !t.deletedAt : !!t.deletedAt) return false;
-      if (
-        view !== 'deleted' &&
-        (view === 'completed' ? !t.completedAt : !!t.completedAt)
-      )
-        return false;
-      if (
-        view === 'today' &&
-        !(day(t, 'planned') && day(t, 'planned')! <= today) &&
-        !(day(t, 'deadline') && day(t, 'deadline')! <= today)
-      )
-        return false;
-      if (view === 'inbox' && day(t, 'planned')) return false;
-      if (
-        view === 'upcoming' &&
-        !(
-          (day(t, 'planned') && day(t, 'planned')! > today) ||
-          (day(t, 'deadline') && day(t, 'deadline')! > today)
+      if (engine) {
+        const planned = day(t, 'planned'),
+          deadline = day(t, 'deadline');
+        if (
+          !engine.taskVisible(
+            viewCode,
+            !!t.deletedAt,
+            !!t.completedAt,
+            planned ? calendarNumber(planned) : 0,
+            deadline ? calendarNumber(deadline) : 0,
+            todayCode,
+          )
         )
-      )
-        return false;
+          return false;
+      } else {
+        if (view === 'deleted' ? !t.deletedAt : !!t.deletedAt) return false;
+        if (
+          view !== 'deleted' &&
+          (view === 'completed' ? !t.completedAt : !!t.completedAt)
+        )
+          return false;
+        if (
+          view === 'today' &&
+          !(day(t, 'planned') && day(t, 'planned')! <= today) &&
+          !(day(t, 'deadline') && day(t, 'deadline')! <= today)
+        )
+          return false;
+        if (view === 'inbox' && day(t, 'planned')) return false;
+        if (
+          view === 'upcoming' &&
+          !(
+            (day(t, 'planned') && day(t, 'planned')! > today) ||
+            (day(t, 'deadline') && day(t, 'deadline')! > today)
+          )
+        )
+          return false;
+      }
       if (
         filters.categoryId &&
         !categoryIncludes(w, filters.categoryId, t.categoryId)

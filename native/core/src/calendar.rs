@@ -7,14 +7,14 @@ pub const MINUTE: f64 = 60_000.;
 
 /// A compact YYYYMMDD value for passing a calendar day across the boundary.
 /// Zero denotes an invalid or out-of-range day (including extended years).
-fn pack(date: NaiveDate) -> u32 {
+pub(crate) fn pack(date: NaiveDate) -> u32 {
     if !(0..=9999).contains(&date.year()) {
         return 0;
     }
     date.year() as u32 * 10000 + date.month() * 100 + date.day()
 }
 
-fn unpack(value: u32) -> Option<NaiveDate> {
+pub(crate) fn unpack(value: u32) -> Option<NaiveDate> {
     if value > 99991231 {
         return None;
     }

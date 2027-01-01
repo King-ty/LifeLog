@@ -10,6 +10,12 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Rule {
     Transition(Transition),
+    Breakdown(crate::analytics::Breakdown),
+    Effort(crate::analytics::Effort),
+    Recurrence(crate::agenda::Recurrence),
+    HabitLog(crate::goals::Log),
+    HabitTotal(crate::goals::Total),
+    ProjectBudget(crate::goals::Budget),
     Arrange(crate::organize::Arrange),
     Tags {
         mode: String,
@@ -27,6 +33,12 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
     }
     Some(match serde_json::from_slice(message).ok()? {
         Rule::Transition(action) => json!(action.plan()),
+        Rule::Breakdown(page) => page.sum()?,
+        Rule::Effort(page) => page.sum()?,
+        Rule::Recurrence(rule) => json!(rule.dates()?),
+        Rule::HabitLog(log) => log.plan(),
+        Rule::HabitTotal(total) => total.plan(),
+        Rule::ProjectBudget(budget) => budget.plan(),
         Rule::Arrange(plan) => plan.preview(),
         Rule::Tags {
             mode,

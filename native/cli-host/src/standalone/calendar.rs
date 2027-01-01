@@ -34,6 +34,13 @@ pub(super) fn register(ctx: &Ctx<'_>) -> Result<()> {
     )?;
     js.set("__clockMonth", Func::from(recording::month_window))?;
     js.set("__clockOverlaps", Func::from(recording::overlaps))?;
+    js.set("__clockWeekday", Func::from(lifelog_core::agenda::weekday))?;
+    js.set("__clockRepeats", Func::from(lifelog_core::agenda::matches))?;
+    js.set(
+        "__taskVisible",
+        Func::from(lifelog_core::agenda::task_visible),
+    )?;
+    js.set("__goalLevel", Func::from(lifelog_core::goals::level))?;
     let sweep = Rc::new(RefCell::new(Sweep::new(f64::INFINITY)));
     let begin = sweep.clone();
     js.set(

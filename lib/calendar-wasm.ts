@@ -4,6 +4,10 @@ interface Clock extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   clock_text: () => number;
   clock_parse: (len: number) => number;
+  clock_weekday: CalendarEngine['weekday'];
+  clock_repeats: CalendarEngine['repeats'];
+  task_visible: CalendarEngine['taskVisible'];
+  goal_level: CalendarEngine['goal'];
   clock_month: CalendarEngine['month'];
   clock_overlaps: CalendarEngine['overlaps'];
   clock_span: CalendarEngine['span'];
@@ -24,6 +28,10 @@ export function wasmCalendar(instance: WebAssembly.Instance): CalendarEngine {
   const offsets = core.clock_offsets();
   let buffer = new Uint8Array(core.memory.buffer, text, 64);
   return {
+    weekday: core.clock_weekday,
+    repeats: (...args) => !!core.clock_repeats(...args),
+    taskVisible: (...args) => !!core.task_visible(...args),
+    goal: core.goal_level,
     month: core.clock_month,
     overlaps: (...args) => !!core.clock_overlaps(...args),
     span: core.clock_span,
