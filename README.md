@@ -68,7 +68,7 @@ Small, medium, and large timer widgets show up to one, two, and four activities 
 
 ## Your data and Git sync
 
-Use a separate Git repository for your personal records. The app can connect to GitHub or Gitee. Expand the setup guide in **Data & settings** for instructions. Testing with a live Gitee account is still pending. The CLI uses standard Git and also supports self-hosted remotes.
+Use a separate Git repository for your personal records. All clients can connect to GitHub or Gitee (the web app uses the hosting API; native apps prefer Git). Desktop apps and the `lifelog` CLI can also sync through a local Git repository folder or a direct self-hosted Git remote (SSH or HTTPS) via the shared engine. Expand the setup guide in **Data & settings** for instructions. Testing with a live Gitee account is still pending.
 
 - **Save locally first.** The app syncs on launch, when connectivity returns, and after key actions. Sync pauses when the app closes or the system suspends it.
 - **Check the destination.** Before uploading, verify the provider, repository, branch, and visibility. If both sides contain data, you can export a ZIP first, proceed with the merge, or cancel.
@@ -89,7 +89,7 @@ For an older workspace, [back up and check all connected devices](docs/en/INSTAL
 
 ## CLI and agents
 
-LifeLog was originally called TimeFlow (older builds used the `lifelog` command). The current CLI is `lifelog` (`lifelog.exe` on Windows), shipped as a release executable with its `lifelog-host` sidecar and running on the same storage and sync engine as the GUI. [Install the CLI](docs/en/INSTALL.md#cli) and run `lifelog help`.
+LifeLog was originally called TimeFlow (older builds used the `timeflow` command). The current CLI is `lifelog` (`lifelog.exe` on Windows), shipped as a release executable with its `lifelog-host` sidecar and running on the same storage and sync engine as the GUI. Starting with 0.5.0, the macOS and Windows desktop installers bundle it so it works in a terminal right after installation (macOS manages a `~/.local/bin/lifelog` link you can review or remove under **Data & settings**; uninstalling cleans up its PATH entry), and standalone installers are provided for macOS, Linux and Windows to reuse the same workspace and credentials. [Install the CLI](docs/en/INSTALL.md#cli) and run `lifelog help`.
 
 [Install the LifeLog skill](docs/en/AGENT-SKILL.md) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The v0.4.1 CLI lacks these commands; builds with the shared backend include them. The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `lifelog agent help` to check support. The [agent CLI guide](docs/en/AGENT-CLI.md) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
 
