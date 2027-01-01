@@ -45,8 +45,15 @@ pub(super) fn category(view: &View, name: &str) -> Option<Value> {
     rows.next().is_none().then_some(id)
 }
 pub(super) fn tag_ids(view: &mut View, list: &str, at: &str) -> Option<Value> {
+    ensure_tags(view, list.split(','), at)
+}
+pub(super) fn ensure_tags<'a>(
+    view: &mut View,
+    names: impl Iterator<Item = &'a str>,
+    at: &str,
+) -> Option<Value> {
     let mut ids = BTreeSet::new();
-    for text in list.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+    for text in names.map(str::trim).filter(|t| !t.is_empty()) {
         let known = view
             .files
             .iter()

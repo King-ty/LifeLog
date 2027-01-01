@@ -70,6 +70,14 @@ Run `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUT
 
 Run `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-writes.mjs) compares the exact day bytes and month membership with the application codec. It also checks review without writing, switch, undo, split, merge, bulk tags and rejection of damaged preferences. A request for a pre-change archive still goes through the compatibility path.
 
+## Agent interoperability
+
+The [protocol adapter](../../native/cli-host/src/standalone/commands/agent/mod.rs) reads JSON from standard input. It checks the workspace, local time zone, request fields and versions. It projects only public query fields. A preview computes changes on a separate draft. Only an explicitly confirmed apply may save that draft. The review covers the original proposal, intersecting entries and related records. A conflicting item blocks the change.
+
+The existing synchronization lock serializes duplicate deliveries. The transaction saves the changes and their receipt together. An identical retry gets the original result, including IDs. A changed request, stale review or expired receipt cannot create a replacement record. When the write outcome is uncertain, check the original receipt. The local receipt window contains up to 128 results.
+
+Run `node --experimental-strip-types scripts/verify-cli-agent.mjs PATH_TO_EXECUTABLE` to compare native actions, review digests, day totals and receipts against the source implementation. To check an upgrade, append `PREVIOUS_EXECUTABLE preview` and repeat with `PREVIOUS_EXECUTABLE apply`. Each [run](../../scripts/verify-cli-agent.mjs) uses a fresh synthetic workspace. No live account or assistant is required.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

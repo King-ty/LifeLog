@@ -19,7 +19,12 @@ import {
   workspaceKey,
 } from './agent-protocol.mjs';
 
-import { windowSize, commands, capabilities } from './agent-spec.mjs';
+import {
+  windowSize,
+  commands,
+  capabilities,
+  previewMessage,
+} from './agent-spec.mjs';
 const success = (data) => ({ ok: true, protocol: 1, ...data });
 
 // Display only. A repeated wall time can have two different offsets.
@@ -207,10 +212,7 @@ export async function agentCommand({
       if (!commit)
         return success({
           applied: false,
-          message:
-            locale === 'en'
-              ? 'Preview only. Nothing saved. Timers unchanged. Only apply can save an authorized change.'
-              : '仅预览，未保存，计时器状态未变。只有通过 apply 提交获准的改动才会写入。',
+          message: previewMessage[locale],
           localTimes: localTimes(proposal, results),
           commit: { ...proposal, review },
           overlaps,

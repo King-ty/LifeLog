@@ -1,12 +1,14 @@
 //! Native command dispatch. Only the selected implementation owns a request.
 //! During migration, an unavailable read projection may defer to the existing
 //! reader. A command that has begun a write must always return a reply.
+mod agent;
 mod args;
 mod arrange;
 mod entry;
 mod read;
 mod report;
 mod store;
+mod subjects;
 mod transaction;
 mod wire;
 
@@ -56,10 +58,16 @@ impl Reply {
         })
     }
     fn failure(locale: &str, error: &str) -> Option<Self> {
+        Self::agent_error(locale, error, Value::Null)
+    }
+    fn agent_error(locale: &str, error: &str, details: Value) -> Option<Self> {
         let descriptor = &contract()["errors"][error];
         let message = descriptor[if locale == "en" { 2 } else { 1 }].as_str()?;
-        let body = json!({"ok":false,"protocol":1,"error":{"code":error,
+        let mut body = json!({"ok":false,"protocol":1,"error":{"code":error,
           "action":descriptor[0],"message":message}});
+        if let Value::Object(fields) = details {
+            body["error"].as_object_mut()?.extend(fields);
+        }
         Some(Self {
             body: body.to_string(),
             code: 1,
@@ -115,6 +123,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         match args.subcommand() {
             "" | "help" => return Reply::agent(contract()["agent"][lang].clone()),
             "context" => return read::context(&args),
+            "receipt" | "query" | "preview" | "apply" => return agent::handle(&args),
             _ => return None,
         }
     }

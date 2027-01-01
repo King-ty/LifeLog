@@ -128,3 +128,9 @@ export function capabilities(locale) {
         : '先执行 context。query、preview、apply 和 receipt 从标准输入读取 JSON。预览不会保存（applied=false）。只提交明确授权的更改，确认 applied=true 后再告知已保存。',
   };
 }
+
+export const previewMessage = {
+  en: 'Preview only. Nothing saved. Timers unchanged. Only apply can save an authorized change.',
+  'zh-CN':
+    '仅预览，未保存，计时器状态未变。只有通过 apply 提交获准的改动才会写入。',
+};

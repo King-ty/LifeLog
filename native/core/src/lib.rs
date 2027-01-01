@@ -1,6 +1,7 @@
 //! Deterministic operations on supplied values. Callers own all I/O, clocks,
 //! random IDs, credentials and transactions.
 pub mod agenda;
+pub mod agent;
 pub mod analytics;
 pub mod calendar;
 pub mod changes;

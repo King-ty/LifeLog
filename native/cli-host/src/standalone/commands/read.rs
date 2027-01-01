@@ -10,7 +10,7 @@ fn active(row: &Value) -> bool {
     row["deletedAt"].is_null() && row["endedAt"].is_null()
 }
 
-fn info(row: &Value) -> Option<Value> {
+pub(super) fn info(row: &Value) -> Option<Value> {
     let mut result = json!({"id":row["id"],"version":wire::digest(row)?,"text":row["description"],
      "startedAt":row["startedAt"],"endedAt":row["endedAt"]});
     for field in ["categoryId", "taskId", "planId", "projectId", "habitId"] {
