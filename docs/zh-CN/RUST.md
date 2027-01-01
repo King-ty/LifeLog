@@ -100,6 +100,12 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 运行 `node --experimental-strip-types scripts/verify-cli-agenda.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-agenda.mjs)与应用的列表、投入统计逐项对照，覆盖仅本次、此后和整组编辑，并核对夏令时跳时及月末重复规则。
 
+## 统计与提醒验证
+
+[报表读取](../../native/cli-host/src/standalone/commands/catalog/reports/mod.rs)按日期范围选取记录，并沿用应用的冲突排除规则。项目报表按所选显示时区截取时长，习惯按每条记录的起始时区和当地日期生效的目标计算。进行中的计时单独统计。查询提醒只返回候选项，不发送通知，也不更新本机送达记录。
+
+运行 `node --experimental-strip-types scripts/verify-cli-reports.mjs PATH_TO_EXECUTABLE`。[检查](../../scripts/verify-cli-reports.mjs)对照应用的 JSON、CSV 文件字节和共用提醒标识，包含类似公式的文本转义。日程复盘保留现有状态值和 CSV 表头，保证交换格式不变。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

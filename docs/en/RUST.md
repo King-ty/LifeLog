@@ -100,6 +100,12 @@ Run `node --experimental-strip-types scripts/verify-cli-catalog.mjs PATH_TO_EXEC
 
 Run `node --experimental-strip-types scripts/verify-cli-agenda.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-agenda.mjs) compares list and effort output with the application readers, covers individual, future and series edits, and checks daylight saving gaps and monthly rules.
 
+## Report and reminder checks
+
+The [report reader](../../native/cli-host/src/standalone/commands/catalog/reports/mod.rs) selects a date window and applies the same conflict exclusions as the application. Project reports clip elapsed time to the chosen reporting zone. Habit progress uses each entry’s start zone and the goal in effect on that local date. Running timers are counted separately. Reminder queries return pending items without sending a notification or updating the local delivery ledger.
+
+Run `node --experimental-strip-types scripts/verify-cli-reports.mjs PATH_TO_EXECUTABLE`. The [checks](../../scripts/verify-cli-reports.mjs) compare JSON, the exact CSV bytes including quoted formula-like values, and shared reminder keys with the application. Existing plan-review status values and CSV headers remain part of the interchange format.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
