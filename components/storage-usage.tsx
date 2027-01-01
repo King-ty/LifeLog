@@ -14,7 +14,7 @@ export function StorageUsage({
   revision,
   disabled,
 }: {
-  workspaceBytes: number;
+  workspaceBytes?: number;
   revision: number;
   disabled: boolean;
 }) {
@@ -74,7 +74,7 @@ export function StorageUsage({
     }
   }
   const rows = [
-    { label: tr('业务数据'), bytes: workspaceBytes },
+    { label: tr('业务数据'), bytes: workspaceBytes, check: true },
     { label: tr('可清缓存'), bytes: usage?.cache },
     { label: tr('本机备份'), bytes: usage?.backups },
   ];
@@ -84,7 +84,11 @@ export function StorageUsage({
         {rows.map((row) => (
           <div key={row.label}>
             <dt>{row.label}</dt>
-            <dd>{format(row.bytes)}</dd>
+            <dd>
+              {row.check && row.bytes === undefined
+                ? tr('检查后显示')
+                : format(row.bytes)}
+            </dd>
           </div>
         ))}
       </dl>

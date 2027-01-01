@@ -101,9 +101,9 @@ On desktop, Android and iOS the file adapter fingerprints day files individually
 ### How one edit reaches Git
 
 1. [Local recording](../../lib/browser-store.ts) declares the [transaction range](../../lib/entry-transaction.ts) and registers pending IDs. Keep the first shared original across edits. A new item has no original. Reconstruct unchanged data through the [merge base](../../lib/merge-base.ts).
-2. [Automatic sync](../../lib/github.ts) checks the branch. An unchanged confirmed GitHub head, complete history, no pending recovery, up to 100 changed timer IDs and successful checks allow a [targeted upload](../../lib/entry-upload.ts). [Web](../../lib/platform/web-entry-upload.ts) checks each original and change marker. [File storage](../../lib/platform/native-entry-upload.ts) checks directory versions, references and relevant months.
+2. [Manual, CLI and automatic sync](../../lib/github.ts) check the branch before reading old entries. A confirmed, unchanged head, complete history, no pending recovery, up to 100 changed timer IDs and successful checks allow a [targeted upload](../../lib/entry-upload.ts). [Web](../../lib/platform/web-entry-upload.ts) verifies originals and change markers. [File storage](../../lib/platform/native-entry-upload.ts) verifies directory versions, references and affected months. Direct Git never falls back to an API. GitHub verifies the parent head. Gitee also checks each file's last commit and reconciles the actual tree if another commit intervenes.
 3. Persist content and batch ID before releasing the write lock for the network request. Recheck local state on receipt. Later edits retain their pending status and use the accepted remote version as their next base.
-4. Initial joins, manual sync with edits, changed branches, mixed edits, uncertain receipts and Gitee uploads use full reconciliation. In-place external edits to untouched months may surface only during a later read or full check.
+4. Initial joins, changed branches, mixed edits and uncertain receipts require reconciliation. Daily sync does not scan for out-of-band file edits. [Full check](../../lib/platform/native-check.ts) verifies the files, recovers the exact acknowledged base if necessary and replaces the local index under a version guard. A missing file is never treated as an intentional deletion.
 
 ### Conflicts and restore
 

@@ -25,6 +25,7 @@ export interface EntrySelection { folders: string[]; ids: string[]; days?: strin
 interface Members { version: number; members: Record<string, string[]>; }
 interface StoredRow { id: string; startedAt: string; }
 export interface EntrySyncStep {
+  manual?: boolean;
   action: string;
   selection: EntrySelection;
   stamp: string;
@@ -508,7 +509,7 @@ export class WorkspaceFiles {
       const base = meta['baseline'] as Record<string, Object>;
       const conflicts = meta['conflicts'] as Object[];
       if (!base || base['kind'] !== 'timeflow-base-v1' || !String(base['checksum']).startsWith('file-months-v2:') ||
-        meta['autoSync'] === false || meta['dirty'] !== true ||
+        (step.manual !== true && meta['autoSync'] === false) || meta['dirty'] !== true ||
         meta['recoveryPending'] || meta['historyProgress'] || meta['historyRemaining'] || !conflicts || conflicts.length) return null;
       // expand materializes selected objects into files. Keep the actual
       // header isolated; its file map must never acquire entry bodies.

@@ -42,6 +42,7 @@ export function fileUploads(
         invoke<Projection | null>('workspace_entry_sync', {
           step: {
             action: 'read',
+            manual: claim.manual,
             selection: { folders, ids: [] },
             stamp: index.stamp,
           },
@@ -92,7 +93,7 @@ export function fileUploads(
         current.baselineHead !== claim.head ||
         current.linkedWorkspaceId !== base.id ||
         current.linkedRemoteKey !== claim.key ||
-        current.autoSync === false ||
+        (!claim.manual && current.autoSync === false) ||
         !selectionAgrees(index.catalog, selection, w)
       )
         return null;
@@ -135,7 +136,13 @@ export function fileUploads(
       if (!plan) return null;
       claim.check(current);
       const { batchId, changes, flight } = plan;
-      const common = { selection, expected, owner: claim.owner, batchId };
+      const common = {
+        manual: claim.manual,
+        selection,
+        expected,
+        owner: claim.owner,
+        batchId,
+      };
       const stamp = await invoke<string | null>('workspace_entry_sync', {
         step: { action: 'claim', ...common, stamp: index.stamp, flight },
       });
@@ -144,6 +151,7 @@ export function fileUploads(
       return {
         batchId,
         changes,
+        existing: plan.existing,
         async confirm(head) {
           claim.check(current);
           const accepted = await invoke<string | null>('workspace_entry_sync', {

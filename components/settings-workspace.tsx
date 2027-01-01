@@ -89,7 +89,11 @@ export function SettingsWorkspace({
   ) => Promise<LocalState>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
   notify: (text: string, error?: boolean) => void;
-  exportFile: (name: string, contents: string, type?: string) => void;
+  exportFile: (
+    name: string,
+    contents: string,
+    type?: string,
+  ) => Promise<unknown>;
   openConflicts: () => void;
   beforeReplace: () => Promise<void>;
   onRestoring: (active: boolean) => void;
@@ -97,7 +101,14 @@ export function SettingsWorkspace({
 }) {
   const { tr, number, message: localizeMessage } = useI18n();
   const w = state.workspace;
-  const capacity = capacityOf(w);
+  const [checked, setChecked] =
+    useState<Awaited<ReturnType<typeof githubSync.fullCheck>>>();
+  const capacity = !w.entryWindow
+    ? capacityOf(w)
+    : checked?.revision === state.revision &&
+        checked.workspaceId === w.manifest.workspaceId
+      ? checked
+      : undefined;
   const {
     token,
     setToken,
@@ -597,14 +608,16 @@ export function SettingsWorkspace({
               </p>
             )}
           </div>
-          <p className="microcopy">
-            {tr('同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。', {
-              files: number(capacity.files),
-              size: number(capacity.bytes / 1048576, {
-                maximumFractionDigits: 1,
-              }),
-            })}
-          </p>
+          {capacity && (
+            <p className="microcopy">
+              {tr('同步数据约 {{files}} 个文件、{{size}} MiB，按批处理。', {
+                files: number(capacity.files),
+                size: number(capacity.bytes / 1048576, {
+                  maximumFractionDigits: 1,
+                }),
+              })}
+            </p>
+          )}
           {state.autoBlocked &&
             /工作区|更换数据仓库/.test(state.autoBlocked) && (
               <Button
@@ -679,12 +692,16 @@ export function SettingsWorkspace({
             </Button>
             <Button
               variant="outline"
+              disabled={busy || !!state.historyRemaining}
               onClick={() =>
-                exportFile(
-                  'lifelog-records.csv',
-                  csv(w, undefined, zone),
-                  'text/csv;charset=utf-8',
-                )
+                void action(async () => {
+                  const all = w.entryWindow ? (await readState()).workspace : w;
+                  await exportFile(
+                    'lifelog-records.csv',
+                    csv(all, undefined, zone),
+                    'text/csv;charset=utf-8',
+                  );
+                })
               }
             >
               <Download size={16} />
@@ -825,8 +842,38 @@ export function SettingsWorkspace({
             <CircleCheck size={19} />
           </div>
           {!demo && (
+            <>
+              <div className="button-row">
+                <Button
+                  variant="outline"
+                  disabled={busy || syncing || !!state.historyRemaining}
+                  onClick={() =>
+                    void action(async () => {
+                      const result = await githubSync.fullCheck();
+                      setChecked(result);
+                      notify(
+                        tr('已检查 {{count}} 条记录。', {
+                          count: result.entries,
+                        }),
+                      );
+                    })
+                  }
+                >
+                  {tr('完整检查')}
+                </Button>
+              </div>
+              <p className="microcopy">
+                {getPlatform().workspace.checkFiles
+                  ? tr(
+                      '检查全部记录并重建索引。若文件在应用外被修改，可能需要读取仓库中的共同版本。检查本身不会上传。',
+                    )
+                  : tr('检查全部本机记录并计算数据大小。检查本身不会上传。')}
+              </p>
+            </>
+          )}
+          {!demo && (
             <StorageUsage
-              workspaceBytes={capacity.bytes}
+              workspaceBytes={capacity?.bytes}
               revision={state.revision}
               disabled={syncing || busy}
             />

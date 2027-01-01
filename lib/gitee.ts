@@ -27,8 +27,7 @@ export function normalizeGiteeResponse(path: string, data: unknown): unknown {
   }
   if (path.includes('/git/commits/')) {
     const commit = value.commit as
-      | { tree?: { sha?: string }; message?: string }
-      | undefined;
+      { tree?: { sha?: string }; message?: string } | undefined;
     if (
       !commit?.tree?.sha ||
       typeof commit.message !== 'string' ||
@@ -80,7 +79,7 @@ export function prepareGiteeUpload(
 export async function publishGitee(
   config: RemoteConfig,
   request: GithubRequest,
-  flight: Flight,
+  flight: Pick<Flight, 'expectedHead'>,
   prepared: ReturnType<typeof prepareGiteeUpload>,
 ): Promise<string | null> {
   const root = repoRoot(config);

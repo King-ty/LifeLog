@@ -12,6 +12,7 @@ import {
 } from '../../lib/core.ts';
 import {
   readState,
+  readRecordingView,
   transact,
   initialState,
   mutateWorkspace,
@@ -78,6 +79,7 @@ function server(workspace) {
   commit(workspace ? toFiles(workspace) : {}, 'initial');
   const api = {
     posts: 0,
+    treeReads: 0,
     beforePost: null,
     loseResponse: false,
     commit,
@@ -122,6 +124,7 @@ function server(workspace) {
         ]);
       }
       if (path.startsWith('/git/trees/')) {
+        api.treeReads++;
         const c = history.get(path.slice(11));
         assert.ok(c);
         return respond({
@@ -336,4 +339,51 @@ void test('Gitee preflight limits the actual UTF-8 request including file guards
   );
   assert.throws(() => prepare(content + '界'), /Gitee/);
   assert.equal(prepare('text').actions[0].action, 'update');
+});
+
+void test('Gitee incremental updates retain unrelated concurrent changes under the file-level guard', async () => {
+  const w = createWorkspace();
+  makeEntry(w, 'base');
+  const api = server(w);
+  globalThis.fetch = api.fetch;
+  await reset(w, {
+    baseline: clone(w),
+    baselineHead: api.head(),
+    autoSync: false,
+    linkedWorkspaceId: w.manifest.workspaceId,
+    linkedRemoteKey: remoteKey(remote),
+    approvedTarget: { key: remoteKey(remote), visibility: 'unknown' },
+    lastSyncedAt: new Date(Date.now() - 90000).toISOString(),
+  });
+  const id = w.entries[0].id;
+  const change = async (description) =>
+    mutateWorkspace(
+      (local) => {
+        local.entries.find((e) => e.id === id).description = description;
+      },
+      { recording: await readRecordingView(), scope: { ids: [id] } },
+    );
+  await change('local edit');
+  await syncGithub('synthetic-gitee-only');
+  assert.equal(api.posts, 1);
+  assert.equal(api.treeReads, 0);
+  assert.equal(api.workspace().entries[0].description, 'local edit');
+  await change('next edit');
+  api.beforePost = () => {
+    const peer = api.workspace();
+    const added = makeEntry(peer, 'peer edit');
+    added.startedAt = '2014-04-07T07:00:00Z';
+    added.endedAt = '2014-04-07T07:10:00Z';
+    api.commit(toFiles(peer), 'peer');
+  };
+  await syncGithub('synthetic-gitee-only');
+  const final = await readState();
+  assert.equal(api.posts, 2);
+  assert.ok(api.treeReads > 0);
+  assert.deepEqual(toFiles(final.baseline), toFiles(api.workspace()));
+  assert.deepEqual(toFiles(final.workspace), toFiles(api.workspace()));
+  assert.deepEqual(final.workspace.entries.map((e) => e.description).sort(), [
+    'next edit',
+    'peer edit',
+  ]);
 });

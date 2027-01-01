@@ -276,6 +276,7 @@ export async function dispatch(args) {
       else emit(await data.mergeImport(sub));
     } else if (cmd === 'remote') emit(await remoteSync.remote(sub, arg));
     else if (cmd === 'sync') emit(await remoteSync.sync());
+    else if (cmd === 'check') emit(await remoteSync.check());
     else if (cmd === 'conflicts') emit(await handlers.conflictHandler());
     else if (cmd === 'doctor') emit(await data.doctor());
     else throw new Error('未知命令。运行 lifelog help 查看用法');

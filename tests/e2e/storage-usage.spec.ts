@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import {
   openApp,
@@ -43,6 +44,17 @@ test('设置分列本机数据、缓存和备份，清理后断网仍可打开�
   await expect(values).toHaveCount(3);
   // 2,000 UTF-16 characters plus the 7-byte object ID.
   await expect(values.nth(1)).toHaveText('3.9 KiB');
+  await context.setOffline(true);
+  await button(page, '完整检查').click();
+  await expect(values.nth(0)).toHaveText(/[0-9] (?:B|KiB|MiB)$/);
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    button(page, '导出 CSV').click(),
+  ]);
+  expect(await readFile(await file.path(), 'utf8')).toContain(
+    '留在本机的旧记录',
+  );
+  await context.setOffline(false);
   const data = await values.nth(0).innerText(),
     backups = await values.nth(2).innerText();
   await button(page, '清理缓存').click();

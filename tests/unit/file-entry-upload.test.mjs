@@ -42,7 +42,10 @@ const add = (w, start, text) =>
     },
     'synthetic-device',
   );
-function native(run, { unlinked = false, crowded = false } = {}) {
+function native(
+  run,
+  { unlinked = false, crowded = false, autoSync = true } = {},
+) {
   return fixture(async ({ store, reads, failures, reopen, dir }) => {
     const state = initialState(),
       w = state.workspace;
@@ -56,6 +59,7 @@ function native(run, { unlinked = false, crowded = false } = {}) {
     w.manifest.requiredFeatures.sort();
     const api = server(clone(w));
     state.remote = config;
+    state.autoSync = autoSync;
     if (!unlinked)
       Object.assign(state, {
         approvedTarget: { key: remoteKey(config), visibility: 'unknown' },
@@ -501,3 +505,22 @@ void test('a native expected-head rejection falls back to a full merge and keeps
     assert.equal(api.commits, 1);
     sameFiles(accepted, api);
   }));
+
+void test('manual file sync works when background sync is off and never opens untouched months', () =>
+  native(
+    async ({ ops, reads, coldPage, coldObject, api, restart }) => {
+      await start();
+      reads.length = 0;
+      ops.length = 0;
+      await send();
+      assert.equal(api.commits, 0);
+      await syncGithub('synthetic');
+      await syncGithub('synthetic');
+      assert.equal(api.commits, 1);
+      noFull(ops);
+      assert.equal(reads.includes(coldPage), false);
+      assert.equal(reads.includes(coldObject), false);
+      sameFiles(restart(), api);
+    },
+    { autoSync: false },
+  ));

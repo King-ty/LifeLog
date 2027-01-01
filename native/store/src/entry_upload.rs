@@ -8,6 +8,8 @@ use std::sync::Arc;
 #[derive(Deserialize)]
 struct Step {
     stamp: String,
+    #[serde(default)]
+    manual: bool,
     selection: FileSelection,
     #[serde(flatten)]
     operation: Operation,
@@ -54,7 +56,7 @@ impl Store {
             || !base["checksum"]
                 .as_str()
                 .is_some_and(|v| v.starts_with("file-months-v2:"))
-            || meta["autoSync"] == false
+            || (!step.manual && meta["autoSync"] == false)
             || meta["dirty"] != true
             || meta["recoveryPending"] == true
             || !meta["historyProgress"].is_null()

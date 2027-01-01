@@ -76,6 +76,17 @@ export function createNativeStore(
             ),
         }
       : {}),
+    ...(fileEntries
+      ? {
+          checkFiles: async (
+            recover: import('./native-check.ts').RecoverBase,
+          ) =>
+            (await import('./native-check.ts')).checkNativeFiles(
+              invoke,
+              recover,
+            ),
+        }
+      : {}),
     reviewUpgrade: async () => {
       const text = await invoke<string | null>('workspace_manifest');
       if (text === null) return null;
