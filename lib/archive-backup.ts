@@ -1,3 +1,4 @@
+import { replicaEngine } from './replica-engine.ts';
 import {
   BlobReader,
   Reader,
@@ -131,8 +132,17 @@ function* pages(table: string, items: unknown[], positionsInFile?: number[]) {
         items[index],
       ]);
       const bytes = encoder.encode(json).length + 1;
-      if (bytes + 1 > maxPart) throw invalid();
-      if (rows.length && (rows.length >= 512 || size + bytes > pageBytes)) {
+      // Check before narrowing the byte length to a Wasm integer.
+      if (bytes > maxPart) throw invalid();
+      const action =
+        replicaEngine()?.archivePage(rows.length, size, bytes) ??
+        (bytes + 1 > maxPart
+          ? -1
+          : rows.length && (rows.length >= 512 || size + bytes > pageBytes)
+            ? 1
+            : 0);
+      if (action < 0) throw invalid();
+      if (action > 0) {
         yield { folder, count: rows.length, text: '[' + rows.join(',') + ']' };
         rows = [];
         size = 1;

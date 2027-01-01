@@ -1,3 +1,4 @@
+import { mergedRow } from './replica-merge.ts';
 import { sumReportPages } from './report-pages.ts';
 import { actionRule } from './action-engine.ts';
 import {
@@ -1754,6 +1755,10 @@ export function* mergeWorkspaceSteps(
     const b = baseValue as Record<string, unknown> | undefined;
     let l = localValue as Record<string, unknown> | undefined,
       r = remoteValue as Record<string, unknown> | undefined;
+    const chosen = mergedRow(collection, id, b, l, r);
+    if (chosen === null)
+      return conflict(collection, id, baseValue, localValue, remoteValue);
+    if (chosen !== undefined) return chosen as T;
     if (canonical(l) === canonical(r)) return clone(localValue);
     if (b !== undefined && canonical(l) === canonical(b))
       return clone(remoteValue);

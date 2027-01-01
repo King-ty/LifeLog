@@ -1,3 +1,4 @@
+import { allowIncremental } from './transfer.ts';
 import {
   encodeDataFile,
   validateWorkspace,
@@ -177,16 +178,18 @@ export async function proveDays(delta: IncomingDays, workspace: Workspace) {
 export function currentBase(delta: IncomingDays, view: LocalState) {
   delta.check(view);
   return (
-    view.baselineHead === delta.previous &&
-    view.linkedRemoteKey === delta.key &&
     view.linkedWorkspaceId === view.workspace.manifest.workspaceId &&
-    !view.conflicts.length &&
-    !view.syncOwner &&
-    !view.flight &&
-    !view.initialUpload &&
-    !view.recoveryPending &&
-    !view.historyProgress &&
-    !view.historyRemaining &&
-    (delta.manual || view.autoSync !== false)
+    allowIncremental({
+      matchingHead: view.baselineHead === delta.previous,
+      matchingRemote: view.linkedRemoteKey === delta.key,
+      conflicts: !!view.conflicts.length,
+      busy: !!(view.syncOwner || view.flight || view.initialUpload),
+      recovering: !!view.recoveryPending,
+      incomplete: !!(view.historyProgress || view.historyRemaining),
+      automatic: !delta.manual,
+      enabled: view.autoSync !== false,
+      sending: false,
+      dirty: !!view.dirty,
+    })
   );
 }

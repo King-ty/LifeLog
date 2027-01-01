@@ -10,6 +10,9 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Rule {
     Transition(Transition),
+    Transfer(crate::replica::Transfer),
+    Publication(crate::replica::Publication),
+    MergeFields(crate::replica::Fields),
     Breakdown(crate::analytics::Breakdown),
     Effort(crate::analytics::Effort),
     Recurrence(crate::agenda::Recurrence),
@@ -33,6 +36,9 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
     }
     Some(match serde_json::from_slice(message).ok()? {
         Rule::Transition(action) => json!(action.plan()),
+        Rule::Transfer(facts) => json!(facts.eligible()),
+        Rule::Publication(plan) => json!(plan.stage()),
+        Rule::MergeFields(values) => json!(values.resolve()),
         Rule::Breakdown(page) => page.sum()?,
         Rule::Effort(page) => page.sum()?,
         Rule::Recurrence(rule) => json!(rule.dates()?),

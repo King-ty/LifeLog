@@ -1,3 +1,4 @@
+import { actionRule } from './action-engine.ts';
 import {
   encodeDataFile,
   workspaceFiles,
@@ -89,9 +90,19 @@ function* planSteps(previous: Workspace | null, next: Workspace) {
   return { changes, existing };
 }
 export function needsStaging(changes: Change[]) {
+  // Stop counting as soon as staging is certain. API pages still produce
+  // one commit, regardless of the number of affected days.
+  const paths = changes.length;
+  let bytes = 1;
+  if (paths <= 100) {
+    for (const change of changes) {
+      bytes += encodedSize(change) + 1;
+      if (bytes > BATCH_BYTES) break;
+    }
+  }
   return (
-    changes.length > 100 ||
-    changes.reduce((n, c) => n + encodedSize(c) + 1, 1) > BATCH_BYTES
+    actionRule('publication', { paths, bytes }) ??
+    (paths > 100 || bytes > BATCH_BYTES)
   );
 }
 const encoder = new TextEncoder();

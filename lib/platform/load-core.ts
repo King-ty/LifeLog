@@ -1,3 +1,5 @@
+import { setReplicaEngine } from '../replica-engine';
+import { wasmReplica } from '../replica-wasm';
 import { setActionEngine } from '../action-engine';
 import { wasmActions } from '../action-wasm';
 import { setCalendarEngine } from '../calendar-engine';
@@ -11,6 +13,7 @@ export async function loadCore() {
   const instance = await initialize();
   const actions = wasmActions(instance);
   const coverage = wasmCoverage(instance);
+  setReplicaEngine(wasmReplica(instance));
   setCalendarEngine(wasmCalendar(instance));
   setCoverageEngine(coverage);
   setActionEngine(actions);

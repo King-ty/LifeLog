@@ -8,6 +8,7 @@ pub mod day;
 pub mod goals;
 pub mod organize;
 pub mod recording;
+pub mod replica;
 pub mod rules;
 
 #[cfg(target_arch = "wasm32")]
