@@ -30,9 +30,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -46,9 +43,9 @@ jobs:
         env:
           LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: node scripts/build-cli.mjs windows-x64
-      - name: Stage bundled CLI + host for the installer
+      - name: Stage bundled CLI for the installer
         run: node scripts/bundle-gui-cli.mjs windows
-      - name: Build NSIS installer (bundles lifelog CLI + host, manages user Path)
+      - name: Build NSIS installer (bundles lifelog CLI, manages user Path)
         run: npx tauri build --bundles nsis --config src-tauri/tauri.windows.conf.json --config src-tauri/target/bundled-cli/windows/tauri-cli.json -- --locked
       - name: Smoke test silent install and first launch
         timeout-minutes: 4
@@ -107,12 +104,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
-      - name: Install Rust targets for the CLI host
+      - name: Install Rust targets for the CLI
         if: matrix.targets == 'macos-x64'
         run: rustup target add x86_64-apple-darwin
       - name: Install Linux build dependencies for the system keyring
@@ -120,7 +114,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
-      - name: Build the standalone CLI and host
+      - name: Build the standalone CLI
         shell: bash
         env:
           LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -140,8 +134,6 @@ jobs:
           cli_dir="$PWD/outputs/releases/$version/cli"
           ext=""
           if [[ "$TARGETS" == windows-* ]]; then ext=".exe"; fi
-          cp "$cli_dir/lifelog-host-$TARGETS$ext" "$cli_dir/lifelog-host$ext"
-          if [[ -z "$ext" ]]; then chmod +x "$cli_dir/lifelog-host$ext"; fi
           node "$PWD/scripts/smoke-cli.mjs" "$cli_dir/lifelog-$TARGETS$ext"
       - name: Stage CLI binaries
         shell: bash
@@ -153,9 +145,8 @@ jobs:
           mkdir -p dist-release
           ext=""
           if [[ "$TARGETS" == windows-* ]]; then ext=".exe"; fi
-          for asset in "lifelog-$TARGETS$ext" "lifelog-host-$TARGETS$ext"; do
-            cp "outputs/releases/$version/cli/$asset" "outputs/releases/$version/cli/$asset.sha256" dist-release/
-          done
+          asset="lifelog-$TARGETS$ext"
+          cp "outputs/releases/$version/cli/$asset" "outputs/releases/$version/cli/$asset.sha256" dist-release/
           if [[ "$TARGETS" == linux-x64 ]]; then
             cp scripts/install-cli.sh dist-release/lifelog-cli-install.sh
             cp scripts/install-cli.ps1 dist-release/lifelog-cli-install.ps1
@@ -184,11 +175,7 @@ jobs:
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Install locked dependencies
         run: npm ci
-      - name: Set up Bun for the bundled CLI build
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
-      - name: Stage universal bundled CLI + host (lipo + ad-hoc sign)
+      - name: Stage universal bundled CLI (lipo + ad-hoc sign)
         run: node scripts/bundle-gui-cli.mjs macos
       - name: Build ad-hoc signed universal DMG (un-notarized, without system widgets; bundles lifelog CLI)
         run: npx tauri build --bundles dmg --target universal-apple-darwin --config src-tauri/target/bundled-cli/macos/tauri-cli.json -- --locked
@@ -202,7 +189,7 @@ jobs:
           trap cleanup EXIT
           hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
           app="$mountpoint/LifeLog.app"
-          for b in lifelog lifelog-host; do
+          for b in lifelog; do
             test -x "$app/Contents/Resources/cli/$b"
             lipo "$app/Contents/Resources/cli/$b" -verify_arch arm64 x86_64
             codesign --verify "$app/Contents/Resources/cli/$b"

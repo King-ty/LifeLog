@@ -25,6 +25,7 @@ run_installer --from "$ASSETS" >"$QA/install.log"
 grep -q 'Verified: lifelog runs.' "$QA/install.log" || { cat "$QA/install.log"; exit 1; }
 BIN="$QA/homedir/.local/bin"
 CLI="$BIN/lifelog"
+[ ! -e "$BIN/lifelog-host" ]
 "$CLI" init --path "$WS" --json >/dev/null
 "$CLI" add --path "$WS" --from 2026-01-01T09:00:00Z --to 2026-01-01T10:00:00Z --text 'cli-install-smoke' --json >/dev/null
 LIST="$("$CLI" list --path "$WS" --json)"
@@ -41,7 +42,7 @@ for f in "$QA/homedir/.zprofile" "$QA/homedir/.profile"; do
   [ -f "$f" ] && [ "$(grep -c '>>> lifelog-cli' "$f")" -le 1 ]
 done
 UNINST="$(run_installer --uninstall)"
-echo "$UNINST" | grep -q "removed=2"
+echo "$UNINST" | grep -q "removed=1"
 [ ! -e "$CLI" ] && [ ! -e "$BIN/lifelog-host" ]
 [ -f "$WS/manifest.json" ]
 [ "$(find "$WS" -name '*.json' -exec grep -l 'cli-install-smoke' {} + | wc -l)" -ge 1 ]

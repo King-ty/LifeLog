@@ -62,7 +62,8 @@ try {
     if (-not (Test-Path $installed)) { throw 'Installed executable not found' }
     $fileVersion = (Get-Item $installed).VersionInfo.ProductVersion
     if ($fileVersion -ne $version) { throw "Wrong installed version: $fileVersion" }
-    foreach ($name in @('lifelog.exe', 'lifelog-host.exe', 'cli-path.ps1')) {
+    if (Test-Path (Join-Path $bundledCliDir 'lifelog-host.exe')) { throw 'Unexpected CLI sidecar' }
+    foreach ($name in @('lifelog.exe', 'cli-path.ps1')) {
         if (-not (Test-Path (Join-Path $bundledCliDir $name))) { throw "Missing bundled CLI file: $name" }
     }
     $afterInstall = Split-Entries (Get-UserPathRaw).raw | ForEach-Object { Normalize-PathEntry $_ }

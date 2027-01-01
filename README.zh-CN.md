@@ -112,7 +112,7 @@ npm run harmony:prepare
 
 想在常用 Agent 里说“帮我补记昨晚的阅读”或“今天哪里没记”，可以[安装 LifeLog Skill](docs/zh-CN/AGENT-SKILL.md)。主动建议会先询问，写入沿用本机 CLI 和已有工作区。
 
-LifeLog 原名 TimeFlow（旧构建使用 `timeflow` 命令）。当前命令行名为 `lifelog`（Windows 为 `lifelog.exe`），以发行可执行文件搭配同目录 `lifelog-host` 宿主提供，复用图形端同款存储与同步引擎，v0.4.1 的 CLI 尚无 Agent 命令。自 0.5.0 起，macOS／Windows 图形安装包已自带 CLI，装好后即可在终端直接运行（macOS 在「数据与设置」中可查看或移除受管的 `~/.local/bin/lifelog` 链接，卸载会清理 PATH），同时提供 macOS／Linux／Windows 单装脚本，自动复用已有工作区与凭据。
+LifeLog 原名 TimeFlow（旧构建使用 `timeflow` 命令）。当前命令行名为 `lifelog`（Windows 为 `lifelog.exe`），以单个可执行文件提供，复用桌面端存储与同步引擎。关闭桌面应用也能离线使用。v0.4.1 的 CLI 尚无 Agent 命令。自 0.5.0 起，macOS／Windows 图形安装包已自带 CLI，装好后即可在终端直接运行（macOS 在「数据与设置」中可查看或移除受管的 `~/.local/bin/lifelog` 链接，卸载会清理 PATH），同时提供 macOS／Linux／Windows 单装脚本，自动复用已有工作区与凭据。
 
 支持本地自动化的版本可先运行 `lifelog agent help` 检查能力。通过[接口说明](docs/zh-CN/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
 
@@ -140,7 +140,7 @@ npm run cli -- sync
 npm run cli -- conflicts list
 ```
 
-用 `npm run cli:build` 可生成不依赖 Node.js 的 CLI 可执行文件（构建时需要 Bun）。
+安装 Rust 和 C 编译工具链后，运行 `npm run cli:build -- <target>` 生成运行时不依赖 Node.js 的[独立 CLI](docs/zh-CN/BUILD.md)。
 
 ## 反馈与许可
 

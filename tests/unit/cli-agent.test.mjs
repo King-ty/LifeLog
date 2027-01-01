@@ -9,10 +9,10 @@ import {
   readdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 
-const cli = resolve('cli/lifelog.mjs');
 const add = {
   op: 'add',
   from: '2024-01-01T23:40',
@@ -36,10 +36,8 @@ function fixture(t, zone = 'Asia/Shanghai', init = true) {
   const dir = join(temp, '记录 data');
   const path = (...items) => join(dir, ...items);
   const state = path('.timeflow-local', 'state.json');
-  const args = (cmd, preload = []) => [
-    '--experimental-strip-types',
-    ...preload,
-    cli,
+  const args = (cmd) => [
+    ...cliArgs,
     ...cmd,
     '--path',
     dir,
@@ -49,8 +47,8 @@ function fixture(t, zone = 'Asia/Shanghai', init = true) {
     zone,
     '--json',
   ];
-  function run(cmd, input, code, preload) {
-    const r = spawnSync(process.execPath, args(cmd, preload), {
+  function run(cmd, input, code) {
+    const r = spawnSync(cliProgram, args(cmd), {
       encoding: 'utf8',
       input: typeof input === 'string' ? input : JSON.stringify(input),
     });
@@ -82,15 +80,13 @@ function fixture(t, zone = 'Asia/Shanghai', init = true) {
   const workspace = init ? context().workspace : null;
   const query = (input, code) => agent('query', { workspace, ...input }, code);
   const preview = (items, code) => agent('preview', { workspace, items }, code);
-  const apply = (commit, code, preload) =>
-    agent('apply', { commit, confirmed: true }, code, preload);
+  const apply = (commit, code) =>
+    agent('apply', { commit, confirmed: true }, code);
   const save = (...items) => apply(preview(items).commit).results[0];
   function concurrent(commit) {
     return new Promise((resolve, reject) => {
-      const proc = execFile(
-        process.execPath,
-        args(['agent', 'apply']),
-        (err, out) => (err ? reject(err) : resolve(JSON.parse(out))),
+      const proc = execFile(cliProgram, args(['agent', 'apply']), (err, out) =>
+        err ? reject(err) : resolve(JSON.parse(out)),
       );
       proc.stdin.end(JSON.stringify({ commit, confirmed: true }));
     });
@@ -209,10 +205,9 @@ void test('Shared-backend commits are crash-consistent and replay atomically aft
   // records + receipt are either both visible (replay) or neither (re-apply).
   const { spawn } = await import('node:child_process');
   const child = spawn(
-    process.execPath,
+    cliProgram,
     [
-      '--experimental-strip-types',
-      cli,
+      ...cliArgs,
       'agent',
       'apply',
       '--path',

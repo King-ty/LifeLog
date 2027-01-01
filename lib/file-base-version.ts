@@ -1,3 +1,4 @@
+import { localChecksum as mark } from './local-checksum.ts';
 import {
   encodeDataFile,
   requireComplete,
@@ -20,11 +21,6 @@ function size(s: string) {
   return encoder
     ? encoder.encode(s).byteLength
     : encodeURIComponent(s).replace(/%[0-9A-F]{2}/g, 'x').length;
-}
-function mark(input: string, h = 2166136261) {
-  for (let i = 0; i < input.length; i++)
-    h = Math.imul(h ^ input.charCodeAt(i), 16777619);
-  return h >>> 0;
 }
 function summarize(w: Workspace, entries: Entry[]) {
   const groups: Groups = new Map();

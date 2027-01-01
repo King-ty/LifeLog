@@ -1,3 +1,4 @@
+import { localChecksum } from './local-checksum.ts';
 import {
   clone,
   requireComplete,
@@ -54,10 +55,7 @@ function broken(): never {
 // transactions. This checksum is not used to authenticate remote objects.
 function checksum(workspace: Workspace) {
   const content = workspaceFingerprint(workspace);
-  let value = 2166136261;
-  for (let i = 0; i < content.length; i++)
-    value = Math.imul(value ^ content.charCodeAt(i), 16777619);
-  return content.length.toString(36) + '-' + (value >>> 0).toString(36);
+  return content.length.toString(36) + '-' + localChecksum(content).toString(36);
 }
 
 export function originalChanges(

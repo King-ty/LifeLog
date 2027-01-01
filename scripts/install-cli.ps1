@@ -1,5 +1,5 @@
 # Install, inspect (-Check) or uninstall the standalone LifeLog CLI on Windows x64
-# (`lifelog.exe` + its sidecar `lifelog-host.exe`) for the current user.
+# (`lifelog.exe`) for the current user.
 #
 # Installs into its own directory (default: %LOCALAPPDATA%\LifeLog\cli-standalone)
 # so it never collides with a desktop-app installation ($LOCALAPPDATA\LifeLog\cli).
@@ -136,7 +136,6 @@ if ($Uninstall) {
 
 $target = 'windows-x64'
 $cliAsset = "lifelog-$target.exe"
-$hostAsset = "lifelog-host-$target.exe"
 if ($From) {
     $From = [System.IO.Path]::GetFullPath($From)
     if (-not (Test-Path $From -PathType Container)) { throw "-From directory not found: $From" }
@@ -166,22 +165,18 @@ try {
             return $true
         } catch { Remove-Item -LiteralPath $dest -ErrorAction SilentlyContinue; return $false }
     }
-    $assets = @($cliAsset, $hostAsset)
-    foreach ($a in $assets) {
-        if (-not (& $fetch $a)) { throw "Missing asset: $a ($(if ($From) { $From } else { "release $Tag" }))" }
-        $staged = Join-Path $stage $a
-        if (& $fetch "$a.sha256") {
-            $expected = ((Get-Content (Join-Path $stage "$a.sha256") -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
-            $actual = (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant()
-            if (-not $expected -or $expected -ne $actual) { throw "SHA-256 mismatch for $a; refusing to install" }
-        } elseif (-not $AllowUnverified) {
-            throw "No published checksum ($a.sha256); pass -AllowUnverified only for local unhashed builds"
-        } else {
-            Write-Host "WARNING: installing $a without a published checksum (-AllowUnverified)"
-        }
+    if (-not (& $fetch $cliAsset)) { throw "Missing asset: $cliAsset ($(if ($From) { $From } else { "release $Tag" }))" }
+    $staged = Join-Path $stage $cliAsset
+    if (& $fetch "$cliAsset.sha256") {
+        $expected = ((Get-Content (Join-Path $stage "$cliAsset.sha256") -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
+        $actual = (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not $expected -or $expected -ne $actual) { throw "SHA-256 mismatch for $cliAsset; refusing to install" }
+    } elseif (-not $AllowUnverified) {
+        throw "No published checksum ($cliAsset.sha256); pass -AllowUnverified only for local unhashed builds"
+    } else {
+        Write-Host "WARNING: installing $cliAsset without a published checksum (-AllowUnverified)"
     }
     $destCli = Join-Path $Dir 'lifelog.exe'
-    $destHost = Join-Path $Dir 'lifelog-host.exe'
     if (Test-Path -LiteralPath $Dir) {
         $item = Get-Item -LiteralPath $Dir -Force
         if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Install path must be a real directory: $Dir" }
@@ -206,7 +201,6 @@ try {
         }
     }
     & $checkSlot $destCli (Join-Path $stage $cliAsset)
-    & $checkSlot $destHost (Join-Path $stage $hostAsset)
     $guiOnPath = (Test-Path (Join-Path $guiCliDir 'lifelog.exe')) -and (Test-PathHas $guiCliDir)
     $wantPath = (-not $NoPath) -and ((-not $guiOnPath) -or $ForcePath)
     $hasPathNow = Test-PathHas $Dir
@@ -228,20 +222,19 @@ try {
         Move-Item -LiteralPath $tmp -Destination $dst -Force
     }
     & $installOne (Join-Path $stage $cliAsset) $destCli
-    & $installOne (Join-Path $stage $hostAsset) $destHost
-    Write-Host "Installed $destCli and $destHost"
+    Write-Host "Installed $destCli"
     $pathChanged = $false
     if ($wantPath) { $pathChanged = Set-UserPath add $Dir }
     # Preserve ownership of still-matching previously installed files.
-    $installedNorm = @((& $norm $destCli), (& $norm $destHost))
-    $files = @()
-    foreach ($d in @($destCli, $destHost)) {
-        $files += [ordered]@{ path = $d; sha256 = (Get-FileHash -LiteralPath $d -Algorithm SHA256).Hash.ToLowerInvariant() }
-    }
+    $installedNorm = & $norm $destCli
+    $files = @([ordered]@{
+        path = $destCli
+        sha256 = (Get-FileHash -LiteralPath $destCli -Algorithm SHA256).Hash.ToLowerInvariant()
+    })
     if ($mf) {
         foreach ($f in @($mf.files)) {
             $p = [string]$f.path
-            if ($installedNorm -contains (& $norm $p)) { continue }
+            if ($installedNorm -eq (& $norm $p)) { continue }
             if (Test-Path -LiteralPath $p -PathType Leaf) {
                 $cur = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
                 if ($cur -eq [string]$f.sha256) { $files += [ordered]@{ path = $p; sha256 = $cur } }

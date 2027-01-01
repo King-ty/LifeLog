@@ -1,4 +1,4 @@
-// Build the shared-backend CLI + lifelog-host for GUI installer/app bundles.
+// Build the self-contained CLI for GUI installer/app bundles.
 // Usage:
 //   node scripts/bundle-gui-cli.mjs macos [--native]
 //   node scripts/bundle-gui-cli.mjs windows
@@ -18,12 +18,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
-import {
-  buildCliExecutable,
-  buildHost,
-  isWindowsTarget,
-  run,
-} from './cli-build-core.mjs';
+import { buildCliExecutable, isWindowsTarget, run } from './cli-build-core.mjs';
 
 const args = process.argv.slice(2);
 const platform = args.find((a) => !a.startsWith('-'));
@@ -63,38 +58,26 @@ for (const target of archTargets) {
   await mkdir(archDir, { recursive: true });
   const ext = isWindowsTarget(target) ? '.exe' : '';
   const cli = buildCliExecutable(target, join(archDir, `lifelog${ext}`));
-  const host = join(archDir, `lifelog-host${ext}`);
-  await copyFile(buildHost(target), host);
-  built.push({ target, ext, cli, host });
+  built.push({ ext, cli });
 }
 const { ext } = built[0];
 const stagedCli = join(cliDir, `lifelog${ext}`);
-const stagedHost = join(cliDir, `lifelog-host${ext}`);
 if (built.length === 1) {
   await copyFile(built[0].cli, stagedCli);
-  await copyFile(built[0].host, stagedHost);
 } else {
-  for (const [part, dest] of [
-    ['cli', stagedCli],
-    ['host', stagedHost],
-  ])
-    run(
-      'lipo',
-      ['-create', '-output', dest, ...built.map((b) => b[part])],
-      `lipo ${part}`,
-    );
+  run(
+    'lipo',
+    ['-create', '-output', stagedCli, ...built.map((b) => b.cli)],
+    'lipo CLI',
+  );
 }
 if (platform === 'macos') {
   await chmod(stagedCli, 0o755);
-  await chmod(stagedHost, 0o755);
-  // Ad-hoc signing keeps extracted/nested binaries launchable on Apple silicon
-  // even before the bundle-level ad-hoc signing pass (no notarization).
-  for (const file of [stagedCli, stagedHost])
-    run(
-      'codesign',
-      ['--force', '--sign', '-', '--timestamp=none', file],
-      'codesign',
-    );
+  run(
+    'codesign',
+    ['--force', '--sign', '-', '--timestamp=none', stagedCli],
+    'codesign',
+  );
 } else {
   const helper = join(srcTauri, 'windows/cli-path.ps1');
   if (!existsSync(helper)) throw new Error(`Missing ${helper}`);
@@ -104,8 +87,8 @@ await rm(join(stageRoot, 'arch'), { recursive: true, force: true });
 
 const payload =
   platform === 'macos'
-    ? [stagedCli, stagedHost]
-    : [stagedCli, stagedHost, join(cliDir, 'cli-path.ps1')];
+    ? [stagedCli]
+    : [stagedCli, join(cliDir, 'cli-path.ps1')];
 const resources = {};
 const summary = [];
 for (const file of payload) {

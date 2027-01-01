@@ -1,3 +1,4 @@
+import { localChecksum as check } from '../local-checksum.ts';
 import {
   encodeDataFile,
   toFiles,
@@ -12,12 +13,6 @@ import type { Originals } from '../merge-base.ts';
 // from scratch regardless of the order in which entries were edited.
 const prefix = 'web-days-v1:';
 const encoder = new TextEncoder();
-function check(text: string) {
-  let n = 2166136261;
-  for (let i = 0; i < text.length; i++)
-    n = Math.imul(n ^ text.charCodeAt(i), 16777619);
-  return n >>> 0;
-}
 export function originalMark(name: string, value: Originals[string]) {
   return check(name + '\n' + encodeDataFile(value));
 }

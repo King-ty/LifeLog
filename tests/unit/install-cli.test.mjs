@@ -22,7 +22,7 @@ const hash = (buf) => createHash('sha256').update(buf).digest('hex');
 
 function makeAssets(root, target, version) {
   mkdirSync(root, { recursive: true });
-  const names = [`lifelog-${target}`, `lifelog-host-${target}`];
+  const names = [`lifelog-${target}`];
   for (const name of names) {
     const body = `#!/bin/sh\necho ${name}-${version}\n`;
     const file = join(root, name);
@@ -68,10 +68,7 @@ void test(
       assert.equal(first.status, 0, first.stderr);
       const cli = join(customDir, 'lifelog');
       const host = join(customDir, 'lifelog-host');
-      assert.deepEqual(readdirSync(customDir).sort(), [
-        'lifelog',
-        'lifelog-host',
-      ]);
+      assert.deepEqual(readdirSync(customDir).sort(), ['lifelog']);
       assert.match(readFileSync(cli, 'utf8'), /-1$/m);
       // Managed block resolves in an interactive zsh login shell.
       const sh = spawnSync('/bin/zsh', ['-lic', 'lifelog'], {
@@ -80,11 +77,11 @@ void test(
       });
       assert.equal(sh.status, 0, sh.stderr);
       assert.match(sh.stdout, new RegExp(`lifelog-${macTarget}-1`));
-      // Re-installing keeps the managed block unique. Upgrade both binaries.
+      // Re-installing keeps the managed block unique. Upgrade only the managed executable.
       assert.equal(install(['--from', v1, '--dir', customDir], env).status, 0);
       assert.equal(install(['--from', v2, '--dir', customDir], env).status, 0);
       assert.match(readFileSync(cli, 'utf8'), /-2$/m);
-      assert.match(readFileSync(host, 'utf8'), /-2$/m);
+      assert.equal(existsSync(host), false);
       const profile = readFileSync(join(home, '.zprofile'), 'utf8');
       assert.equal(
         profile.split('# >>> lifelog-cli >>>').length - 1,

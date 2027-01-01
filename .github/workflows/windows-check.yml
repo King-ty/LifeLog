@@ -40,9 +40,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
       - name: Install locked dependencies
         run: npm ci
       - name: Build desktop frontend and check packaged resources
@@ -67,7 +64,7 @@ jobs:
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
           node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop.exe "outputs/releases/$version/cli/lifelog-windows-x64.exe" "$env:QA_OUTPUT"
-      - name: Stage bundled CLI + host for the installer
+      - name: Stage bundled CLI for the installer
         run: |
           node scripts/bundle-gui-cli.mjs windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

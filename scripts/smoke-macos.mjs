@@ -3,8 +3,8 @@
 // native WebView/keychain/menu/CLI-refresh smoke, using an isolated workspace.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -35,7 +35,11 @@ assert.notEqual(
 const root = resolve(import.meta.dirname, '..');
 const scratch = await mkdtemp(join(tmpdir(), 'lifelog-macos-smoke-'));
 const report = join(scratch, 'report');
-const cli = join(scratch, 'lifelog-cli');
+const target = process.arch === 'arm64' ? 'macos-arm64' : 'macos-x64';
+const version = JSON.parse(
+  readFileSync(join(root, 'package.json'), 'utf8'),
+).version;
+const cli = join(root, 'outputs/releases', version, 'cli', 'lifelog-' + target);
 const binary = join(root, 'src-tauri/target/debug/timeflow-desktop');
 const devOrigin = 'http://127.0.0.1:1420';
 const env = {
@@ -94,12 +98,10 @@ async function startPreview() {
 
 let preview;
 try {
-  await writeFile(
-    cli,
-    `#!/bin/sh\nexec "${process.execPath}" --experimental-strip-types "${join(root, 'cli/lifelog.mjs')}" "$@"\n`,
-  );
-  chmodSync(cli, 0o755);
-
+  step('Build standalone CLI', process.execPath, [
+    'scripts/build-cli.mjs',
+    target,
+  ]);
   step('Rust unit tests', 'cargo', [
     'test',
     '--manifest-path',

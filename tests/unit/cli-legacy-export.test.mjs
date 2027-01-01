@@ -40,6 +40,19 @@ async function client(t) {
   return { root, ws, run, zip: join(root, 'converted.zip') };
 }
 const read = async (file) => readArchive(new Blob([await readFile(file)]));
+void test('legacy conversion keeps UTF-8 characters split across read buffers', async (t) => {
+  const { root, zip, run } = await client(t);
+  const old = JSON.parse(await readFile(fixture('v0.4.1-cli'), 'utf8'));
+  const text = '🙂中文 e\u0301';
+  old.workspace.entries[0].description = text;
+  const body = JSON.stringify(old);
+  const offset = Buffer.byteLength(body.slice(0, body.indexOf(text)));
+  const src = join(root, 'multi.json');
+  await writeFile(src, ' '.repeat(256 * 1024 - 2 - offset) + body);
+  run(['init']);
+  run(['convert-backup', src, '--output', zip]);
+  assert.equal((await read(zip)).workspace.entries[0].description, text);
+});
 for (const name of ['v0.3.0-cli', 'v0.4.1-cli', 'v0.4.1-gui']) {
   void test(
     name +

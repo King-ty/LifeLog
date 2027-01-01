@@ -1,3 +1,4 @@
+import { localChecksum as mark } from './local-checksum.ts';
 import { storedEntryValidator, type Entry, type Workspace } from './core.ts';
 import { entryPath } from './entry-path.ts';
 import { AppError } from './errors.ts';
@@ -15,12 +16,6 @@ const invalid = () => new AppError('file.backupInvalid');
 
 // Same local consistency check as the Web merge base. The archive digest or
 // provider object ID is verified before staging. Do not trust a missing page.
-function mark(text: string) {
-  let value = 2166136261;
-  for (let i = 0; i < text.length; i++)
-    value = Math.imul(value ^ text.charCodeAt(i), 16777619);
-  return value >>> 0;
-}
 
 export class EntryPages {
   readonly io: PageIO;

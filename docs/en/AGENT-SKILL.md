@@ -10,7 +10,7 @@ From any project, try “Use LifeLog to log reading from 23:40 yesterday to 00:2
 
 **Prerequisites.** Put a trusted [protocol-compatible CLI](AGENT-CLI.md) on the agent's PATH as `lifelog` on macOS or Linux, or `lifelog.exe` on Windows. The desktop app and CLI share the local workspace by default. Set `TIMEFLOW_DIR` before launching the client, or pass the same `--path` on each invocation. A remote agent may have no access to local files.
 
-**Build from source if needed.** With Node.js and Bun installed, run `npm ci` in the LifeLog root, followed by `npm run cli:build -- macos-arm64`. Select your target from `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. Find the executable under `outputs/releases/<version>/cli/` and put it on PATH using the name above.
+**Build from source if needed.** With Node.js, Rust and a C toolchain installed, run `npm ci` in the LifeLog root, followed by `npm run cli:build -- macos-arm64`. Select your target from `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. Find the executable under `outputs/releases/<version>/cli/` and put it on PATH using the name above.
 
 **Install.** Copy the entire [lifelog folder](../../skills/lifelog), including `SKILL.md` and `references`. Use one set of commands below from the source root or copy the folder manually. A personal install works across projects. For one project, substitute its absolute path for `$HOME` in the scope assignment. Review any existing namesake before making changes. Installation never needs access to your data.
 

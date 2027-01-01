@@ -2,22 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
 import { spawnSync } from 'node:child_process';
 
 void test('CLI search supports types, trash, paging, English and JSON while leaving the workspace unchanged', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'timeflow-search-'));
   const run = (args, json = true) =>
     spawnSync(
-      process.execPath,
-      [
-        '--experimental-strip-types',
-        resolve('cli/lifelog.mjs'),
-        '--path',
-        dir,
-        ...args,
-        ...(json ? ['--json'] : []),
-      ],
+      cliProgram,
+      [...cliArgs, '--path', dir, ...args, ...(json ? ['--json'] : [])],
       { encoding: 'utf8' },
     );
   const ok = (args) => {
