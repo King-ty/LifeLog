@@ -24,6 +24,16 @@ The view and packaged CLI adapters copy at most 1,024 pairs of milliseconds per 
 - For local input, the platform supplies nearby offsets and the result of converting each candidate back into the selected zone. Rust requires a unique instant. A gap requires another time and a fold needs an explicit offset. Reports use consecutive local midnights, allowing 23- and 25-hour days.
 - Display rounds to the nearest minute with ties up. Timer and record precision is retained. The one-minute clock tolerance is evaluated independently.
 
+## Recording and recovery
+
+[Recording rules](../../native/core/src/recording.rs) plan a start, stop or switch against the latest selected timer. A retried switch returns its original receipt. An end before the start requires editing. A zero-length timer can be discarded or left running. Keeping a short positive interval preserves the precise end time. The one-minute device clock tolerance applies separately to matching explicit stop receipts.
+
+The [organizer](../../native/core/src/organize.rs) validates split and merge boundaries, orders selected rows and plans tag changes. The adapter allocates IDs and timestamps, preserves extension fields and builds the tombstones and undo receipt. A month uses 31 counters. The planner selects complete months or individual days and checks intervals that began outside the requested range. An end exactly at midnight belongs to the preceding day.
+
+The [action interface](../../native/core/src/rules.rs) receives the selected values only. A view calls Wasm, and the packaged CLI calls the library directly. Android and iOS widget hosts use their existing synchronous bridge. HarmonyOS cards load a separate native module without a Git dependency. The host keeps its transaction and retries a stale read with a fresh snapshot. A failed rule call cannot commit or silently choose a different action.
+
+Run the [recording comparison](../../scripts/verify-recording.mjs) through `npm run core:check`. It fixes the clock and IDs, compares exact files, tests replay and injects a stale widget version. The host fixture exercises the protocol. Run the native package checks separately.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

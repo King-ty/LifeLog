@@ -1,3 +1,4 @@
+import { actionRule, type Effect, type Transition } from './action-engine.ts';
 import { stoppedExtensions, switchedExtensions } from './timer-origin.ts';
 import {
   addEntry,
@@ -8,7 +9,7 @@ import {
   type EntryInput,
 } from './core.ts';
 import { addNote } from './notes.ts';
-import { planTimerStop, type ShortChoice } from './entry-time.ts';
+import { MIN_ENTRY_MS, type ShortChoice } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import type { LocalState } from './local-state.ts';
 
@@ -25,6 +26,31 @@ export type QuickAction = Identity &
     | { kind: 'stop'; entryId: string; at: string; timeZone: string }
     | { kind: 'note'; date: string; text: string }
   );
+
+// Retain the reference planner during the cross-platform comparison. The
+// storage adapter supplies only the current target and replay observations.
+export function planTransition(input: Transition): Effect {
+  return actionRule('transition', input) ?? referenceTransition(input);
+}
+
+export function referenceTransition(input: Transition): Effect {
+  if (input.action !== 'stop' && input.replay) return 'replay';
+  if (input.action === 'start')
+    return input.expectedIdle && input.running ? 'timer.stale' : 'create';
+  if (!input.hasTarget)
+    return input.action === 'switch' ? 'noTarget' : 'timer.stale';
+  if (input.conflict) return 'conflict';
+  if (!input.present) return 'missing';
+  if (input.action === 'stop' && input.finished) return 'replay';
+  if (input.finished || input.startChanged) return 'timer.stale';
+  const elapsed = input.elapsed;
+  if (elapsed === null || !Number.isFinite(elapsed) || elapsed < 0)
+    return 'timer.reversed';
+  if (elapsed >= MIN_ENTRY_MS) return 'finish';
+  if (!input.shortChoice) return 'timer.short';
+  if (input.shortChoice === 'discard') return 'discard';
+  return elapsed === 0 ? 'timer.reversed' : 'finish';
+}
 
 /** Call inside the existing latest-state transaction, never on a cached snapshot.
  * A creation operation's UUID is its entity ID, so a retried request does not
@@ -44,51 +70,66 @@ export function applyQuickAction(
     )
   )
     throw new Error('快捷操作标识无效');
-  const collection = action.kind === 'note' ? w.notes : w.entries;
-  if (action.kind !== 'stop' && collection.some((e) => e.id === action.id))
-    return { id: action.id, changed: false };
-  // An ordinary start and an explicitly chosen parallel start are different
-  // intents. Recheck after any intervening commit from another device or tab.
-  if (
-    action.kind === 'start' &&
-    action.expectedIdle &&
-    w.entries.some((e) => !e.deletedAt && !e.endedAt)
-  )
-    throw new AppError('timer.stale');
+  if (action.kind === 'note') {
+    if (w.notes.some((e) => e.id === action.id))
+      return { id: action.id, changed: false };
+    const note = addNote(w, action.date, action.text, state.deviceId);
+    note.id = action.id;
+    return { id: note.id, changed: true };
+  }
   const stopId =
     action.kind === 'stop'
       ? action.entryId
       : action.kind === 'switch'
         ? action.stopId
         : undefined;
-  if (action.kind === 'switch' && !stopId)
-    throw new Error('当前没有正在计时的记录');
-  if (
-    stopId &&
-    state.conflicts.some(
-      (c) => c.collection === 'entries' && c.entityId === stopId,
-    )
-  )
-    throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
-  if (action.kind === 'note') {
-    const note = addNote(w, action.date, action.text, state.deviceId);
-    note.id = action.id;
-    return { id: note.id, changed: true };
-  }
   const targetIndex = stopId ? w.entries.findIndex((e) => e.id === stopId) : -1;
   const target = w.entries[targetIndex];
-  if (stopId && (!target || target.deletedAt)) throw new Error('记录不存在');
-  if (action.kind === 'stop' && target?.endedAt)
-    return { id: target.id, changed: false };
-  if (
-    action.kind !== 'start' &&
-    (!target ||
-      target.endedAt ||
-      (action.expectedStart && action.expectedStart !== target.startedAt))
-  )
-    throw new AppError('timer.stale');
   const at = action.kind === 'stop' ? action.at : action.input.startedAt;
   const zone = action.kind === 'stop' ? action.timeZone : action.input.timeZone;
+  const expectedIdle = action.kind === 'start' && !!action.expectedIdle;
+  const elapsed = target ? Date.parse(at) - Date.parse(target.startedAt) : NaN;
+  const effect = planTransition({
+    action: action.kind,
+    replay: action.kind !== 'stop' && w.entries.some((e) => e.id === action.id),
+    expectedIdle,
+    running: expectedIdle && w.entries.some((e) => !e.deletedAt && !e.endedAt),
+    hasTarget: !!stopId,
+    conflict:
+      !!stopId &&
+      state.conflicts.some(
+        (c) => c.collection === 'entries' && c.entityId === stopId,
+      ),
+    present: !!target && !target.deletedAt,
+    finished: !!target?.endedAt,
+    startChanged:
+      !!action.expectedStart && action.expectedStart !== target?.startedAt,
+    elapsed: Number.isFinite(elapsed) ? elapsed : null,
+    shortChoice: action.shortChoice,
+  });
+  switch (effect) {
+    case 'replay':
+      return {
+        id: action.kind === 'stop' ? target.id : action.id,
+        changed: false,
+      };
+    case 'noTarget':
+      throw new Error('当前没有正在计时的记录');
+    case 'conflict':
+      throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
+    case 'missing':
+      throw new Error('记录不存在');
+    case 'timer.stale':
+    case 'timer.short':
+    case 'timer.reversed':
+      throw new AppError(effect);
+    case 'create':
+    case 'discard':
+    case 'finish':
+      break;
+    default:
+      throw new AppError('storage.journal');
+  }
   // Keep the old record and all new tags isolated until the second half of
   // the switch has also passed validation. Never copy the historical list.
   const next: Workspace = {
@@ -103,18 +144,14 @@ export function applyQuickAction(
   };
   let stopped: Entry | undefined;
   if (target) {
-    const plan = planTimerStop(target, Date.parse(at));
-    if (plan.kind === 'invalid') throw new AppError('timer.reversed');
-    if (plan.kind === 'short' && !action.shortChoice)
-      throw new AppError('timer.short');
-    if (plan.kind === 'short' && action.shortChoice === 'discard') {
+    if (effect === 'discard') {
       stopped = updateEntry(next, target.id, { deletedAt: at });
     } else {
-      if (!plan.endedAt) throw new AppError('timer.reversed');
+      const endedAt = new Date(Date.parse(at)).toISOString();
       stopped = updateEntry(next, target.id, {
-        endedAt: plan.endedAt,
+        endedAt,
         endTimeZone: zone,
-        extensions: stoppedExtensions(target, action.id, plan.endedAt, zone),
+        extensions: stoppedExtensions(target, action.id, endedAt, zone),
       });
     }
   }

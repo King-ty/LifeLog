@@ -1,3 +1,4 @@
+import { setActionEngine } from './action-engine.ts';
 import { utcDay } from './entry-path.ts';
 import { clone } from './core.ts';
 import { decodeDesktopState, type DesktopSnapshot } from './desktop-state.ts';
@@ -138,6 +139,19 @@ export function timerBridge(
   zone: string,
 ) {
   const language = locale === 'en' ? 'en' : 'zh-CN';
+  // This bridge is synchronous. Restore the previous binding even when an
+  // expired widget request or a stale transaction aborts the action.
+  const previous = setActionEngine((message) => {
+    try {
+      const reply = JSON.parse(
+        call(JSON.stringify({ operation: 'rule', message })),
+      );
+      if (!reply.error && typeof reply.value === 'string') return reply.value;
+    } catch {
+      // Never include a native message, path or user content in the card.
+    }
+    throw new AppError('storage.busy');
+  });
   try {
     return JSON.stringify({
       view: recordWidgetTimer(call, JSON.parse(input), language, zone),
@@ -153,5 +167,7 @@ export function timerBridge(
         code === 'storage.busy' ||
         code === 'storage.journal',
     });
+  } finally {
+    setActionEngine(previous);
   }
 }

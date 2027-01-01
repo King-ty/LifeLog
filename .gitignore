@@ -54,6 +54,7 @@ yarn-error.log*
 /native/store/target/
 /native/cli-host/target/
 /harmonyos/entry/libs/arm64-v8a/liblifelog_git.so
+/harmonyos/entry/libs/arm64-v8a/liblifelog_core.so
 /dist-desktop/
 /src-tauri/gen/
 

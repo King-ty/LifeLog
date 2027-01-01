@@ -1,3 +1,4 @@
+import { actionRule } from './action-engine.ts';
 import { startActivity } from './reusable-activity.ts';
 import {
   canonical,
@@ -96,9 +97,37 @@ export function entryEditPreview(
   conflicts: Conflict[] = [],
   expected?: Entry[],
 ) {
-  const rows = selected(w, request.ids, conflicts, expected)
-    .map(clone)
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  const rows = selected(w, request.ids, conflicts, expected).map(clone);
+  const bulk = request.kind === 'bulk' ? request : undefined;
+  const validNames =
+    Array.isArray(bulk?.tags?.names) &&
+    bulk.tags.names.every((n) => typeof n === 'string');
+  const same =
+    request.kind !== 'merge' ||
+    rows.every((e) => attributes(e) === attributes(rows[0]));
+  const categoryValid =
+    !bulk?.categoryId ||
+    w.categories.some((c) => c.id === bulk.categoryId && !c.archivedAt);
+  const hasName = validNames && !!bulk?.tags?.names.some((n) => n.trim());
+  const result = actionRule('arrange', {
+    mode: request.kind,
+    intervals: rows.map((e) => [
+      Date.parse(e.startedAt),
+      Date.parse(e.endedAt!),
+    ]),
+    at: request.kind === 'split' ? Date.parse(request.at) : null,
+    same,
+    hasCategory: bulk?.categoryId !== undefined,
+    categoryValid,
+    tags: bulk?.tags ? (bulk.tags.mode ?? '') : undefined,
+    validNames,
+    hasName,
+  });
+  if (result) {
+    if ('error' in result) throw new AppError(result.error);
+    return { rows: result.order.map((i) => rows[i]), totalMs: result.totalMs };
+  }
+  rows.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   if (request.kind === 'split') {
     if (
       rows.length !== 1 ||
@@ -109,8 +138,7 @@ export function entryEditPreview(
       throw new AppError('entryEdit.splitTime');
   } else if (request.kind === 'merge') {
     if (rows.length < 2) throw new AppError('entryEdit.mergeCount');
-    if (rows.some((e) => attributes(e) !== attributes(rows[0])))
-      throw new AppError('entryEdit.attributes');
+    if (!same) throw new AppError('entryEdit.attributes');
     if (
       rows.some(
         (e, i) =>
@@ -121,18 +149,12 @@ export function entryEditPreview(
   } else {
     if (request.categoryId === undefined && !request.tags)
       throw new AppError('entryEdit.empty');
-    if (
-      request.categoryId &&
-      !w.categories.some((c) => c.id === request.categoryId && !c.archivedAt)
-    )
-      throw new AppError('entryEdit.category');
+    if (!categoryValid) throw new AppError('entryEdit.category');
     if (
       request.tags &&
       (!['add', 'remove', 'replace'].includes(request.tags.mode) ||
-        !Array.isArray(request.tags.names) ||
-        request.tags.names.some((n) => typeof n !== 'string') ||
-        (request.tags.mode !== 'replace' &&
-          !request.tags.names.some((n) => n.trim())))
+        !validNames ||
+        (request.tags.mode !== 'replace' && !hasName))
     )
       throw new AppError('entryEdit.tags');
   }
@@ -175,11 +197,16 @@ export function organizeEntries(
       ...(request.tags
         ? {
             tagIds:
-              request.tags.mode === 'replace'
+              actionRule('tags', {
+                mode: request.tags.mode,
+                current: e.tagIds,
+                selected: tagIds,
+              }) ??
+              (request.tags.mode === 'replace'
                 ? tagIds
                 : request.tags.mode === 'remove'
                   ? e.tagIds.filter((id) => !tagIds.includes(id))
-                  : [...new Set([...e.tagIds, ...tagIds])].sort(),
+                  : [...new Set([...e.tagIds, ...tagIds])].sort()),
           }
         : {}),
     }));

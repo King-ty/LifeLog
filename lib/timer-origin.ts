@@ -1,3 +1,4 @@
+import { calendarEngine } from './calendar-engine.ts';
 import type { Entry } from './core.ts';
 import { CLOCK_TOLERANCE_MS } from './entry-time.ts';
 
@@ -77,10 +78,17 @@ function explicitStop(base: Entry, entry: Entry) {
 export function reconcileStops(base: Entry, left: Entry, right: Entry) {
   if (!explicitStop(base, left) || !explicitStop(base, right)) return;
   const diff = Date.parse(left.endedAt!) - Date.parse(right.endedAt!);
-  if (Math.abs(diff) > CLOCK_TOLERANCE_MS) return;
   const key = (entry: Entry) => (entry.extensions[stopKey] as Stop).operation;
-  const chosen =
-    diff < 0 || (diff === 0 && key(left) < key(right)) ? left : right;
+  const leftFirst = key(left) < key(right);
+  const choice =
+    calendarEngine()?.choose(diff, leftFirst) ??
+    (Math.abs(diff) > CLOCK_TOLERANCE_MS
+      ? 0
+      : diff < 0 || (diff === 0 && leftFirst)
+        ? -1
+        : 1);
+  if (!choice) return;
+  const chosen = choice < 0 ? left : right;
   const normalize = (e: Entry) => ({
     ...e,
     endedAt: chosen.endedAt,

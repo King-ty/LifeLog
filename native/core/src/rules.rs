@@ -1,0 +1,57 @@
+//! Bounded, synchronous messages for operations that run once per action.
+//! Large collections stay on the caller's side of the boundary.
+use crate::recording::{self, Transition};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub const MAX_BYTES: usize = 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Rule {
+    Transition(Transition),
+    Arrange(crate::organize::Arrange),
+    Tags {
+        mode: String,
+        current: Vec<String>,
+        selected: Vec<String>,
+    },
+    Links {
+        selection: Value,
+    },
+}
+
+pub fn evaluate(message: &[u8]) -> Option<Value> {
+    if message.len() > MAX_BYTES {
+        return None;
+    }
+    Some(match serde_json::from_slice(message).ok()? {
+        Rule::Transition(action) => json!(action.plan()),
+        Rule::Arrange(plan) => plan.preview(),
+        Rule::Tags {
+            mode,
+            current,
+            selected,
+        } => crate::organize::tags(&mode, current, selected)?,
+        Rule::Links { selection } => recording::links(&selection),
+    })
+}
+
+pub fn exchange(message: &str) -> Option<String> {
+    evaluate(message.as_bytes()).map(|v| v.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_unknown_or_partial_requests() {
+        assert_eq!(evaluate(br#"{"op":"transition"}"#), None);
+        assert_eq!(evaluate(br#"{"op":"commit"}"#), None);
+        assert_eq!(evaluate(&vec![0; MAX_BYTES + 1]), None);
+        assert_eq!(
+            evaluate(br#"{"op":"links","selection":{}}"#),
+            Some(json!({"projectId":null}))
+        );
+    }
+}

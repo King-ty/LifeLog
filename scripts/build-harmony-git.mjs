@@ -52,28 +52,59 @@ if (
     options,
   );
   mkdirSync(output, { recursive: true });
+  // Keep the card's synchronous rules separate from the Git worker.
+  const coreTarget = resolve(root, 'native/core/target');
   execFileSync(
-    tool('clang'),
+    'cargo',
     [
-      '--target=aarch64-linux-ohos',
-      '--sysroot=' + join(ndk, 'sysroot'),
-      '-Oz',
-      '-s',
-      '-shared',
-      '-fPIC',
-      '-Wl,--gc-sections',
-      '-Wl,--exclude-libs,ALL',
-      '-Wl,-z,defs',
-      '-Wl,-soname,liblifelog_git.so',
-      'native/git-cache/harmony.c',
-      join(targetDir, target, 'release', 'liblifelog_git_cache.a'),
-      '-lace_napi.z',
-      '-ldl',
-      '-lm',
-      '-lz',
-      '-o',
-      join(output, 'liblifelog_git.so'),
+      'rustc',
+      '--locked',
+      '--lib',
+      '--manifest-path',
+      'native/core/Cargo.toml',
+      '--target-dir',
+      coreTarget,
+      '--release',
+      '--target',
+      target,
+      '--crate-type=staticlib',
     ],
     options,
+  );
+  function link(name, shim, archive) {
+    execFileSync(
+      tool('clang'),
+      [
+        '--target=aarch64-linux-ohos',
+        '--sysroot=' + join(ndk, 'sysroot'),
+        '-Oz',
+        '-s',
+        '-shared',
+        '-fPIC',
+        '-Wl,--gc-sections',
+        '-Wl,--exclude-libs,ALL',
+        '-Wl,-z,defs',
+        '-Wl,-soname,' + name,
+        shim,
+        archive,
+        '-lace_napi.z',
+        '-ldl',
+        '-lm',
+        '-lz',
+        '-o',
+        join(output, name),
+      ],
+      options,
+    );
+  }
+  link(
+    'liblifelog_core.so',
+    'native/core/harmony.c',
+    join(coreTarget, target, 'release', 'liblifelog_core.a'),
+  );
+  link(
+    'liblifelog_git.so',
+    'native/git-cache/harmony.c',
+    join(targetDir, target, 'release', 'liblifelog_git_cache.a'),
   );
 }

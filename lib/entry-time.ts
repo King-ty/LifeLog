@@ -57,9 +57,16 @@ export function planTimerStop(
   atMs: number,
 ): TimerStopPlan {
   const elapsedMs = atMs - Date.parse(entry.startedAt);
-  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return { kind: 'invalid' };
+  const span =
+    calendarEngine()?.span(elapsedMs) ??
+    (!Number.isFinite(elapsedMs) || elapsedMs < 0
+      ? -1
+      : elapsedMs < MIN_ENTRY_MS
+        ? 1
+        : 2);
+  if (span < 0) return { kind: 'invalid' };
   const endedAt = new Date(atMs).toISOString();
-  return elapsedMs < MIN_ENTRY_MS
+  return span < 2
     ? { kind: 'short', elapsedMs, endedAt: elapsedMs ? endedAt : null }
     : { kind: 'stop', endedAt };
 }

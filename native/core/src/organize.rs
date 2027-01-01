@@ -1,0 +1,139 @@
+//! Plan the selected rows. Historic data, descriptions and arbitrary JSON
+//! remain in the host. Equal attributes are compared there by canonical value.
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Mode {
+    Split,
+    Merge,
+    Bulk,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Arrange {
+    mode: Mode,
+    intervals: Vec<[f64; 2]>,
+    at: Option<f64>,
+    same: bool,
+    has_category: bool,
+    category_valid: bool,
+    tags: Option<String>,
+    valid_names: bool,
+    has_name: bool,
+}
+
+impl Arrange {
+    pub fn preview(&self) -> Value {
+        let intervals = &self.intervals;
+        let mut order: Vec<usize> = (0..intervals.len()).collect();
+        if order.is_empty() || order.len() > 100 {
+            return json!({"error":"entryEdit.selection"});
+        }
+        order.sort_by(|&a, &b| intervals[a][0].total_cmp(&intervals[b][0]));
+        match self.mode {
+            Mode::Split => {
+                let [start, end] = intervals[0];
+                if order.len() != 1 || !self.at.is_some_and(|at| start < at && at < end) {
+                    return json!({"error":"entryEdit.splitTime"});
+                }
+            }
+            Mode::Merge => {
+                if order.len() < 2 {
+                    return json!({"error":"entryEdit.mergeCount"});
+                }
+                if !self.same {
+                    return json!({"error":"entryEdit.attributes"});
+                }
+                if order
+                    .windows(2)
+                    .any(|pair| intervals[pair[0]][1] != intervals[pair[1]][0])
+                {
+                    return json!({"error":"entryEdit.adjacent"});
+                }
+            }
+            Mode::Bulk => {
+                if !self.has_category && self.tags.is_none() {
+                    return json!({"error":"entryEdit.empty"});
+                }
+                if !self.category_valid {
+                    return json!({"error":"entryEdit.category"});
+                }
+                if let Some(mode) = self.tags.as_deref() {
+                    if !self.valid_names
+                        || !(mode == "replace"
+                            || (matches!(mode, "add" | "remove") && self.has_name))
+                    {
+                        return json!({"error":"entryEdit.tags"});
+                    }
+                }
+            }
+        }
+        let total = order
+            .iter()
+            .fold(0., |total, &i| total + intervals[i][1] - intervals[i][0]);
+        json!({"order":order,"totalMs":total})
+    }
+}
+
+/// Match the actual entity ID ordering. Only opaque ASCII tag IDs are used.
+/// Removal retains the unaffected order, addition forms a sorted union.
+pub fn tags(mode: &str, current: Vec<String>, selected: Vec<String>) -> Option<Value> {
+    use std::collections::BTreeSet;
+    let result = match mode {
+        "add" => current
+            .into_iter()
+            .chain(selected)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        "remove" => {
+            let omit = selected.into_iter().collect::<BTreeSet<_>>();
+            current
+                .into_iter()
+                .filter(|id| !omit.contains(id))
+                .collect()
+        }
+        "replace" => selected,
+        _ => return None,
+    };
+    Some(json!(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn order_is_stable_and_ends_must_touch() {
+        let mut plan = Arrange {
+            mode: Mode::Merge,
+            intervals: vec![[10., 20.], [0., 10.]],
+            at: None,
+            same: true,
+            has_category: false,
+            category_valid: true,
+            tags: None,
+            valid_names: false,
+            has_name: false,
+        };
+        assert_eq!(plan.preview(), json!({"order":[1,0],"totalMs":20.}));
+        plan.intervals[0][0] = 9.;
+        assert_eq!(plan.preview()["error"], "entryEdit.adjacent");
+        plan.same = false;
+        assert_eq!(plan.preview()["error"], "entryEdit.attributes");
+    }
+    #[test]
+    fn removal_preserves_order_and_addition_is_a_set() {
+        let rows = vec!["c".to_string(), "a".to_string(), "b".to_string()];
+        assert_eq!(
+            tags("remove", rows.clone(), vec!["a".into()]),
+            Some(json!(["c", "b"]))
+        );
+        assert_eq!(
+            tags("add", rows, vec!["b".into()]),
+            Some(json!(["a", "b", "c"]))
+        );
+    }
+}

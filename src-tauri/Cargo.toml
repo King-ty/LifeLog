@@ -16,6 +16,7 @@ cc = "1"
 [dependencies]
 lifelog-git-cache = { path = "../native/git-cache" }
 lifelog-store = { path = "../native/store" }
+lifelog-core = { path = "../native/core" }
 # 2.12.1 brings Tao's iOS scene lifecycle fixes needed by Xcode 27.
 tauri = { version = "2.12.1", features = ["image-png"] }
 tauri-plugin-opener = "2"

@@ -13,6 +13,9 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase")]
 enum Request {
+    Rule {
+        message: String,
+    },
     Read,
     Catalog {
         rebuild: bool,
@@ -43,6 +46,9 @@ enum Request {
 fn execute(root: String, input: String) -> Result<Value, String> {
     let store = Store::new(PathBuf::from(root));
     match serde_json::from_str::<Request>(&input).map_err(|_| "小组件操作无效")? {
+        Request::Rule { message } => lifelog_core::rules::exchange(&message)
+            .map(Value::String)
+            .ok_or_else(|| "storage.journal".to_owned()),
         Request::Catalog { rebuild } => {
             serde_json::to_value(store.catalog(rebuild)?).map_err(|e| e.to_string())
         }

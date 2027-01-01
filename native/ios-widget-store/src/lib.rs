@@ -55,6 +55,9 @@ fn encode_reply<T: Serialize>(value: &T) -> Result<String, String> {
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase")]
 enum Request {
+    Rule {
+        message: String,
+    },
     Read,
     Catalog {
         rebuild: bool,
@@ -100,6 +103,10 @@ pub unsafe extern "C" fn lifelog_widget_store(
         }
         let store = storage::Store::new(PathBuf::from(root));
         match serde_json::from_slice::<Request>(text).map_err(|_| "storage.write")? {
+            Request::Rule { message } => {
+                let result = lifelog_core::rules::exchange(&message).ok_or("storage.journal")?;
+                encode_reply(&result)
+            }
             Request::Catalog { rebuild } => {
                 encode_reply::<Option<storage::CatalogRead>>(&store.catalog(rebuild)?)
             }
@@ -152,6 +159,23 @@ pub unsafe extern "C" fn lifelog_widget_free(value: *mut c_char) {
 #[cfg(test)]
 mod bridge_tests {
     use super::*;
+    #[test]
+    fn planning_a_card_action_does_not_open_a_workspace() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("empty");
+        let path = CString::new(folder.to_str().unwrap()).unwrap();
+        let message = json!({"op":"links","selection":{"projectId":"focus"}}).to_string();
+        let request =
+            CString::new(json!({"operation":"rule","message":message}).to_string()).unwrap();
+        let raw = unsafe { lifelog_widget_store(path.as_ptr(), request.as_ptr()) };
+        assert!(!raw.is_null());
+        let result: Value =
+            unsafe { serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap() };
+        unsafe { lifelog_widget_free(raw) };
+        assert_eq!(result["value"], json!({"projectId":"focus"}).to_string());
+        assert!(!folder.exists());
+    }
+
     #[test]
     fn oversized_widget_commit_is_rejected_before_any_mutation() {
         let root = tempfile::tempdir().unwrap();
