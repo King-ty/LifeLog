@@ -38,10 +38,7 @@ try {
     $dry = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -From $Assets -Dir $dir -Check
     if ($LASTEXITCODE -ne 0) { throw 'Dry-run failed' }
     if (Test-Path $dir) { throw 'Dry-run created install dir' }
-    $withNode = (Test-Path (Join-Path $Assets 'lifelog-cli-node.mjs')) -and (Test-Path (Join-Path $Assets 'lifelog-cli-node.mjs.sha256'))
-    $nodeArg = @()
-    if ($withNode) { $nodeArg = @('-Node') }
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -From $Assets -Dir $dir @nodeArg | Out-Host
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -From $Assets -Dir $dir | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Standalone install failed' }
     if (-not ((& $getEntries) -contains (& $norm $dir))) { throw 'Installer did not add standalone dir to PATH' }
     if (-not ((& $getEntries) -contains (& $norm $sentinel))) { throw 'Sentinel PATH entry lost' }
@@ -64,7 +61,6 @@ try {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -Uninstall | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Uninstall failed' }
     if ((Test-Path (Join-Path $dir 'lifelog.exe')) -or (Test-Path (Join-Path $dir 'lifelog-host.exe'))) { throw 'Files left after uninstall' }
-    if ($withNode -and (Test-Path (Join-Path $dir 'lifelog-cli-node.mjs'))) { throw 'Node bundle left after uninstall' }
     if ((& $getEntries) -contains (& $norm $dir)) { throw 'PATH entry left after uninstall' }
     if (-not ((& $getEntries) -contains (& $norm $sentinel))) { throw 'Sentinel lost during uninstall' }
     if (Test-Path $state) { throw 'Manifest left after uninstall' }

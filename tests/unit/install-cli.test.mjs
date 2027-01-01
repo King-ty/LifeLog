@@ -20,15 +20,11 @@ import { spawnSync } from 'node:child_process';
 const script = resolve('scripts/install-cli.sh');
 const hash = (buf) => createHash('sha256').update(buf).digest('hex');
 
-function makeAssets(root, target, version, withNode = false) {
+function makeAssets(root, target, version) {
   mkdirSync(root, { recursive: true });
   const names = [`lifelog-${target}`, `lifelog-host-${target}`];
-  if (withNode) names.push('lifelog-cli-node.mjs');
   for (const name of names) {
-    const isNode = name.endsWith('.mjs');
-    const body = isNode
-      ? `export const stubVersion = '${version}';\n`
-      : `#!/bin/sh\necho ${name}-${version}\n`;
+    const body = `#!/bin/sh\necho ${name}-${version}\n`;
     const file = join(root, name);
     writeFileSync(file, body);
     chmodSync(file, 0o755);
@@ -57,24 +53,25 @@ void test(
     try {
       const v1 = join(qa, 'v1');
       const v2 = join(qa, 'v2');
-      makeAssets(v1, macTarget, '1', true);
-      makeAssets(v2, macTarget, '2', true);
+      makeAssets(v1, macTarget, '1');
+      makeAssets(v2, macTarget, '2');
       const home = join(qa, 'home one');
       mkdirSync(home, { recursive: true });
       // Unterminated user profile line must round-trip byte-for-byte.
       writeFileSync(join(home, '.zprofile'), 'export KEEP=1');
       const env = { HOME: home, ...baseEnv };
       const customDir = join(home, "bin dir/O'x");
-      const dry = install(
-        ['--from', v1, '--dir', customDir, '--node', '--check'],
-        env,
-      );
+      const dry = install(['--from', v1, '--dir', customDir, '--check'], env);
       assert.equal(dry.status, 0, dry.stderr);
       assert.equal(existsSync(customDir), false);
-      const first = install(['--from', v1, '--dir', customDir, '--node'], env);
+      const first = install(['--from', v1, '--dir', customDir], env);
       assert.equal(first.status, 0, first.stderr);
       const cli = join(customDir, 'lifelog');
-      const nodeFile = join(customDir, 'lifelog-cli-node.mjs');
+      const host = join(customDir, 'lifelog-host');
+      assert.deepEqual(readdirSync(customDir).sort(), [
+        'lifelog',
+        'lifelog-host',
+      ]);
       assert.match(readFileSync(cli, 'utf8'), /-1$/m);
       // Managed block resolves in an interactive zsh login shell.
       const sh = spawnSync('/bin/zsh', ['-lic', 'lifelog'], {
@@ -83,14 +80,11 @@ void test(
       });
       assert.equal(sh.status, 0, sh.stderr);
       assert.match(sh.stdout, new RegExp(`lifelog-${macTarget}-1`));
-      // Re-install without --node keeps prior ownership; upgrade moves all to v2.
+      // Re-installing keeps the managed block unique. Upgrade both binaries.
       assert.equal(install(['--from', v1, '--dir', customDir], env).status, 0);
-      assert.equal(
-        install(['--from', v2, '--dir', customDir, '--node'], env).status,
-        0,
-      );
+      assert.equal(install(['--from', v2, '--dir', customDir], env).status, 0);
       assert.match(readFileSync(cli, 'utf8'), /-2$/m);
-      assert.match(readFileSync(nodeFile, 'utf8'), /'2'/);
+      assert.match(readFileSync(host, 'utf8'), /-2$/m);
       const profile = readFileSync(join(home, '.zprofile'), 'utf8');
       assert.equal(
         profile.split('# >>> lifelog-cli >>>').length - 1,

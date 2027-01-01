@@ -2,7 +2,7 @@
 
 # Build LifeLog
 
-Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Native builds require Rust and the platform SDKs. Building the Git module on macOS, iOS, Android and HarmonyOS also needs Perl, Make and a C compiler. Linux requires OpenSSL development headers and pkg-config. Keep SDK paths, signing material and packages outside source control.
+Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Native builds require Rust and the platform SDKs. Building the Git module on macOS, iOS, Android and HarmonyOS also needs Perl, Make and a C compiler. Linux requires OpenSSL and D-Bus development headers and pkg-config (`libssl-dev libdbus-1-dev pkg-config` on Ubuntu). Keep SDK paths, signing material and packages outside source control.
 
 | Target | Command | Requirements |
 | --- | --- | --- |
@@ -12,11 +12,11 @@ Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Nat
 | Android 8+ arm64 | `npm run android:build` | JDK, Android SDK and NDK, Rust targets. Run `npm run mobile:doctor -- --target android`. |
 | iOS 16.4+ | `npm run ios:prepare` followed by `npm run ios:build -- --debug --target aarch64-sim --ci` | macOS, Xcode, Simulator runtime, XcodeGen, CocoaPods and Rust targets. Widgets require iOS 17+. |
 | HarmonyOS NEXT | `npm run harmony:prepare`, then build `harmonyos` with DevEco | DevEco Studio or official CLI, HarmonyOS SDK, device signing and capabilities. Check `harmonyos/build-profile.json5` for API levels. |
-| CLI | `npm run cli:build -- <target>` | Bun. Sync needs system Git. |
+| CLI | `npm run cli:build -- <target>` | Bun and Rust. The host uses the shared Git transport. |
 
 Use the right frontend for each host. The generated projects and assets live in `src-tauri/gen`, `dist-web`, `dist-desktop`, `dist-mobile` and `harmonyos/entry/src/main/resources/rawfile/web`. Rebuild after shared UI changes. See [mobile hosts](../../native/README.md), [iOS signing and widgets](../../native/ios/README.md) and [HarmonyOS](../../harmonyos/README.md).
 
-CLI targets include `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. Run `npm run cli:build -- --node` for the Node bundle. Try the examples in `outputs/releases/<version>/cli/README.txt` from a new empty directory. See [installation and migration](INSTALL.md) and [skill discovery](AGENT-SKILL.md).
+CLI targets include `macos-arm64`, `macos-x64`, `linux-x64` and `windows-x64`. To run from source, build the native host with `cargo build --locked --manifest-path native/cli-host/Cargo.toml`, then run `npm run cli -- help`. Try the examples in `outputs/releases/<version>/cli/README.txt` from a new empty directory. See [installation and migration](INSTALL.md) and [skill discovery](AGENT-SKILL.md).
 
 The following developer test manuals are in Chinese. [Acceptance fixtures](../testing/ACCEPTANCE.md) · [Performance](../testing/PERFORMANCE.md) · [Web](../testing/WEB.md) · [macOS](../testing/MACOS.md) · [Windows](../testing/WINDOWS.md) · [Android](../testing/ANDROID.md) · [iOS](../testing/IOS.md) · [HarmonyOS](../testing/HARMONYOS.md).
 

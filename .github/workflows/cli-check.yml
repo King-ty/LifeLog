@@ -115,7 +115,6 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
-          if [[ '${{ matrix.target }}' == linux-x64 ]]; then node scripts/build-cli.mjs --node; fi
           bash scripts/smoke-cli-install.sh "$PWD/outputs/releases/$version/cli" '${{ matrix.target }}'
       - name: Smoke standalone CLI installer (Windows registry PATH)
         if: runner.os == 'Windows'
