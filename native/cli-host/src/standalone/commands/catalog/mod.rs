@@ -174,9 +174,6 @@ fn category(c: &Input<'_>, v: &mut View) -> Option<Value> {
 }
 
 pub(super) fn handle(a: &Args) -> Option<Reply> {
-    if a.has("backup") {
-        return None;
-    }
     let c = Input::new(a)?;
     let cmd = a.command();
     if c.op == "start" && matches!(cmd, "plan" | "task" | "habit") {

@@ -5,7 +5,6 @@ use crate::{
     calendar::parse_instant,
     day::{valid_day, valid_id},
     index::{utc_day, Catalog},
-    json::canonical,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -241,11 +240,7 @@ pub fn prepare(
         }
         let file = format!("entries/{day}.json");
         if let Some(rows) = right {
-            let lines = rows
-                .values()
-                .map(|v| canonical(v))
-                .collect::<Option<Vec<_>>>()?;
-            files.insert(file, format!("[\n  {}\n]\n", lines.join(",\n  ")));
+            files.insert(file, crate::json::day_file(rows.values().copied())?);
         } else {
             removed.push(file);
         }

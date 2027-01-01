@@ -128,6 +128,9 @@ impl<'a> Transaction<'a> {
     pub fn save(self, args: &Args, result: Value) -> Option<Reply> {
         let reply = Reply::output(result, args.has("json"))?;
         let patch = self.prepare()?;
+        if let Err(code) = super::archive::protect(args, self.store)? {
+            return Some(Reply::storage_error(args.locale(), &code));
+        }
         Some(match self.submit(patch) {
             Ok(()) => reply,
             Err(code) => Reply::storage_error(args.locale(), &code),

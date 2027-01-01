@@ -115,9 +115,6 @@ fn modify(view: &mut View, rows: &[Value], request: &Value, at: &str) -> Option<
 }
 
 pub(super) fn organize(args: &Args) -> Option<Reply> {
-    if args.has("backup") {
-        return None;
-    }
     let store = Store::open(args)?;
     let now = Timestamp::now().as_millisecond();
     let at = iso(now)?;

@@ -140,27 +140,7 @@ pub fn encode(
         .pointer("/flight/remoteKey")
         .or_else(|| meta.get("linkedRemoteKey"))
         .and_then(Value::as_str)
-        .filter(|key| {
-            if let Some(digest) = key.strip_prefix("git-local:") {
-                return digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit());
-            }
-            let Some((repo, branch)) = key
-                .strip_prefix("github:")
-                .or_else(|| key.strip_prefix("gitee:"))
-                .and_then(|s| s.split_once(':'))
-            else {
-                return false;
-            };
-            repo.split_once('/')
-                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/'))
-                && repo
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-_/.".contains(&c))
-                && !branch.is_empty()
-                && !branch
-                    .chars()
-                    .any(|c| c.is_whitespace() || c.is_control() || c == ':')
-        });
+        .filter(|key| lifelog_core::remote::portable(key));
     let flight = meta.get("flight").filter(|f| f.is_object()).map(|f| {
         json!({
             "batchId": f["batchId"], "expectedHead": f["expectedHead"],

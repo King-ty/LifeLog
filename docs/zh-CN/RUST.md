@@ -106,6 +106,12 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 运行 `node --experimental-strip-types scripts/verify-cli-reports.mjs PATH_TO_EXECUTABLE`。[检查](../../scripts/verify-cli-reports.mjs)对照应用的 JSON、CSV 文件字节和共用提醒标识，包含类似公式的文本转义。日程复盘保留现有状态值和 CSV 表头，保证交换格式不变。
 
+## 原生导出
+
+[归档写入器](../../native/cli-host/src/standalone/commands/archive/writer.rs)将当前工作区和上次确认的状态分批写入 ZIP。[读取器](../../native/cli-host/src/standalone/commands/transfer.rs)核对每天的摘要，按稳定 ID 还原原始记录，包括跨月移动，再核对已确认状态的月度校验值。内存中保留日文件摘要、ID 集合和少量变更。单日记录极多或待处理改动很多时，内存峰值仍会升高。
+
+ZIP 和 CSV 导出都要求新建文件。每次导出请选择新的目标路径。编辑记录时指定 `--backup FILE.zip`，程序先保存 ZIP，再由事务核对版本后写入。创建本机快照沿用现有宿主及其保留策略。运行 `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE`，验证[应用读取归档](../../scripts/verify-cli-archives.mjs)、CSV 转义、跨月移动和失败处理。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

@@ -106,6 +106,12 @@ The [report reader](../../native/cli-host/src/standalone/commands/catalog/report
 
 Run `node --experimental-strip-types scripts/verify-cli-reports.mjs PATH_TO_EXECUTABLE`. The [checks](../../scripts/verify-cli-reports.mjs) compare JSON, the exact CSV bytes including quoted formula-like values, and shared reminder keys with the application. Existing plan-review status values and CSV headers remain part of the interchange format.
 
+## Native exports
+
+The [archive writer](../../native/cli-host/src/standalone/commands/archive/writer.rs) streams ZIP members for the current workspace and its last confirmed state. The [reader](../../native/cli-host/src/standalone/commands/transfer.rs) checks the expected digest of each day. It restores original rows by stable ID, including moves across months, and checks the monthly fingerprint of the confirmed state. It keeps day hashes, an ID set and sparse edits in memory. A very large single day or an unusually large edit set can still raise peak memory.
+
+ZIP and CSV files are created exclusively. Select a new destination for each export. With `--backup FILE.zip`, a record edit proceeds only after the ZIP has been saved and the revision is checked again by the transaction. Local snapshot creation uses the existing host and its own retention policy. Run `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE` to verify the [application round trip](../../scripts/verify-cli-archives.mjs), CSV escaping, moves and failure cases.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

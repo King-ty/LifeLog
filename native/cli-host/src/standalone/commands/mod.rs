@@ -2,6 +2,7 @@
 //! During migration, an unavailable read projection may defer to the existing
 //! reader. A command that has begun a write must always return a reply.
 mod agent;
+mod archive;
 mod args;
 mod arrange;
 mod catalog;
@@ -13,6 +14,7 @@ mod search;
 mod store;
 mod subjects;
 mod transaction;
+mod transfer;
 mod wire;
 mod workspace;
 
@@ -158,6 +160,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
         "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
         "category" | "note" | "habit" | "project" | "plan" | "task" => catalog::handle(&args),
+        "export" | "backup" => archive::handle(&args),
         "init" => workspace::initialize(&args),
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),
