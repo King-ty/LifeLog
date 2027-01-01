@@ -36,7 +36,7 @@
 ### 验证范围与已知限制（如实说明）
 
 - 已验证：三浏览器 E2E（Chromium／Firefox／WebKit）、单测与 Rust 测试、CI，以及托管 GitHub Runner（Ubuntu／macOS／Windows——含 Windows NSIS 装／升／卸与 CLI 流程；本机未用 Windows 虚拟机）、私有 QA 库真实 GitHub 同步、33 万条 CLI 全链路，以及 Android／iOS／鸿蒙模拟器（本轮未测真机）。
-- 尚未验证：鸿蒙／Android／iOS 真机安装与运行、Gitee 真实账号联测，以及 macOS 图形端本机 Git 模式下系统文件夹选择面板的实际点击（待人工复核）。
+- 尚未验证：鸿蒙／Android／iOS 真机安装与运行、Gitee 真实账号联测、macOS 图形端本机 Git 模式下系统文件夹选择面板的实际点击（待人工复核），以及鸿蒙模拟器托管同步全链路（本机界面流程已通过；自动化驱动同步表单受 ArkWeb 软键盘／滚动与读回限制未走完，既未证实也未证伪，待人工或真机复测）。
 
 ## 0.4.1 — 2026-12-28
 

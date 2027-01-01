@@ -37,7 +37,7 @@ Since 0.4.1 this covers recording, goals and statistics (parallel timers, activi
 ### Verification scope and limitations (honest summary)
 
 - Validated on browser E2E (Chromium/Firefox/WebKit), unit/Rust tests, CI, and managed GitHub runners (Ubuntu/macOS/Windows — including Windows NSIS/CLI install-upgrade-uninstall and CLI flows; no local Windows VM), real GitHub sync against the private QA repository, a 330k-entry CLI end-to-end run, and Android/iOS/HarmonyOS emulators/simulators (no physical-device testing this round).
-- Not yet verified: physical-device installs on HarmonyOS/Android/iOS, live Gitee accounts, and macOS GUI folder-picker click-through for the local Git mode (manual check pending).
+- Not yet verified: physical-device installs on HarmonyOS/Android/iOS, live Gitee accounts, macOS GUI folder-picker click-through for the local Git mode (manual check pending), and end-to-end hosted sync on the HarmonyOS emulator (local UI flows passed; automated sync-form driving was blocked by ArkWeb IME/scroll automation limits — neither proven nor disproven here; pending manual or real-device check).
 
 ## 0.4.1 — 2026-12-28
 
