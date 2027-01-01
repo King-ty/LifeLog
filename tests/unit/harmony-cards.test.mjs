@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { initialState } from '../../lib/local-state.ts';
 import { applyWidgetRequest } from '../../lib/widget-actions.ts';
+import { referenceTransition } from '../../lib/quick-actions.ts';
 import * as runtime from '../../lib/harmony-widget-runtime.ts';
 import {
   encodeDesktopState,
@@ -81,6 +82,15 @@ async function fixture(run) {
     compiled + '\n({QuickCards,BackgroundCards,WorkspaceFiles});',
     {
       runtime,
+      // This fixture executes the ArkTS coordinator with an in-memory
+      // native binding. verify-recording checks the same protocol in Wasm.
+      core: {
+        decide(raw) {
+          const message = JSON.parse(raw);
+          assert.equal(message.op, 'transition');
+          return JSON.stringify(referenceTransition(message));
+        },
+      },
       url: { URL },
       hilog: { info() {}, error() {} },
       setTimeout,

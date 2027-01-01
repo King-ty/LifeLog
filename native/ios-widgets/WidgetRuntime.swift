@@ -67,7 +67,7 @@ enum IOSWidgetRuntime {
         let file: @convention(block) (String) -> String = { input in
             do {
                 guard let op = try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any],
-                      let name = op["operation"] as? String, ["catalog","index","indexPage","select","record"].contains(name)
+                      let name = op["operation"] as? String, ["rule","catalog","index","indexPage","select","record"].contains(name)
                 else { return "{}" }
                 return try json(["value": storage(root, op)])
             } catch { return "{}" }

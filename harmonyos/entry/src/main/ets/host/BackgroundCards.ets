@@ -1,3 +1,4 @@
+import core from 'liblifelog_core.so';
 import { util, url } from '@kit.ArkTS';
 import { i18n } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -6,7 +7,7 @@ import { WorkspaceFiles, Commit, EntryPatch, EntrySelection, Catalog, Snapshot, 
 import { QuickCards, WidgetView, CardRequest } from './QuickCards';
 
 interface TimerCall {
-  operation: string; rebuild: boolean; stamp: string; month: string; offset: number; body: string;
+  operation: string; message: string; rebuild: boolean; stamp: string; month: string; offset: number; body: string;
   selection: EntrySelection; patch: EntryPatch;
 }
 interface TimerReply { value: Catalog | IndexPage | Snapshot | string | boolean | null; }
@@ -31,6 +32,7 @@ export class BackgroundCards {
     const input = JSON.parse(raw) as TimerCall;
     let value: Catalog | IndexPage | Snapshot | string | boolean | null = null;
     switch (input.operation) {
+      case 'rule': value = core.decide(input.message); break;
       case 'catalog': value = this.store.catalog(input.rebuild); break;
       case 'indexPage': value = this.store.indexPage(input.stamp, input.month, input.offset); break;
       case 'index': value = this.store.index(input.stamp, input.month, input.body); break;

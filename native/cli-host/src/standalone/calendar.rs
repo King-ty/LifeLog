@@ -1,6 +1,6 @@
 //! Pure calls for the packaged CLI during the move to native commands.
 //! The calling context owns its sweep. The bridge never touches the store.
-use lifelog_core::{calendar, coverage::Sweep};
+use lifelog_core::{calendar, coverage::Sweep, recording, rules};
 use rquickjs::{function::Func, Ctx, Result};
 use std::{cell::RefCell, rc::Rc};
 
@@ -22,6 +22,18 @@ pub(super) fn register(ctx: &Ctx<'_>) -> Result<()> {
     js.set("__calendarAhead", Func::from(calendar::is_future))?;
     js.set("__calendarFloor", Func::from(calendar::floor_minute))?;
 
+    js.set(
+        "__clockSpan",
+        Func::from(|ms: f64| recording::stop(ms) as i32),
+    )?;
+    js.set("__clockIndex", Func::from(recording::index_kind))?;
+    js.set("__clockChoose", Func::from(recording::choose_stop))?;
+    js.set(
+        "__actionRule",
+        Func::from(|raw: String| rules::exchange(&raw)),
+    )?;
+    js.set("__clockMonth", Func::from(recording::month_window))?;
+    js.set("__clockOverlaps", Func::from(recording::overlaps))?;
     let sweep = Rc::new(RefCell::new(Sweep::new(f64::INFINITY)));
     let begin = sweep.clone();
     js.set(

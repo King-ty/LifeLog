@@ -1,3 +1,4 @@
+import { actionRule } from './action-engine.ts';
 import {
   calendarEngine,
   calendarText,
@@ -514,6 +515,37 @@ export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
   const now = new Date().toISOString();
   const linkedPlan = w.plans.find((p) => p.id === input.planId);
   const startedAt = input.startedAt;
+  const taskProject =
+    input.projectId === undefined && linkedPlan?.projectId === undefined
+      ? w.tasks.find((t) => t.id === input.taskId)?.projectId
+      : undefined;
+  const duration = !!(
+    input.habitId === undefined &&
+    linkedPlan?.habitId &&
+    w.habits?.some((h) => h.id === linkedPlan.habitId && h.kind === 'duration')
+  );
+  const links = actionRule('links', {
+    selection: {
+      projectId: input.projectId,
+      planProject: linkedPlan?.projectId,
+      taskProject,
+      habitId: input.habitId,
+      planHabit: linkedPlan?.habitId,
+      duration,
+    },
+  }) ?? {
+    projectId:
+      input.projectId !== undefined
+        ? input.projectId
+        : linkedPlan?.projectId !== undefined
+          ? linkedPlan.projectId
+          : (taskProject ?? null),
+    ...(input.habitId !== undefined
+      ? { habitId: input.habitId }
+      : duration
+        ? { habitId: linkedPlan!.habitId }
+        : {}),
+  };
   const e: Entry = {
     schemaVersion: 1,
     id: uid(),
@@ -528,20 +560,8 @@ export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
     tagIds: ensureTags(w, input.tags || []),
     taskId: input.taskId || null,
     planId: input.planId || null,
-    projectId:
-      input.projectId !== undefined
-        ? input.projectId
-        : linkedPlan?.projectId !== undefined
-          ? linkedPlan.projectId
-          : (w.tasks.find((t) => t.id === input.taskId)?.projectId ?? null),
-    ...(input.habitId !== undefined
-      ? { habitId: input.habitId }
-      : linkedPlan?.habitId &&
-          w.habits?.some(
-            (h) => h.id === linkedPlan.habitId && h.kind === 'duration',
-          )
-        ? { habitId: linkedPlan.habitId }
-        : {}),
+    projectId: links.projectId,
+    ...(links.habitId !== undefined ? { habitId: links.habitId } : {}),
     source: input.source || 'manual',
     createdOnDeviceId: deviceId,
     deletedAt: null,
@@ -1527,7 +1547,9 @@ export function encodeDataFile(value: unknown): string {
   // A day is a valid JSON array with one complete record per line. Editing
   // one record leaves every sibling line intact, even for multiline notes.
   if (Array.isArray(value) && value.length) {
-    const lines = value.map((row) => JSON.stringify(row, orderedFields) ?? 'null');
+    const lines = value.map(
+      (row) => JSON.stringify(row, orderedFields) ?? 'null',
+    );
     return '[\n  ' + lines.join(',\n  ') + '\n]\n';
   }
   return JSON.stringify(value, orderedFields, 2) + '\n';

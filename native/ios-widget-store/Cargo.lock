@@ -225,6 +225,7 @@ name = "lifelog-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "serde",
  "serde_json",
 ]
 
@@ -234,6 +235,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "libc",
+ "lifelog-core",
  "lifelog-store",
  "serde",
  "serde_json",

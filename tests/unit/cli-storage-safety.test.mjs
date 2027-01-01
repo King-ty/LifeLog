@@ -14,15 +14,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const cli = resolve(
-  process.env.LIFELOG_TEST_CLI ||
-    process.env.TIMEFLOW_TEST_CLI ||
-    'cli/lifelog.mjs',
-);
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
+const launch =
+  !process.env.LIFELOG_TEST_CLI && process.env.TIMEFLOW_TEST_CLI
+    ? ['--experimental-strip-types', resolve(process.env.TIMEFLOW_TEST_CLI)]
+    : cliArgs;
 function run(root, args, ok = true) {
   const result = spawnSync(
-    process.execPath,
-    ['--experimental-strip-types', cli, '--path', root, ...args, '--json'],
+    cliProgram,
+    [...launch, '--path', root, ...args, '--json'],
     { encoding: 'utf8', timeout: 10000 },
   );
   if (ok) assert.equal(result.status, 0, result.stderr);

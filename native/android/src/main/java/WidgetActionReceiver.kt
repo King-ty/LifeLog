@@ -102,7 +102,7 @@ object WidgetActionRunner {
                     return try {
                         val op = JSONObject(raw).getString("operation")
                         if (op == "input") JSONObject().put("value", input).toString()
-                        else if (op in listOf("read", "commit", "catalog", "index", "indexPage", "select", "record")) WidgetStorage.perform(root, raw)
+                        else if (op in listOf("rule", "read", "commit", "catalog", "index", "indexPage", "select", "record")) WidgetStorage.perform(root, raw)
                         else JSONObject().put("error", "Invalid widget operation").toString()
                     } catch (_: Throwable) { JSONObject().put("error", context.getString(R.string.widget_background_failed)).toString() }
                 }

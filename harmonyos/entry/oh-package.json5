@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "TimeFlow HarmonyOS development host",
   "dependencies": {
+    "liblifelog_core.so": "file:./src/main/cpp/types/liblifelog_core",
     "liblifelog_git.so": "file:./src/main/cpp/types/liblifelog_git"
   }
 }

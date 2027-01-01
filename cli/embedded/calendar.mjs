@@ -3,7 +3,15 @@
 import { setCalendarEngine } from '../../lib/calendar-engine.ts';
 import { setCoverageEngine } from '../../lib/coverage-engine.ts';
 
+import { setActionEngine } from '../../lib/action-engine.ts';
+
+setActionEngine(__actionRule);
 setCalendarEngine({
+  span: __clockSpan,
+  month: __clockMonth,
+  overlaps: __clockOverlaps,
+  index: __clockIndex,
+  choose: __clockChoose,
   utc: __calendarUtc,
   shift: __calendarShift,
   parse: __calendarParse,
