@@ -169,16 +169,16 @@ pub fn archive_page(rows: u32, used: u32, bytes: u32) -> i32 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transfer {
-    matching_head: bool,
-    matching_remote: bool,
-    conflicts: bool,
-    busy: bool,
-    recovering: bool,
-    incomplete: bool,
-    automatic: bool,
-    enabled: bool,
-    sending: bool,
-    dirty: bool,
+    pub matching_head: bool,
+    pub matching_remote: bool,
+    pub conflicts: bool,
+    pub busy: bool,
+    pub recovering: bool,
+    pub incomplete: bool,
+    pub automatic: bool,
+    pub enabled: bool,
+    pub sending: bool,
+    pub dirty: bool,
 }
 impl Transfer {
     pub fn eligible(&self) -> bool {

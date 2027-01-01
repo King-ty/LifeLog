@@ -1,7 +1,10 @@
 //! Read and change connection metadata through a versioned header. No day
 //! bodies, Git fetch or workspace write transaction is needed for this command.
 mod check;
+mod send;
+mod sync;
 mod target;
+pub(super) use sync::sync;
 mod transport;
 mod tree;
 use super::{

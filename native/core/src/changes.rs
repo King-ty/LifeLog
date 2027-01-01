@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Members = BTreeMap<String, Vec<String>>;
-type SortedDays<'a> = BTreeMap<String, BTreeMap<&'a str, &'a Value>>;
+pub(crate) type SortedDays<'a> = BTreeMap<String, BTreeMap<&'a str, &'a Value>>;
 
 #[derive(Deserialize, Serialize)]
 pub struct Month {
@@ -167,7 +167,7 @@ pub struct Changes {
 fn at(value: &Value) -> Option<i64> {
     parse_instant(value.as_str()?.as_bytes())
 }
-fn group(entries: &[Value]) -> Option<SortedDays<'_>> {
+pub(crate) fn group(entries: &[Value]) -> Option<SortedDays<'_>> {
     let mut days = SortedDays::new();
     let mut ids = BTreeSet::new();
     for row in entries {

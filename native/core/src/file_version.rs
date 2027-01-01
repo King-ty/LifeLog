@@ -1,8 +1,12 @@
 //! Check a sparse merge base one UTC day at a time. These are local edit
 //! detectors shared with file clients, not Git object names or credentials.
-use crate::json::data_file;
+use crate::{
+    changes::group,
+    json::{data_file, day_file},
+    replica::blob,
+};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SEED: u32 = 2166136261;
 const PREFIX: &str = "file-months-v2:";
@@ -45,9 +49,132 @@ impl FileVersion {
     }
 }
 
+/// Check a compact baseline against the actual current catalog and replace
+/// only proven whole UTC months. Each affected month can be consumed once.
+pub struct Update {
+    summary: FileVersion,
+    seen: BTreeSet<String>,
+}
+pub type Edits = BTreeMap<String, Option<String>>;
+fn month(folder: &str, entries: &[Value]) -> Option<(Option<Group>, BTreeMap<String, String>)> {
+    let mut version = FileVersion::default();
+    let mut bodies = BTreeMap::new();
+    for (day, rows) in group(entries)? {
+        if !day.starts_with(folder) {
+            return None;
+        }
+        let path = format!("entries/{day}.json");
+        let body = day_file(rows.values().copied())?;
+        version.day(&path, &body, rows.len())?;
+        bodies.insert(path, body);
+    }
+    Some((version.0.remove(folder), bodies))
+}
+impl Update {
+    pub fn open(value: &str, files: &BTreeMap<String, Value>) -> Option<Self> {
+        let (_, body) = value.strip_prefix(PREFIX)?.split_once(':')?;
+        let groups: Vec<(String, Group)> = serde_json::from_str(body).ok()?;
+        let summary = FileVersion(groups.into_iter().collect());
+        if summary.encode()?.as_str() != value
+            || !summary.0.contains_key("catalog")
+            || summary.0.get("catalog") != FileVersion::new(files)?.0.get("catalog")
+        {
+            return None;
+        }
+        for (key, g) in &summary.0 {
+            if g.0 == 0
+                || g.0 > 9_007_199_254_740_991
+                || g.1 > 9_007_199_254_740_991
+                || g.3 > 9_007_199_254_740_991
+                || (key != "catalog" && !crate::day::valid_day(&format!("{key}/01")))
+            {
+                return None;
+            }
+        }
+        Some(Self {
+            summary,
+            seen: BTreeSet::new(),
+        })
+    }
+    pub fn replace(
+        &mut self,
+        folder: &str,
+        previous: &[Value],
+        current: &[Value],
+    ) -> Option<Edits> {
+        if !crate::day::valid_day(&format!("{folder}/01")) || !self.seen.insert(folder.into()) {
+            return None;
+        }
+        let (old, left) = month(folder, previous)?;
+        if old.as_ref() != self.summary.0.get(folder) {
+            return None;
+        }
+        let (new, mut right) = month(folder, current)?;
+        if let Some(g) = new {
+            self.summary.0.insert(folder.into(), g);
+        } else {
+            self.summary.0.remove(folder);
+        }
+        let mut changes = Edits::new();
+        for path in left
+            .keys()
+            .chain(right.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>()
+        {
+            let before = left.get(&path);
+            let after = right.remove(&path);
+            if blob(before.is_some(), after.is_some(), before == after.as_ref()) != 0 {
+                changes.insert(path, after);
+            }
+        }
+        Some(changes)
+    }
+    pub fn finish(self, count: u64) -> Option<String> {
+        let total = self
+            .summary
+            .0
+            .values()
+            .try_fold(0u64, |n, g| n.checked_add(g.3))?;
+        if count != total {
+            return None;
+        }
+        self.summary.encode()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn summary_replaces_the_two_sides_of_a_move() {
+        let files = BTreeMap::from([(
+            "manifest.json".to_owned(),
+            serde_json::json!({"name":"测试"}),
+        )]);
+        let old = [serde_json::json!({"id":"entry-001","startedAt":"2025-12-31T22:00:00Z"})];
+        let new = [serde_json::json!({"id":"entry-001","startedAt":"2026-01-01T01:00:00Z"})];
+        let init = FileVersion::new(&files).unwrap().encode().unwrap();
+        let mut seed = Update::open(&init, &files).unwrap();
+        seed.replace("2025/12", &[], &old).unwrap();
+        let prior = seed.finish(1).unwrap();
+        let mut change = Update::open(&prior, &files).unwrap();
+        assert_eq!(
+            change.replace("2025/12", &old, &[]).unwrap()["entries/2025/12/31.json"],
+            None
+        );
+        assert!(change.replace("2026/01", &[], &new).unwrap()["entries/2026/01/01.json"].is_some());
+        let mut full = FileVersion::new(&files).unwrap();
+        full.day("entries/2026/01/01.json", &day_file(&new).unwrap(), 1)
+            .unwrap();
+        assert_eq!(change.finish(1), full.encode());
+        assert!(Update::open(&prior, &files)
+            .unwrap()
+            .replace("2025/12", &[], &old)
+            .is_none());
+        assert!(Update::open(&prior, &files).unwrap().finish(2).is_none());
+        assert!(Update::open(&(prior + "0"), &files).is_none());
+    }
     #[test]
     fn consistency_feedback_uses_utf16_but_counts_utf8_bytes() {
         let mut v = FileVersion::default();

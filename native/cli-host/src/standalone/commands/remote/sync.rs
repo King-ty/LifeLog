@@ -1,0 +1,140 @@
+//! A single cross-process lease owns a command, never the recording lock.
+//! While both implementations ship, only an unclaimed request can defer.
+use super::super::{store::Index, wire};
+use super::{
+    send,
+    transport::{self, Git},
+    Args, Reply, Result, Store, Target, Transfer,
+};
+use jiff::Timestamp;
+use lifelog_core::replica;
+use serde_json::{json, Value};
+pub const CHANGED: &str = "sync.concurrent";
+
+pub fn now() -> Result<String> {
+    wire::iso(Timestamp::now().as_millisecond()).ok_or(CHANGED.into())
+}
+pub fn receipt(m: &Value, t: &Target) -> Value {
+    json!({"syncedAt":m["lastSyncedAt"],"head":m["baselineHead"],"conflicts":m["conflicts"].as_array().map_or(0,Vec::len),
+ "historyRemaining":m["historyRemaining"].as_u64().unwrap_or(0),"remote":t.label})
+}
+pub struct Session<'a> {
+    pub store: &'a Store,
+    pub target: Target,
+    pub git: Git<'a>,
+}
+impl Session<'_> {
+    pub fn matches(&self, m: &Value) -> bool {
+        m["remote"] == self.target.stored
+            && m["linkedRemoteKey"] == self.target.key
+            && m["baseline"]["id"] == m["linkedWorkspaceId"]
+            && m["linkedWorkspaceId"].is_string()
+            && m["lastSyncedAt"].is_string()
+            && m["baselineHead"].is_string()
+            && m["baseline"]["kind"] == "timeflow-base-v1"
+            && m["baseline"]["order"].is_null()
+            && !m["autoBlocked"].as_bool().unwrap_or(false)
+            && m["autoBlocked"].as_str().is_none_or(str::is_empty)
+            && m["autoFailures"].as_u64().unwrap_or_default() == 0
+            && replica::Transfer {
+                matching_head: true,
+                matching_remote: true,
+                conflicts: !m["conflicts"].as_array().is_some_and(Vec::is_empty),
+                busy: !m["flight"].is_null()
+                    || !m["initialUpload"].is_null()
+                    || !m["syncOwner"].is_null(),
+                recovering: m["recoveryPending"] == true,
+                incomplete: m["historyRemaining"].as_u64().unwrap_or(0) > 0
+                    || !m["historyProgress"].is_null(),
+                automatic: false,
+                enabled: m["autoSync"] != false,
+                sending: false,
+                dirty: m["dirty"] == true,
+            }
+            .eligible()
+    }
+    pub fn release(&self, owner: &str) -> Result<()> {
+        let h = Transfer::header(self.store)?;
+        if h.meta["syncOwner"] != owner {
+            return Ok(());
+        }
+        let mut m = h.meta;
+        m["syncOwner"] = Value::Null;
+        let step = json!({"op":"status","id":h.id,"status":m,"expected":h.version});
+        if self
+            .store
+            .call("workspace_transfer", json!({"step":step}))?
+            != true
+        {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    }
+    pub fn page(&self, index: &Index, step: Value) -> Result<Value> {
+        let mut step = step;
+        step["manual"] = Value::Bool(true);
+        step["stamp"] = json!(index.stamp);
+        let result = self
+            .store
+            .call("workspace_entry_sync", json!({"step":step}))?;
+        if result.is_null() {
+            return Err(CHANGED.into());
+        }
+        Ok(result)
+    }
+}
+
+fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
+    let before = Transfer::header(store)?.meta;
+    if before["remote"].is_null() {
+        return Err(super::BAD.into());
+    }
+    let target = Target::read(&before["remote"])?;
+    if target.hosted() || args.has("merge-workspace") {
+        return Ok(None);
+    }
+    let session = Session {
+        store,
+        git: Git::open(store, &target, args)?,
+        target,
+    };
+    if !session.matches(&before) {
+        return Ok(None);
+    }
+    let Some((head, _tree)) = session.git.fetch()? else {
+        return Ok(None);
+    };
+    let current = Transfer::header(store)?.meta;
+    if before["connectionRevision"] != current["connectionRevision"]
+        || before["remote"] != current["remote"]
+    {
+        return Err("sync.connectionChanged".into());
+    }
+    if !session.matches(&current) || before["baselineHead"] != current["baselineHead"] {
+        return Ok(None);
+    }
+    if current["baselineHead"] != head {
+        return Ok(None);
+    }
+    if current["dirty"] == false
+        && current["pendingEntries"]
+            .as_object()
+            .is_none_or(|v| v.is_empty())
+    {
+        return Ok(Some(receipt(&current, &session.target)));
+    }
+    if current["approvedTarget"]["key"] != session.target.key
+        || current["approvedTarget"]["visibility"] != "local"
+    {
+        return Ok(None);
+    }
+    send::send(&session, &current, &head)
+}
+pub(in crate::commands) fn sync(args: &Args) -> Option<Reply> {
+    let store = Store::open(args)?;
+    match transport::locked(&store, || attempt(&store, args)) {
+        Ok(Some(out)) => Reply::output(out, args.has("json")),
+        Ok(None) => None,
+        Err(code) => Some(Reply::storage_error(args.locale(), &code)),
+    }
+}
