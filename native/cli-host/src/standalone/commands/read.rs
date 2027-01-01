@@ -79,12 +79,6 @@ pub(super) fn context(args: &Args) -> Option<Reply> {
     result
 }
 
-fn month(name: &str) -> Selection {
-    let mut scope = Selection::default();
-    scope.folders.insert(name.into());
-    scope
-}
-
 pub(super) fn cli_zone(args: &Args) -> Option<String> {
     if args.has("timezone") {
         Some(args.get("timezone")?.to_owned())
@@ -100,18 +94,18 @@ pub(super) fn status(args: &Args) -> Option<Reply> {
         .ok()?
         .as_str()?;
     let index = store.index()?;
-    let View { meta, entries, .. } = store.view(&index, &index.catalog.select(None, true)?)?;
+    let view = store.view(&index, &index.catalog.select(None, true)?)?;
     // Tombstones are part of the physical count. Never confuse this with
     // the count of live entries. Dispose of each month before the next.
     let mut count = 0;
     for folder in index.catalog.months.keys() {
-        let batch = store.view(&index, &month(folder))?;
+        let batch = store.month(&index, &view, folder)?;
         count += batch
-            .entries
             .iter()
             .filter(|row| row["deletedAt"].is_null())
             .count();
     }
+    let View { meta, entries, .. } = view;
     let dirty = meta["dirty"] != false
         || !meta["initialUpload"].is_null()
         || meta["historyRemaining"].as_u64().unwrap_or(0) > 0;
@@ -129,8 +123,9 @@ pub(super) fn list(args: &Args) -> Option<Reply> {
     let index = store.index()?;
     let mut output = Vec::new();
     let mut filters = Vec::new();
-    if args.has("task") || args.has("plan") || index.catalog.months.is_empty() {
-        let catalog = store.view(&index, &Selection::default())?;
+    let mut catalog_view = None;
+    if args.has("task") || args.has("plan") || !args.has("date") {
+        let catalog = catalog_view.insert(store.view(&index, &Selection::default())?);
         for (option, folder, field) in [("task", "tasks/", "taskId"), ("plan", "plans/", "planId")]
         {
             if !args.has(option) {
@@ -166,10 +161,9 @@ pub(super) fn list(args: &Args) -> Option<Reply> {
         }
     } else {
         for folder in index.catalog.months.keys() {
-            let page = store.view(&index, &month(folder))?;
+            let page = store.month(&index, catalog_view.as_ref()?, folder)?;
             output.extend(
-                page.entries
-                    .into_iter()
+                page.into_iter()
                     .filter(|row| row["deletedAt"].is_null() != args.has("deleted")),
             );
         }

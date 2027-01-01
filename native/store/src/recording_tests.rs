@@ -178,6 +178,11 @@ fn recording_checks_selected_bodies_and_cli_revision_before_journaling() {
         .select_entries(&draft.stamp, &draft.selection)
         .unwrap()
         .unwrap();
+    let month = store.read_month(&guard.stamp, "2026/09").unwrap().unwrap();
+    assert_eq!(month.keys().collect::<Vec<_>>(), [path]);
+    assert_eq!(month[path], selected.files[path]);
+    assert!(store.read_month("stale", "2026/09").unwrap().is_none());
+    assert!(store.read_month(&guard.stamp, "../data").is_err());
     assert!(!selected.files.contains_key(other));
     assert!(selected.meta.get("baseline").is_none());
     fs::write(
