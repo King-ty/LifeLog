@@ -113,8 +113,10 @@ impl Store {
             }
             return Ok(Value::Null);
         }
-        let (snapshot, mut days) =
-            self.inventory(op != "status" && op != "header" && op != "connect")?;
+        let (snapshot, mut days) = self.inventory(!matches!(
+            op.as_str(),
+            "status" | "header" | "connect" | "connection"
+        ))?;
         if op == "inspect" || op == "header" {
             return Ok(
                 json!({"version":snapshot.version,"files":snapshot.files,"meta":snapshot.meta,"days":days}),
@@ -182,6 +184,69 @@ impl Store {
             let mut files = snapshot.files;
             files.append(&mut days);
             return Ok(Value::String(self.snapshot_value(files, meta)?.version));
+        }
+        if op == "connection" {
+            // Reconnect uses the header stamp, including the entire previous
+            // local state. Keep the data files, index and unrelated state intact.
+            let mut meta = snapshot.meta;
+            let patch = step["status"].as_object().ok_or(INVALID)?;
+            let changed = meta["remote"] != step["status"]["remote"];
+            let number = |v: &Value| {
+                if v.is_null() {
+                    Ok(0)
+                } else {
+                    v.as_u64().ok_or(INVALID)
+                }
+            };
+            let revision = number(&meta["revision"])?.checked_add(1).ok_or(INVALID)?;
+            let connection = number(&meta["connectionRevision"])?
+                .checked_add(u64::from(changed))
+                .ok_or(INVALID)?;
+            if !meta["syncOwner"].is_null()
+                || !step["status"]["remote"].is_object()
+                || step["status"]["revision"].as_u64() != Some(revision)
+                || step["status"]["connectionRevision"].as_u64() != Some(connection)
+                || step["reset"] == true && !changed
+                || changed
+                    && (!meta["flight"].is_null() || meta["initialUpload"]["publishing"] == true)
+                    && meta["recoveryPending"].is_null()
+            {
+                return Err(INVALID.into());
+            }
+            // Connection changes may discard an obsolete baseline, never
+            // replace one with caller-provided data or authorize publication.
+            let target = meta.as_object_mut().ok_or(INVALID)?;
+            for key in [
+                "remote",
+                "revision",
+                "connectionRevision",
+                "linkedRemote",
+                "linkedRemoteKey",
+                "linkedWorkspaceId",
+                "autoBlocked",
+                "autoBlockedError",
+                "autoFailures",
+                "nextAutoAttemptAt",
+            ] {
+                if let Some(value) = patch.get(key) {
+                    target.insert(key.into(), value.clone());
+                }
+            }
+            if step["reset"] == true {
+                for key in ["baseline", "baselineHead", "lastSyncedAt"] {
+                    target.insert(key.into(), Value::Null);
+                }
+                if target.get("recoveryPending").is_some_and(|v| !v.is_null()) {
+                    target.insert("flight".into(), Value::Null);
+                    target.remove("recoveryPending");
+                }
+            }
+            if changed {
+                target.remove("initialUpload");
+                target.remove("approvedTarget");
+            }
+            self.write_transfer_meta(&meta)?;
+            return Ok(Value::Bool(true));
         }
         if op == "status" || op == "connect" {
             let mut meta = snapshot.meta;
@@ -433,6 +498,35 @@ mod tests {
         let broken = store.catalog(false).unwrap().unwrap();
         assert!(broken.body.is_none() && broken.repair.is_some());
         fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn connection_is_header_guarded_and_cannot_replace_data() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(root.path().join("workspace"));
+        store.prepare().unwrap();
+        fs::write(store.root.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
+        let state = store.local().join("state.json");
+        let before = json!({"revision":3,"baseline":{"id":"keep"},"pendingEntries":{"row":true},"initialUpload":{"publishing":true}});
+        store.atomic(&state, &before.to_string()).unwrap();
+        let step = |expected: String| {
+            json!({"op":"connection","id":"test-connection","expected":expected,
+         "status":{"revision":4,"connectionRevision":1,"remote":{"kind":"path","url":"/synthetic","branch":"main"},"baseline":{"id":"invalid"},"pendingEntries":null}})
+        };
+        let prior = step(store.inventory(false).unwrap().0.version);
+        assert!(store.transfer(prior.clone()).is_err());
+        let mut current = before.clone();
+        current["initialUpload"] = Value::Null;
+        store.atomic(&state, &current.to_string()).unwrap();
+        assert_eq!(store.transfer(prior).unwrap(), Value::Null);
+        let accepted = step(store.inventory(false).unwrap().0.version);
+        let catalog = seed_catalog(&store);
+        assert_eq!(store.transfer(accepted.clone()).unwrap(), true);
+        check_catalog(&store, &catalog);
+        assert_eq!(store.transfer(accepted).unwrap(), Value::Null);
+        let after = store.inventory(false).unwrap().0.meta;
+        for k in ["baseline", "pendingEntries"] {
+            assert_eq!(after[k], before[k]);
+        }
     }
     #[test]
     fn initial_upload_checks_the_version_and_receipt_without_rewriting_day_files() {

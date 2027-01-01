@@ -61,6 +61,12 @@ pub struct Transfer<'a> {
     pub meta: Value,
     pub days: BTreeMap<String, String>,
 }
+// A header has no day inventory. Never allow it to stand in for an empty workspace.
+pub struct Header {
+    pub id: String,
+    pub version: String,
+    pub meta: Value,
+}
 #[derive(Deserialize)]
 struct Inventory {
     version: String,
@@ -70,16 +76,28 @@ struct Inventory {
 }
 
 impl<'a> Transfer<'a> {
-    pub fn inspect(store: &'a Store) -> Result<Self> {
+    pub fn header(store: &'a Store) -> Result<Header> {
+        let (id, d) = Self::inventory(store, "header")?;
+        Ok(Header {
+            id,
+            version: d.version,
+            meta: d.meta,
+        })
+    }
+    fn inventory(store: &'a Store, op: &str) -> Result<(String, Inventory)> {
         let id = Uuid::new_v4().to_string();
-        let value = store.call(
-            "workspace_transfer",
-            json!({"step":{"id":id,"op":"inspect"}}),
-        )?;
+        let value = store.call("workspace_transfer", json!({"step":{"id":id,"op":op}}))?;
         let d: Inventory = serde_json::from_value(value).map_err(|_| INVALID)?;
-        if d.meta["version"] != 1 || d.meta["deviceId"].as_str().is_none_or(str::is_empty) {
+        if d.meta["version"] != 1
+            || d.meta["deviceId"].as_str().is_none_or(str::is_empty)
+            || !d.files.contains_key("manifest.json")
+        {
             return Err("storage.journal".into());
         }
+        Ok((id, d))
+    }
+    pub fn inspect(store: &'a Store) -> Result<Self> {
+        let (id, d) = Self::inventory(store, "inspect")?;
         let mut files = Files::new();
         for (path, text) in d.files {
             files.insert(path, serde_json::from_str(&text).map_err(|_| INVALID)?);

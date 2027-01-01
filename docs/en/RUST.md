@@ -136,6 +136,12 @@ A plain `import` keeps unrelated local data. The CLI validates the complete arch
 
 The native command stages the result, the sparse sync baseline and month indexes under one revision check. It advances the local revision once per import. Previous page-by-page writes could have exposed earlier pages before a later failure. An explicitly requested safety copy must succeed before publication. Use `--replace` and the confirmation workflow for a replacement.
 
+### Remote settings
+
+`remote show` and `remote set` use a projected workspace header. A change checks the header version, connection revision, sync owner, partial downloads and uncertain uploads without enumerating entry days. Reconnecting a restored local or SSH target compares its portable hash before retaining pending work.
+
+A local folder or direct Git endpoint uses Git authentication. Only a hosted GitHub or Gitee target uses the application credential port. A GitHub or Gitee URL in supported HTTPS, SSH or scp syntax is normalized to a hosted target. Use `--remember false` to clear the saved token and supply one per sync. Embedded passwords, HTTPS user information, URL query strings and fragments are rejected. Tests use an ephemeral vault.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

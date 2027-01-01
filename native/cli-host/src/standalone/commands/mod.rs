@@ -9,6 +9,7 @@ mod catalog;
 mod entry;
 mod occurrences;
 mod read;
+mod remote;
 mod report;
 mod search;
 mod store;
@@ -173,6 +174,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         "init" => workspace::initialize(&args),
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),
+        "remote" => remote::handle(&args),
         "report" => report::report(&args),
         "list" => read::list(&args),
         "status" => read::status(&args),
