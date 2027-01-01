@@ -1,3 +1,4 @@
+import { calendarEngine } from './calendar-engine.ts';
 import type { Entry } from './core.ts';
 
 export const MIN_ENTRY_MS = 60_000;
@@ -7,9 +8,8 @@ export function clockAhead(
   entry: Pick<Entry, 'startedAt' | 'endedAt'>,
   now: number,
 ) {
-  return (
-    Date.parse(entry.endedAt ?? entry.startedAt) > now + CLOCK_TOLERANCE_MS
-  );
+  const end = Date.parse(entry.endedAt ?? entry.startedAt);
+  return calendarEngine()?.ahead(end, now) ?? end > now + CLOCK_TOLERANCE_MS;
 }
 
 /** Null follows the current civil day, including changes to the report zone. */
@@ -18,7 +18,9 @@ export function selectedDay(pinned: string | null, today: string) {
 }
 
 export function floorMinute(ms: number) {
-  return Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS;
+  return (
+    calendarEngine()?.floor(ms) ?? Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS
+  );
 }
 
 /** All active entries, stable newest-first order across devices. */

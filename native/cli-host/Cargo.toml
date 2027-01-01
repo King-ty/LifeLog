@@ -12,6 +12,7 @@ name = "lifelog-host"
 path = "src/main.rs"
 
 [dependencies]
+lifelog-core = { path = "../core" }
 lifelog-git-cache = { path = "../git-cache" }
 lifelog-store = { path = "../store" }
 serde = { version = "1", features = ["derive"] }

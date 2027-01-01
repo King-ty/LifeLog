@@ -233,7 +233,7 @@ struct Index {
               response.setResponseCode(200);
               response.setReasonMessage('OK');
               response.setResponseEncoding('utf-8');
-              response.setResponseMimeType(path.endsWith('.html') ? 'text/html' : path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'application/octet-stream');
+              response.setResponseMimeType(path.endsWith('.html') ? 'text/html' : path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
               response.setResponseHeader([{ headerKey: 'Cache-Control', headerValue: 'no-store' },
                 { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }]);
             } catch (_) {

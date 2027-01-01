@@ -1,5 +1,6 @@
 //! Packaged CLI. Only the build-time bundle is executed. The source CLI
 //! calls the very same Host via stdin/stdout, without linking a JS runtime.
+mod calendar;
 mod codec;
 mod files;
 mod http;
@@ -108,6 +109,7 @@ fn run(ctx: Ctx<'_>) -> rquickjs::Result<i32> {
         "__wait",
         Func::from(|ms: u32| std::thread::sleep(Duration::from_millis(u64::from(ms.min(1000))))),
     )?;
+    calendar::register(&ctx)?;
     codec::register(&ctx)?;
     files::register(&ctx)?;
     http::register(&ctx)?;

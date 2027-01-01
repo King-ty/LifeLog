@@ -1020,6 +1020,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "keyring",
+ "lifelog-core",
  "lifelog-git-cache",
  "lifelog-store",
  "rquickjs",

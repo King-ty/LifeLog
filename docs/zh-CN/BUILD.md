@@ -2,7 +2,7 @@
 
 # 平台构建
 
-Web 构建把共享 Rust 核心编译为 WebAssembly。安装稳定版 Rust，针对当前工具链运行一次 `rustup target add wasm32-unknown-unknown`。执行 `npm ci` 后，`npm run dev` 和 `npm run build` 都会自动编译模块。用 `npm run core:check` 与 TypeScript 区间扫描结果对拍。编辑 Rust 后重启开发服务器。部署时复制整个 `dist-web` 目录，保留带哈希的 Wasm 文件，并将 `.wasm` 的响应类型设为 `application/wasm`。访问者只需要浏览器。
+所有图形端构建都会把共享 Rust 计算规则编译为 WebAssembly。安装稳定版 Rust，针对当前工具链运行一次 `rustup target add wasm32-unknown-unknown`。执行 `npm ci` 后，`npm run dev` 和 `npm run build` 都会自动编译模块。用 `npm run core:check` 对拍 TypeScript 的区间、时间与日期结果。编辑 Rust 后重启开发服务器。部署时复制整个 `dist-web` 目录，保留带哈希的 Wasm 文件，并将 `.wasm` 的响应类型设为 `application/wasm`。访问者只需要浏览器。
 
 需要 Node.js 22.13+、npm 和 Git。原生构建另需 Rust 和官方平台 SDK。macOS、iOS、Android 和鸿蒙在构建 Git 模块时需要 Perl、Make 和 C 编译器。Linux 需要 OpenSSL 和 D-Bus 开发包及 pkg-config（Ubuntu 上为 `libssl-dev libdbus-1-dev pkg-config`）。先运行 `npm ci`。安装包、开发密钥和本机 SDK 路径不能加入源码。
 

@@ -12,6 +12,7 @@ import { AppError } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+import '../lib/platform/start-calculations';
 initTheme();
 
 const initialLocale = browserLanguage().locale;

@@ -8,6 +8,7 @@ import { checkStartupUpgrade } from '../components/workspace-upgrade';
 import TimeFlowApp from '../components/timeflow-app';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+import '../lib/platform/start-calculations';
 initTheme();
 import { bootstrapDesktopCredential } from '../lib/github-credential';
 import { getPlatform } from '../lib/platform';

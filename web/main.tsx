@@ -8,11 +8,8 @@ import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
+import '../lib/platform/start-calculations';
 initTheme();
-
-// Keep the existing sweep during startup or if the browser cannot load Wasm.
-// The optional calculation engine never opens or writes a workspace.
-void import('./load-core').then(({ loadCore }) => loadCore()).catch(() => {});
 
 async function main() {
   // Keep the static startup screen in place until the active catalog is ready.

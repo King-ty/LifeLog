@@ -29,6 +29,8 @@ jobs:
           node-version: '22'
       - name: Install locked dependencies
         run: npm ci
+      - name: Install the portable core target for the desktop view
+        run: rustup target add wasm32-unknown-unknown
       - name: Build desktop frontend and check packaged resources
         run: |
           npm run desktop:web:build
@@ -162,7 +164,7 @@ jobs:
         with:
           node-version: '22'
       - name: Add Rust targets for universal build
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin wasm32-unknown-unknown
       - name: Install locked dependencies
         run: npm ci
       - name: Stage universal bundled CLI (lipo + ad-hoc sign)

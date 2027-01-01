@@ -1,3 +1,8 @@
+import {
+  calendarEngine,
+  calendarText,
+  calendarNumber,
+} from './calendar-engine.ts';
 import { clearEditedStop, reconcileStops } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
@@ -380,6 +385,11 @@ export function timeLabel(instant: string | number | Date, zone: string) {
   return p.hour + ':' + p.minute;
 }
 export function shiftDate(date: string, days: number) {
+  const core = calendarEngine();
+  if (core && /^\d{4}-\d{2}-\d{2}$/.test(date) && days === (days | 0)) {
+    const shifted = core.shift(calendarNumber(date), days);
+    if (shifted) return calendarText(shifted, '-');
+  }
   const d = new Date(date + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -398,14 +408,30 @@ export function zonedInputToISO(value: string, zone: string): string {
   const [y, m, d, h, min, sec] = match.slice(1).map((x) => Number(x || 0));
   const nominal = Date.UTC(y, m - 1, d, h, min, sec);
   const expected = value.slice(0, 16);
+  const offsetAt = (instant: number) => {
+    const p = parts(instant, zone);
+    return (
+      Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) -
+      instant
+    );
+  };
   const offsets = new Set<number>();
   for (const hours of [-36, -24, -12, 0, 12, 24, 36]) {
-    const sample = nominal + hours * 3600000;
-    const p = parts(sample, zone);
-    offsets.add(
-      Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) -
-        sample,
-    );
+    offsets.add(offsetAt(nominal + hours * 3600000));
+  }
+  const core = calendarEngine();
+  if (
+    core &&
+    new Date(nominal).toISOString().slice(0, 19) ===
+      (value.length === 16 ? value + ':00' : value)
+  ) {
+    const pairs: number[] = [];
+    for (const offset of offsets) {
+      pairs.push(offset, offsetAt(nominal - offset));
+    }
+    const resolved = core.resolve(nominal, pairs);
+    if (Number.isFinite(resolved)) return new Date(resolved).toISOString();
+    return invalidWallTime(resolved === Infinity);
   }
   const matches = [...offsets]
     .map((offset) => nominal - offset)
@@ -414,13 +440,15 @@ export function zonedInputToISO(value: string, zone: string): string {
         localInput(t, zone) === expected &&
         parts(t, zone).second === String(sec).padStart(2, '0'),
     );
-  if (matches.length !== 1)
-    throw new Error(
-      matches.length
-        ? '该时间处于夏令时重叠，请在时间后填写明确偏移量，例如 -04:00'
-        : '该日期或时间不存在，请重新选择',
-    );
+  if (matches.length !== 1) return invalidWallTime(matches.length > 0);
   return new Date(matches[0]).toISOString();
+}
+function invalidWallTime(overlap: boolean): never {
+  throw new Error(
+    overlap
+      ? '该时间处于夏令时重叠，请在时间后填写明确偏移量，例如 -04:00'
+      : '该日期或时间不存在，请重新选择',
+  );
 }
 export function rangeBounds(from: string, to: string, zone: string) {
   if (from > to) throw new Error('结束日期不能早于开始日期');
@@ -443,9 +471,10 @@ export type DurationParts =
   | { kind: 'subMinute' }
   | { kind: 'minutes'; hours: number; minutes: number };
 export function durationParts(ms: number): DurationParts {
-  if (ms <= 0) return { kind: 'zero' };
-  if (ms < 30000) return { kind: 'subMinute' };
-  const total = Math.round(ms / 60000);
+  const total =
+    calendarEngine()?.minutes(ms) ?? (ms <= 0 ? -1 : Math.round(ms / 60000));
+  if (total < 0) return { kind: 'zero' };
+  if (total === 0) return { kind: 'subMinute' };
   return {
     kind: 'minutes',
     hours: Math.floor(total / 60),
@@ -661,9 +690,11 @@ export function validateStoredEntry(
     throw new Error('记录引用了不存在的日程');
 }
 export function validDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const core = calendarEngine();
+  if (core) return !!core.shift(calendarNumber(value), 0);
   return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     Number.isFinite(Date.parse(value + 'T12:00:00Z')) &&
     new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) === value
   );
