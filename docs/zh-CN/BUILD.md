@@ -14,6 +14,8 @@
 | HarmonyOS NEXT | `npm run harmony:prepare`，再用 DevEco 构建 `harmonyos`                         | DevEco Studio／官方 CLI、HarmonyOS SDK、目标设备签名与能力                                                                                                                            |
 | 独立 CLI       | `npm run cli:build -- <target>`                                                 | Rust 与 C 编译工具链。Windows 使用 LLVM clang-cl 和 MSVC。Linux 需 pkg-config 和 D-Bus 开发头文件。                                                                                                                                   |
 
+ARM64 Android SDK 模拟器直接使用常规调试 APK。应用在模拟器加载原生库之前选择通用指令路径，真机维持自动识别处理器能力。冷启动和原生 Git 验收步骤见 [Android 测试手册](../testing/ANDROID.md)。
+
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。
 
 Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
