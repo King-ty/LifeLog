@@ -178,10 +178,7 @@ impl Store {
                 target.remove("pendingEntries");
                 target.remove("initialUpload");
             }
-            self.atomic(
-                &self.local().join("state.json"),
-                &serde_json::to_string_pretty(&meta).map_err(display)?,
-            )?;
+            self.write_transfer_meta(&meta)?;
             let mut files = snapshot.files;
             files.append(&mut days);
             return Ok(Value::String(self.snapshot_value(files, meta)?.version));
@@ -229,10 +226,7 @@ impl Store {
                     target.remove(field);
                 }
             }
-            self.atomic(
-                &self.local().join("state.json"),
-                &serde_json::to_string_pretty(&meta).map_err(display)?,
-            )?;
+            self.write_transfer_meta(&meta)?;
             return Ok(Value::Bool(true));
         }
         if op != "commit" {
@@ -394,12 +388,59 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn seed_catalog(store: &Store) -> String {
+        let prior = store.catalog(false).unwrap().unwrap();
+        assert!(store.cache_catalog(&prior.stamp, "", "verified").unwrap());
+        prior.stamp
+    }
+    fn check_catalog(store: &Store, prior: &str) -> String {
+        let current = store.catalog(false).unwrap().unwrap();
+        assert_ne!(current.stamp, prior);
+        assert!(current.repair.is_none());
+        assert_eq!(current.body.as_deref(), Some("verified"));
+        current.stamp
+    }
+    #[test]
+    fn metadata_writes_only_reuse_a_matching_catalog() {
+        let dir = std::env::temp_dir().join(format!("ll-index-{}", Uuid::new_v4()));
+        let store = Store::new(dir.clone());
+        store.prepare().unwrap();
+        fs::write(dir.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
+        store
+            .atomic(&store.local().join("state.json"), "{}")
+            .unwrap();
+        let apply = |op: &str, patch: Value| {
+            let expected = store.inventory(false).unwrap().0.version;
+            let step = json!({"id":"remote-setup","op":op,"expected":expected,"status":patch});
+            assert_eq!(store.transfer(step).unwrap(), json!(true));
+        };
+        let before = seed_catalog(&store);
+        apply(
+            "connect",
+            json!({"remote":{},"revision":1,"connectionRevision":1,
+            "baselineHead":null,"lastSyncedAt":null}),
+        );
+        let connected = check_catalog(&store, &before);
+        apply("status", json!({"syncOwner":"owner"}));
+        check_catalog(&store, &connected);
+        fs::create_dir_all(dir.join("entries/2026/01")).unwrap();
+        apply("status", json!({}));
+        let changed = store.catalog(false).unwrap().unwrap();
+        assert!(changed.body.is_none() && changed.repair.is_some());
+        seed_catalog(&store);
+        fs::write(store.local().join("entry-catalog.json"), "{").unwrap();
+        apply("status", json!({"autoFailures":1}));
+        let broken = store.catalog(false).unwrap().unwrap();
+        assert!(broken.body.is_none() && broken.repair.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn initial_upload_checks_the_version_and_receipt_without_rewriting_day_files() {
         let dir = std::env::temp_dir().join(format!("ll-transfer-{}", Uuid::new_v4()));
         let store = Store::new(dir.clone());
         store.prepare().unwrap();
         let state = store.local().join("state.json");
+        fs::write(dir.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
         let row = dir.join("entries/2026/02/03.json");
         fs::create_dir_all(row.parent().unwrap()).unwrap();
         fs::write(&row, "first").unwrap();
@@ -416,7 +457,9 @@ mod tests {
         fs::write(&row, "changed").unwrap();
         assert!(store.transfer(step.clone()).unwrap().is_null());
         fs::write(&row, "first").unwrap();
+        let before = seed_catalog(&store);
         let stamp = store.transfer(step).unwrap();
+        let publishing = check_catalog(&store, &before);
         assert!(stamp.is_string());
         assert_eq!(stamp, store.inventory(true).unwrap().0.version);
         let mut receipt = json!({"id":id,"op":"confirmFirst","expected":stamp,"meta":{
@@ -430,6 +473,7 @@ mod tests {
         );
         receipt["meta"]["baseline"]["checksum"] = json!("proof");
         store.transfer(receipt).unwrap();
+        check_catalog(&store, &publishing);
         let next = store.inventory(true).unwrap().0.meta;
         assert_eq!(next["agentReceipts"]["sequence"], 1);
         assert_eq!(next["baselineHead"], "head");
