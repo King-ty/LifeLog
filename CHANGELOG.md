@@ -32,6 +32,7 @@ Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a 
 - **Installers now bundle the CLI**: the Windows NSIS installer manages the user PATH entry (removing it on uninstall; keeping it on in-place upgrades), and the macOS app creates a managed `~/.local/bin/lifelog` link plus a reversible PATH block (status, repair and removal live under **Data & settings**; opt out with `LIFELOG_CLI_SETUP=off`). The download includes the CLI runtime.
 - Standalone CLI installers for macOS, Linux and Windows (`lifelog-cli-install.sh` / `.ps1`) verify release SHA-256 digests, reuse the existing workspace and keychain, and offer hash-checked reversible uninstall.
 - The [agent CLI](docs/en/AGENT-CLI.md) supports queries, previews, authorized writes, local replay protection and receipt lookup; the [LifeLog skill](docs/en/AGENT-SKILL.md) asks for consent before saving suggestions.
+
 ### Platform fixes and verification
 
 - HarmonyOS now delivers large replies through a message port and prepares date files in small batches to prevent freezes during restore. Native Git errors reach the app and users can recover an unresponsive ArkWeb page. Android loads system certificates for native Git and starts on affected ARM64 emulator images. Mobile startup reads less history. The iOS widget storage build now runs in CI.

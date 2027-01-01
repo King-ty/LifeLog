@@ -32,6 +32,7 @@
 - **安装包自带 CLI**：Windows NSIS 安装／卸载管理用户 PATH（就地升级保留），macOS 启动时在 `~/.local/bin/lifelog` 建立受管链接与可逆 PATH 块（状态查看／修复／移除在「数据与设置」，可用 `LIFELOG_CLI_SETUP=off` 关闭）。下载的安装包包含 CLI 运行时。
 - 提供 macOS／Linux／Windows 单装脚本（`lifelog-cli-install.sh` / `.ps1`），校验发行页 SHA-256，自动复用既有工作区与钥匙串，卸载按哈希可逆清理。
 - [Agent CLI](docs/zh-CN/AGENT-CLI.md) 支持查询、预览、授权提交、本机防重与回执核对；[LifeLog Skill](docs/zh-CN/AGENT-SKILL.md) 要求主动建议先取得同意。
+
 ### 平台修复和验证范围
 
 - 鸿蒙改用消息端口传递大批量响应，分批准备日文件，避免恢复时界面卡死。修复原生 Git 出错时回执丢失的问题，支持手动恢复无响应的 ArkWeb 页面。Android 原生 Git 能加载系统证书，并修复部分 ARM64 模拟器上的启动问题。移动端启动减少了历史数据读取。iOS 小组件存储构建已纳入 CI。

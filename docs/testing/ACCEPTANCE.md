@@ -24,14 +24,16 @@
 
 | 环境 | 本轮已验证 |
 | --- | --- |
-| 共用代码 | `npm run verify` 通过，含 865 项单测、138 项验收、隐私、文档、类型、语言、版本检查及五端前端构建。两组测试有交集。桌面原生测试另跑，15 项通过，默认跳过需要解锁系统凭据服务的一项 |
-| Web | 13 项界面冒烟，本机 Chromium、WebKit 各 107 项端到端测试。托管 [WebKit 与 Firefox 回归](https://github.com/King-ty/LifeLog/actions/runs/53114639814)通过。浏览器端同步按用例使用模拟服务 |
-| CLI 与 GitHub | Windows、Linux、macOS 构建并执行单文件 CLI。用 v0.4.1 GUI、v0.4.1 和 v0.3.0 CLI 导出合成记录，经 `convert-backup` 转 ZIP 后预览、确认并重开。私有分支双端核对 33 万条首传、首次下载、双向新增与无变化同步，详见[规模和耗时](PERFORMANCE.md#私有-github-分支实测) |
+| 共用代码 | `npm run verify` 通过，含 866 项单测、138 项验收、隐私、文档、类型、语言、版本检查及五端前端构建。两组测试有交集。桌面原生测试另跑，15 项通过，默认跳过需要解锁系统凭据服务的一项 |
+| Web | 13 项界面冒烟，本机 Chromium、WebKit 各 107 项端到端测试。托管 [Chromium](https://github.com/King-ty/LifeLog/actions/runs/53130454015) 和 [WebKit、Firefox](https://github.com/King-ty/LifeLog/actions/runs/53130522321) 各通过 107 项。浏览器端同步按用例使用模拟服务 |
+| CLI 与 GitHub | [Windows、Linux、macOS](https://github.com/King-ty/LifeLog/actions/runs/53130454043) 构建并执行单文件 CLI。用 v0.4.1 GUI、v0.4.1 和 v0.3.0 CLI 导出合成记录，经 `convert-backup` 转 ZIP 后预览、确认并重开。私有分支双端核对 33 万条首传、首次下载、双向新增与无变化同步，详见[规模和耗时](PERFORMANCE.md#私有-github-分支实测) |
 | macOS | 隔离运行原生 WebView、菜单、凭据和 CLI 刷新。用本地仓库路径及 GitHub 私有分支分别验证界面与 CLI 双向编辑、同一 ID 冲突、选择一方及两端收敛。本地仓库采用输入路径 |
-| Windows | [托管 Windows 检查](https://github.com/King-ty/LifeLog/actions/runs/53115698247)及[打包演练](https://github.com/King-ty/LifeLog/actions/runs/53117234325)验证 NSIS 安装、卸载、PATH、CLI 与 WebView2。从 v0.4.1 原版覆盖升级，先暂缓再确认转换，重启核对两个 ID 和随记。详见[升级复验](WINDOWS.md#从已发布版本升级) |
+| Windows | [托管 Windows 检查](https://github.com/King-ty/LifeLog/actions/runs/53115698247)及[打包演练](https://github.com/King-ty/LifeLog/actions/runs/53133075155)验证 NSIS 安装、卸载、PATH、CLI 与 WebView2。从 v0.4.1 原版覆盖升级，先暂缓再确认转换。打包演练在重启后核对两条已结束记录、一条运行中的计时和随记。详见[升级复验](WINDOWS.md#从已发布版本升级) |
 | Android API 36 模拟器 | 常规调试 APK 连续冷启动、18 项托管同步等端到端检查、22 项原生检查及小组件计时。系统选择器恢复 D0，核对保护性导出的内容、恢复后离线状态、重启和四条记录的字段与 ID |
 | iOS 27.3 模拟器 | 原生冒烟、XCUITest、系统文件选择、工作区重开、后台计时和小组件。隔离调试包通过 GitHub 与 Mac CLI 双向同步，构造同一 ID 冲突并核对解决结果 |
 | HarmonyOS 7 API 26 模拟器 | 隔离调试包完成 17 项托管同步等端到端检查。关闭 Web 调试的常规包从同一分支拉取 Mac CLI 新增的随记，重开后可见。核对日文件字段及原生 Git 缓存中的提交。另见[分块 ZIP 与应用中断](HARMONYOS.md#分块-zip-与应用中断) |
+
+存储单测中默认跳过的混合数据磁盘基准和 CLI 交叉编辑已用独立工作区补跑。使用 `scripts/fixtures/mixed-workspace.mjs` 生成样本，经 `encodeDesktopState` 写到临时文件，再把 `TIMEFLOW_BENCH_SNAPSHOT` 指向该文件，运行 `cargo test --manifest-path native/store/Cargo.toml --locked --lib -- --ignored --test-threads=1`。原生 Git 缓存的桥接测试由 [Git 回环用例](../../scripts/verify-native-git.mjs) 驱动。
 
 本轮未覆盖移动真机、真实 Gitee 账号和 macOS 系统文件夹选择面板的实际点击。鸿蒙大库恢复使用文件选择结果替身。Windows 使用托管运行器，未在本地虚拟机重复。Agent 测试覆盖协议、授权和示例，不能代表每种第三方客户端的真实模型会话。
 
