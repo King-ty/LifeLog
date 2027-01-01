@@ -34,10 +34,15 @@ fn contract() -> &'static Value {
     })
 }
 
+enum Channel {
+    Output,
+    Error,
+    Raw,
+}
 pub struct Reply {
     body: String,
     code: i32,
-    stderr: bool,
+    channel: Channel,
 }
 impl Reply {
     fn output(value: Value, json: bool) -> Option<Self> {
@@ -48,7 +53,7 @@ impl Reply {
         Some(Self {
             body,
             code: 0,
-            stderr: false,
+            channel: Channel::Output,
         })
     }
     fn agent(payload: Value) -> Option<Self> {
@@ -58,7 +63,7 @@ impl Reply {
         Some(Self {
             body: body.to_string(),
             code: 0,
-            stderr: false,
+            channel: Channel::Output,
         })
     }
     fn failure(locale: &str, error: &str) -> Option<Self> {
@@ -75,7 +80,7 @@ impl Reply {
         Some(Self {
             body: body.to_string(),
             code: 1,
-            stderr: false,
+            channel: Channel::Output,
         })
     }
     fn invalid(locale: &str, key: &str) -> Option<Self> {
@@ -83,7 +88,7 @@ impl Reply {
         Some(Self {
             body: json!({"error":error}).to_string(),
             code: 2,
-            stderr: true,
+            channel: Channel::Error,
         })
     }
     fn storage_error(locale: &str, code: &str) -> Self {
@@ -100,14 +105,21 @@ impl Reply {
             } else {
                 2
             },
-            stderr: true,
+            channel: Channel::Error,
+        }
+    }
+    fn raw(body: String) -> Self {
+        Self {
+            body,
+            code: 0,
+            channel: Channel::Raw,
         }
     }
     pub fn finish(self) -> i32 {
-        let written = if self.stderr {
-            writeln!(io::stderr().lock(), "{}", self.body)
-        } else {
-            writeln!(io::stdout().lock(), "{}", self.body)
+        let written = match self.channel {
+            Channel::Output => writeln!(io::stdout().lock(), "{}", self.body),
+            Channel::Error => writeln!(io::stderr().lock(), "{}", self.body),
+            Channel::Raw => io::stdout().lock().write_all(self.body.as_bytes()),
         };
         if written.is_ok() {
             self.code

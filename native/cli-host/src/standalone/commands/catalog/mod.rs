@@ -5,6 +5,7 @@ mod linked;
 mod notes;
 mod plan;
 mod project;
+mod reports;
 mod series;
 mod task;
 use super::{
@@ -183,6 +184,12 @@ pub(super) fn handle(a: &Args) -> Option<Reply> {
     }
     let store = Store::open(a)?;
     let index = store.index()?;
+    if matches!(
+        (cmd, c.op),
+        ("habit" | "project", "report") | ("plan", "review" | "reminders")
+    ) {
+        return reports::handle(&c, &store, &index);
+    }
     if matches!(
         c.op,
         "list" | "show" | "report" | "export" | "review" | "reminders"

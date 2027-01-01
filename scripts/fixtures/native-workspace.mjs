@@ -54,7 +54,10 @@ export async function nativeWorkspace(program = process.argv[2], zone = 'UTC') {
       (result.stderr.match(/workspace_record\b/g) || []).length,
       readOnly ? 0 : 1,
     );
-    return JSON.parse(result.stdout);
+    return args.includes('--format') &&
+      args[args.indexOf('--format') + 1] === 'csv'
+      ? result.stdout
+      : JSON.parse(result.stdout);
   }
   async function rejected(...args) {
     const before = await state();
