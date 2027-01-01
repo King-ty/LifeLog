@@ -4,19 +4,11 @@ use super::{
     super::{archive::install, contract, store, transfer::Files},
     sync::{receipt, Session, CHANGED},
     transport::INVALID,
-    tree, Header, Result, Transfer,
+    tree, Args, Header, Result, Transfer,
 };
 use serde_json::{json, Value};
 
-fn shape(value: &Value) -> Value {
-    let mut v = value.clone();
-    if let Some(obj) = v.as_object_mut() {
-        for key in ["id", "createdAt", "updatedAt"] {
-            obj.remove(key);
-        }
-    }
-    v
-}
+use lifelog_core::join::shape;
 
 pub fn empty(files: &Files) -> bool {
     let prefs = &files["preferences.json"];
@@ -65,7 +57,7 @@ fn adopt(local: &Files, remote: &Files) -> bool {
             })
 }
 
-pub fn download(s: &Session<'_>, h: Header, info: &Value) -> Result<Option<Value>> {
+pub fn download(s: &Session<'_>, h: Header, info: &Value, args: &Args) -> Result<Option<Value>> {
     let manifest: Value =
         serde_json::from_str(info["manifest"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
     if store::supported(&manifest).is_none() {
@@ -75,13 +67,10 @@ pub fn download(s: &Session<'_>, h: Header, info: &Value) -> Result<Option<Value
     if h.meta != source.meta {
         return Err(CHANGED.into());
     }
-    if !source.days.is_empty() || !empty(&source.files) {
-        return Ok(None);
-    }
     let (head, root) = s.git.fetch()?.ok_or(CHANGED)?;
     let remote = tree::snapshot(&s.git, &root)?;
-    if !adopt(&source.files, &remote.files) {
-        return Ok(None);
+    if !source.days.is_empty() || !empty(&source.files) || !adopt(&source.files, &remote.files) {
+        return super::integrate::join(s, &source, args, &head, remote).map(Some);
     }
     let packed = json!({"kind":"timeflow-base-v1","id":remote.files["manifest.json"]["workspaceId"],"originals":{}});
     let mut m = s.linked(&source, packed, &head)?;

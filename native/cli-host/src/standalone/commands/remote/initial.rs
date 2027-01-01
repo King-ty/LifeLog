@@ -76,7 +76,7 @@ pub fn first(s: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
         Some("empty-repo" | "empty-branch") => false,
         Some("foreign" | "not-git") => return Err("sync.foreignRepository".into()),
         Some("unsupported") => return Err("sync.unsupportedEndpoint".into()),
-        Some("ours") => return super::download::download(s, h, &inspection),
+        Some("ours") => return super::download::download(s, h, &inspection, args),
         _ => return Err("sync.gitUnavailable".into()),
     };
     let approval = json!({"key":s.target.key,"visibility":"local"});

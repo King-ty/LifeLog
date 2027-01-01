@@ -5,6 +5,7 @@ use std::io::{self, IsTerminal, Write};
 pub enum Action {
     Init,
     Upload,
+    Merge,
 }
 pub fn ask(s: &Session<'_>, args: &Args, action: Action) -> Result<String> {
     let target = &s.target.label;
@@ -14,6 +15,8 @@ pub fn ask(s: &Session<'_>, args: &Args, action: Action) -> Result<String> {
             format!("Initialize sync repository at {target} and write first commit")
         }
         (Action::Init, false) => format!("初始化同步仓库（{target}）并写入首批提交"),
+        (Action::Merge, true) => format!("Merge local records with {target}"),
+        (Action::Merge, false) => format!("将本机记录与 {target} 合并"),
         (Action::Upload, true) => format!("Upload local records to {target}"),
         (Action::Upload, false) => format!("将本机记录上传至 {target}"),
     };

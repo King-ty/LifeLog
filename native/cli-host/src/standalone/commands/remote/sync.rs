@@ -150,7 +150,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         return Err(super::BAD.into());
     }
     let target = Target::read(&before["remote"])?;
-    if target.hosted() || args.has("merge-workspace") {
+    if target.hosted() {
         return Ok(None);
     }
     let session = Session {
@@ -161,7 +161,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     if super::initial::fresh(before) {
         return super::initial::first(&session, h, args);
     }
-    if !session.matches(before) {
+    if args.has("merge-workspace") || !session.matches(before) {
         return Ok(None);
     }
     let Some((head, tree)) = session.git.fetch()? else {
@@ -194,6 +194,21 @@ pub(in crate::commands) fn sync(args: &Args) -> Option<Reply> {
     match transport::locked(&store, || attempt(&store, args)) {
         Ok(Some(out)) => Reply::output(out, args.has("json")),
         Ok(None) => None,
+        Err(code) if code == "sync.conflicts" => {
+            let count = Transfer::header(&store)
+                .ok()
+                .and_then(|h| h.meta["conflicts"].as_array().map(Vec::len))
+                .unwrap_or_default();
+            let text = super::super::contract()["diagnostics"][args.locale()][&code]
+                .as_str()
+                .unwrap_or_default()
+                .replace("{count}", &count.to_string());
+            Some(Reply {
+                body: json!({"code":code,"error":text}).to_string(),
+                code: 6,
+                channel: super::super::Channel::Error,
+            })
+        }
         Err(code) => Some(Reply::storage_error(args.locale(), &code)),
     }
 }
