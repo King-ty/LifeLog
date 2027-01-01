@@ -12,7 +12,7 @@ Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Nat
 | Android 8+ arm64 | `npm run android:build` | JDK, Android SDK and NDK, Rust targets. Run `npm run mobile:doctor -- --target android`. |
 | iOS 16.4+ | `npm run ios:prepare` followed by `npm run ios:build -- --debug --target aarch64-sim --ci` | macOS, Xcode, Simulator runtime, XcodeGen, CocoaPods and Rust targets. Widgets require iOS 17+. |
 | HarmonyOS NEXT | `npm run harmony:prepare`, then build `harmonyos` with DevEco | DevEco Studio or official CLI, HarmonyOS SDK, device signing and capabilities. Check `harmonyos/build-profile.json5` for API levels. |
-| CLI | `npm run cli:build -- <target>` | Rust and a C toolchain. Install pkg-config and the D-Bus development headers on Linux. |
+| CLI | `npm run cli:build -- <target>` | Rust and a C toolchain. Use LLVM clang-cl with MSVC on Windows. Install pkg-config and the D-Bus development headers on Linux. |
 
 Use the right frontend for each host. The generated projects and assets live in `src-tauri/gen`, `dist-web`, `dist-desktop`, `dist-mobile` and `harmonyos/entry/src/main/resources/rawfile/web`. Rebuild after shared UI changes. See [mobile hosts](../../native/README.md), [iOS signing and widgets](../../native/ios/README.md) and [HarmonyOS](../../harmonyos/README.md).
 
