@@ -1,0 +1,9 @@
+#!/bin/sh
+# Pass mappings at the compiler boundary. OpenSSL records its configure-time
+# CC and CFLAGS strings in libcrypto, so neither may include private paths.
+set -eu
+exec "$LIFELOG_REAL_CC" \
+  "-ffile-prefix-map=$LIFELOG_BUILD_HOME=/home/build" \
+  "-ffile-prefix-map=$LIFELOG_BUILD_CARGO=/cargo" \
+  "-ffile-prefix-map=$LIFELOG_BUILD_SOURCE=/source" \
+  "$@"
