@@ -14,7 +14,7 @@ import {
   releaseSnapshotBodies,
 } from '../../lib/github-snapshot.ts';
 import { getPlatform } from '../../lib/platform/index.ts';
-import { listDataTree } from '../../lib/git-tree.ts';
+import { listDataTree, changedDays } from '../../lib/git-tree.ts';
 
 async function makeTree(w) {
   const files = toFiles(w),
@@ -214,4 +214,68 @@ void test('clearing bodies during a pending cache publication cannot repopulate 
   await readSnapshot(cfg, request, 'second', async () => {});
   assert.equal(loads, fixture.blobs.size);
   await releaseSnapshotBodies();
+});
+
+void test('cold Git pull only visits both paths to the changed day, even with no saved inventory', async () => {
+  const w = createWorkspace();
+  for (const day of ['2001-03-01', '2026-10-30', '2026-11-01'])
+    addEntry(
+      w,
+      {
+        startedAt: day + 'T12:00:00Z',
+        endedAt: day + 'T13:00:00Z',
+        timeZone: 'UTC',
+        description: 'before',
+      },
+      uid(),
+    );
+  const a = await makeTree(w);
+  w.entries.find((row) => row.startedAt.startsWith('2026-11')).description =
+    'after';
+  const b = await makeTree(w);
+  const visits = [];
+  const diff = await changedDays(
+    a.root,
+    b.root,
+    async (oid) => {
+      const dir = a.trees.get(oid) ?? b.trees.get(oid);
+      visits.push(dir.path);
+      return { tree: dir.tree };
+    },
+    100,
+  );
+  assert.deepEqual(visits, [
+    '',
+    '',
+    'entries',
+    'entries',
+    'entries/2026',
+    'entries/2026',
+    'entries/2026/11',
+    'entries/2026/11',
+  ]);
+  for (const changed of [diff.before, diff.after])
+    assert.deepEqual(
+      changed.map((row) => row.path),
+      ['entries/2026/11/01.json'],
+    );
+  assert.notEqual(diff.before[0].sha, diff.after[0].sha);
+  const other = await makeTree(createWorkspace());
+  assert.equal(
+    await changedDays(
+      b.root,
+      other.root,
+      async (oid) => b.trees.get(oid) ?? other.trees.get(oid),
+      100,
+    ),
+    null,
+  );
+  await assert.rejects(
+    changedDays(
+      a.root,
+      b.root,
+      async () => ({ truncated: true, tree: [] }),
+      100,
+    ),
+  );
 });

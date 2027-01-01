@@ -23,6 +23,7 @@ struct Step {
 )]
 enum Operation {
     Read,
+    Pull,
     Claim {
         expected: String,
         owner: String,
@@ -57,7 +58,7 @@ impl Store {
                 .as_str()
                 .is_some_and(|v| v.starts_with("file-months-v2:"))
             || (!step.manual && meta["autoSync"] == false)
-            || meta["dirty"] != true
+            || meta["dirty"] != !matches!(&step.operation, Operation::Pull)
             || meta["recoveryPending"] == true
             || !meta["historyProgress"].is_null()
             || meta["historyRemaining"].as_u64().unwrap_or(0) != 0
@@ -66,7 +67,7 @@ impl Store {
             return Ok(Value::Null);
         }
         match step.operation {
-            Operation::Read => {
+            Operation::Read | Operation::Pull => {
                 if !meta["flight"].is_null() || !meta["syncOwner"].is_null() {
                     return Ok(Value::Null);
                 }

@@ -688,7 +688,33 @@ impl Store {
             self.backup_locked(&self.snapshot()?)?;
         }
         let mut meta = Arc::unwrap_or_clone(guard.meta);
-        if meta["baseline"]["kind"] == "timeflow-base-v1" {
+        let pull = &patch.meta["pull"];
+        if !pull.is_null() {
+            if meta["dirty"] != false
+                || patch.meta["dirty"] != false
+                || !meta["syncOwner"].is_null()
+                || !meta["flight"].is_null()
+                || meta["baseline"]["kind"] != "timeflow-base-v1"
+                || meta["baseline"]["checksum"] != pull["base"]
+                || meta["linkedRemoteKey"] != pull["key"]
+                || meta["baselineHead"] != pull["previous"]
+                || !pull["head"].as_str().is_some_and(|h| !h.is_empty())
+                || !pull["checksum"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("file-months-v2:"))
+                || !meta["baseline"]["originals"]
+                    .as_object()
+                    .is_some_and(|items| items.is_empty())
+                || meta["pendingEntries"]
+                    .as_object()
+                    .is_some_and(|items| !items.is_empty())
+            {
+                return Ok(None);
+            }
+            meta["baseline"]["checksum"] = pull["checksum"].clone();
+            meta["baselineHead"] = pull["head"].clone();
+            meta["lastSyncedAt"] = pull["at"].clone();
+        } else if meta["baseline"]["kind"] == "timeflow-base-v1" {
             let additions = patch.meta["originals"]
                 .as_object()
                 .ok_or("storage.journal")?;
@@ -713,7 +739,7 @@ impl Store {
                 meta.as_object_mut().unwrap().remove(key);
             }
         }
-        if !changed.is_empty() {
+        if pull.is_null() && !changed.is_empty() {
             if meta["pendingEntries"].is_null() {
                 meta["pendingEntries"] = Value::Object(Default::default());
             }

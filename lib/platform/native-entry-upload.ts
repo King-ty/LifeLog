@@ -1,3 +1,4 @@
+import { currentBase, proveDays } from '../entry-pull.ts';
 import { nextFileVersion } from '../file-base-version.ts';
 import {
   planEntries,
@@ -8,7 +9,11 @@ import {
 } from '../entry-upload.ts';
 import { sparse } from '../merge-base.ts';
 import { decodeDesktopState, type DesktopSnapshot } from '../desktop-state.ts';
-import { selectionAgrees, type FileCatalog } from '../file-entries.ts';
+import {
+  selectionAgrees,
+  entryPatch,
+  type FileCatalog,
+} from '../file-entries.ts';
 import { entryPath } from '../entry-path.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import { announceWorkspace } from './workspace-events.ts';
@@ -33,6 +38,93 @@ export function fileUploads(
   retag: (old: string, next: string) => void,
 ): EntryUploadStore {
   return {
+    async receive(delta, view) {
+      const index = bound.get(view);
+      if (!index) return null;
+      const folders = [
+        ...new Set([...delta.before.keys()].map((path) => path.slice(8, 15))),
+      ].sort();
+      // Check IDs against private monthly membership lists too. If another
+      // folder already owns a new ID, fall back to full reconciliation.
+      const ids = [...delta.after.values()].flatMap((day) =>
+        day.map((row) => row.id),
+      );
+      const selection = { folders, ids };
+      const projection = await invoke<Projection | null>(
+        'workspace_entry_sync',
+        {
+          step: {
+            action: 'pull',
+            manual: delta.manual,
+            selection,
+            stamp: index.stamp,
+          },
+        },
+      );
+      if (!projection) return null;
+      const { base, snapshot, pending } = projection;
+      const current = decodeDesktopState(snapshot, initialState);
+      const w = current.workspace;
+      if (
+        !sparse(base) ||
+        base.order ||
+        base.id !== w.manifest.workspaceId ||
+        Object.keys(base.originals).length ||
+        Object.keys(pending ?? {}).length ||
+        !currentBase(delta, current) ||
+        w.entries.some((e) => !folders.includes(entryPath(e).slice(8, 15))) ||
+        !selectionAgrees(index.catalog, selection, w)
+      )
+        return null;
+      const proof = await proveDays(delta, w);
+      if (!proof) return null;
+      const patch = entryPatch(
+        index.catalog,
+        w,
+        proof.next,
+        snapshot.meta?.entryMonths,
+      );
+      const summary = nextFileVersion(
+        base.checksum,
+        proof.next,
+        proof.rows,
+        folders,
+        patch.catalog.count,
+      );
+      if (!summary || !patch.modified) return null;
+      delta.check(current);
+      const stamp = await invoke<string | null>('workspace_record', {
+        patch: {
+          stamp: index.stamp,
+          expected: snapshot.version,
+          selection,
+          files: patch.files,
+          removed: patch.removed,
+          forceBackup: false,
+          catalog: JSON.stringify(patch.catalog),
+          monthCatalogs: patch.monthCatalogs,
+          meta: {
+            revision: current.revision + 1,
+            dirty: false,
+            originals: {},
+            pull: {
+              previous: delta.previous,
+              head: delta.head,
+              key: delta.key,
+              base: base.checksum,
+              checksum: summary.checksum,
+              at: new Date().toISOString(),
+            },
+          },
+        },
+      });
+      if (!stamp) return null;
+      // A content change invalidates all outstanding local edit handles.
+      const saved = await readView();
+      delta.check(saved);
+      announceWorkspace(saved);
+      return saved;
+    },
     async begin(claim, view) {
       const index = bound.get(view);
       if (!index) return null;

@@ -169,12 +169,12 @@ export type SnapshotBase = {
   ) => Promise<void>;
 };
 
-export async function readSnapshot(
+export async function snapshotTree(
   config: RemoteConfig,
   request: GithubRequest,
   head: string,
-  check: () => Promise<void>,
-  baseline?: SnapshotBase,
+  upgrade = false,
+  prior?: TreeVersions,
 ) {
   const gitOnly = isGitRemote(config);
   const local = getPlatform().git?.objects(config);
@@ -188,7 +188,7 @@ export async function readSnapshot(
     (await request<GitCommit>(repoRoot(config) + '/git/commits/' + head));
   const source = pinned ? local : undefined;
   const key = remoteKey(config);
-  const known = await previousVersions(key);
+  const known = prior ?? (await previousVersions(key));
   const versions = await listDataTree(
     key,
     head,
@@ -208,7 +208,7 @@ export async function readSnapshot(
     },
     known,
     !source,
-    !!baseline?.upgrade,
+    upgrade,
   );
   const oldPaths = versions.files.some((p) => legacyEntryPath.test(p.path));
   const hasDays = versions.files.some(
@@ -220,6 +220,61 @@ export async function readSnapshot(
     versions.files.some((p) => p.path.startsWith('entries/'))
   )
     throw new SyncError('sync.invalidSnapshot', 'blocked');
+  return { key, versions, source, gitOnly, hasDays, oldPaths };
+}
+export async function baselineTree(
+  config: RemoteConfig,
+  request: GithubRequest,
+  head: string,
+) {
+  const cached = await previousVersions(remoteKey(config));
+  if (cached?.head === head) return cached;
+  if (
+    isGitRemote(config) &&
+    !(await getPlatform().git?.objects(config)?.commit(head))
+  )
+    return null;
+  try {
+    return (
+      await snapshotTree(config, request, head, false, cached ?? undefined)
+    ).versions;
+  } catch (error) {
+    // Force-push or a pruned shallow cache can leave the old commit
+    // unavailable. The current head still needs full reconciliation.
+    if (error instanceof SyncError && error.code === 'sync.notFound')
+      return null;
+    throw error;
+  }
+}
+
+export async function saveVersions(versions: TreeVersions) {
+  const body = JSON.stringify(versions);
+  await getPlatform().syncCache.saveVersions({
+    body,
+    checksum: await digest(body),
+  });
+}
+export async function readBlobText(
+  config: RemoteConfig,
+  request: GithubRequest,
+  sha: string,
+) {
+  const blob = await request<{ encoding: string; content: string }>(
+    repoRoot(config) + '/git/blobs/' + sha,
+  );
+  if (blob.encoding !== 'base64' || typeof blob.content !== 'string')
+    throw new SyncError('sync.invalidSnapshot', 'blocked');
+  return decode(blob.content);
+}
+export async function readSnapshot(
+  config: RemoteConfig,
+  request: GithubRequest,
+  head: string,
+  check: () => Promise<void>,
+  baseline?: SnapshotBase,
+) {
+  const { key, versions, source, gitOnly, hasDays, oldPaths } =
+    await snapshotTree(config, request, head, !!baseline?.upgrade);
   // A preview may publish only after loading complete days, including both
   // sides of a move. Unrelated history keeps downloading independently.
   const days = baseline?.partialDays,
@@ -303,17 +358,14 @@ export async function readSnapshot(
     if (download) batch.push([p.sha, text]);
   };
   const readBlob = async (p: Path) => {
-    const blob = await request<{ encoding: string; content: string }>(
-      repoRoot(config) + '/git/blobs/' + p.sha,
-    );
-    if (blob.encoding !== 'base64' || typeof blob.content !== 'string')
-      throw new SyncError('sync.invalidSnapshot', 'blocked');
-    await receive(p, decode(blob.content));
+    await receive(p, await readBlobText(config, request, p.sha));
   };
   // Batch ordinary text blobs to avoid exhausting the REST quota on first join.
   // Large/truncated/binary GraphQL values fall back to the immutable REST blob.
   const graphql =
-    !gitOnly && config.provider === 'github' && missing.length > 100;
+    !isGitRemote(config) &&
+    config.provider === 'github' &&
+    missing.length > 100;
   const fetchBatch = async (missing: Path[]) => {
     if (source) {
       for (const group of batches(
@@ -461,11 +513,7 @@ export async function readSnapshot(
     return workspace;
   }
   // Only complete, validated snapshots replace the last cache; no credentials.
-  const body = JSON.stringify(versions);
-  await getPlatform().syncCache.saveVersions({
-    body,
-    checksum: await digest(body),
-  });
+  await saveVersions(versions);
   const generation = cacheGeneration;
   const retained = await getPlatform().syncCache.write({
     key,

@@ -524,3 +524,41 @@ void test('manual file sync works when background sync is off and never opens un
     },
     { autoSync: false },
   ));
+
+void test('a remote-only day is installed with its baseline and indexes, without reading cold bodies', () =>
+  native(
+    async ({ ops, reads, coldObject, recent, api, restart }) => {
+      const peer = api.current();
+      updateEntry(peer, recent.id, { description: 'remote' });
+      api.advance(peer);
+      await syncGithub('synthetic');
+      assert.equal(ops.includes('workspace_read'), false);
+      assert.equal(ops.includes('workspace_commit'), false);
+      assert.ok(ops.includes('pull') && ops.includes('workspace_record'));
+      assert.equal(reads.includes(coldObject), false);
+      sameFiles(restart(), api);
+    },
+    { crowded: true, autoSync: false },
+  ));
+
+void test('a file pull can move a record across occupied months and retain a tombstone', () =>
+  native(
+    async ({ ops, recent, cold, api, restart }) => {
+      const peer = api.current();
+      updateEntry(peer, recent.id, {
+        startedAt: cold.startedAt,
+        endedAt: cold.endedAt,
+      });
+      updateEntry(peer, cold.id, { deletedAt: new Date().toISOString() });
+      api.advance(peer);
+      await send();
+      assert.equal(ops.includes('workspace_read'), false);
+      assert.ok(ops.includes('pull') && ops.includes('workspace_record'));
+      const view = await readRecordingView();
+      await edit(recent.id, 'after pull', view);
+      await send();
+      noFull(ops);
+      sameFiles(restart(), api);
+    },
+    { crowded: true },
+  ));

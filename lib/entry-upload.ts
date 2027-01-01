@@ -21,6 +21,11 @@ export type UploadClaim = {
   fits: (changes: Change[], files: number, bytes: number) => boolean;
 };
 export type EntryUploadStore = {
+  receive?: (
+    delta: import('./entry-pull.ts').IncomingDays,
+    view: LocalState,
+  ) => Promise<LocalState | null>;
+
   begin: (
     claim: UploadClaim,
     view: LocalState,
