@@ -4,7 +4,13 @@ import { pathToFileURL } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import { HELP_EN_NEW, HELP_ZH } from '../cli/shell/help.mjs';
 import { known } from '../cli/shell/flags.mjs';
-import { capabilities, errors, operations } from '../cli/agent-spec.mjs';
+import {
+  capabilities,
+  errors,
+  operations,
+  links,
+  previewMessage,
+} from '../cli/agent-spec.mjs';
 
 // Keep the Node development entry and the native entry on one command graph.
 // The explicit allow list makes new Node dependencies fail the packaged build.
@@ -79,5 +85,7 @@ await writeFile(
     errors,
     diagnostics,
     operations,
+    links,
+    previewMessage,
   }),
 );

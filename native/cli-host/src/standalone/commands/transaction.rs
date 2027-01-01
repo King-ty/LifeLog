@@ -29,6 +29,9 @@ impl<'a> Transaction<'a> {
         })
     }
 
+    pub fn pair(&mut self) -> (&View, &mut View) {
+        (&self.previous, &mut self.draft)
+    }
     pub fn prepare(&self) -> Option<Value> {
         let previous = &self.previous;
         let next = &self.draft;
@@ -58,28 +61,32 @@ impl<'a> Transaction<'a> {
             }
             let key = match path.as_str() {
                 "manifest.json" if previous.files[path]["workspaceId"] == item["workspaceId"] => {
-                    "manifest"
+                    "manifest".to_owned()
                 }
-                "preferences.json" => "preferences",
+                "preferences.json" => "preferences".to_owned(),
                 _ => {
                     let (folder, _) = path.split_once('/')?;
-                    if !matches!(
-                        folder,
-                        "tags" | "categories" | "notes" | "tasks" | "plans" | "projects" | "habits"
-                    ) || format!("{folder}/{}.json", item["id"].as_str()?) != *path
-                    {
+                    let collection = match folder {
+                        "habit-logs" => "habitLogs",
+                        "plan-series" => "planSeries",
+                        "project-budgets" => "projectBudgets",
+                        "tags" | "categories" | "notes" | "tasks" | "plans" | "projects"
+                        | "habits" | "templates" => folder,
+                        _ => return None,
+                    };
+                    let id = item["id"].as_str()?;
+                    if format!("{folder}/{id}.json") != *path {
                         return None;
                     }
-                    path.strip_suffix(".json")?
+                    format!("{collection}/{id}")
                 }
             };
             patch
                 .originals
-                .insert(key.to_owned(), old.cloned().unwrap_or(Value::Null));
-            patch.files.insert(
-                path.clone(),
-                format!("{}\n", serde_json::to_string_pretty(item).ok()?),
-            );
+                .insert(key, old.cloned().unwrap_or(Value::Null));
+            patch
+                .files
+                .insert(path.clone(), lifelog_core::json::data_file(item)?);
         }
         for conflict in previous.meta["conflicts"].as_array()? {
             let key = format!(

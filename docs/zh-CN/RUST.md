@@ -70,6 +70,14 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 运行 `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-writes.mjs)与应用的数据编码逐字节比对日文件，核实每个月的成员列表。它还验证只预览不写入、切换、撤销、拆分、合并、批量标签和损坏偏好设置下的拒绝写入。指定写前导出备份的命令仍走兼容路径。
 
+## Agent 互操作
+
+[协议适配层](../../native/cli-host/src/standalone/commands/agent/mod.rs)从标准输入读取 JSON，检查工作区、当地时区、请求字段和版本。查询只返回对外约定的字段。预览在独立副本上计算变化。只有经过明确确认的 apply 才能保存。审核范围包括原请求、相交的记录和关联数据，其中存在冲突时拒绝写入。
+
+已有的同步锁让重复请求依次执行。数据变化和回执在同一事务中保存。相同请求重试时得到原结果和原 ID。已被修改的请求、失效的预览或过期的回执不能自动创建替代记录。写入结果不明时须查询原回执。本地最多保留 128 个结果。
+
+运行 `node --experimental-strip-types scripts/verify-cli-agent.mjs PATH_TO_EXECUTABLE`，与源码实现比对原生操作、审核摘要、每日统计和回执。验证升级时在命令后追加 `PREVIOUS_EXECUTABLE preview`，再把末尾替换为 `PREVIOUS_EXECUTABLE apply` 重试。[每次运行](../../scripts/verify-cli-agent.mjs)均使用新的合成工作区，无需真实账号或智能助手。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

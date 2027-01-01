@@ -11,7 +11,13 @@ use std::{
 };
 
 thread_local! {
+    // When a read-only probe cannot handle a command, give the compatibility
+    // reader the original bytes once, including invalid UTF-8 and whitespace.
+    static INPUT:RefCell<Option<io::Cursor<Vec<u8>>>>=const {RefCell::new(None)};
     static FILES:RefCell<BTreeMap<u32,File>>=const {RefCell::new(BTreeMap::new())};
+}
+pub fn retain_input(bytes: Vec<u8>) {
+    INPUT.with(|v| *v.borrow_mut() = Some(io::Cursor::new(bytes)));
 }
 fn open(id: u32, path: String, mode: String) -> Result<()> {
     let mut opts = OpenOptions::new();
@@ -44,7 +50,10 @@ fn with_file<T>(id: u32, op: impl FnOnce(&mut File) -> io::Result<T>) -> Result<
 fn read<'js>(ctx: Ctx<'js>, id: u32, offset: f64, length: u32) -> Result<TypedArray<'js, u8>> {
     let mut bytes = vec![0; length.min(1024 * 1024) as usize];
     let n = if id == 0 {
-        io::stdin().lock().read(&mut bytes)?
+        INPUT.with(|v| match &mut *v.borrow_mut() {
+            Some(reader) => reader.read(&mut bytes),
+            None => io::stdin().lock().read(&mut bytes),
+        })?
     } else {
         with_file(id, |f| {
             if offset >= 0.0 {
