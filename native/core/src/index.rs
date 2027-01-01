@@ -149,6 +149,26 @@ impl Catalog {
         Some(scope)
     }
 
+    pub fn remove(&mut self, id: &str, start: i64) -> Option<()> {
+        let day = utc_day(start)?;
+        let month = &day[..7];
+        let offset = day[8..].parse::<usize>().ok()?.checked_sub(1)?;
+        let n = self.months.get_mut(month)?;
+        let count = self.counts.get_mut(month)?.get_mut(offset)?;
+        if *count == 0 || *n == 0 || self.count == 0 {
+            return None;
+        }
+        self.count -= 1;
+        *count -= 1;
+        *n -= 1;
+        if *n == 0 {
+            self.months.remove(month);
+            self.counts.remove(month);
+        }
+        self.exceptions.remove(id);
+        Some(())
+    }
+
     pub fn add(&mut self, id: &str, start: i64, end: Option<i64>, deleted: bool) -> Option<()> {
         let day = utc_day(start)?;
         let month = &day[..7];

@@ -13,6 +13,33 @@ pub fn instant(value: &Value) -> Option<i64> {
 pub fn iso(ms: i64) -> Option<String> {
     Some(format!("{:.3}", Timestamp::from_millisecond(ms).ok()?))
 }
+pub fn input(text: &str, zone: &TimeZone) -> Option<i64> {
+    if text.ends_with('z') {
+        return None;
+    }
+    if let Some(ms) = lifelog_core::calendar::parse_instant(text.as_bytes()) {
+        return Some(ms);
+    }
+    if !text.is_ascii() || !matches!(text.len(), 16 | 19) || text.as_bytes().get(10) != Some(&b'T')
+    {
+        return None;
+    }
+    let local = text.parse::<jiff::civil::DateTime>().ok()?;
+    let expected = if text.len() == 16 {
+        format!("{text}:00")
+    } else {
+        text.to_owned()
+    };
+    if local.to_string() != expected {
+        return None;
+    }
+    Some(
+        zone.to_ambiguous_timestamp(local)
+            .unambiguous()
+            .ok()?
+            .as_millisecond(),
+    )
+}
 pub fn boundary(date: Date, zone: &TimeZone) -> Option<i64> {
     let start = date.at(0, 0, 0, 0);
     let value = zone.to_ambiguous_timestamp(start).unambiguous().ok()?;
@@ -28,52 +55,7 @@ pub fn dates(from: &str, to: &str, zone: &str) -> Option<(i64, i64)> {
     Some((boundary(day, &tz)?, boundary(last.tomorrow().ok()?, &tz)?))
 }
 
-// A version includes updatedAt. It is deliberately distinct from merge
-// equality. JavaScript sorts object keys by UTF-16 and prints index keys first.
-fn index(key: &str) -> u32 {
-    key.parse::<u32>()
-        .ok()
-        .filter(|i| i.to_string() == key)
-        .unwrap_or(u32::MAX)
-}
-pub fn canonical(data: &Value) -> Option<String> {
-    match data {
-        Value::Object(map) => {
-            let mut keys = map.keys().collect::<Vec<_>>();
-            keys.sort_unstable_by(|a, b| {
-                index(a)
-                    .cmp(&index(b))
-                    .then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
-            });
-            let fields = keys
-                .into_iter()
-                .map(|key| {
-                    Some(format!(
-                        "{}:{}",
-                        serde_json::to_string(key).ok()?,
-                        canonical(&map[key])?
-                    ))
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some(format!("{{{}}}", fields.join(",")))
-        }
-        Value::Array(items) => {
-            let parts = items.iter().map(canonical).collect::<Option<Vec<_>>>()?;
-            Some(format!("[{}]", parts.join(",")))
-        }
-        // Until the full number codec is available, leave non-integral
-        // extension data to the reference reader instead of emitting an
-        // incompatible version token.
-        Value::Number(n)
-            if !n
-                .as_i64()
-                .is_some_and(|x| x.unsigned_abs() <= 9007199254740991) =>
-        {
-            None
-        }
-        other => Some(other.to_string()),
-    }
-}
+use lifelog_core::json::canonical;
 pub fn digest(data: &Value) -> Option<String> {
     Some(format!("{:x}", Sha256::digest(canonical(data)?.as_bytes())))
 }

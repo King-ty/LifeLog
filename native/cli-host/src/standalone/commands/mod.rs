@@ -2,9 +2,12 @@
 //! During migration, an unavailable read projection may defer to the existing
 //! reader. A command that has begun a write must always return a reply.
 mod args;
+mod arrange;
+mod entry;
 mod read;
 mod report;
 mod store;
+mod transaction;
 mod wire;
 
 use args::Args;
@@ -63,6 +66,23 @@ impl Reply {
             stderr: false,
         })
     }
+    fn storage_error(locale: &str, code: &str) -> Self {
+        let messages = &contract()["diagnostics"][locale];
+        let safe = if messages[code].is_string() {
+            code
+        } else {
+            "storage.journal"
+        };
+        Self {
+            body: json!({"code":safe,"error":messages[safe]}).to_string(),
+            code: if matches!(safe, "storage.busy" | "sync.busy" | "sync.nativeBusy") {
+                3
+            } else {
+                2
+            },
+            stderr: true,
+        }
+    }
     pub fn finish(self) -> i32 {
         let written = if self.stderr {
             writeln!(io::stderr().lock(), "{}", self.body)
@@ -102,6 +122,8 @@ pub(super) fn dispatch() -> Option<Reply> {
         return None;
     }
     match cmd {
+        "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
+        "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
         "report" => report::report(&args),
         "list" => read::list(&args),
         "status" => read::status(&args),

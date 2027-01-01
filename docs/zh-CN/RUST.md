@@ -62,6 +62,14 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 针对打包后的程序运行 `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE`。[对照测试](../../scripts/verify-cli-reads.mjs)确认实际运行了原生路径，并和源码规则比较列表及报表，包括 23 小时和 25 小时的当地日期。测试使用临时合成工作区，检查正常读取不会打开凭证或整库快照。
 
+## 原生记录
+
+[记录命令](../../native/cli-host/src/standalone/commands/entry.rs)在带版本的视图上解析关联、设备时区和输入。[记录规则](../../native/core/src/entry.rs)使用传入的操作 ID 和时钟，保存实际停止时间，区分并行和切换计时。编辑时间后清除旧的停止凭据。切换时为两个计时器共同生成一次撤销记录。
+
+[准备变更](../../native/core/src/changes.rs)时须读全受影响 UTC 日文件里的其他记录。跨日移动时核对起点和终点。旧 ID 必须以原记录或删除标记保留。只有拿到完整月份才能重建缺失的月份索引。存储宿主在写入事务日志前再次比较索引和所选文件版本。一旦提交写入，即使没有收到确认或发生存储错误，命令也不会切换到另一套实现重复执行。
+
+运行 `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-writes.mjs)与应用的数据编码逐字节比对日文件，核实每个月的成员列表。它还验证只预览不写入、切换、撤销、拆分、合并、批量标签和损坏偏好设置下的拒绝写入。指定写前导出备份的命令仍走兼容路径。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

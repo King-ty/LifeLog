@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import { HELP_EN_NEW, HELP_ZH } from '../cli/shell/help.mjs';
 import { known } from '../cli/shell/flags.mjs';
@@ -43,6 +44,30 @@ await build({
   ],
 });
 
+// Build the existing catalog once. Packaged writes must be able to surface
+// a late I/O failure without re-running the command in another implementation.
+const messages = 'native/cli-host/target/embedded/errors.mjs';
+await build({
+  stdin: {
+    contents: `
+      import { createI18n, provideEnglishCatalog } from './lib/i18n/index.ts';
+      import { en } from './locales/en.ts';
+      import { AppError, ERROR_MESSAGES } from './lib/errors.ts';
+      provideEnglishCatalog(en);
+      export default Object.fromEntries(['en','zh-CN'].map(locale => {
+        const { message } = createI18n(locale);
+        return [locale, Object.fromEntries(Object.keys(ERROR_MESSAGES).map(code => [code, message(new AppError(code))]))];
+      }));
+    `,
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  outfile: messages,
+});
+const { default: diagnostics } = await import(pathToFileURL(messages).href);
+
 // Native commands consume the exact contract of the development entry.
 // Keep help strings out of the Rust sources and avoid a second translation list.
 await writeFile(
@@ -52,6 +77,7 @@ await writeFile(
     agent: { en: capabilities('en'), 'zh-CN': capabilities('zh-CN') },
     flags: [...known],
     errors,
+    diagnostics,
     operations,
   }),
 );

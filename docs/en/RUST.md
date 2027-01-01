@@ -62,6 +62,14 @@ The [index reader](../../native/core/src/index.rs) checks month and day counts, 
 
 Run `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE` against the packaged binary. This [comparison](../../scripts/verify-cli-reads.mjs) checks the actual dispatch and compares list and report results with the source rules, including 23-hour and 25-hour days. It uses a temporary synthetic workspace and checks that normal reads never open credentials or a whole-workspace snapshot.
 
+## Native recording
+
+[Entry commands](../../native/cli-host/src/standalone/commands/entry.rs) resolve links, the device time zone and user input against a versioned view. The [entry rules](../../native/core/src/entry.rs) accept an operation ID and clock. They keep exact stop times, distinguish parallel timers and switches, and clear a stop receipt when its timestamps are edited. Rules for a switch produce one undo record covering both timers.
+
+[Preparing a change](../../native/core/src/changes.rs) requires all siblings on each touched UTC day. A move checks both endpoints. IDs are retained as live records or tombstones. A missing shard can only be reconstructed from a complete month. The storage host compares the stamp and selected file version again before journaling. Once the command submits a write, a lost response or storage error cannot replay the operation through a second implementation.
+
+Run `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-writes.mjs) compares the exact day bytes and month membership with the application codec. It also checks review without writing, switch, undo, split, merge, bulk tags and rejection of damaged preferences. A request for a pre-change archive still goes through the compatibility path.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

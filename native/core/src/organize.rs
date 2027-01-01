@@ -102,6 +102,86 @@ pub fn tags(mode: &str, current: Vec<String>, selected: Vec<String>) -> Option<V
     Some(json!(result))
 }
 
+/// Ignore the previous structural edit identifier when comparing rows for
+/// a merge. Never ignore arbitrary user extensions.
+pub fn attributes(row: &Value) -> Option<Value> {
+    let mut ext = row.get("extensions").cloned().unwrap_or_else(|| json!({}));
+    ext.as_object_mut()?.remove("timeflow.entryEdit");
+    let mut tags = row["tagIds"]
+        .as_array()?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()?;
+    tags.sort();
+    Some(
+        json!({"description":row["description"],"categoryId":row["categoryId"],
+        "tagIds":tags,"taskId":row["taskId"],"planId":row["planId"],
+        "projectId":row["projectId"],"habitId":row["habitId"],"extensions":ext}),
+    )
+}
+
+/// Consume a chronological selection already approved by Arrange. The host
+/// supplies IDs once, including the operation ID used across all tombstones.
+pub fn replace(
+    before: &[Value],
+    cut: Option<(&str, &str)>,
+    device: &str,
+    at: &str,
+    operation: &str,
+    output_ids: &[String],
+) -> Option<Vec<Value>> {
+    let first = before.first()?;
+    if output_ids.len() != if cut.is_some() { 2 } else { 1 } {
+        return None;
+    }
+    let mut members = before
+        .iter()
+        .map(|row| row["id"].as_str())
+        .collect::<Option<Vec<_>>>()?;
+    members.extend(output_ids.iter().map(String::as_str));
+    members.sort();
+    if members.windows(2).any(|pair| pair[0] == pair[1]) {
+        return None;
+    }
+    let marker = json!({"id":operation,"members":members});
+    let mut after = before.to_vec();
+    for row in &mut after {
+        row["deletedAt"] = json!(at);
+    }
+    for (i, id) in output_ids.iter().enumerate() {
+        let mut row = first.clone();
+        row["id"] = json!(id);
+        row["createdAt"] = json!(at);
+        row["createdOnDeviceId"] = json!(device);
+        row["source"] = json!("manual");
+        match cut {
+            Some((time, zone)) if i == 0 => {
+                row["endedAt"] = json!(time);
+                row["endTimeZone"] = json!(zone);
+            }
+            Some((time, zone)) => {
+                row["startedAt"] = json!(time);
+                row["startTimeZone"] = json!(zone);
+            }
+            None => {
+                row["endedAt"] = before.last()?["endedAt"].clone();
+                row["endTimeZone"] = before.last()?["endTimeZone"].clone();
+            }
+        }
+        after.push(row);
+    }
+    for row in &mut after {
+        row["updatedAt"] = json!(at);
+        if row["extensions"].is_null() {
+            row["extensions"] = json!({});
+        }
+        row["extensions"]
+            .as_object_mut()?
+            .insert("timeflow.entryEdit".into(), marker.clone());
+    }
+    Some(after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
