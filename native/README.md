@@ -20,30 +20,13 @@ repository root. The second command starts a disposable Git HTTP server on
 loopback. Only the test build accepts this endpoint. Use a blank simulator
 for app tests.
 
-Some ARM64 emulator images report SVE2 without supporting the SVE probe in
-OpenSSL. If an emulator stops with SIGILL in the OpenSSL CPU probe while
-loading the app or on its first Git request, use the portable build below
-for debugging. It uses the same locked OpenSSL source and system certificates. Set `NDK_HOME` first. The example uses Bash on a Mac.
-
-```bash
-set -eu
-cargo fetch --locked --manifest-path native/git-cache/Cargo.toml --target aarch64-linux-android
-src=$(cargo metadata --locked --format-version 1 --manifest-path native/git-cache/Cargo.toml --filter-platform aarch64-linux-android |
-  node -e 'const p=JSON.parse(require("fs").readFileSync(0)).packages.find(p=>p.name==="openssl-src"); console.log(require("path").dirname(p.manifest_path))')
-out=$(mktemp -d)
-tools="$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-mkdir -p "$out"/{build,lib,include}
-(
-  cd "$out/build"
-  export CC="$tools/aarch64-linux-android26-clang" AR="$tools/llvm-ar" RANLIB="$tools/llvm-ranlib"
-  perl "$src/openssl/Configure" linux-aarch64 no-shared no-asm no-tests no-module no-legacy no-docs -fPIC -Os --prefix=/usr/local --openssldir=/etc/ssl
-  make -s -j2 build_libs
-  cp libcrypto.a libssl.a "$out/lib/"
-  cp -R "$src/openssl/include/openssl" "$out/include/"
-  cp -R include/openssl/. "$out/include/openssl/"
-)
-AARCH64_LINUX_ANDROID_OPENSSL_DIR="$out" AARCH64_LINUX_ANDROID_OPENSSL_NO_VENDOR=1 AARCH64_LINUX_ANDROID_OPENSSL_STATIC=1 npm run android:build -- --debug --ci
-```
+Use the standard ARM64 debug APK for the Android SDK emulator. On ARM64
+ranchu SDK images the application selects the portable OpenSSL CPU path
+before the main activity or a cold widget can load the native library.
+Physical devices keep normal CPU feature detection. The locked Android
+OpenSSL build disables stdio. The native Git transport reads only the
+platform system CA directory and registers its roots in memory. TLS
+certificate and hostname verification stay enabled.
 
 Android instrumented tests in `android-tests` are copied into the generated app.
 Run them only on a disposable QA emulator: `connectedArm64DebugAndroidTest`.

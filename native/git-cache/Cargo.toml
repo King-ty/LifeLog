@@ -19,6 +19,12 @@ sha2 = "0.10"
 [target.'cfg(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))'.dependencies]
 git2 = { version = "0.22", default-features = false, features = ["vendored-openssl"] }
 
+# Use the same native libraries as git2. Android's vendored OpenSSL cannot
+# load a certificate bundle via stdio, so register its system roots in memory.
+[target.'cfg(target_os = "android")'.dependencies]
+libgit2-sys = { version = "0.19", default-features = false }
+openssl-sys = "0.9"
+
 # SSH support for desktop targets only (CLI/local development hosts); mobile and
 # OHOS builds stay unchanged. Windows libssh2 defaults to WinCNG (no OpenSSL).
 [target.'cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))'.dependencies]

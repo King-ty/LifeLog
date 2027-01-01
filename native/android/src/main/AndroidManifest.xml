@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
-  <application android:allowBackup="false">
+  <application android:name="app.timeflow.mobilehost.LifeLogApplication" android:allowBackup="false">
     <receiver android:name="app.timeflow.mobilehost.WidgetActionReceiver" android:exported="false" />
     <service android:name="app.timeflow.mobilehost.EnhancedReminderService" android:exported="false" android:foregroundServiceType="systemExempted" android:stopWithTask="false" />
     <receiver android:name="app.timeflow.mobilehost.TimerWidget" android:exported="false" android:label="@string/widget_name">

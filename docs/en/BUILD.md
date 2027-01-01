@@ -14,6 +14,8 @@ Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Nat
 | HarmonyOS NEXT | `npm run harmony:prepare`, then build `harmonyos` with DevEco | DevEco Studio or official CLI, HarmonyOS SDK, device signing and capabilities. Check `harmonyos/build-profile.json5` for API levels. |
 | CLI | `npm run cli:build -- <target>` | Rust and a C toolchain. Use LLVM clang-cl with MSVC on Windows. Install pkg-config and the D-Bus development headers on Linux. |
 
+Use the standard debug APK on ARM64 Android SDK emulators. LifeLog selects the portable CPU path there before the native library loads. Physical devices keep automatic CPU detection. See [Android acceptance](../testing/ANDROID.md) for cold-start and native Git checks.
+
 Use the right frontend for each host. The generated projects and assets live in `src-tauri/gen`, `dist-web`, `dist-desktop`, `dist-mobile` and `harmonyos/entry/src/main/resources/rawfile/web`. Rebuild after shared UI changes. See [mobile hosts](../../native/README.md), [iOS signing and widgets](../../native/ios/README.md) and [HarmonyOS](../../harmonyos/README.md).
 
 The [CLI bundler](../../scripts/bundle-cli-source.mjs) uses the locked npm dependencies to bundle the shared command handlers. The [native build](../../native/cli-host/build.rs) compiles that source with a pinned QuickJS engine and links the runtime and shared backend into one executable. Build on the target OS. For a universal macOS bundle, install both Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `node scripts/bundle-gui-cli.mjs macos`. Windows uses `node scripts/bundle-gui-cli.mjs windows`. On Debian or Ubuntu, install `pkg-config` and `libdbus-1-dev` for the system keyring.
