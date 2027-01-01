@@ -6,9 +6,9 @@
 
 Nothing recorded yet.
 
-## 0.5.0 — prepared (not released yet; pending review)
+## 0.5.0 — in preparation
 
-Since 0.4.1 this covers recording, goals and statistics (parallel timers, activity templates, dial and timeline editing, quick restart, reminders and widget privacy, and targets), daily-file storage, the ZIP backup format, native Git sync, the shared-backend `lifelog` CLI, installer bundling and agent tooling. **This entry prepares a release candidate only: no tag, release or website deployment has been made yet.** Read the [upgrade instructions](docs/en/INSTALL.md) first, especially before upgrading a repository branch used by several devices.
+Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a branch shared by several devices. This version has not been released.
 
 ### Recording, goals and interface
 
@@ -19,25 +19,25 @@ Since 0.4.1 this covers recording, goals and statistics (parallel timers, activi
 ### Storage, backups and sync
 
 - Time entries use one file per UTC start date (`entries/YYYY/MM/DD.json`), maintained monthly indexes, and rebuildable local cache; views split intervals in the chosen time zone. Legacy per-entry directories need [previewed migration](docs/en/INSTALL.md#daily-file-migration), and clients ask before upgrading old workspaces or remote branches (deferral is allowed).
-- Chunked ZIP backups with checksums, previewed restore (optionally exporting the current workspace first) and staying offline afterwards. Graphical clients accept compatible ZIP archives only; legacy single-file JSON backups are converted explicitly (see CLI below).
-- Installed builds prefer shallow native Git (with ranged local reads and IndexedDB/native paging for first downloads and restores); the web app keeps using the hosting API. Initial downloads continue verified changes and cross-device timers live; conflicts pause per record/scope and keep both candidates.
-- First-sync merge and resume gaps for native stores were verified; a slow first upload on 330k-entry workspaces was fixed by memoizing state parsing/digesting, and large initial downloads were fixed by using `file-months-v2` sparse bases across day-file targets. Remaining observation: incremental sync on a 330k branch is slow and memory-heavy (~104 s, ~7.7 GiB peak in one CLI run).
+- Backups use checksummed ZIP files. Preview changes before restoring, optionally export the current workspace in the same dialog and stay offline after replacement. To convert a supported older JSON export, run `lifelog convert-backup OLD.json --output NEW.zip`. Review the resulting ZIP before restoring it.
+- Installed clients prefer shallow Git. The web app uses the hosting API. Initial downloads and restores process records in batches. Initial uploads to an empty Git branch publish the verified batches in one commit. Sync handles branches whose latest commit has an empty tree.
+- Routine sync checks the remote commit, changed directories and local edits. After editing local JSON outside LifeLog, run **Full check** in local storage settings or `lifelog --path DATA check --json`. Conflicts retain both candidates for review. Local Git folders work without a hosting token.
 
 ### Shared-backend CLI (`lifelog`), installers and agents
 
-- Command renamed from `timeflow` to `lifelog` (`lifelog.exe` on Windows), shipped as one offline-capable executable sharing the desktop app’s storage, merge, sync and ZIP logic and OS-keychain credentials. Git-first with API fallback on transport failures (never on auth errors), scoped/bounded reads, `r2-` batched restore review codes (old whole-store codes retired), unknown options rejected, and legacy JSON backups not imported directly — convert on request with `lifelog convert-backup OLD.json --output NEW.zip`.
+- The command is now `lifelog` (`lifelog.exe` on Windows), replacing `timeflow`. One offline executable includes the runtime and shares the desktop app’s storage, merge, sync, ZIP and credential handling. There is no separate Node.js download. Source development still supports Node.js.
+- The CLI falls back to the hosting API on transport failures and reports authentication errors directly. It rejects unknown options, limits reads to the requested scope and uses `r2-` confirmation codes for batched restores. Generate a fresh preview if you have an older code.
 - Explicit `--remember false` for hosted CLI sync (clears that workspace's stored token and persists connection metadata only; supply tokens per run via `--token` or `LIFELOG_SYNC_TOKEN`, or store them explicitly with `sync --remember true`).
 - Desktop (macOS/Windows) and CLI support local Git repository folders and direct SSH/HTTPS Git remotes through the shared engine; mobile and HarmonyOS remain hosted-only (GitHub/Gitee).
 - **Installers now bundle the CLI**: the Windows NSIS installer manages the user PATH entry (removing it on uninstall; keeping it on in-place upgrades), and the macOS app creates a managed `~/.local/bin/lifelog` link plus a reversible PATH block (status, repair and removal live under **Data & settings**; opt out with `LIFELOG_CLI_SETUP=off`). The download includes the CLI runtime.
 - Standalone CLI installers for macOS, Linux and Windows (`lifelog-cli-install.sh` / `.ps1`) verify release SHA-256 digests, reuse the existing workspace and keychain, and offer hash-checked reversible uninstall.
 - The [agent CLI](docs/en/AGENT-CLI.md) supports queries, previews, authorized writes, local replay protection and receipt lookup; the [LifeLog skill](docs/en/AGENT-SKILL.md) asks for consent before saving suggestions.
-- **HarmonyOS fixes**: native Git bridge failure/lost-receipt fixes, manual ArkWeb recovery, and mobile startup reading fewer historical entries. The iOS widget-store build was fixed to depend on `lifelog-store` and added to CI.
-- Docs now separate English and Simplified Chinese guides ([device test plan in Chinese](docs/testing/ACCEPTANCE.md)).
 
-### Verification scope and limitations (honest summary)
+### Platform fixes and verification
 
-- Validated on browser E2E (Chromium/Firefox/WebKit), unit/Rust tests, CI, and managed GitHub runners (Ubuntu/macOS/Windows — including Windows NSIS/CLI install-upgrade-uninstall and CLI flows; no local Windows VM), real GitHub sync against the private QA repository, a 330k-entry CLI end-to-end run, and Android/iOS/HarmonyOS emulators/simulators (no physical-device testing this round).
-- Not yet verified: physical-device installs on HarmonyOS/Android/iOS, live Gitee accounts, macOS GUI folder-picker click-through for the local Git mode (manual check pending), and end-to-end hosted sync on the HarmonyOS emulator (local UI flows passed; automated sync-form driving was blocked by ArkWeb IME/scroll automation limits — neither proven nor disproven here; pending manual or real-device check).
+- HarmonyOS now delivers large replies through a message port and prepares date files in small batches to prevent freezes during restore. Native Git errors reach the app and users can recover an unresponsive ArkWeb page. Android loads system certificates for native Git and starts on affected ARM64 emulator images. Mobile startup reads less history. The iOS widget storage build now runs in CI.
+- The [test plan](docs/testing/ACCEPTANCE.md) records checks on Chromium, Firefox, WebKit, macOS, Linux and Windows, including an in-place Windows upgrade from 0.4.1. Android, iOS and HarmonyOS tests used emulators or simulators, including GitHub sync with synthetic records.
+- Physical mobile devices, live Gitee accounts and macOS system folder picker interaction remain unverified in this round. Guide updates are available in English and Simplified Chinese.
 
 ## 0.4.1 — 2026-12-28
 
