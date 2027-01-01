@@ -83,7 +83,7 @@ pub(super) fn links(
     if creating {
         fields["tagIds"] = json!([]);
         if let Some(plan) = a.get("plan").filter(|s| *s != "none") {
-            let p = by_prefix(view, "plans/", plan)?;
+            let p = super::occurrences::materialize(view, plan)?;
             if !p["deletedAt"].is_null() || (timer && !p["outcome"].is_null()) {
                 return None;
             }
@@ -117,6 +117,13 @@ pub(super) fn links(
         let text = a.get(key)?;
         if text == "none" {
             fields[property] = Value::Null;
+            continue;
+        }
+        if key == "plan" {
+            if !creating {
+                let plan = super::occurrences::materialize(view, text)?;
+                fields[property] = plan["id"].clone();
+            }
             continue;
         }
         let row = by_prefix(view, folder, text)?;

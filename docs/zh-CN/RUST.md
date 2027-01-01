@@ -92,6 +92,14 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 运行 `node --experimental-strip-types scripts/verify-cli-catalog.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-catalog.mjs)通过应用的文件解析器回读结果，核对关联计时和跨午夜总量，并验证拒绝编辑后工作区未变。生产命令不会为了比较两种实现重复执行编辑。
 
+## 待办和日程
+
+[待办操作](../../native/cli-host/src/standalone/commands/catalog/task.rs)按当地日期计算。安排时段后待办 ID 不变，两台设备为同一待办安排时段时使用相同的时段 ID。完成重复待办最多生成一个后继待办。进行中的计时和以往记录继续保留原来的关联。
+
+[重复日程](../../native/cli-host/src/standalone/commands/catalog/series.rs)在查询范围内展开。第一次为自动生成的某次日程记录时间时，在同一个事务中保存本次例外和记录。修改此后日程时保留已有例外的 ID。待办列表逐月累加投入时间，详情查询只保留所选对象的关联记录。
+
+运行 `node --experimental-strip-types scripts/verify-cli-agenda.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-agenda.mjs)与应用的列表、投入统计逐项对照，覆盖仅本次、此后和整组编辑，并核对夏令时跳时及月末重复规则。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。
