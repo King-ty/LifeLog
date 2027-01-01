@@ -91,6 +91,7 @@ impl Args {
     }
     pub fn only(&self, keys: &[&str]) -> bool {
         !self.duplicate
+            && matches!(self.requested().as_str(), "zh-CN" | "auto" | "en")
             && self.flags.keys().all(|f| {
                 matches!(
                     f.as_str(),
@@ -123,16 +124,20 @@ impl Args {
                 .or_else(env::home_dir)?
                 .join(".local/share/timeflow")
         };
-        let mut result = PathBuf::new();
-        for part in std::path::absolute(value).ok()?.components() {
-            if part == Component::ParentDir {
-                result.pop();
-            } else {
-                result.push(part.as_os_str());
-            }
-        }
-        Some(result)
+        absolute(&value)
     }
+}
+
+pub(super) fn absolute(value: &std::path::Path) -> Option<PathBuf> {
+    let mut result = PathBuf::new();
+    for part in std::path::absolute(value).ok()?.components() {
+        if part == Component::ParentDir {
+            result.pop();
+        } else {
+            result.push(part.as_os_str());
+        }
+    }
+    Some(result)
 }
 
 #[cfg(test)]

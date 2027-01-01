@@ -9,6 +9,24 @@ fn index(key: &str) -> u32 {
         .filter(|i| i.to_string() == key)
         .unwrap_or(u32::MAX)
 }
+/// Compare business values independently of replica-local edit times.
+/// Missing properties still differ from explicit nulls in objects.
+pub fn same_content(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Object(l), Value::Object(r)) => {
+            l.keys().filter(|k| k.as_str() != "updatedAt").count()
+                == r.keys().filter(|k| k.as_str() != "updatedAt").count()
+                && l.iter().all(|(key, v)| {
+                    key == "updatedAt" || r.get(key).is_some_and(|w| same_content(v, w))
+                })
+        }
+        (Value::Array(l), Value::Array(r)) => {
+            l.len() == r.len() && l.iter().zip(r).all(|(a, b)| same_content(a, b))
+        }
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => left == right,
+    }
+}
 pub fn canonical(data: &Value) -> Option<String> {
     format_value(data, None)
 }
@@ -132,6 +150,16 @@ fn number(n: &serde_json::Number) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replica_time_is_ignored_but_entity_shape_is_not() {
+        let a = serde_json::json!({"id":"test","data":[{"updatedAt":5,"n":0.0}]});
+        let b = serde_json::json!({"id":"test","data":[{"n":0}],"updatedAt":1});
+        assert!(same_content(&a, &b));
+        assert!(!same_content(
+            &a,
+            &serde_json::json!({"id":"test","data":[{"n":0,"optional":null}]})
+        ));
+    }
     #[test]
     fn js_notation_is_stable_across_decimal_boundaries() {
         for (raw, expected) in [
