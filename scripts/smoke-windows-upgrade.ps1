@@ -58,6 +58,7 @@ try {
     Invoke-PreviousCli add --text 'Synthetic 一' --from '2025-02-01T06:10' --to '2025-02-01T06:25'
     Invoke-PreviousCli add --text 'Synthetic 二' --from '2025-02-01T06:30' --to '2025-02-01T06:45'
     Invoke-PreviousCli note add --date '2025-02-01' --text 'Synthetic 随记'
+    Invoke-PreviousCli start --text 'Synthetic active'
     Install-App $current $version
     node scripts/smoke-windows-upgrade.mjs "$installed" "$qa"
     if ($LASTEXITCODE -ne 0) { throw 'In-place upgrade checks failed' }
@@ -66,7 +67,8 @@ try {
         from = '0.4.1'
         to = $version
         workspacePreserved = $true
-        entriesPreserved = 2
+        entriesPreserved = 3
+        runningTimerPreserved = $true
         notesPreserved = 1
         declinedBeforeApproval = $true
         restarted = $true

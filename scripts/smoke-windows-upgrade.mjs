@@ -32,10 +32,15 @@ const entries = files('entries').map(json);
 const notes = files('notes').map(json);
 assert.ok(workspace.requiredFeatures.includes('entries-v1'));
 assert.ok(workspace.workspaceId);
-assert.equal(entries.length, 2);
+assert.equal(entries.length, 3);
+const running = entries.filter((e) => e.endedAt === null);
+assert.equal(running.length, 1);
+assert.equal(running[0].description, 'Synthetic active');
+const completed = entries.filter((e) => e.endedAt !== null);
+assert.equal(completed.length, 2);
 assert.equal(notes.length, 1);
 assert.equal(notes[0].text, 'Synthetic 随记');
-assert.equal(new Set(entries.map((e) => e.id)).size, 2);
+assert.equal(new Set(entries.map((e) => e.id)).size, entries.length);
 
 async function launch(check) {
   const listener = createServer();
@@ -90,7 +95,7 @@ await launch(async (page) => {
   await button(page, /^(Not now|暂不升级)$/).click();
   await button(page, /^(Check workspace again|重新检查工作区)$/).waitFor();
   for (const [name, body] of before) assert.equal(read(name), body);
-  assert.equal(files('entries').length, 2);
+  assert.equal(files('entries').length, entries.length);
   console.log('Deferred conversion preserved legacy files');
 });
 await launch(async (page) => {
@@ -100,9 +105,12 @@ await launch(async (page) => {
 assert.equal(json('manifest.json').workspaceId, workspace.workspaceId);
 assert.ok(json('manifest.json').requiredFeatures.includes('entry-days-v1'));
 const day = join('entries', '2025', '01', '31.json');
-assert.deepEqual(files('entries'), [day]);
+const timerDate = new Date(running[0].startedAt).toISOString().slice(0, 10);
+const timerDay = join('entries', ...timerDate.split('-')) + '.json';
+assert.deepEqual(new Set(files('entries')), new Set([day, timerDay]));
 const sorted = (rows) => rows.toSorted((a, b) => a.id.localeCompare(b.id));
-assert.deepEqual(sorted(json(day)), sorted(entries));
+assert.deepEqual(sorted(json(day)), sorted(completed));
+assert.deepEqual(json(timerDay), running);
 assert.deepEqual(files('notes').map(json), notes);
 await launch(ready);
 const cli = join(dirname(app), 'cli', 'lifelog.exe');
@@ -117,7 +125,8 @@ assert.deepEqual(
   sorted(list('list')).map((e) => e.id),
   sorted(entries).map((e) => e.id),
 );
+assert.deepEqual(list('status').running, running);
 assert.equal(list('note', 'list')[0].id, notes[0].id);
 console.log(
-  'Confirmed conversion, UTC day, IDs, notes, GUI restart and installed CLI passed',
+  'Confirmed conversion, UTC days, IDs, active timer, notes, GUI restart and installed CLI passed',
 );
