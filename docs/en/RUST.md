@@ -124,6 +124,12 @@ The [native reader](../../native/cli-host/src/standalone/commands/archive/reader
 
 Run `node --experimental-strip-types scripts/verify-cli-restore.mjs PATH_TO_EXECUTABLE` to compare the preview with the application. Verify that editing the current workspace invalidates the previous code, and that reviewing a local snapshot twice produces the same code.
 
+## Applying a replacement
+
+A replacement requires the exact confirmation code from the preview. The [apply step](../../native/cli-host/src/standalone/commands/archive/replace.rs) reopens the input, checks the current state and saves a requested protective ZIP before committing. It keeps the local device identity and detaches the endpoint. A matching portable link and confirmed head may retain a quarantined baseline pending verification against the chosen repository.
+
+The [installer](../../native/cli-host/src/standalone/commands/archive/install.rs) groups records by UTC start day, orders each day by ID and prepares the corresponding month indexes while staging the files. It uses the shared journal once and checks the source version under the write lock. No transfer directory is deleted by the command itself. The store owns its recovery after interruption.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

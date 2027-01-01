@@ -50,7 +50,7 @@ pub fn workspace(value: &mut Value, legacy: bool) -> Result<Files> {
     });
     Ok(files)
 }
-fn token(val: &Value) -> bool {
+pub fn token(val: &Value) -> bool {
     val.as_str().is_some_and(|s| {
         (1..=128).contains(&s.len())
             && s.bytes()
