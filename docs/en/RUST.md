@@ -34,6 +34,8 @@ The [action interface](../../native/core/src/rules.rs) receives the selected val
 
 Run the [recording comparison](../../scripts/verify-recording.mjs) through `npm run core:check`. It fixes the clock and IDs, compares exact files, tests replay and injects a stale widget version. The host fixture exercises the protocol. Run the native package checks separately.
 
+On macOS, run `node --experimental-strip-types scripts/check-ios-widget-runtime.mjs` with Xcode and the widget store dependencies installed. It passes synthetic actions through Swift, JavaScriptCore and the native store. It exercises the widget’s allowed operations, including the read-only `rule` request. A simulator build alone cannot check this call.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

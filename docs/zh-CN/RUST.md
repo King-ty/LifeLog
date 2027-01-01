@@ -34,6 +34,8 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 用 `npm run core:check` 运行[记录对拍](../../scripts/verify-recording.mjs)。脚本固定时钟和 ID，逐文件比对，验证重复请求并模拟小组件版本过期。合成宿主覆盖调用协议。原生包需要单独验收。
 
+在 macOS 安装 Xcode 和小组件存储依赖后，运行 `node --experimental-strip-types scripts/check-ios-widget-runtime.mjs`。合成操作依次通过 Swift、JavaScriptCore 和原生存储，覆盖小组件允许调用的操作，包括只读的 `rule` 请求。仅编译模拟器应用无法检查这次调用。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。
