@@ -6,16 +6,23 @@ LifeLog keeps the React interface and platform services separate from determinis
 
 ## Where a change belongs
 
-| Module                                                   | Current responsibility                                                                                                                                                            |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [lifelog-core](../../native/core/src/lib.rs)             | Accept values and return decisions. No clock, file, credential, network or UI access.                                                                                             |
-| [Native file store](../../native/store/src/recording.rs) | Call the core to check existing UTC day files. Retain file locks, version checks, journal recovery and a single writer.                                                           |
-| [Web loader](../../web/load-core.ts)                     | Load the versioned Wasm module in the background and validate its interface. Never delay startup or open a workspace to choose a calculator.                                      |
-| [Time coverage](../../lib/time-coverage.ts)              | Sweep sorted half-open intervals. Web can use Rust after initialization. Other callers and browsers without a working module use the TypeScript implementation during transition. |
+| Module                                                   | Current responsibility                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [lifelog-core](../../native/core/src/lib.rs)             | Accept values and return decisions. No clock, file, credential, network or UI access.                                                                                                                                                |
+| [Native file store](../../native/store/src/recording.rs) | Call the core to check existing UTC day files. Retain file locks, version checks, journal recovery and a single writer.                                                                                                              |
+| [View loader](../../lib/platform/load-core.ts)           | Load the versioned Wasm module in the background and validate its interface. Never delay startup or open a workspace to choose a calculator.                                                                                         |
+| [Time coverage](../../lib/time-coverage.ts)              | Sweep sorted half-open intervals. Graphical clients use Rust after initialization. The packaged CLI calls native Rust functions. Other callers and views without a working module retain the TypeScript sweep during the transition. |
 
-The Web adapter copies at most 1,024 pairs of milliseconds per call. The sweep holds the running union and shared endpoint across pages. It accounts for simultaneous time once, even for three or more overlapping entries. Running timers add occupied time through the observation instant without increasing the formal record total. The caller clips and sorts the data first.
+The view and packaged CLI adapters copy at most 1,024 pairs of milliseconds per call. The sweep holds the running union and shared endpoint across pages. It accounts for simultaneous time once, even for three or more overlapping entries. Running timers add occupied time through the observation instant without increasing the formal record total. The caller clips and sorts the data first.
 
-Native day validation still uses the original parser. Browser date parsing can differ at a leap second, midnight written as hour 24, or an incomplete UTC offset. Do not silently change how an existing file is interpreted, move it to another day, or drop an unsupported row.
+## Dates and time zones
+
+[Calendar rules](../../native/core/src/calendar.rs) handle UTC days, date shifts, minute rounding and clock tolerance. Graphical clients run Wasm compiled from the same Rust library inside their WebView or browser. The native file store links date validation directly, and the packaged CLI binds the native calculations. Files, network requests and transactions remain with the host. The source CLI, standalone background scripts and views awaiting initialization retain the TypeScript path during the transition.
+
+- File a record by the UTC instant at its start. The portable form uses a four-digit year, an explicit Z or signed hour and minute offset, and optional seconds and fractions. Exact midnight written as hour 24 rolls over to the next day. A time zone change never renames a file.
+- Existing readers keep their historical fallback for nonportable values. Leap seconds, offsets without minutes and impossible dates remain outside the portable contract. The native reader and browser may still differ for these inputs. Never auto-correct, relocate or discard a row.
+- For local input, the platform supplies nearby offsets and the result of converting each candidate back into the selected zone. Rust requires a unique instant. A gap requires another time and a fold needs an explicit offset. Reports use consecutive local midnights, allowing 23- and 25-hour days.
+- Display rounds to the nearest minute with ties up. Timer and record precision is retained. The one-minute clock tolerance is evaluated independently.
 
 ## Check a change
 

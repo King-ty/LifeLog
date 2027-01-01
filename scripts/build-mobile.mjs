@@ -5,6 +5,8 @@ if (!['android', 'ios', 'harmonyos'].includes(target))
   throw new Error('Expected android, ios or harmonyos');
 if (process.argv[3] && !development)
   throw new Error('Only --dev is supported after the target');
+// Tauri also invokes this entry point directly, outside npm lifecycle hooks.
+await import('./build-core.mjs');
 const result = spawnSync(
   process.execPath,
   [

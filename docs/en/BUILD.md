@@ -2,7 +2,7 @@
 
 # Build LifeLog
 
-The Web build compiles the portable Rust core to WebAssembly. Install stable Rust and run `rustup target add wasm32-unknown-unknown` once for the active toolchain. After `npm ci`, both `npm run dev` and `npm run build` build the module automatically. Run `npm run core:check` to compare it with the TypeScript sweep. Restart the dev server after editing Rust. Deploy the entire `dist-web` directory, including the hashed Wasm asset, and serve `.wasm` as `application/wasm`. Visitors need only a browser.
+All graphical builds compile the portable Rust calculations to WebAssembly. Install stable Rust and run `rustup target add wasm32-unknown-unknown` once for the active toolchain. After `npm ci`, both `npm run dev` and `npm run build` build the module automatically. Run `npm run core:check` to compare interval coverage, times and dates with TypeScript. Restart the dev server after editing Rust. Deploy the entire `dist-web` directory, including the hashed Wasm asset, and serve `.wasm` as `application/wasm`. Visitors need only a browser.
 
 Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Native builds require Rust and the platform SDKs. Building the Git module on macOS, iOS, Android and HarmonyOS also needs Perl, Make and a C compiler. Linux requires OpenSSL and D-Bus development headers and pkg-config (`libssl-dev libdbus-1-dev pkg-config` on Ubuntu). Keep SDK paths, signing material and packages outside source control.
 
