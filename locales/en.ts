@@ -1,5 +1,12 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  完整检查: 'Full check',
+  '已检查 {{count}} 条记录。': 'Checked {{count}} entries.',
+  '检查全部记录并重建索引。若文件在应用外被修改，可能需要读取仓库中的共同版本。检查本身不会上传。':
+    'Check every entry and rebuild the index. If files changed outside LifeLog, this may read the last synced version from the repository. The check does not upload data.',
+  '检查全部本机记录并计算数据大小。检查本身不会上传。':
+    'Check all local entries and calculate the size of your data. The check does not upload data.',
+  检查后显示: 'Run a check',
   '转换远端仓库？': 'Upgrade the remote repository?',
   '将仓库中的 {{count}} 条记录按 UTC 开始日整理为 {{days}} 个文件，提交一次并保留历史。旧版应用将无法继续同步。上传本机修改前会另行确认。':
     'Group {{count}} remote entries into {{days}} files by UTC start day in one commit. Git history stays intact. Older apps will no longer sync. Uploading local edits requires separate confirmation.',

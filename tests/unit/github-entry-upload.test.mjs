@@ -593,3 +593,22 @@ void test('a first template created during an unacknowledged timer upload surviv
   assert.deepEqual((await check(api)).workspace.templates, [template]);
   assert.equal(api.commits, 3);
 });
+
+void test('manual Web sync with auto sync disabled proves only pending entries', async (t) => {
+  const { api } = await seed(74);
+  await transact((s) => {
+    s.autoSync = false;
+  });
+  await start();
+  const io = operations(t);
+  await send();
+  assert.equal(api.commits, 0);
+  await syncGithub('synthetic');
+  await syncGithub('synthetic');
+  assert.equal(api.commits, 1);
+  assert.equal(
+    io.some(([op]) => op === 'getAll' || op === 'openCursor'),
+    false,
+  );
+  await check(api);
+});

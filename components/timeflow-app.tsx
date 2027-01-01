@@ -591,8 +591,8 @@ export default function TimeFlowApp() {
   const reportWorkspaceError = useEffectEvent((e: unknown) =>
     notify(localizeMessage(e), true),
   );
-  // Replacing a full settings view with a timer projection unmounts the
-  // comparison dialog. Keep the current reader across external refreshes.
+  // Settings owns its archive previews and loads export data on demand.
+  // Opening the sync controls must not hydrate the entire entry history.
   const archivePage = ![
     'today',
     'quick',
@@ -600,6 +600,7 @@ export default function TimeFlowApp() {
     'more',
     'calendar',
     'analytics',
+    'settings',
   ].includes(page);
   const needsArchive = useEffectEvent(() => archivePage);
   useEffect(() => {
@@ -1323,7 +1324,7 @@ export default function TimeFlowApp() {
             githubSync.credential.token,
             githubSync.credential.remembered,
           );
-          setState(await readState());
+          setState(await readRecordingView(true));
           notify(tr('已确认同步到仓库'));
         }
       });
@@ -2590,7 +2591,7 @@ export default function TimeFlowApp() {
             change={change}
             action={action}
             notify={notify}
-            exportFile={exportFile}
+            exportFile={download}
             openConflicts={() => openConflicts()}
             beforeReplace={flushRunningDraft}
             onRestoring={setRestoring}

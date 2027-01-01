@@ -2,7 +2,11 @@
 import { useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import type { ConfirmRequest } from '@/components/confirm-request';
-import { readState, remoteKey, type LocalState } from '@/lib/browser-store';
+import {
+  readRecordingView,
+  remoteKey,
+  type LocalState,
+} from '@/lib/browser-store';
 import { reconnectRemote } from '@/lib/github-connection';
 import { isHostedRemote, type RemoteConfig } from '@/lib/remote-target';
 import { getPlatform } from '@/lib/platform';
@@ -103,7 +107,7 @@ export function useSyncConnection({
     }
     try {
       await githubSync.syncNow(token, rememberToken);
-      const saved = await readState();
+      const saved = await readRecordingView(true);
       setState(saved);
       notify(
         saved.conflicts.length
@@ -111,7 +115,7 @@ export function useSyncConnection({
           : tr('已确认同步到仓库'),
       );
     } catch (e) {
-      setState(await readState());
+      setState(await readRecordingView(true));
       notify(localizeMessage(e), true);
     }
   }
@@ -136,7 +140,7 @@ export function useSyncConnection({
           await githubSync.syncNow('', rememberToken);
           notify(tr('已重新连接并同步；原自动同步设置保持不变'));
         } finally {
-          setState(await readState());
+          setState(await readRecordingView(true));
         }
       } else {
         notify(tr('连接已保存；开启自动同步且令牌可用时将自动连接'));

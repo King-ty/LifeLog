@@ -26,6 +26,7 @@ import { announceWorkspace, broadcastWorkspace } from './workspace-events.ts';
 
 const limit = entryUploadLimit;
 type Batch = {
+  existing: Set<string>;
   changes: Change[];
   batchId: string;
   journal: string;
@@ -82,7 +83,7 @@ async function prepare(
     header.conflicts.length ||
     header.baselineHead !== options.head ||
     header.linkedRemoteKey !== options.key ||
-    header.autoSync === false
+    (!options.manual && header.autoSync === false)
   )
     return null;
   const current = await readView(tx, Date.now());
@@ -195,6 +196,7 @@ async function prepare(
   return {
     batchId,
     changes,
+    existing: plan.existing,
     journal,
     confirmed,
     stamps,
@@ -276,6 +278,7 @@ export function entryUploads(
       return {
         batchId: batch.batchId,
         changes: batch.changes,
+        existing: batch.existing,
         async confirm(head) {
           const result = await transaction(open, (tx) =>
             confirm(tx, options, batch, head),

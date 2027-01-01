@@ -127,6 +127,21 @@ export function createRemoteSyncCommands({
       }
       throw new Error('用法：remote set / show / forget-token');
     },
+    async check() {
+      await requireWorkspace(session);
+      const { fullWorkspaceCheck } = await import('../../lib/github.ts');
+      const { readCredential } = await import('../../lib/github-credential.ts');
+      const { remoteKey } = await import('../../lib/browser-store.ts');
+      const selected = remoteKey((await session.readView()).remote);
+      return fullWorkspaceCheck((key) => {
+        if (key !== selected) throw new AppError('sync.connectionChanged');
+        return (
+          (typeof flags.token === 'string'
+            ? flags.token
+            : process.env.LIFELOG_SYNC_TOKEN) || readCredential(key).token
+        );
+      });
+    },
     async sync() {
       await requireWorkspace(session);
       const yes = !!flags.yes;

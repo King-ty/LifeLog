@@ -252,7 +252,7 @@ export function useGithubSync(
     queue.current?.watch(next?.active ?? false);
   }, [state, demo, credential.token]);
   async function setCredential(token: string, remembered: boolean) {
-    const s = await readState();
+    const s = await readRecordingView(true);
     const key = remoteKey(s.remote);
     if (!key) throw new Error(tr('请先保存仓库连接'));
     let value: Credential;
@@ -276,12 +276,24 @@ export function useGithubSync(
     resetLease();
     credentialRef.current = value;
     setCredentialState(value);
-    await transact((current) => {
-      current.autoBlocked = null;
-      current.autoBlockedError = null;
-      current.autoFailures = 0;
-      current.nextAutoAttemptAt = 0;
-    });
+    if (
+      s.autoBlocked ||
+      s.autoBlockedError ||
+      s.autoFailures ||
+      s.nextAutoAttemptAt
+    ) {
+      await (getPlatform().workspace.syncStatus ?? transact)((current) => {
+        if (
+          remoteKey(current.remote) !== key ||
+          current.connectionRevision !== s.connectionRevision
+        )
+          throw new SyncError('sync.connectionChanged', 'blocked');
+        current.autoBlocked = null;
+        current.autoBlockedError = null;
+        current.autoFailures = 0;
+        current.nextAutoAttemptAt = 0;
+      });
+    }
     queue.current?.reset();
     queue.current?.request();
   }
@@ -427,6 +439,13 @@ export function useGithubSync(
     setCredential,
     clearCredential,
     syncNow,
+    async fullCheck() {
+      if (latest.current.demo) throw new SyncError('sync.demo', 'blocked');
+      const { fullWorkspaceCheck } = await import('@/lib/github');
+      return fullWorkspaceCheck(
+        (key) => availableCredential(key, credentialRef.current).token,
+      );
+    },
     loadRemote,
   };
 }

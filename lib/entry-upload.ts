@@ -13,6 +13,7 @@ import type { SparseBase } from './merge-base.ts';
 
 export const entryUploadLimit = 100;
 export type UploadClaim = {
+  manual?: boolean;
   owner: string;
   key: string;
   head: string;
@@ -26,6 +27,7 @@ export type EntryUploadStore = {
   ) => Promise<{
     batchId: string;
     changes: Change[];
+    existing: Set<string>;
     confirm: (head: string) => Promise<LocalState | null>;
   } | null>;
 };
@@ -102,5 +104,11 @@ export function planEntries(
     sent,
     captured: confirmed,
   };
-  return { batchId, changes, flight, confirmed };
+  return {
+    batchId,
+    changes,
+    existing: new Set(days.before.keys()),
+    flight,
+    confirmed,
+  };
 }

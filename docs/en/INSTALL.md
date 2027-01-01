@@ -99,6 +99,10 @@ Proceed only when the result contains `preview: true` and an `r2-` confirmation 
 
 For a direct restore, omit only `--backup BEFORE.zip`. An export failure stops the restore. Replacement disconnects local sync and leaves the remote unchanged. For a local snapshot, use `lifelog --path DATA backup restore ID --preview` and confirm the same way. Importing a ZIP of the same workspace identity without `--replace` merges it in bounded batches (cross-identity merges are refused). The CLI rejects unknown options; conflicts exit with code 6, busy storage exits with 3.
 
+## Checking edited files
+
+Use **Data & settings → Local storage → Full check** or `lifelog --path DATA check --json` after editing local JSON outside LifeLog. Daily sync checks the branch and known changes, so it can skip unchanged history. A full check reads the complete local workspace, calculates its size and rebuilds the file index on file-based clients. Keep the repository accessible if the previous synced version needs to be verified. The check itself never uploads. Sync separately to send changes. If an entire file is missing, restore it first and use LifeLog to delete individual records.
+
 ## Daily file migration
 
 Workspaces from clients older than `entry-days-v1` convert through the shared startup conversion flow in the GUI (with preview and confirmation); the remote repository conversion runs through the shared native Git sync path. The standalone CLI keeps its surface focused: it refuses legacy per-entry workspace layouts with guidance rather than carrying a separate conversion loop (`migrate-paths` and `backup compact` from earlier development builds were removed). Export an archive from the GUI when you need a portable copy of an older workspace.

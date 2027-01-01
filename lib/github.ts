@@ -16,6 +16,7 @@ import { DAY_FEATURE, entryPath } from './entry-path.ts';
 import {
   clone,
   mergeWorkspaceSteps,
+  validateWorkspace,
   mergeWorkspaces,
   uid,
   combineConflicts,
@@ -36,11 +37,13 @@ import { SyncError } from './sync-error.ts';
 import { findReceipt } from './receipt-history.ts';
 import {
   readSnapshot,
+  workspaceSize,
   releaseSnapshotBodies,
   repoRoot as root,
   type SnapshotBase,
   type GitCommit,
   type GitRef,
+  type GithubRequest,
 } from './github-snapshot.ts';
 import {
   commitFiles,
@@ -58,7 +61,6 @@ import type { EntryUploadStore } from './entry-upload.ts';
 import { AppError, errorDescriptor, storedError } from './errors.ts';
 import {
   isGitRemote,
-  isHostedRemote,
   requireHostedRemote,
   type HostedRemote,
   remoteKeysEquivalent,
@@ -77,8 +79,7 @@ const API = {
   gitee: 'https://gitee.com/api/v5',
 };
 type Auth =
-  | string
-  | { token: string; signal?: AbortSignal; check: () => Promise<void> };
+  string | { token: string; signal?: AbortSignal; check: () => Promise<void> };
 export async function recoverSyncOwnership() {
   if (getPlatform().syncLock.supported())
     await withSyncLock(async (lock) => {
@@ -353,30 +354,62 @@ async function approveUpload(
   return current.approvedTarget;
 }
 
+// This never publishes. Only a damaged sparse base requires a read from
+// the selected repository, and only the previously acknowledged tree counts.
+export async function fullWorkspaceCheck(credential: (key: string) => string) {
+  return withSyncLock(async (lock) => {
+    if (!lock) throw new SyncError('sync.busy', 'busy');
+    const { checkFiles } = getPlatform().workspace;
+    const state = checkFiles
+      ? await checkFiles(async (local) => {
+          const config = local.remote;
+          const key = remoteKey(config);
+          if (
+            !config ||
+            local.linkedRemoteKey !== key ||
+            !local.baselineHead ||
+            local.linkedWorkspaceId !== local.workspace.manifest.workspaceId
+          )
+            throw new AppError('sync.baseInvalid');
+          const token = isGitRemote(config) ? '' : credential(key);
+          if (!isGitRemote(config) && !token)
+            throw new AppError('sync.tokenRequired');
+          const auth = {
+            token,
+            check: async () => {
+              if (!isGitRemote(config) && credential(key) !== token)
+                throw new SyncError('sync.revoked', 'blocked');
+            },
+          };
+          // Fetch pins the immutable tree in the native Git cache. Never
+          // substitute the latest tip for a different, unavailable base.
+          const tip = await branchHead(config, auth);
+          if (!tip) throw new AppError('sync.baseInvalid');
+          return (await readAtHead(config, auth, local.baselineHead)).workspace;
+        })
+      : await readState({ withBaseline: true, withJoinBackups: true });
+    if (state.historyRemaining || state.historyProgress)
+      throw new AppError('storage.incomplete');
+    const workspace = validateWorkspace(state.workspace);
+    return {
+      entries: workspace.entries.length,
+      workspaceId: workspace.manifest.workspaceId,
+      revision: state.revision,
+      pending: !!state.remote && workspaceDirty(state),
+      ...workspaceSize(workspace),
+    };
+  });
+}
+
 export async function syncGithub(token: string, options: SyncOptions = {}) {
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
-    // A native clean check still verifies files edited outside the app.
-    // Pending native uploads can prove the selected months independently.
+    // Check the stored dirty markers and remote ref before opening history.
+    // The same proof is required for a button click, CLI and background job.
     const platform = getPlatform();
-    const preview =
-      platform.kind === 'web' ||
-      platform.workspace.bulk ||
-      (options.automatic && platform.workspace.entryUploads)
-        ? await readRecordingView()
-        : undefined;
-    const before =
-      preview &&
-      (platform.kind === 'web' ||
-        (platform.workspace.bulk &&
-          !preview.baselineHead &&
-          !preview.linkedWorkspaceId) ||
-        !preview.workspace.entryWindow ||
-        (isHostedRemote(preview.remote) &&
-          preview.remote.provider === 'github' &&
-          workspaceDirty(preview)))
-        ? preview
-        : await readState();
+    const before = platform.workspace.readView
+      ? await readRecordingView()
+      : await readState();
     if (options.automatic) {
       if (before.autoSync === false) return before;
       if (
@@ -424,9 +457,7 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
       platform.workspace.syncStatus !== undefined;
     const status = platform.workspace.syncStatus ?? transact;
     const incremental =
-      options.automatic &&
-      isHostedRemote(before.remote) &&
-      before.remote.provider === 'github' &&
+      before.remote &&
       before.linkedRemoteKey === selectedKey &&
       before.workspace.manifest.requiredFeatures.includes(DAY_FEATURE)
         ? platform.workspace.entryUploads
@@ -587,6 +618,61 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
 // The fast path only runs after checking the live branch. A different
 // head, an unsupported change or a stale compare-and-swap falls through to
 // the normal merge. Losing the response must leave a recoverable journal.
+type PendingBatch = NonNullable<Awaited<ReturnType<EntryUploadStore['begin']>>>;
+async function pushPending(
+  config: RemoteConfig,
+  auth: Exclude<Auth, string>,
+  head: string,
+  { batchId, changes, existing }: PendingBatch,
+): Promise<
+  | { oid: string; actual?: Workspace; rejected?: undefined }
+  | { rejected: string }
+> {
+  if (isGitRemote(config)) {
+    const pushed = await gitPort().pushGit(
+      config,
+      head,
+      batchId,
+      changes,
+      auth.check,
+    );
+    if (pushed.status === 'ok') return { oid: pushed.oid };
+    if (pushed.status === 'rejected')
+      return { rejected: 'expected head changed' };
+    // A missing acknowledgement is not proof of failure. Retain the flight.
+    throw new SyncError('sync.gitUnavailable', 'retry', 0, {
+      transport: 'git.pushUnavailable',
+    });
+  }
+  const git = await getPlatform().git?.commit(
+    config,
+    auth.token,
+    head,
+    batchId,
+    changes,
+    auth.check,
+  );
+  if (git) return git;
+  const request: GithubRequest = (path, init) =>
+    providerRequest(path, auth, init, config.provider);
+  if (config.provider !== 'gitee')
+    return commitFiles(config, request, head, batchId, changes);
+  const { publishGitee, prepareGiteeUpload } = await import('./gitee.ts');
+  const oid = await publishGitee(
+    config,
+    request,
+    { expectedHead: head },
+    prepareGiteeUpload(config, batchId, { changes, existing }),
+  );
+  if (!oid) return { rejected: 'expected head changed' };
+  const commit = await request<GitCommit>(root(config) + '/git/commits/' + oid);
+  if (commit.parents?.length === 1 && commit.parents[0].sha === head)
+    return { oid };
+  const actual = await readSnapshot(config, request, oid, auth.check);
+  if (!actual) throw new SyncError('sync.invalidSnapshot', 'blocked');
+  return { oid, actual };
+}
+
 async function publishPending({
   config,
   token,
@@ -610,6 +696,7 @@ async function publishPending({
 }) {
   const claim = {
     owner,
+    manual: !options.automatic,
     key: remoteKey(config),
     head,
     check: ensureCurrent,
@@ -628,28 +715,12 @@ async function publishPending({
       if (
         live.syncOwner !== owner ||
         live.baselineHead !== head ||
-        live.autoSync === false
+        (options.automatic && live.autoSync === false)
       )
         throw new SyncError('sync.connectionChanged', 'blocked');
     },
   };
-  const git = await getPlatform().git?.commit(
-    config,
-    token,
-    head,
-    batch.batchId,
-    batch.changes,
-    auth.check,
-  );
-  const result =
-    git ??
-    (await commitFiles(
-      config,
-      (path, init) => providerRequest(path, auth, init),
-      head,
-      batch.batchId,
-      batch.changes,
-    ));
+  const result = await pushPending(config, auth, head, batch);
   const validatedFlight = (s: typeof current) => {
     ensureCurrent(s);
     if (s.syncOwner !== owner || s.flight?.batchId !== batch.batchId)
@@ -667,11 +738,19 @@ async function publishPending({
     ownership(false);
     return { stale: true };
   }
+  // Gitee's file guards can accept an unrelated concurrent commit. When
+  // that happens read the actual result before advancing the merge base.
   const saved =
-    (await batch.confirm(result.oid)) ??
+    (result.actual ? null : await batch.confirm(result.oid)) ??
     (await transact((s) => {
       const flight = validatedFlight(s);
-      integrate(s, flight.captured, flight.sent, result.oid, true);
+      integrate(
+        s,
+        flight.captured,
+        result.actual ?? flight.sent,
+        result.oid,
+        true,
+      );
       s.syncOwner = null;
     }));
   ownership(false);
