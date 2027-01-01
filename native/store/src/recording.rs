@@ -353,6 +353,37 @@ impl Store {
         Ok(self.index_guard()?.filter(|guard| !guard.meta.is_null()))
     }
 
+    // Caller holds write.lock. A metadata write changes the catalog stamp
+    // without changing any month. Only carry forward a previously verified
+    // cache, using the *original* directory stamps so an external rename is
+    // still detected. Corrupt or missing indexes stay eligible for repair.
+    fn write_guarded_meta(
+        &self,
+        stamp: &str,
+        manifest: &str,
+        directories: &str,
+        raw: &str,
+    ) -> Result<String, String> {
+        let catalog = self.cached_body(stamp);
+        let next = digest(&[raw, manifest, directories]);
+        self.atomic(&self.local().join("state.json"), raw)?;
+        if let Some(body) = catalog {
+            let _ = self.save_catalog(&next, &body);
+        }
+        Ok(next)
+    }
+
+    pub(super) fn write_transfer_meta(&self, meta: &Value) -> Result<(), String> {
+        let raw = serde_json::to_string_pretty(meta).map_err(display)?;
+        if let Ok(Some(guard)) = self.file_guard() {
+            self.write_guarded_meta(&guard.stamp, &guard.manifest, &guard.directories, &raw)?;
+            Ok(())
+        } else {
+            // Derived data must never be required for the transfer to finish.
+            self.atomic(&self.local().join("state.json"), &raw)
+        }
+    }
+
     // A fresh data-only checkout has a manifest but no device identity yet.
     // It may be inspected for indexing, never selected or edited as a device.
     pub(super) fn clear_state_memo(&self) {

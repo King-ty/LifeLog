@@ -90,7 +90,8 @@ for (const name of ['v0.3.0-cli', 'v0.4.1-cli', 'v0.4.1-gui']) {
       const review = run([...cmd, '--preview']);
       assert.equal(review.preview, true);
       assert.deepEqual(run(['list']), []);
-      run([...cmd, '--expect-review', review.version]);
+      const restored = run([...cmd, '--expect-review', review.version]);
+      assert.equal(restored.version, review.version);
       assert.ok(run(['doctor']).valid);
       const exported = join(ws, '..', 'after.zip');
       run(['export', '--format', 'zip', '--output', exported]);

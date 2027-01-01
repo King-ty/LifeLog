@@ -140,6 +140,11 @@ async function run(step, args, trace = false) {
   if (trace) {
     assert.ok(commands.length, 'enable host trace');
     assert.equal(fullReads + fullWrites, 0);
+    assert.equal(
+      count('workspace_index') + count('workspace_index_page'),
+      0,
+      step + ' rebuilt the catalog after a metadata-only change',
+    );
   }
   console.log(
     JSON.stringify({
