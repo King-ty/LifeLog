@@ -178,6 +178,10 @@ The CLI requires `sync --merge-workspace` and a separate confirmation when both 
 
 A matching stable ID keeps its own history. Otherwise a unique category or tag with matching attributes can supply the repository ID. Parent categories are resolved before children and references in records, tasks, plans, templates and habit goals follow the mapping. Ambiguous matches remain distinct. The client verifies the remote head and the local version again, commits the reviewed merge locally and only then publishes pending changes.
 
+### Receiving catalog changes
+
+When the local copy is clean, compare Git subtrees and fetch changed catalog objects alongside the changed UTC days. Verify the old blobs, workspace ID, catalog references and affected months before one guarded write. Missing entity files never count as deletion. Changes that could invalidate links on an untouched day, such as changing the kind of a habit, require complete validation.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

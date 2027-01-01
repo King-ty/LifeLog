@@ -57,6 +57,13 @@ try {
   check(peer.run('sync'), false);
   assert.equal(await peer.state(), before);
   const one = await send(start, 1, 0);
+  const only = source.run('sync');
+  assert.match(only.stderr, /\[lifelog-cli\] native/);
+  assert.equal(only.status, 0, only.stderr);
+  assert.doesNotMatch(only.stderr, /workspace_(?:read|commit|index_page)\b/);
+  assert.equal((only.stderr.match(/-> workspace_record\b/g) ?? []).length, 1);
+  assert.equal(JSON.parse(only.stdout).head, one);
+  assert.deepEqual(await source.portable(), await peer.portable());
   peer.call('note', 'edit', note.id, '--text', 'line 1\nline 2');
   const category = peer.call('category', 'add', 'Archive');
   const entry = peer.call(
@@ -76,6 +83,9 @@ try {
   const end = await send(two, 0, 1);
   const next = source.run('sync', '--yes');
   assert.equal(next.status, 0, next.stderr);
+  assert.match(next.stderr, /\[lifelog-cli\] native/);
+  assert.doesNotMatch(next.stderr, /workspace_(?:read|commit|index_page)\b/);
+  assert.equal((next.stderr.match(/-> workspace_record\b/g) ?? []).length, 1);
   assert.equal(JSON.parse(next.stdout).head, end);
   assert.deepEqual(await source.portable(), await peer.portable());
   console.log(
