@@ -71,6 +71,7 @@ async function review(
   } = restoreDifferences(original.workspace, parsed.workspace);
   const refs: Diff[] = [];
   const add = (id: string, before?: Entry, after?: Entry) => {
+    // A local-only ID proves removal. Neither body is loaded for this case.
     const kind = after
       ? restoreKind(entryChange(id, before, after))
       : 'removed';

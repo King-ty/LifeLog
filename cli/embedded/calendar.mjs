@@ -3,8 +3,17 @@
 import { setCalendarEngine } from '../../lib/calendar-engine.ts';
 import { setCoverageEngine } from '../../lib/coverage-engine.ts';
 
+import { setReplicaEngine } from '../../lib/replica-engine.ts';
 import { setActionEngine } from '../../lib/action-engine.ts';
 
+setReplicaEngine({
+  choose: __replicaChoose,
+  blob: __replicaBlob,
+  window: __replicaWindow,
+  restoreKind: __replicaRestoreKind,
+  review: __replicaReview,
+  archivePage: __replicaArchivePage,
+});
 setActionEngine(__actionRule);
 setCalendarEngine({
   span: __clockSpan,

@@ -33,7 +33,34 @@ type Selection = {
   planHabit?: string | null;
   duration: boolean;
 };
+type Comparison = {
+  equal: boolean;
+  localUnchanged: boolean;
+  remoteUnchanged: boolean;
+};
+export type Transfer = {
+  matchingHead: boolean;
+  matchingRemote: boolean;
+  conflicts: boolean;
+  busy: boolean;
+  recovering: boolean;
+  incomplete: boolean;
+  automatic: boolean;
+  enabled: boolean;
+  sending: boolean;
+  dirty: boolean;
+};
 type Operations = {
+  transfer: [Transfer, boolean];
+  publication: [{ paths: number; bytes: number }, boolean];
+  mergeFields: [
+    {
+      timing?: Comparison;
+      fields: Comparison[];
+      tags: [boolean, boolean, boolean][];
+    },
+    { fields: number[]; tags: number[] } | null,
+  ];
   breakdown: [
     {
       days: [number, number][];
@@ -171,6 +198,11 @@ export function actionRule<K extends keyof Operations>(
   if (!raw) throw new AppError('storage.journal');
   try {
     const result = JSON.parse(raw);
+    if (
+      (op === 'transfer' || op === 'publication') &&
+      typeof result !== 'boolean'
+    )
+      throw new Error();
     if (
       op === 'habitLog' &&
       (!result ||

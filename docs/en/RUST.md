@@ -44,6 +44,16 @@ On macOS, run `node --experimental-strip-types scripts/check-ios-widget-runtime.
 
 The [comparison](../../scripts/verify-productivity.mjs) fixes IDs and the clock, exercises six task views and compares 4,096 entries in four time zones. Habit widgets bind the same rules for the synchronous planning step. On a concurrent change they read again and recompute. Failed planning leaves the action available to retry.
 
+## Sync and restore
+
+[Replication rules](../../native/core/src/replica.rs) choose a side or request a field-level merge from equality and deletion states. A concurrent edit and deletion requires review. Independent tag additions survive, and either side can remove a tag from the common base. Timing fields and reminders on a task change together. The [adapter](../../lib/replica-merge.ts) copies the chosen fields from the original objects, retaining unknown extensions and key order. A missing ID from the common base still stops synchronization. No conflict is resolved by comparing device clocks.
+
+The storage adapter proves workspace identity and rechecks versions at commit. The shared rules check the active connection, previous head, incomplete history and competing work. They decide when to stage an API upload and which day blobs need a write. The adaptive window uses local processing time only. All upload pages share one intended branch advance. After a lost response the host checks the existing receipt before another attempt.
+
+The archive writer separates pages at 512 rows or 512 KiB and allows an individual larger row in a member up to 16 MiB. The reader still checks the manifest, exact bytes, hashes, row positions and record references. A preview compares stable IDs, treating restoration of a deleted item as an addition. A local-only ID proves removal without loading either body. A stale or busy preview cannot replace local records.
+
+Run the [replica comparison](../../scripts/verify-replica.mjs) through `npm run core:check`. It covers 1,024 transfer states, 360 window adjustments, both merge directions, archive pages, UTC files and restore previews. The storage and transport tests separately exercise interrupted operations and concurrent edits.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

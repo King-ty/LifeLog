@@ -1,3 +1,4 @@
+import { replicaEngine } from './replica-engine.ts';
 import {
   encodeDataFile,
   uid,
@@ -92,13 +93,13 @@ export function entryPlan() {
   return {
     add(path: string, old?: Entry[], next?: Entry[]) {
       if (old) existing.add(path);
-      if (!next) {
-        if (old) changes.push(fileChange(path));
-        return;
-      }
-      const content = encodeDataFile(next);
-      if (!old || encodeDataFile(old) !== content)
-        changes.push(fileChange(path, content));
+      const content = next ? encodeDataFile(next) : undefined;
+      const equal = !!old && !!next && encodeDataFile(old) === content;
+      const decision =
+        replicaEngine()?.blob(!!old, !!next, equal) ??
+        (!next ? (old ? -1 : 0) : equal ? 0 : 1);
+      if (decision < 0) changes.push(fileChange(path));
+      if (decision > 0) changes.push(fileChange(path, content));
     },
     finish(
       claim: UploadClaim,

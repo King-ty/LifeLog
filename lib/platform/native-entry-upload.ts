@@ -1,3 +1,4 @@
+import { allowIncremental } from '../transfer.ts';
 import { currentBase, proveDays } from '../entry-pull.ts';
 import { fileMonthUpdate, nextFileVersion } from '../file-base-version.ts';
 import {
@@ -216,13 +217,23 @@ export function fileUploads(
         !missing.size ||
         missing.size !== Object.keys(base.originals).length ||
         base.id !== w.manifest.workspaceId ||
-        current.syncOwner ||
-        !snapshot.meta?.dirty ||
-        current.conflicts.length ||
-        current.baselineHead !== claim.head ||
         current.linkedWorkspaceId !== base.id ||
-        current.linkedRemoteKey !== claim.key ||
-        (!claim.manual && current.autoSync === false)
+        !allowIncremental({
+          matchingHead: current.baselineHead === claim.head,
+          matchingRemote: current.linkedRemoteKey === claim.key,
+          conflicts: !!current.conflicts.length,
+          busy: !!(
+            current.syncOwner ||
+            current.flight ||
+            current.initialUpload
+          ),
+          recovering: !!current.recoveryPending,
+          incomplete: !!(current.historyRemaining || current.historyProgress),
+          automatic: !claim.manual,
+          enabled: current.autoSync !== false,
+          sending: true,
+          dirty: !!snapshot.meta?.dirty,
+        })
       )
         return null;
       const update = fileMonthUpdate(base.checksum);

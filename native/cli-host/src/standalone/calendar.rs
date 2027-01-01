@@ -41,6 +41,18 @@ pub(super) fn register(ctx: &Ctx<'_>) -> Result<()> {
         Func::from(lifelog_core::agenda::task_visible),
     )?;
     js.set("__goalLevel", Func::from(lifelog_core::goals::level))?;
+    js.set("__replicaChoose", Func::from(lifelog_core::replica::choose))?;
+    js.set("__replicaBlob", Func::from(lifelog_core::replica::blob))?;
+    js.set("__replicaWindow", Func::from(lifelog_core::replica::window))?;
+    js.set(
+        "__replicaRestoreKind",
+        Func::from(lifelog_core::replica::restore_kind),
+    )?;
+    js.set("__replicaReview", Func::from(lifelog_core::replica::review))?;
+    js.set(
+        "__replicaArchivePage",
+        Func::from(lifelog_core::replica::archive_page),
+    )?;
     let sweep = Rc::new(RefCell::new(Sweep::new(f64::INFINITY)));
     let begin = sweep.clone();
     js.set(

@@ -1,3 +1,4 @@
+import { allowIncremental } from '../transfer.ts';
 import { currentBase, proveDays, type IncomingDays } from '../entry-pull.ts';
 import {
   type Entry,
@@ -86,16 +87,18 @@ async function prepare(
   if (
     !header?.sparseBase ||
     !header.hasBaseline ||
-    header.recoveryPending ||
-    header.historyRemaining ||
-    header.historyProgress ||
-    header.hasFlight ||
-    header.syncOwner ||
-    !header.dirty ||
-    header.conflicts.length ||
-    header.baselineHead !== options.head ||
-    header.linkedRemoteKey !== options.key ||
-    (!options.manual && header.autoSync === false)
+    !allowIncremental({
+      matchingHead: header.baselineHead === options.head,
+      matchingRemote: header.linkedRemoteKey === options.key,
+      conflicts: !!header.conflicts.length,
+      busy: !!(header.hasFlight || header.syncOwner),
+      recovering: !!header.recoveryPending,
+      incomplete: !!(header.historyRemaining || header.historyProgress),
+      automatic: !options.manual,
+      enabled: header.autoSync !== false,
+      sending: true,
+      dirty: !!header.dirty,
+    })
   )
     return null;
   const current = await readView(tx, Date.now());
