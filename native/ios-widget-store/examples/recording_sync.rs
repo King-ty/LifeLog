@@ -1,15 +1,9 @@
 //! Local performance harness for the same file store used by the native app.
 //! Only a fresh temporary directory is opened. No workspace argument or
 //! credential commands are accepted. The directory disappears on exit.
-#[allow(dead_code)]
-#[path = "../../../native/store/src/backups.rs"]
-mod backups;
-#[allow(dead_code)]
-#[path = "../../../native/store/src/storage.rs"]
-mod storage;
+use lifelog_store::{CatalogRead, EntryPatch, FileSelection, IndexPage, Store};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
-use storage::{CatalogRead, EntryPatch, FileSelection, Store};
 
 fn request(store: &Store, mut call: Value) -> Result<Value, String> {
     let command = call["command"].as_str().ok_or("command")?.to_owned();
@@ -39,7 +33,7 @@ fn request(store: &Store, mut call: Value) -> Result<Value, String> {
             json!(data)
         }
         "workspace_index_page" => {
-            let page: Option<storage::IndexPage> = store.index_page(
+            let page: Option<IndexPage> = store.index_page(
                 args["stamp"].as_str().ok_or("stamp")?,
                 args["month"].as_str().ok_or("month")?,
                 args["offset"].as_u64().ok_or("offset")? as usize,
