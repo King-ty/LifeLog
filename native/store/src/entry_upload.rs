@@ -142,15 +142,9 @@ impl Store {
             }
         }
 
-        // Only retag an already verified catalog, using the original folder
-        // and manifest stamps. A concurrent external rename invalidates it.
-        let catalog = self.cached_body(&guard.stamp);
         let raw = serde_json::to_string(&meta).map_err(display)?;
-        let next = digest(&[&raw, &guard.manifest, &guard.directories]);
-        self.atomic(&self.local().join("state.json"), &raw)?;
-        if let Some(body) = catalog {
-            let _ = self.save_catalog(&next, &body);
-        }
+        let next =
+            self.write_guarded_meta(&guard.stamp, &guard.manifest, &guard.directories, &raw)?;
         Ok(json!(next))
     }
 }
