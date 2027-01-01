@@ -1,6 +1,34 @@
 import { AppError, isErrorCode } from '../errors.ts';
 
 type HarmonyProxy = { postMessage(raw: string): void };
+const replyPorts = new WeakMap<Window, MessagePort>();
+
+function receivePort(event: MessageEvent) {
+  // ArkWeb native messages have no source window or web origin.
+  if (
+    !event.isTrusted ||
+    event.source !== null ||
+    event.origin !== '' ||
+    event.data !== 'lifelog-native-v1' ||
+    event.ports.length !== 1
+  )
+    return;
+  const port = event.ports[0];
+  replyPorts.get(window)?.close();
+  replyPorts.set(window, port);
+  port.onmessage = ({ data }) => {
+    if (replyPorts.get(window) !== port || typeof data !== 'string') return;
+    let detail: unknown;
+    try {
+      detail = JSON.parse(data);
+    } catch {
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('timeflow-native-result', { detail }));
+  };
+  port.start();
+}
+
 function proxy(): HarmonyProxy | undefined {
   return typeof window === 'undefined'
     ? undefined
@@ -25,6 +53,7 @@ export async function invokeHarmony<T>(
   const bridge = proxy();
   if (!bridge || typeof bridge.postMessage !== 'function')
     throw new AppError('mobile.bridge');
+  window.addEventListener('message', receivePort);
   const id = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
     const finish = () => {
@@ -44,6 +73,7 @@ export async function invokeHarmony<T>(
         );
     };
     // File pickers and notification authorization await human input.
+    // A large transfer prepares immutable files across many UI turns.
     const timer = setTimeout(
       () => {
         finish();
@@ -54,6 +84,8 @@ export async function invokeHarmony<T>(
         command === 'import_file' ||
         command === 'export_file' ||
         command === 'git_cache' ||
+        (command === 'workspace_transfer' &&
+          (args.transfer as { op?: string } | undefined)?.op === 'commit') ||
         (command === 'reminder_system_status' && args.authorize === true)
         ? 10 * 60_000
         : 30_000,

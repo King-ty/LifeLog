@@ -145,7 +145,8 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
       throw new AppError('backup.legacyJsonImport');
     },
     async convertBackup(source, output) {
-      if (!output) throw new AppError('backup.destination');
+      if (typeof output !== 'string' || !output.trim())
+        throw new AppError('file.compactUsage');
       const result = await convertLegacyJsonToZip(
         session.context,
         resolve(source),
@@ -210,15 +211,10 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
         } else {
           item = await previewRestoreFromZip(session.context, resolve(zipPath));
         }
-        const code = await computeRestoreSummaryCode(item);
         if (preview) {
-          const detailRows = flags.details
-            ? item.preview.paged
-              ? await item.preview.paged.page(0)
-              : item.preview.changes
-            : [];
+          const code = await computeRestoreSummaryCode(item);
           const summaryRows = flags.details
-            ? detailRows.map((c) => ({
+            ? item.preview.changes.map((c) => ({
                 collection: c.collection,
                 id: c.entityId,
                 action: restoreKind(c),
@@ -249,8 +245,8 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
         await item.dispose();
         item = undefined;
         return {
-          status: snapshotId ? 'restored' : 'restored',
-          version: code,
+          status: 'restored',
+          version: expect,
           counts: total,
           revision: state.revision,
         };
@@ -435,7 +431,7 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
           backend: 'shared-host',
         };
       }
-      throw new Error('用法：cache info / clear');
+      throw new AppError('cache.usage');
     },
     effectiveZoneText: (w) => effectiveZone(w),
   };

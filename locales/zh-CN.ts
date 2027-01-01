@@ -73,8 +73,8 @@ export const zhCN = {
     '导入的备份属于另一个工作区（备份身份不同），已保留本机数据；如需载入请使用替换导入（import FILE.zip --replace，需预览确认）。',
   '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
     '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。',
-  '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。':
-    '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。',
+  '不再直接导入 旧版 JSON 备份（格式 v1），请先运行 lifelog convert-backup 将其转换为 ZIP。':
+    '不再直接导入 旧版 JSON 备份（格式 v1），请先运行 lifelog convert-backup 将其转换为 ZIP。',
   '初始化这个同步仓库？': '初始化这个同步仓库？',
   '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。':
     '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。',
@@ -113,8 +113,8 @@ export const zhCN = {
     '整理后的记录已有修改或冲突，无法直接撤销。请核对变更。',
   '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。':
     '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
-  '请用 --backup FILE.zip 指定新的备份文件。':
-    '请用 --backup FILE.zip 指定新的备份文件。',
+  '请指定尚不存在的 ZIP 文件，导出或转换用 --output，操作前备份用 --backup。':
+    '请指定尚不存在的 ZIP 文件，导出或转换用 --output，操作前备份用 --backup。',
   '已更换数据仓库，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip':
     '已更换数据仓库，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip',
   '已合并工作区，有冲突需运行 conflicts list 处理':
@@ -279,8 +279,8 @@ export const zhCN = {
   返回汇总: '返回汇总',
   '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
     '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。',
-  '选项无效或重复，请运行 timeflow help 核对命令。':
-    '选项无效或重复，请运行 timeflow help 核对命令。',
+  '选项无效或重复，请运行 lifelog help 核对命令。':
+    '选项无效或重复，请运行 lifelog help 核对命令。',
   '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。':
     '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。',
   '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
@@ -291,8 +291,8 @@ export const zhCN = {
     '将恢复 {{count}} 条时间记录、{{notes}} 条随手记及其他数据。恢复会替换本机工作区，完成后保持离线。',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。',
-  '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
-    '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
+  '请指定 旧版 JSON 备份（格式 v1）和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
+    '请指定 旧版 JSON 备份（格式 v1）和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
   '目标文件已存在，请换一个新文件名': '目标文件已存在，请换一个新文件名',
   '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':
     '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
@@ -300,8 +300,8 @@ export const zhCN = {
   恢复备份: '恢复备份',
   '无法安全替换本机 Git 缓存，已保留原数据':
     '无法安全替换本机 Git 缓存，已保留原数据',
-  '请运行 timeflow cache status 或 timeflow cache clear':
-    '请运行 timeflow cache status 或 timeflow cache clear',
+  '请运行 lifelog cache info 或 lifelog cache clear':
+    '请运行 lifelog cache info 或 lifelog cache clear',
   '本机尚无可核实的最新版本，完成同步后再清理缓存':
     '本机尚无可核实的最新版本，完成同步后再清理缓存',
   业务数据: '业务数据',
@@ -315,8 +315,8 @@ export const zhCN = {
   '缓存暂时无法清理，请稍后重试。': '缓存暂时无法清理，请稍后重试。',
   '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。':
     '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。',
-  '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。':
-    '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。',
+  '命令行的 Git 缓存单独管理，可运行 lifelog cache info 查看或 lifelog cache clear 清理。':
+    '命令行的 Git 缓存单独管理，可运行 lifelog cache info 查看或 lifelog cache clear 清理。',
   存储空间用量: '存储空间用量',
   '正在清理…': '正在清理…',
   正在下载历史数据: '正在下载历史数据',
@@ -505,8 +505,8 @@ export const zhCN = {
   '仓库请求失败 ({{status}})': '仓库请求失败 ({{status}})',
   '仓库权限不足，请检查令牌读写权限及仓库规则':
     '仓库权限不足，请检查令牌读写权限及仓库规则',
-  '此工作区使用 CLI 配置的 Git 仓库。可运行 timeflow sync；在这里保存连接会更换同步仓库。':
-    '此工作区使用 CLI 配置的 Git 仓库。可运行 timeflow sync；在这里保存连接会更换同步仓库。',
+  '此工作区使用 CLI 配置的 Git 仓库。可运行 lifelog sync；在这里保存连接会更换同步仓库。':
+    '此工作区使用 CLI 配置的 Git 仓库。可运行 lifelog sync；在这里保存连接会更换同步仓库。',
   '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。':
     '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。',
 
@@ -1049,8 +1049,8 @@ export const zhCN = {
   请填写长期任务名称: '请填写长期任务名称',
   '请指定 --week 日期和 --minutes 分钟或 none':
     '请指定 --week 日期和 --minutes 分钟或 none',
-  '未知长期任务命令，请运行 timeflow help':
-    '未知长期任务命令，请运行 timeflow help',
+  '未知长期任务命令，请运行 lifelog help':
+    '未知长期任务命令，请运行 lifelog help',
   '搜索类型必须是 entry、task、plan、note 或 project':
     '搜索类型必须是 entry、task、plan、note 或 project',
   '仓库配置无效，请检查所有者、仓库名称和分支':
@@ -1165,7 +1165,7 @@ export const zhCN = {
     'Web 预览版单次同步限制为 2000 个文件；请使用 CLI 处理更大仓库',
   'macOS 会在 App 完全退出后发送已排队的提醒。每次打开会补排未来 8 天内最近 60 条；日程修改和稍后提醒会更新队列。休眠、关机和专注模式可能延迟展示。':
     'macOS 会在 App 完全退出后发送已排队的提醒。每次打开会补排未来 8 天内最近 60 条；日程修改和稍后提醒会更新队列。休眠、关机和专注模式可能延迟展示。',
-  'timeflow start --text "阅读"': 'timeflow start --text "阅读"',
+  'lifelog start --text "阅读"': 'lifelog start --text "阅读"',
   '{{value0}} {{value1}} {{value2}}%，查看记录':
     '{{value0}} {{value1}} {{value2}}%，查看记录',
   '{{value0}} {{value1}} 新建日程 ({{value2}})':
@@ -2178,8 +2178,8 @@ export const zhCN = {
     '本机备份目录必须是普通目录，不能是符号链接',
   '本机备份必须是普通 JSON 文件': '本机备份必须是普通 JSON 文件',
   本机备份格式或创建时间无效: '本机备份格式或创建时间无效',
-  '工作区未初始化，请先运行 timeflow init':
-    '工作区未初始化，请先运行 timeflow init',
+  '工作区未初始化，请先运行 lifelog init':
+    '工作区未初始化，请先运行 lifelog init',
   '记录 ID 不存在或匹配不唯一': '记录 ID 不存在或匹配不唯一',
   '请指定随手记 ID': '请指定随手记 ID',
   '随手记 ID 不存在或匹配不唯一': '随手记 ID 不存在或匹配不唯一',
@@ -2225,18 +2225,18 @@ export const zhCN = {
   '需要 --text、--file 或 --date': '需要 --text、--file 或 --date',
   请先恢复已删除的随手记: '请先恢复已删除的随手记',
   '需要 --output 文本文件路径': '需要 --output 文本文件路径',
-  '未知随手记命令，请运行 timeflow help':
-    '未知随手记命令，请运行 timeflow help',
+  '未知随手记命令，请运行 lifelog help': '未知随手记命令，请运行 lifelog help',
   请输入日程标题: '请输入日程标题',
   请先恢复已取消日程: '请先恢复已取消日程',
   '范围应为 this、future 或 all': '范围应为 this、future 或 all',
   '修改重复规则需指定重复日程、--scope all 或 future 及有效频率':
     '修改重复规则需指定重复日程、--scope all 或 future 及有效频率',
-  '未知日程命令，请运行 timeflow help': '未知日程命令，请运行 timeflow help',
+  '未知日程命令，请运行 lifelog help': '未知日程命令，请运行 lifelog help',
   请输入任务标题: '请输入待办标题',
   请先恢复已删除任务: '请先恢复已删除待办',
   未知任务视图: '未知待办视图',
-  '未知任务命令，请运行 timeflow help': '未知待办命令，请运行 timeflow help',
+  '未知习惯命令，请运行 lifelog help': '未知习惯命令，请运行 lifelog help',
+  '未知待办命令，请运行 lifelog help': '未知待办命令，请运行 lifelog help',
   '本机没有正在计时的记录，请用 --id 指定':
     '本机没有正在计时的记录，请用 --id 指定',
   记录已结束或已删除: '记录已结束或已删除',
@@ -2252,8 +2252,8 @@ export const zhCN = {
     '不要将令牌或密码放在仓库 URL 中，请使用 Git 凭证助手或 SSH',
   '请指定 --use local 或 --use remote': '请指定 --use local 或 --use remote',
   冲突不存在: '冲突不存在',
-  '未知命令。运行 timeflow help 查看用法':
-    '未知命令。运行 timeflow help 查看用法',
+  '未知命令。运行 lifelog help 查看用法':
+    '未知命令。运行 lifelog help 查看用法',
   '另一个 LifeLog 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}':
     '另一个 LifeLog 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}',
   同步: '同步',

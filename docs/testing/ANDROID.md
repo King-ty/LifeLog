@@ -4,6 +4,10 @@
 
 本文区分**模拟器**与**真机**结果。通知可见性、厂商后台与省电策略、系统文件选择器体验和真实性能以真机为准。
 
+## 2027-01-01 回归
+
+在干净的 API 36 ARM64 SDK 模拟器上，常规调试包完成冷启动、短计时保留与放弃、补记、随记、私有测试分支与 macOS CLI 双向同步。两端 4 条记录的全部字段一致，包含编辑和删除标记。原生缓存的对象包索引命中对端提交，进程重启后无需重新输令牌。应用的系统文件选择器从预览执行「导出备份并恢复」，保护性 ZIP 可读取，重启后仍离线，恢复的 4 条记录与导入文件逐字段一致。独立测试包的 22 项启动、凭据、文件、边距和提醒用例通过。测试数据为合成数据，以上均为模拟器结果。
+
 ## 按天存储和跨端回归
 
 按[设备验收计划](ACCEPTANCE.md)生成 D0。用 `adb -s "$serial"` 明确选定一次性模拟器或专用测试设备。先通过系统文件选择器恢复 ZIP。
@@ -28,6 +32,10 @@ npm run android:prepare
 npx tauri android build --debug --apk --target aarch64
 # 产物：src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
+
+ARM64 SDK 模拟器使用常规调试包。部分 ranchu 镜像报告 SVE2 却无法执行启动探测指令，应用在加载原生库之前仅对这类模拟器启用通用 CPU 路径。手机继续自动探测。连续强制停止并冷启动三次，每次都要确认进程存活且记录页能交互。下文的仪器测试另覆盖主界面加载前的原生库初始化。
+
+Android 随包的 OpenSSL 禁用了标准文件读写，原生 Git 从内存加载平台系统证书。用隔离私有分支往返一条合成记录，另一端编辑该记录，重启后核对两端的日文件、稳定 ID 和删除标记。还要核实最新提交已出现在应用私有 Git 对象库中，单看“已同步”可能只验证了 API 回退。不要在设备日志里输出访问令牌、远端配置或完整路径。
 
 **AGP 9 注意事项**：Tauri 2.12 生成的工程使用 AGP 9.x，默认启用新 DSL（`android.newDsl=true`）。`native/android/build.gradle.kts` 必须使用 `extensions.configure<LibraryExtension>` 而不是旧版 `android { sourceSets... }`，且任务闭包不能捕获脚本级引用（Gradle 9 配置缓存限制）。
 
@@ -60,6 +68,7 @@ out=src-tauri/gen/android/app/build/outputs/apk
 "$adb" -s "$serial" install -t "$out/androidTest/universal/debug/app-universal-debug-androidTest.apk"
 runner=app.timeflow.mobile.habitwidgetqa65.test/androidx.test.runner.AndroidJUnitRunner
 fixture=scripts/check-android-habit-widgets.mjs
+"$adb" -s "$serial" shell am instrument -w -e class app.timeflow.mobile.NativeStartupTest "$runner"
 ```
 
 两套用例各自从未写入数据的专用包开始。脚本会核对模拟器和包名，拒绝覆盖已存在的工作区。运行前不要先打开应用。只分享测试结果，保留设备输出和截图在本机。

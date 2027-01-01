@@ -467,12 +467,30 @@ async function run() {
           await waitFor(`!!${optionExpr}`, `language option ${option}`);
           await browser.evaluate(`${optionExpr}.click()`);
         };
+        const checkExamples = async (description) => {
+          const commands = await browser.evaluate(
+            "document.querySelector('.cli-preview').innerText",
+          );
+          assert.deepEqual(
+            commands
+              .trim()
+              .split('\n')
+              .map((line) => line.trim()),
+            [
+              'lifelog start --text "' + description + '"',
+              'lifelog stop --keep',
+              'lifelog report --week',
+              'lifelog sync',
+            ],
+          );
+        };
         const before = await browser.evaluate(jsChunks);
         await chooseLanguage('English');
         await waitFor(
           `document.documentElement.lang === 'en' && text().includes('Git repository sync')`,
           'English settings after lazy catalog load',
         );
+        await checkExamples('Reading');
         const after = await browser.evaluate(jsChunks);
         assert.ok(
           after > before,
@@ -483,6 +501,7 @@ async function run() {
           `document.documentElement.lang === 'zh-CN' && text().includes('Git 仓库同步')`,
           'Chinese settings restored',
         );
+        await checkExamples('阅读');
       },
     );
 

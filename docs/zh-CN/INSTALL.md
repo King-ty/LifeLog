@@ -13,7 +13,7 @@
 | 手上有什么 | 升级前怎么处理 |
 | --- | --- |
 | 新版 ZIP 备份 | 在目标版本中用「恢复备份」先看差异。确认后恢复到空白测试实例，核对内容。恢复后处于离线状态，重连前核对仓库和分支 |
-| 旧版单个 JSON 备份 | 保留原文件。用 v0.5.0 命令行工具对副本执行 `lifelog convert-backup OLD.json --output NEW.zip`，在图形端或命令行预览并恢复生成的 ZIP。改扩展名或手动压缩无法完成转换 |
+| 旧版单个 JSON 备份（格式 v1） | 保留原文件。用 v0.5.0 命令行工具对副本执行 `lifelog convert-backup OLD.json --output NEW.zip`，在图形端或命令行预览并恢复生成的 ZIP。改扩展名或手动压缩无法完成转换 |
 | 旧版每条记录一个文件的工作区 | 在旧版中完成下载、处理冲突与待确认的同步，再关闭其他写入端。共用同一仓库的所有设备升级后再一起使用 |
 
 ### 转换已有工作区
@@ -101,7 +101,7 @@ macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见�
 
 ## 备份与恢复
 
-当前构建导出 ZIP（按批流式写入，不覆盖既有文件），恢复采用预览加按批摘要确认（`r2-` 确认码）。v0.4.1 旧版单文件 JSON 备份不再直接导入；仅在明确请求时用 `lifelog convert-backup OLD.json --output NEW.zip` 经本机临时盘流式转换，再导入 ZIP。首次操作建议先对副本试用，并先用 `lifelog --lang en help` 核对能力。以下 macOS/Linux 示例预览替换导入（PowerShell 传入相同参数）：
+当前构建导出 ZIP（按批流式写入，不覆盖既有文件），恢复采用预览加按批摘要确认（`r2-` 确认码）。旧版单文件 JSON 备份（格式 v1）不再直接导入；仅在明确请求时用 `lifelog convert-backup OLD.json --output NEW.zip` 经本机临时盘流式转换，再导入 ZIP。首次操作建议先对副本试用，并先用 `lifelog --lang en help` 核对能力。以下 macOS/Linux 示例预览替换导入（PowerShell 传入相同参数）：
 
 ```sh
 (

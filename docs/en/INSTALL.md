@@ -9,7 +9,7 @@
 ## Before an upgrade
 
 1. Export from the original app, under **Data & settings** or **More → Sync & data** on mobile. Save outside the app and keep the original workspace. Test restoration on a separate instance of the matching version. Check IDs, running timers, links and deletion markers.
-2. For a single JSON backup from v0.4.1 or earlier, keep the original. Run `lifelog convert-backup OLD.json --output NEW.zip` on a copy with the v0.5.0 CLI. Preview and restore the resulting ZIP in the app or CLI. Renaming or manually compressing a JSON file will not convert it.
+2. For a single legacy JSON backup (format v1), keep the original. Run `lifelog convert-backup OLD.json --output NEW.zip` on a copy with the v0.5.0 CLI. Preview and restore the resulting ZIP in the app or CLI. Renaming or manually compressing a JSON file will not convert it.
 3. Complete downloads, resolve conflicts and finish pending syncs in the old version. Stop other writers. Upgrade every device that shares this repository before using it again.
 
 ### Upgrade an existing workspace
@@ -79,7 +79,7 @@ Read `lifelog help` first. The desktop app and CLI default to `~/.local/share/ti
 
 ## Backups
 
-Current builds export ZIP archives (streaming entries in bounded batches; existing output files are never overwritten) and restore them through preview + batched confirmation. Older v0.4.1 single-file JSON backups are not imported directly; convert them on explicit request with `lifelog convert-backup OLD.json --output NEW.zip` (streaming through local disk spools), then import the ZIP. Use a copy for the first trial and check `lifelog --lang en help` before starting. This macOS or Linux example previews a replacement import (in PowerShell run the same arguments):
+Current builds export ZIP archives (streaming entries in bounded batches; existing output files are never overwritten) and restore them through preview + batched confirmation. Legacy single-file JSON backups (format v1) are not imported directly; convert them on explicit request with `lifelog convert-backup OLD.json --output NEW.zip` (streaming through local disk spools), then import the ZIP. Use a copy for the first trial and check `lifelog --lang en help` before starting. This macOS or Linux example previews a replacement import (in PowerShell run the same arguments):
 
 ```sh
 (

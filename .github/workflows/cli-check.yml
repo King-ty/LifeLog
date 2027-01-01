@@ -72,7 +72,7 @@ jobs:
           - os: ${{ inputs.macos || 'macos-15-intel' }}
             target: ${{ inputs.macos == 'macos-26' && 'macos-arm64' || 'macos-x64' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,8 +106,7 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           target='${{ matrix.target }}'
           test "$(node -p 'process.arch')" = "${target##*-}"
-          node scripts/build-cli.mjs "$target"
-          cargo test --locked --manifest-path native/cli-host/Cargo.toml --features standalone --profile compact --bin lifelog
+          node scripts/build-cli.mjs --test-host "$target"
           binary="outputs/releases/$version/cli/lifelog-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi

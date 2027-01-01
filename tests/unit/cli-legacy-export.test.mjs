@@ -40,6 +40,25 @@ async function client(t) {
   return { root, ws, run, zip: join(root, 'converted.zip') };
 }
 const read = async (file) => readArchive(new Blob([await readFile(file)]));
+void test('large CLI ZIP members round-trip through the app reader and the CLI', async (t) => {
+  const { root, zip, run } = await client(t);
+  const doc = JSON.parse(await readFile(fixture('v0.4.1-cli'), 'utf8'));
+  const body = 'Synthetic 🌎 中文 e\u0301\n'.repeat(28000) + 'last line';
+  assert.ok(Buffer.byteLength(body) > 512 * 1024);
+  doc.workspace.entries[0].description = body;
+  const source = join(root, 'large.json');
+  await writeFile(source, JSON.stringify(doc));
+  run(['convert-backup', source, '--output', zip]);
+  assert.equal((await read(zip)).workspace.entries[0].description, body);
+  run(['init']);
+  const restore = ['import', zip, '--replace'];
+  const preview = run([...restore, '--preview']);
+  run([...restore, '--expect-review', preview.version]);
+  const output = join(root, 'again.zip');
+  run(['export', '--format', 'zip', '--output', output]);
+  assert.equal((await read(output)).workspace.entries[0].description, body);
+});
+
 void test('legacy conversion keeps UTF-8 characters split across read buffers', async (t) => {
   const { root, zip, run } = await client(t);
   const old = JSON.parse(await readFile(fixture('v0.4.1-cli'), 'utf8'));
@@ -90,7 +109,8 @@ for (const name of ['v0.3.0-cli', 'v0.4.1-cli', 'v0.4.1-gui']) {
       const review = run([...cmd, '--preview']);
       assert.equal(review.preview, true);
       assert.deepEqual(run(['list']), []);
-      run([...cmd, '--expect-review', review.version]);
+      const restored = run([...cmd, '--expect-review', review.version]);
+      assert.equal(restored.version, review.version);
       assert.ok(run(['doctor']).valid);
       const exported = join(ws, '..', 'after.zip');
       run(['export', '--format', 'zip', '--output', exported]);

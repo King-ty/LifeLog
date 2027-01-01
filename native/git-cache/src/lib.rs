@@ -276,6 +276,7 @@ fn validate_git_url(raw: &str) -> Result<String> {
         tail.trim_start_matches('/')
     ))
 }
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
 fn ssh_user(raw: &str) -> Result<String> {
     if let Some(rest) = raw.strip_prefix("ssh://") {
         let authority = rest.split('/').next().ok_or_else(invalid)?;

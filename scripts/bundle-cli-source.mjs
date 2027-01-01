@@ -17,6 +17,10 @@ await build({
       name: 'lifelog-native',
       setup(builder) {
         builder.onResolve(
+          { filter: /^@zip\.js\/zip\.js\/index-native\.js$/ },
+          () => ({ path: resolve('cli/embedded/zip.mjs') }),
+        );
+        builder.onResolve(
           { filter: /\/local-checksum\.ts$/ },
           () => ({ path: resolve('cli/embedded/checksum.mjs') }),
         );

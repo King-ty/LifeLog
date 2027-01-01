@@ -234,3 +234,53 @@ void test('a large sparse base uses bounded preimage pages and rejects any damag
   }
   assert.deepEqual((await readState()).workspace, next.workspace);
 });
+
+void test('CLI confirmation preserves the ordered detail digest without paging through entry bodies', async () => {
+  const { computeRestoreSummaryCode } =
+    await import('../../cli/shared/backup-ops.ts');
+  const incoming = fixture(1042);
+  const current = clone(incoming.workspace);
+  current.entries = current.entries.slice(0, 4);
+  current.entries[0].description = 'different';
+  current.entries[1].deletedAt = null;
+  current.entries[2].deletedAt = '2020-03-01T00:00:00Z';
+  current.entries[3].id = 'local-only';
+  current.categories[0].name = '测试';
+  await applyRestore(
+    await previewArchive(await archiveBlob({ ...incoming, workspace: current })),
+  );
+  const preview = await previewArchive(await archiveBlob(incoming));
+  try {
+    const { paged } = preview;
+    const changes = [];
+    for (;;) {
+      const rows = await paged.page(changes.length);
+      changes.push(...rows);
+      if (rows.length < 50) break;
+    }
+    assert.equal(changes.at(-1).collection, 'categories');
+    assert.equal(changes.length, 1044);
+    assert.equal(preview.counts.removed, 2);
+    assert.equal(preview.counts.changed, 2);
+    const item = {
+      source: 'fixture.zip',
+      sourceSha256: 'a'.repeat(64),
+      preview,
+    };
+    const expected = await computeRestoreSummaryCode({
+      ...item,
+      preview: { ...preview, changes, paged: undefined },
+    });
+    // Do not let a confirmation re-read all staged bodies, even once.
+    paged.page = async () => assert.fail('unexpected detail read');
+    assert.equal(await computeRestoreSummaryCode(item), expected);
+    assert.equal(await computeRestoreSummaryCode(item), expected);
+    const refreshed = await paged.refresh();
+    assert.equal(
+      await computeRestoreSummaryCode({ ...item, preview: refreshed }),
+      expected,
+    );
+  } finally {
+    await preview.paged.dispose();
+  }
+});

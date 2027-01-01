@@ -30,8 +30,19 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 async function fixture(run) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const target = new EventTarget();
+  let receive;
+  const add = target.addEventListener.bind(target);
+  target.addEventListener = (name, listener, options) => {
+    if (name === 'message') receive = listener;
+    else add(name, listener, options);
+  };
   globalThis.window = target;
-  const calls = { background: 0, url: 'https://timeflow.local/index.html' };
+  const calls = {
+    background: 0,
+    url: 'https://timeflow.local/index.html',
+    scripts: [],
+    channels: [],
+  };
   const Host = vm.runInNewContext(compiled + '\nMobileHost;', {
     deviceInfo: { sdkApiVersion: 18 },
     certificateManager: {
@@ -54,7 +65,14 @@ async function fixture(run) {
         },
       };
     },
-    WorkspaceFiles: class {},
+    WorkspaceFiles: class {
+      discardDocumentTransfers() {
+        calls.discarded = (calls.discarded || 0) + 1;
+      }
+      transfer(step) {
+        return step.body;
+      }
+    },
     picker: {
       DocumentSelectOptions: class {},
       DocumentSaveOptions: class {},
@@ -118,7 +136,36 @@ async function fixture(run) {
   target.TimeFlowNative = host;
   host.attach({
     getUrl: () => calls.url,
+    createWebMessagePorts() {
+      const port = {
+        start() {
+          port.started = true;
+        },
+        close() {
+          port.closed = true;
+        },
+      };
+      const native = {
+        onMessageEvent() {},
+        postMessageEvent(data) {
+          assert.ok(port.started && !port.closed && !native.closed);
+          if (calls.failSend) throw new Error('closed');
+          port.onmessage({ data });
+        },
+        close() {
+          native.closed = true;
+        },
+      };
+      calls.channels.push({ native, port });
+      return [native, port];
+    },
+    postMessage(data, ports, origin) {
+      assert.equal(origin, 'https://timeflow.local');
+      assert.equal(data, 'lifelog-native-v1');
+      receive({ data, ports, origin: '', source: null, isTrusted: true });
+    },
     async runJavaScript(script) {
+      calls.scripts.push(script);
       return String(
         vm.runInNewContext(script, { window: target, Event, CustomEvent }),
       );
@@ -128,13 +175,55 @@ async function fixture(run) {
     invokeHarmony('app_background'),
   );
   try {
-    await run({ host, navigation, calls });
+    await run({ host, navigation, calls, send: (event) => receive(event) });
   } finally {
     host.detach();
     if (previous) Object.defineProperty(globalThis, 'window', previous);
     else delete globalThis.window;
   }
 }
+
+void test('Harmony reuses one reply port per trusted document, including large non-ASCII batches', async () =>
+  fixture(async ({ host, calls, send }) => {
+    const body = '合成\u2028\u2029"\\'.repeat(20000);
+    const request = () =>
+      invokeHarmony('workspace_transfer', { transfer: { body } });
+    assert.equal(await request(), body);
+    const fake = { start: () => assert.fail('untrusted port') };
+    const message = {
+      data: 'lifelog-native-v1',
+      ports: [fake],
+      source: null,
+      isTrusted: true,
+      origin: '',
+    };
+    for (const change of [
+      { source: window },
+      { isTrusted: false },
+      { origin: 'https://example.invalid' },
+      { data: 'other' },
+    ]) {
+      send({ ...message, ...change });
+    }
+    await Promise.all(
+      [request(), request()].map(async (p) => assert.equal(await p, body)),
+    );
+    assert.equal(calls.channels.length, 1);
+    host.invalidateDocument();
+    assert.equal(calls.discarded, 1);
+    assert.equal(calls.channels[0].native.closed, true);
+    assert.equal(await request(), body);
+    assert.equal(calls.channels.length, 2);
+    assert.equal(calls.channels[0].port.closed, true);
+    assert.deepEqual(calls.scripts, []);
+    calls.failSend = true;
+    await assert.rejects(request(), { code: 'mobile.bridge' });
+    assert.equal(calls.scripts.length, 1);
+    assert.doesNotMatch(calls.scripts[0], /合成/);
+    calls.failSend = false;
+    assert.equal(await request(), body);
+    assert.equal(calls.channels.length, 3);
+  }));
 
 void test('Git cache root and trust store come from the trusted host', async () =>
   fixture(async ({ calls }) => {
