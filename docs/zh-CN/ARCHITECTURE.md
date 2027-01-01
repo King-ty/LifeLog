@@ -2,6 +2,8 @@
 
 # 架构与数据约定
 
+[共享 Rust 核心](RUST.md)介绍已迁移的模块和兼容性检查。
+
 ## 分层
 
 React 界面位于 `components`、`hooks`：各页面拆为 `components/*-workspace.tsx` 按需加载，跨页状态与副作用集中在 `hooks/`（计时、记录编辑、记录筛选、仓库连接、分析等），`components/timeflow-app.tsx` 只负责导航外壳与组装。`lib` 包含实体、时间计算、统计、业务事务、合并与同步。Web、Tauri 桌面／手机和鸿蒙宿主通过 `lib/platform` 的能力边界接入存储、通知、文件选择、凭据和生命周期。CLI 直接复用核心逻辑。

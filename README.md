@@ -128,9 +128,10 @@ When combining two existing workspaces, explicitly pass `sync --merge-workspace`
 
 ## Run from source
 
-Install Node.js 22.13 or later and npm. From the project root, run these commands and open the URL printed in the terminal.
+Install Node.js 22.13 or later, npm, and Rust with rustup. From the project root, run these commands and open the URL printed in the terminal.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run dev
 ```

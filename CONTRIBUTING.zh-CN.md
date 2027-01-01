@@ -6,7 +6,7 @@ LifeLog 使用 MIT 许可证；第三方依赖和随附的第三方文件保留�
 
 ## 开发
 
-使用 Node.js 22.13+ 与 npm，运行 `npm ci`、`npm run dev`。原生构建需要 Rust 和对应 SDK，见 [平台构建](docs/zh-CN/BUILD.md)。
+使用 Node.js 22.13+、npm 和 Rust。在仓库根目录运行 `rustup target add wasm32-unknown-unknown`、`npm ci` 和 `npm run dev`。原生 SDK 和分发要求见 [平台构建](docs/zh-CN/BUILD.md)。
 
 从 `main` 创建 `feat/<topic>`、`fix/<topic>` 或 `docs/<topic>` 分支。提交只包含相关文件；PR 说明触发场景、修改后的行为和验证结果。不强推共享分支，不复制私有前身仓库的历史。
 

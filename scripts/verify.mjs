@@ -7,6 +7,7 @@ const commands = [
   ['i18n:check'],
   ['platform:check'],
   ['version:check'],
+  ['core:check'],
   ['test'],
   ['acceptance'],
   ['build'],

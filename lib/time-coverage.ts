@@ -1,3 +1,4 @@
+import { coverageEngine } from './coverage-engine.ts';
 import type { Entry } from './core.ts';
 
 export type TimeBasis = 'recorded' | 'elapsed' | 'calendar';
@@ -16,6 +17,8 @@ export function intervalCoverage(
   runningFrom = Infinity,
   observedUntil = runningFrom,
 ): Coverage {
+  const engine = coverageEngine();
+  if (engine) return engine(intervals, runningFrom, observedUntil);
   let totalMs = 0,
     coveredMs = 0,
     overlapMs = 0,

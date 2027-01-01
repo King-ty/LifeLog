@@ -6,7 +6,7 @@ LifeLog uses the [MIT license](LICENSE). Third-party files keep their own terms.
 
 ## Set up your change
 
-Use Node.js 22.13+ and npm. Run `npm ci` and `npm run dev` at the repository root. See [platform builds](docs/en/BUILD.md) for native SDKs, Rust and distribution requirements.
+Use Node.js 22.13+, npm and Rust. Run `rustup target add wasm32-unknown-unknown`, `npm ci` and `npm run dev` at the repository root. See [platform builds](docs/en/BUILD.md) for native SDKs and distribution requirements.
 
 Branch from `main` using `feat/<topic>`, `fix/<topic>` or `docs/<topic>`. Limit each PR to related files and explain the original behavior, change and verification. Avoid force-pushing shared branches. Keep private predecessor history separate from the public repository.
 

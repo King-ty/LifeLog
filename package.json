@@ -6,6 +6,10 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "core:build": "node scripts/build-core.mjs",
+    "core:check": "npm run core:build && cargo test --locked --manifest-path native/core/Cargo.toml && node --experimental-strip-types scripts/verify-core.mjs",
+    "predev": "npm run core:build",
+    "prebuild": "npm run core:build",
     "dev": "vite",
     "build": "vite build",
     "start": "vite preview",
