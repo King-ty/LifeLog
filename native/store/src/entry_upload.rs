@@ -1,4 +1,4 @@
-//! Two short, conditional metadata commits around an entry-only push.
+//! Conditional claim, optional upload checkpoints and receipt for entry-only pushes.
 //! No lock spans network I/O. A changed stamp or body returns null so the
 //! caller can verify the pending flight against a full workspace instead.
 use super::*;
@@ -11,8 +11,16 @@ struct Step {
     #[serde(default)]
     manual: bool,
     selection: FileSelection,
+    #[serde(default)]
+    pages: Vec<MonthProof>,
     #[serde(flatten)]
     operation: Operation,
+}
+
+#[derive(Deserialize)]
+pub(super) struct MonthProof {
+    folder: String,
+    expected: String,
 }
 
 #[derive(Deserialize)]
@@ -23,7 +31,13 @@ struct Step {
 )]
 enum Operation {
     Read,
+    Page,
     Pull,
+    Checkpoint {
+        owner: String,
+        batch_id: String,
+        progress: Value,
+    },
     Claim {
         expected: String,
         owner: String,
@@ -40,6 +54,25 @@ enum Operation {
 }
 
 impl Store {
+    pub(super) fn match_months(&self, guard: &Guard, pages: &[MonthProof]) -> Result<bool, String> {
+        // The JS side processed one month per read. Recheck each exact
+        // projection, one at a time, under this single lock. The directory
+        // stamp alone would miss an external in-place edit of a day.
+        for page in pages {
+            let selection = FileSelection {
+                folders: vec![page.folder.clone()],
+                ids: vec![],
+                days: vec![],
+                write: false,
+            };
+            let month = self.selected_locked(guard, &selection)?;
+            if digest(&[&serde_json::to_string(&month.files).map_err(display)?]) != page.expected {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn entry_sync(&self, payload: Value) -> Result<Value, String> {
         let step: Step = serde_json::from_value(payload).map_err(display)?;
         let _lock = self.catalog_lock()?;
@@ -51,6 +84,9 @@ impl Store {
         }
         let selected = self.selected_locked(&guard, &step.selection)?;
         let expected = digest(&[&serde_json::to_string(&selected.files).map_err(display)?]);
+        if !self.match_months(&guard, &step.pages)? {
+            return Ok(Value::Null);
+        }
         let mut meta = Arc::unwrap_or_clone(guard.meta);
         let base = &meta["baseline"];
         if base["kind"] != "timeflow-base-v1"
@@ -67,14 +103,34 @@ impl Store {
             return Ok(Value::Null);
         }
         match step.operation {
-            Operation::Read | Operation::Pull => {
+            Operation::Read | Operation::Pull | Operation::Page => {
                 if !meta["flight"].is_null() || !meta["syncOwner"].is_null() {
                     return Ok(Value::Null);
+                }
+                if matches!(&step.operation, Operation::Page) {
+                    return Ok(json!({"snapshot":selected,"expected":expected}));
                 }
                 return Ok(json!({
                     "snapshot": selected, "expected": expected, "base": base,
                     "pending": meta["pendingEntries"],
                 }));
+            }
+            Operation::Checkpoint {
+                owner,
+                batch_id,
+                progress,
+            } => {
+                if owner.is_empty()
+                    || batch_id.is_empty()
+                    || meta["syncOwner"] != owner
+                    || meta["flight"]["batchId"] != batch_id
+                    || meta["flight"]["expectedHead"] != meta["baselineHead"]
+                    || meta["flight"]["remoteKey"] != meta["linkedRemoteKey"]
+                    || !progress.is_object()
+                {
+                    return Ok(Value::Null);
+                }
+                meta["flight"]["upload"] = progress;
             }
             Operation::Claim {
                 expected: supplied,

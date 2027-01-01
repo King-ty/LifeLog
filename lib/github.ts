@@ -51,13 +51,13 @@ import {
   planChanges,
   needsStaging,
   newUpload,
+  uploadChanges,
   uploadSnapshot,
   type UploadProgress,
-  type Change,
 } from './github-upload.ts';
 import type { Flight, LocalState } from './local-state.ts';
 import { getPlatform } from './platform/index.ts';
-import type { EntryUploadStore } from './entry-upload.ts';
+import type { EntryUploadStore, UploadClaim } from './entry-upload.ts';
 import { AppError, errorDescriptor, storedError } from './errors.ts';
 import {
   isGitRemote,
@@ -79,7 +79,8 @@ const API = {
   gitee: 'https://gitee.com/api/v5',
 };
 type Auth =
-  string | { token: string; signal?: AbortSignal; check: () => Promise<void> };
+  | string
+  | { token: string; signal?: AbortSignal; check: () => Promise<void> };
 export async function recoverSyncOwnership() {
   if (getPlatform().syncLock.supported())
     await withSyncLock(async (lock) => {
@@ -660,7 +661,8 @@ async function pushPending(
   config: RemoteConfig,
   auth: Exclude<Auth, string>,
   head: string,
-  { batchId, changes, existing }: PendingBatch,
+  { batchId, changes, existing, checkpoint }: PendingBatch,
+  prepared?: ReturnType<typeof import('./gitee.ts').prepareGiteeUpload>,
 ): Promise<
   | { oid: string; actual?: Workspace; rejected?: undefined }
   | { rejected: string }
@@ -692,14 +694,28 @@ async function pushPending(
   if (git) return git;
   const request: GithubRequest = (path, init) =>
     providerRequest(path, auth, init, config.provider);
-  if (config.provider !== 'gitee')
-    return commitFiles(config, request, head, batchId, changes);
+  if (config.provider !== 'gitee') {
+    if (!needsStaging(changes))
+      return commitFiles(config, request, head, batchId, changes);
+    // An API page is not a visible commit. Reuse the resumable tree builder
+    // after ruling out a native publication, keeping one expected branch head.
+    const upload = await newUpload(changes);
+    await checkpoint(upload);
+    const oid = await uploadChanges(
+      config,
+      request,
+      { expectedHead: head, batchId, upload },
+      changes,
+      checkpoint,
+    );
+    return oid ? { oid } : { rejected: 'expected head changed' };
+  }
   const { publishGitee, prepareGiteeUpload } = await import('./gitee.ts');
   const oid = await publishGitee(
     config,
     request,
     { expectedHead: head },
-    prepareGiteeUpload(config, batchId, { changes, existing }),
+    prepared ?? prepareGiteeUpload(config, batchId, { changes, existing }),
   );
   if (!oid) return { rejected: 'expected head changed' };
   const commit = await request<GitCommit>(root(config) + '/git/commits/' + oid);
@@ -731,14 +747,28 @@ async function publishPending({
   ensureCurrent: (s: LocalState) => void;
   ownership: (claimed: boolean) => void;
 }) {
-  const claim = {
+  const claim: UploadClaim = {
     owner,
     manual: !options.automatic,
     key: remoteKey(config),
     head,
     check: ensureCurrent,
-    fits: (changes: Change[]) => !needsStaging(changes),
   };
+  // A hosted Gitee request must fit one atomic commit. Check before
+  // persisting the flight, unless a native Git upload is available.
+  let prepared:
+    | ReturnType<typeof import('./gitee.ts').prepareGiteeUpload>
+    | undefined;
+  if (
+    !isGitRemote(config) &&
+    config.provider === 'gitee' &&
+    getPlatform().git?.objects(config)?.tip.head !== head
+  ) {
+    const { prepareGiteeUpload } = await import('./gitee.ts');
+    claim.preflight = (id, plan) => {
+      prepared = prepareGiteeUpload(config, id, plan);
+    };
+  }
   const batch = await store.begin(claim, current);
   if (!batch) return;
   ownership(true);
@@ -757,7 +787,7 @@ async function publishPending({
         throw new SyncError('sync.connectionChanged', 'blocked');
     },
   };
-  const result = await pushPending(config, auth, head, batch);
+  const result = await pushPending(config, auth, head, batch, prepared);
   const validatedFlight = (s: typeof current) => {
     ensureCurrent(s);
     if (s.syncOwner !== owner || s.flight?.batchId !== batch.batchId)

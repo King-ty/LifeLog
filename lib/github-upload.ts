@@ -33,8 +33,16 @@ export type UploadProgress = {
   repositoryId: string | null;
 };
 export type Change = { path: string; mode: '100644'; type: 'blob' } & (
-  { content: string } | { sha: null }
+  | { content: string }
+  | { sha: null }
 );
+// The persisted v1 page digest includes JSON property order. Incremental
+// uploads and a resumed upload reconstructed from a snapshot must agree.
+export function fileChange(path: string, content?: string): Change {
+  return content === undefined
+    ? { path, sha: null, mode: '100644', type: 'blob' }
+    : { path, content, mode: '100644', type: 'blob' };
+}
 export function fileChanges(
   previous: Workspace | null,
   next: Workspace,
@@ -67,13 +75,13 @@ function* planSteps(previous: Workspace | null, next: Workspace) {
     }
     const content = encodeDataFile(value);
     if (prior === undefined || encodeDataFile(prior) !== content) {
-      changes.push({ path, content, mode: '100644', type: 'blob' });
+      changes.push(fileChange(path, content));
       if (prior !== undefined) existing.add(path);
     }
     yield content.length * 3;
   }
   for (const path of before.keys()) {
-    changes.push({ path, sha: null, mode: '100644', type: 'blob' });
+    changes.push(fileChange(path));
     existing.add(path);
     yield 0;
   }

@@ -6,11 +6,7 @@ import {
 } from './core.ts';
 import { entryDays, entryPath, readEntryDay } from './entry-path.ts';
 import { sameContent } from './content-equal.ts';
-import {
-  entryUploadLimit,
-  type EntryChange,
-  type EntryUploadStore,
-} from './entry-upload.ts';
+import { type EntryChange, type EntryUploadStore } from './entry-upload.ts';
 import {
   baselineTree,
   blobOid,
@@ -20,7 +16,7 @@ import {
   type GithubRequest,
 } from './github-snapshot.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
-import { BATCH_BYTES, batches } from './sync-batches.ts';
+import { BATCH_BYTES, MAX_READ_BYTES, batches } from './sync-batches.ts';
 import { changedDays } from './git-tree.ts';
 import { getPlatform } from './platform/index.ts';
 import { isGitRemote } from './remote-target.ts';
@@ -55,11 +51,8 @@ async function dayDiff(
     local?.tip.head === head ? await local.commit(previous) : undefined;
   if (local && original) {
     try {
-      const diff = await changedDays(
-        original.tree.sha,
-        local.tip.tree,
-        (oid) => local.tree(oid),
-        entryUploadLimit,
+      const diff = await changedDays(original.tree.sha, local.tip.tree, (oid) =>
+        local.tree(oid),
       );
       return (
         diff && {
@@ -95,8 +88,8 @@ async function dayDiff(
 }
 
 // Only data-file differences matter. An unknown baseline, metadata change
-// or a large delta takes the complete reconciliation path. Existing tree
-// hashes let us descend through just the changed directories.
+// or a delta beyond the byte budget needs full reconciliation. Existing
+// tree hashes let us descend through just the changed directories.
 export async function pullEntries({
   config,
   request,
@@ -119,12 +112,11 @@ export async function pullEntries({
   for (const path of new Set([...old.keys(), ...next.keys()])) {
     const item = next.get(path);
     if (item?.sha === old.get(path)) continue;
-    if (!path.startsWith('entries/') || before.size >= entryUploadLimit)
-      return null;
+    if (!path.startsWith('entries/')) return null;
     before.set(path, old.get(path));
     if (item) {
-      size += item.size ?? BATCH_BYTES;
-      if (size > 4 * BATCH_BYTES) return null;
+      size += item.size ?? 0;
+      if (size > MAX_READ_BYTES) return null;
       changed.push(item);
     }
   }
@@ -139,7 +131,7 @@ export async function pullEntries({
     for (const [i, item] of page.entries()) {
       const body =
         bodies?.[i] ?? (await readBlobText(config, request, item.sha));
-      if ((actual += new TextEncoder().encode(body).length) > 4 * BATCH_BYTES)
+      if ((actual += new TextEncoder().encode(body).length) > MAX_READ_BYTES)
         return null;
       if ((await blobOid(body)) !== item.sha)
         throw new SyncError('sync.invalidSnapshot', 'blocked');
@@ -177,8 +169,7 @@ export async function proveDays(delta: IncomingDays, workspace: Workspace) {
     }
   }
   // A moved ID must be present at its destination. Deletion is explicit.
-  if (previous.size || !rows.length || rows.length > entryUploadLimit)
-    return null;
+  if (previous.size || !rows.length) return null;
   const next = validateWorkspace({ ...workspace, entries });
   return { rows, old, next };
 }

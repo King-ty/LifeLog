@@ -347,6 +347,38 @@ void test('Gitee preflight limits the actual UTF-8 request including file guards
   assert.equal(prepare('text').actions[0].action, 'update');
 });
 
+void test('Gitee rejects an oversized incremental API batch before recording a pending publication', async () => {
+  const w = createWorkspace();
+  makeEntry(w, 'base');
+  const api = server(w);
+  globalThis.fetch = api.fetch;
+  await reset(w, {
+    baseline: clone(w),
+    baselineHead: api.head(),
+    autoSync: false,
+    linkedWorkspaceId: w.manifest.workspaceId,
+    linkedRemoteKey: remoteKey(remote),
+    approvedTarget: { key: remoteKey(remote), visibility: 'unknown' },
+    lastSyncedAt: new Date(Date.now() - 90000).toISOString(),
+  });
+  await mutateWorkspace(
+    (local) => {
+      for (let i = 0; i < 1001; i++) {
+        const entry = makeEntry(local, String(i));
+        entry.startedAt = new Date(Date.UTC(2011, 0, i + 1, 10)).toISOString();
+        entry.endedAt = new Date(Date.UTC(2011, 0, i + 1, 11)).toISOString();
+      }
+    },
+    { recording: await readRecordingView(), scope: { running: true } },
+  );
+  await assert.rejects(syncGithub('synthetic-gitee-only'), /Gitee/);
+  const state = await readState();
+  assert.equal(state.flight, null);
+  assert.equal(state.workspace.entries.length, 1002);
+  assert.equal(api.posts, 0);
+  assert.equal(api.treeReads, 0);
+});
+
 void test('Gitee incremental updates retain unrelated concurrent changes under the file-level guard', async () => {
   const w = createWorkspace();
   makeEntry(w, 'base');

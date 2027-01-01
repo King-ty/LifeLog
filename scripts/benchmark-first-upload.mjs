@@ -14,6 +14,10 @@ import { initialState } from '../lib/local-state.ts';
 
 const n = Number(process.argv[2] || 10000);
 assert.ok(Number.isInteger(n) && n > 1024 && n <= 330000);
+// Optional second argument exercises the production add -> sync -> pull
+// boundary. Leave it unset to retain the original first-upload benchmark.
+const counts = process.argv[3] ? process.argv[3].split(',').map(Number) : [];
+assert.ok(counts.every((v) => Number.isSafeInteger(v) && v > 0));
 const bin = process.env.LIFELOG_TEST_CLI;
 const root = await mkdtemp(join(tmpdir(), 'lifelog-first-'));
 const repo = join(root, 'repo.git'),
@@ -76,7 +80,7 @@ async function seed() {
     new Map([['workspace/entries', entries()]]),
   );
 }
-async function run(step, args, trace = false) {
+async function run(step, args, trace = false, dir = ws, quiet = false) {
   const start = performance.now();
   const client = spawn(
     bin || process.execPath,
@@ -85,7 +89,7 @@ async function run(step, args, trace = false) {
         ? []
         : ['--experimental-strip-types', resolve('cli/lifelog.mjs')]),
       '--path',
-      ws,
+      dir,
       ...args,
       '--json',
     ],
@@ -101,7 +105,7 @@ async function run(step, args, trace = false) {
     err += s;
   });
   const sample =
-    process.platform === 'win32'
+    quiet || process.platform === 'win32'
       ? null
       : setInterval(() => {
           const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss='], {
@@ -146,18 +150,19 @@ async function run(step, args, trace = false) {
       step + ' rebuilt the catalog after a metadata-only change',
     );
   }
-  console.log(
-    JSON.stringify({
-      n,
-      step,
-      ms: Math.round(performance.now() - start),
-      peakKiB,
-      fullReads,
-      fullWrites,
-      stages,
-      pushes,
-    }),
-  );
+  if (!quiet)
+    console.log(
+      JSON.stringify({
+        n,
+        step,
+        ms: Math.round(performance.now() - start),
+        peakKiB,
+        fullReads,
+        fullWrites,
+        stages,
+        pushes,
+      }),
+    );
   return { result: out.trim() ? JSON.parse(out) : null, stages, pushes };
 }
 async function verifyDays(head) {
@@ -187,6 +192,71 @@ async function verifyDays(head) {
   assert.equal(rows, n);
   assert.equal(days, Math.ceil(n / 30));
   return days;
+}
+async function pendingChecks(head, sync) {
+  const peer = join(root, 'peer');
+  await run('peer-init', ['init'], false, peer);
+  await run('peer-connect', ['remote', 'set', repo], false, peer);
+  const joined = await run('peer-first', sync, false, peer);
+  assert.equal(joined.result.head, head);
+  for (const count of counts) {
+    const expected = new Map();
+    for (let i = 0; i < count; i++) {
+      const day = new Date(Date.UTC(2026, 7, 28 - (i % 20)))
+        .toISOString()
+        .slice(0, 10);
+      const { result } = await run(
+        'pending-add',
+        [
+          'add',
+          '--from',
+          day + 'T00:41:00Z',
+          '--to',
+          day + 'T00:47:00Z',
+          '--text',
+          'offline ' + i,
+          '--timezone',
+          'UTC',
+        ],
+        true,
+        ws,
+        true,
+      );
+      expected.set(result.id, result);
+    }
+    assert.equal(expected.size, count);
+    const sent = await run('push-' + count, sync, true);
+    const received = await run('pull-' + count, sync, true, peer);
+    const next = sent.result.head;
+    assert.equal(sent.pushes, 1);
+    assert.equal(received.pushes, 0);
+    assert.equal(received.result.head, next);
+    assert.equal(git('rev-list', '--count', head + '..' + next), '1');
+    const paths = git('diff', '--name-only', head, next).split('\n');
+    assert.equal(paths.length, Math.min(20, count));
+    for (const path of paths) {
+      assert.match(path, /^entries\/2026\/08\/\d{2}\.json$/);
+      const bytes = await readFile(join(ws, path));
+      assert.ok(bytes.equals(await readFile(join(peer, path))));
+      const oid = createHash('sha1')
+        .update('blob ' + bytes.length + '\0')
+        .update(bytes)
+        .digest('hex');
+      assert.equal(oid, git('rev-parse', next + ':' + path));
+      for (const row of JSON.parse(bytes)) {
+        if (!expected.has(row.id)) continue;
+        assert.deepEqual(row, expected.get(row.id));
+        expected.delete(row.id);
+      }
+    }
+    assert.equal(expected.size, 0);
+    for (const client of [ws, peer]) {
+      const clean = await run('settled-' + count, sync, true, client);
+      assert.equal(clean.pushes, 0);
+      assert.equal(clean.result.head, next);
+    }
+    head = next;
+  }
 }
 try {
   git('init', '--bare', '--quiet');
@@ -232,6 +302,7 @@ try {
   console.log(
     JSON.stringify({ entriesVerified: n, daysVerified: days, commits: 2 }),
   );
+  if (counts.length) await pendingChecks(one.result.head, sync);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

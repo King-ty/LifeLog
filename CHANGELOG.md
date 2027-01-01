@@ -18,6 +18,7 @@ Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a 
 
 ### Storage, backups and sync
 
+- Syncing more than 100 pending time entries no longer triggers a full workspace scan solely because of the count. Edits to the same UTC day stay together and a batch produces one commit.
 - Time entries use one file per UTC start date (`entries/YYYY/MM/DD.json`), maintained monthly indexes, and rebuildable local cache; views split intervals in the chosen time zone. Legacy per-entry directories need [previewed migration](docs/en/INSTALL.md#daily-file-migration), and clients ask before upgrading old workspaces or remote branches (deferral is allowed).
 - Backups use checksummed ZIP files. Preview changes before restoring, optionally export the current workspace in the same dialog and stay offline after replacement. To convert a supported older JSON export, run `lifelog convert-backup OLD.json --output NEW.zip`. Review the resulting ZIP before restoring it.
 - Installed clients prefer shallow Git. The web app uses the hosting API. Initial downloads and restores process records in batches. Initial uploads to an empty Git branch publish the verified batches in one commit. Sync handles branches whose latest commit has an empty tree.

@@ -185,7 +185,7 @@ export async function changedDays(
   previous: string,
   current: string,
   load: (oid: string) => Promise<GitListing>,
-  limit: number,
+  limit = Number.POSITIVE_INFINITY,
 ) {
   if (!validOid(previous) || !validOid(current)) invalid();
   const before: GitFile[] = [],

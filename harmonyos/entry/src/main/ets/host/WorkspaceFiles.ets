@@ -24,7 +24,10 @@ export interface Commit {
 export interface EntrySelection { folders: string[]; ids: string[]; days?: string[]; write?: boolean; }
 interface Members { version: number; members: Record<string, string[]>; }
 interface StoredRow { id: string; startedAt: string; }
+interface MonthProof { folder: string; expected: string; }
 export interface EntrySyncStep {
+  pages?: MonthProof[];
+  progress?: Object;
   manual?: boolean;
   action: string;
   selection: EntrySelection;
@@ -56,11 +59,13 @@ interface TransferHeader {
   days: Record<string, string>;
   legacy: boolean;
 }
-interface EntryProjection {
+interface EntryPage {
   snapshot: Snapshot;
+  expected: string;
+}
+interface EntryProjection extends EntryPage {
   pending: Object;
   base: Object;
-  expected: string;
 }
 // Objects are immutable while the header token matches. Recheck the selected
 // contents too, so a damaged object cannot be promoted with a later receipt.
@@ -598,6 +603,15 @@ export class WorkspaceFiles {
       return result;
     });
   }
+  // Recheck each proof under the write lock with only one month's bodies live.
+  private matchMonths(pages: MonthProof[]): boolean {
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const month = this.expand(this.header(), { folders: [page.folder], ids: [] } as EntrySelection);
+      if (projectionVersion(month.files) !== page.expected) return false;
+    }
+    return true;
+  }
   entrySync(step: EntrySyncStep): Object | null {
     return withFileLock(this.root + '/workspace.lock', (): Object | null => {
       const header = this.header() as PageHeader;
@@ -612,13 +626,20 @@ export class WorkspaceFiles {
       // header isolated; its file map must never acquire entry bodies.
       const selected = this.expand(this.header(), step.selection);
       const expected = projectionVersion(selected.files);
-      if (step.action === 'read' || step.action === 'pull') {
+      if (step.action === 'read' || step.action === 'pull' || step.action === 'page') {
         if (meta['flight'] || meta['syncOwner'] || (step.action === 'read' && !meta['pendingEntries'])) return null;
         selected.meta = without<Object>(meta, ['baseline','joinBackups','flight','pendingEntries']);
+        if (step.action === 'page') return { snapshot: selected, expected } as EntryPage;
         return { snapshot: selected, base, expected, pending: meta['pendingEntries'] } as EntryProjection;
       }
-      if (!step.owner || !step.batchId || step.expected !== expected) return null;
-      if (step.action === 'claim') {
+      if (!step.owner || !step.batchId || (step.action !== 'checkpoint' && step.expected !== expected)) return null;
+      if (step.pages && !this.matchMonths(step.pages)) return null;
+      if (step.action === 'checkpoint') {
+        const flight = meta['flight'] as Record<string, Object>;
+        if (!step.progress || !flight || meta['syncOwner'] !== step.owner || flight['batchId'] !== step.batchId ||
+          flight['remoteKey'] !== meta['linkedRemoteKey'] || flight['expectedHead'] !== meta['baselineHead']) return null;
+        flight['upload'] = step.progress;
+      } else if (step.action === 'claim') {
         const flight = step.flight;
         const sent = flight['sent'] as Record<string, Object>;
         const confirmed = flight['captured'] as Record<string, Object>;
@@ -660,6 +681,7 @@ export class WorkspaceFiles {
       const base = meta['baseline'] as Record<string, Object>;
       const pull = input.meta['pull'] as Record<string, Object>;
       if (pull) {
+        if (pull['pages'] && !this.matchMonths(pull['pages'] as MonthProof[])) return null;
         if (!base || meta['dirty'] !== false || input.meta['dirty'] !== false || meta['syncOwner'] || meta['flight'] ||
           base['kind'] !== 'timeflow-base-v1' || base['checksum'] !== pull['base'] ||
           meta['linkedRemoteKey'] !== pull['key'] || meta['baselineHead'] !== pull['previous'] ||
