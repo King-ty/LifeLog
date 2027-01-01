@@ -11,7 +11,7 @@
 # entries are never modified.
 #
 # Usage:
-#   install-cli.sh [--from DIR | --tag vX.Y.Z] [--dir DIR] [--node]
+#   install-cli.sh [--from DIR | --tag vX.Y.Z] [--dir DIR]
 #                  [--no-path] [--overwrite] [--allow-unverified] [--check]
 #   install-cli.sh --uninstall [--dir DIR]
 #
@@ -26,7 +26,6 @@ END='# <<< lifelog-cli <<<'
 FROM=''
 TAG=''
 DIR=''
-WITH_NODE=0
 NO_PATH=0
 OVERWRITE=0
 ALLOW_UNVERIFIED=0
@@ -37,7 +36,6 @@ while [ "$#" -gt 0 ]; do
     --from) [ -n "${2:-}" ] || { echo "--from needs a value" >&2; exit 2; }; FROM="$2"; shift 2 ;;
     --tag) [ -n "${2:-}" ] || { echo "--tag needs a value" >&2; exit 2; }; TAG="$2"; shift 2 ;;
     --dir) [ -n "${2:-}" ] || { echo "--dir needs a value" >&2; exit 2; }; DIR="$2"; shift 2 ;;
-    --node) WITH_NODE=1; shift ;;
     --no-path) NO_PATH=1; shift ;;
     --overwrite) OVERWRITE=1; shift ;;
     --allow-unverified) ALLOW_UNVERIFIED=1; shift ;;
@@ -316,7 +314,6 @@ fi
 TARGET="$(detect_target)"
 CLI_ASSET="lifelog-$TARGET"
 HOST_ASSET="lifelog-host-$TARGET"
-NODE_ASSET='lifelog-cli-node.mjs'
 if [ -n "$FROM" ] && [ ! -d "${FROM/#\~/$HOME}" ]; then
   echo "--from directory not found: $FROM" >&2
   exit 2
@@ -345,7 +342,6 @@ if [ -z "$FROM" ] && [ -z "$TAG" ]; then
   exit 1
 fi
 ASSETS="$CLI_ASSET $HOST_ASSET"
-[ "$WITH_NODE" = 1 ] && ASSETS="$ASSETS $NODE_ASSET"
 for a in $ASSETS; do
   fetch "$a" || { echo "Missing asset: $a (${FROM:-release $TAG})" >&2; exit 1; }
   if fetch "$a.sha256"; then
@@ -368,7 +364,6 @@ if [ -L "$DIR" ] || { [ -e "$DIR" ] && [ ! -d "$DIR" ]; }; then
 fi
 DEST_CLI="$DIR/lifelog"
 DEST_HOST="$DIR/lifelog-host"
-DEST_NODE="$DIR/$NODE_ASSET"
 check_slot() { # dest src
   local d="$1" s="$2" cur old
   if [ -L "$d" ]; then
@@ -394,7 +389,6 @@ check_slot() { # dest src
 }
 check_slot "$DEST_CLI" "$STAGE/$CLI_ASSET"
 check_slot "$DEST_HOST" "$STAGE/$HOST_ASSET"
-[ "$WITH_NODE" = 1 ] && check_slot "$DEST_NODE" "$STAGE/$NODE_ASSET"
 
 # Plan profile edits (newline-separated profile names) before writing anything.
 PATH_PLAN=''
@@ -449,10 +443,6 @@ install_one() { # src dest mode
 install_one "$STAGE/$CLI_ASSET" "$DEST_CLI" 755
 install_one "$STAGE/$HOST_ASSET" "$DEST_HOST" 755
 say "Installed $DEST_CLI and $DEST_HOST"
-if [ "$WITH_NODE" = 1 ]; then
-  install_one "$STAGE/$NODE_ASSET" "$DEST_NODE" 644
-  say "Installed $DEST_NODE (run with Node.js 22.13+)"
-fi
 UPDATED_PROFILES=''
 while IFS= read -r prof; do
   [ -n "$prof" ] || continue
@@ -499,12 +489,10 @@ LIST
     [ "$first" = 1 ] && first=0 || printf ',\n'
     printf '    "%s": "%s"' "$(json_escape "$1")" "$2"
   }
-  for p in "$DEST_CLI" "$DEST_HOST" "$DEST_NODE"; do
-    [ "$p" = "$DEST_NODE" ] && [ "$WITH_NODE" != 1 ] && continue
+  for p in "$DEST_CLI" "$DEST_HOST"; do
     emit_file "$p" "$(sha256_of "$p")"
   done
-  # Preserve ownership of files installed in earlier runs (e.g. a prior --node
-  # bundle) while they still match their recorded hash.
+  # Retain only previously owned files that still match their recorded hash.
   if [ -f "$STATE" ]; then
     PREV_LIST="$(mktemp "${TMPDIR:-/tmp}/lifelog-prev.XXXXXX")"
     manifest_entries "$STATE" > "$PREV_LIST"
@@ -513,7 +501,6 @@ LIST
       [ -n "$op" ] || continue
       case "$op" in
         "$DEST_CLI" | "$DEST_HOST") continue ;;
-        "$DEST_NODE") [ "$WITH_NODE" = 1 ] && continue ;;
       esac
       if [ -f "$op" ] && [ ! -L "$op" ] && [ "$(sha256_of "$op")" = "$h" ]; then
         emit_file "$op" "$h"

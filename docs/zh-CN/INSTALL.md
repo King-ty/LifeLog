@@ -92,10 +92,10 @@ v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存�
 
 单装脚本（推荐，macOS／Linux／Windows 均提供）会校验发行页 SHA-256，自动复用默认工作区与系统钥匙串，且不改动工作区数据或凭据：
 
-- macOS / Linux：下载发行页 `lifelog-cli-install.sh`（同时核对发行页摘要）后运行 `bash lifelog-cli-install.sh`。默认安装到 `~/.local/bin`，在 zsh／bash／`.profile` 配置中写入可整段移除的受管 PATH 块（已自行配置或已被桌面应用托管时不重复写入）。常用选项：`--tag vX.Y.Z`、`--node`（附带 Node 版）、`--check`（预演）、`--dir DIR`、`--overwrite`（显式覆盖）；卸载用 `bash lifelog-cli-install.sh --uninstall`，仅删除哈希相符的自有文件与受管块，不覆盖桌面应用托管的链接或其他程序文件。
-- Windows PowerShell：下载发行页 `lifelog-cli-install.ps1` 后运行 `powershell -ExecutionPolicy Bypass -File lifelog-cli-install.ps1`。默认安装到 `%LOCALAPPDATA%\LifeLog\cli-standalone`，与图形安装包自带的 CLI 目录相互独立；直接读写注册表管理当前用户 PATH（保留既有条目与 `REG_EXPAND_SZ`，图形端 CLI 已在 PATH 时默认跳过，可加 `-ForcePath`）；支持 `-Tag`、`-Node`、`-Check`、`-Dir`、`-Overwrite`、`-Uninstall`。新开终端生效。
+- macOS / Linux：下载发行页 `lifelog-cli-install.sh`（同时核对发行页摘要）后运行 `bash lifelog-cli-install.sh`。默认安装到 `~/.local/bin`，在 zsh／bash／`.profile` 配置中写入可整段移除的受管 PATH 块（已自行配置或已被桌面应用托管时不重复写入）。常用选项：`--tag vX.Y.Z`、`--check`（预演）、`--dir DIR`、`--overwrite`（显式覆盖）；卸载用 `bash lifelog-cli-install.sh --uninstall`，仅删除哈希相符的自有文件与受管块，不覆盖桌面应用托管的链接或其他程序文件。
+- Windows PowerShell：下载发行页 `lifelog-cli-install.ps1` 后运行 `powershell -ExecutionPolicy Bypass -File lifelog-cli-install.ps1`。默认安装到 `%LOCALAPPDATA%\LifeLog\cli-standalone`，与图形安装包自带的 CLI 目录相互独立；直接读写注册表管理当前用户 PATH（保留既有条目与 `REG_EXPAND_SZ`，图形端 CLI 已在 PATH 时默认跳过，可加 `-ForcePath`）；支持 `-Tag`、`-Check`、`-Dir`、`-Overwrite`、`-Uninstall`。新开终端生效。
 - 也可手动安装：macOS 或 Linux 将校验后的可执行文件改名为 `lifelog`、宿主改名为 `lifelog-host` 放入同一目录，`chmod +x lifelog lifelog-host` 并加入 PATH，用 `command -v lifelog` 检查；Windows 改名为 `lifelog.exe` 与 `lifelog-host.exe`，把所在目录加入用户 PATH 并重新打开终端，用 `Get-Command lifelog` 检查。
-- 可选 Node 版（`lifelog-cli-node.mjs`）需要 Node.js 22.13+，并在同目录放置 `lifelog-host`（或设置 `LIFELOG_HOST_BIN`），用 `node lifelog-cli-node.mjs help` 运行；也可[从源码构建](BUILD.md)。Agent 需要 PATH 中的 `lifelog` 命令。
+- Agent 需要 PATH 中的 `lifelog` 命令。独立 CLI 无需预装 Node.js。开发者也可以[从源码运行](BUILD.md)。
 
 先阅读 `lifelog help`。桌面应用与 CLI 默认使用 `~/.local/share/timeflow`，同一工作区路径共享存储、合并／同步引擎与系统钥匙串凭据；每次显式传入 `--path` 或设置 `TIMEFLOW_DIR` 可避免误用工作区。同步行为与图形端一致：托管 GitHub/Gitee 仓库（如 `lifelog remote set OWNER/REPO --token TOKEN`，默认记住于系统钥匙串并与桌面端复用；显式 `--remember false` 会清空该工作区已存令牌、仅持久化连接，令牌不落盘，后续 `sync` 用 `--token T` 或 `LIFELOG_SYNC_TOKEN` 按次传入（加 `sync --remember true` 才写入钥匙串），钥匙串已存令牌仍可用于未带令牌的 `sync`；传输失败时 Git 优先并可回退 API，认证或权限错误则直接报错不悄悄切换），也支持本机 Git 仓库文件夹或自建 SSH/HTTPS 地址（经 SSH 代理或 Git 凭据助手鉴权，直连与本地目标绝不回落托管接口）。终端中同步审阅会交互询问；仅在已获授权的非交互场景传 `--yes`，并入其他工作区时加 `--merge-workspace`。接入 [Agent](AGENT-SKILL.md) 前先确认 `lifelog agent help` 返回 protocol 1。
 

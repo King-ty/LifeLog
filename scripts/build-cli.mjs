@@ -1,9 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import {
-  NODE_BUNDLE,
   buildCliExecutable,
   buildHost,
   isWindowsTarget,
@@ -15,12 +13,8 @@ const docsTag =
   process.env.LIFELOG_DOCS_TAG ||
   (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME);
 const docsRef = docsTag ? encodeURIComponent(docsTag) : 'main';
-const selected = process.argv.slice(2);
-const compileTargets = selected.filter((arg) => arg !== '--node');
-// No arguments builds every standalone target plus the Node bundle;
-// `--node` alone builds only the Node bundle.
-const withNodeBundle = selected.includes('--node') || !selected.length;
-if (!selected.length) compileTargets.push(...Object.keys(targets));
+const compileTargets = process.argv.slice(2);
+if (!compileTargets.length) compileTargets.push(...Object.keys(targets));
 for (const target of compileTargets)
   if (!(target in targets)) throw new Error(`Unsupported target ${target}`);
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
@@ -44,35 +38,16 @@ for (const target of compileTargets) {
   await digestFile(file, name);
   await digestFile(hostOut, hostName);
 }
-if (withNodeBundle) {
-  // Optional JavaScript bundle for users who already have Node.js (still needs lifelog-host).
-  const bun = process.env.TIMEFLOW_BUN || 'bun';
-  const file = join(output, NODE_BUNDLE);
-  const result = spawnSync(
-    bun,
-    [
-      'build',
-      '--target=node',
-      '--minify',
-      './cli/lifelog.mjs',
-      '--outfile',
-      file,
-    ],
-    { stdio: 'inherit' },
-  );
-  if (result.status !== 0) throw new Error(`CLI Node bundle build failed`);
-  await digestFile(file, NODE_BUNDLE);
-}
 await writeFile(
   join(output, 'README.txt'),
   `LifeLog ${version} · CLI
 
 选择与系统匹配的 lifelog-* 可执行文件（改名为 lifelog，Windows 为 lifelog.exe），并与对应的 lifelog-host-*（改名为 lifelog-host，Windows 为 lifelog-host.exe）放在同一目录后加入 PATH。
-独立可执行文件自带运行时；若使用可选的 ${NODE_BUNDLE}，请用 Node.js 22.13+ 运行，同样需要同目录（或用 LIFELOG_HOST_BIN 指定）的 lifelog-host。
+独立可执行文件自带运行时，无需另装 Node.js。
 桌面应用和 CLI 默认共用 ~/.local/share/timeflow 与同一套存储/钥匙串凭据。可用 --path 或 TIMEFLOW_DIR 另选目录。
 
 Keep lifelog-host (lifelog-host.exe on Windows) beside lifelog (renamed from the matching lifelog-*/lifelog-host-* files) in PATH.
-Standalone executables include their runtime; the optional ${NODE_BUNDLE} runs with Node.js 22.13+ and also needs lifelog-host (in the same directory or via LIFELOG_HOST_BIN).
+Standalone executables include their runtime. You do not need to install Node.js.
 Linux x64 requires SSE4.2. macOS requires version 13 or later. The desktop app and CLI share ~/.local/share/timeflow, the shared storage and OS-keychain credentials by default; override with --path or TIMEFLOW_DIR.
 
 在新建的空目录中试用 · Try these commands in a new, empty folder

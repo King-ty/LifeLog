@@ -2,7 +2,7 @@
 
 # 平台构建
 
-需要 Node.js 22.13+、npm 和 Git。原生构建另需 Rust 和官方平台 SDK。macOS、iOS、Android 和鸿蒙在构建 Git 模块时需要 Perl、Make 和 C 编译器。Linux 需要 OpenSSL 开发包和 pkg-config。先运行 `npm ci`。安装包、开发密钥和本机 SDK 路径不能加入源码。
+需要 Node.js 22.13+、npm 和 Git。原生构建另需 Rust 和官方平台 SDK。macOS、iOS、Android 和鸿蒙在构建 Git 模块时需要 Perl、Make 和 C 编译器。Linux 需要 OpenSSL 和 D-Bus 开发包及 pkg-config（Ubuntu 上为 `libssl-dev libdbus-1-dev pkg-config`）。先运行 `npm ci`。安装包、开发密钥和本机 SDK 路径不能加入源码。
 
 | 目标           | 基础命令                                                                        | 原生前置条件                                                                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -12,13 +12,13 @@
 | Android arm64  | `npm run android:build`                                                         | JDK、Android SDK／NDK、Rust Android 目标；诊断 `npm run mobile:doctor -- --target android`                                                                                                    |
 | iOS            | `npm run ios:prepare`；`npm run ios:build -- --debug --target aarch64-sim --ci` | macOS、完整 Xcode、Simulator runtime、XcodeGen、CocoaPods、相关 Rust 目标；见下方 iOS 指南                                                                                                 |
 | HarmonyOS NEXT | `npm run harmony:prepare`，再用 DevEco 构建 `harmonyos`                         | DevEco Studio／官方 CLI、HarmonyOS SDK、目标设备签名与能力                                                                                                                            |
-| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Bun；支持目标以脚本列出的值为准；Git 同步需系统 Git                                                                                                                                   |
+| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Bun 和 Rust。宿主复用共享 Git 传输模块。                                                                                                                                   |
 
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。
 
 Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
 
-CLI 单文件可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`，另可用 `npm run cli:build -- --node` 生成 Node 版。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
+独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行时，先执行 `cargo build --locked --manifest-path native/cli-host/Cargo.toml` 构建宿主，再运行 `npm run cli -- help`。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
 
 - [Android／iOS 宿主](../../native/README.md)
 - [iOS 构建和系统卡片](../../native/ios/README.md)

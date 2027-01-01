@@ -21,10 +21,7 @@ run_installer() {
     bash "$ROOT/scripts/install-cli.sh" "$@"
 }
 WS="$QA/ws"
-WITH_NODE=0; EXPECTED=2
-if [ -f "$ASSETS/lifelog-cli-node.mjs" ]; then WITH_NODE=1; EXPECTED=3; fi
-NODE_FLAG=(); [ "$WITH_NODE" = 1 ] && NODE_FLAG=(--node)
-run_installer --from "$ASSETS" ${NODE_FLAG[@]+"${NODE_FLAG[@]}"} >"$QA/install.log"
+run_installer --from "$ASSETS" >"$QA/install.log"
 grep -q 'Verified: lifelog runs.' "$QA/install.log" || { cat "$QA/install.log"; exit 1; }
 BIN="$QA/homedir/.local/bin"
 CLI="$BIN/lifelog"
@@ -44,9 +41,8 @@ for f in "$QA/homedir/.zprofile" "$QA/homedir/.profile"; do
   [ -f "$f" ] && [ "$(grep -c '>>> lifelog-cli' "$f")" -le 1 ]
 done
 UNINST="$(run_installer --uninstall)"
-echo "$UNINST" | grep -q "removed=$EXPECTED"
+echo "$UNINST" | grep -q "removed=2"
 [ ! -e "$CLI" ] && [ ! -e "$BIN/lifelog-host" ]
-if [ "$WITH_NODE" = 1 ]; then [ ! -e "$BIN/lifelog-cli-node.mjs" ]; fi
 [ -f "$WS/manifest.json" ]
 [ "$(find "$WS" -name '*.json' -exec grep -l 'cli-install-smoke' {} + | wc -l)" -ge 1 ]
 echo "CLI installer smoke passed ($TARGET): install, PATH, real-backend run, idempotence, uninstall."

@@ -16,7 +16,6 @@ const hostTriples = {
   'macos-x64': 'x86_64-apple-darwin',
 };
 
-export const NODE_BUNDLE = 'lifelog-cli-node.mjs';
 export const isWindowsTarget = (target) => target.startsWith('windows');
 
 export function hostTripleFor(target) {

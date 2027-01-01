@@ -92,7 +92,6 @@ jobs:
         include:
           - os: ubuntu-24.04
             targets: linux-x64
-            node-bundle: true
           - os: windows-2022
             targets: windows-x64
           - os: macos-15
@@ -116,18 +115,20 @@ jobs:
       - name: Install Rust targets for the CLI host
         if: matrix.targets == 'macos-x64'
         run: rustup target add x86_64-apple-darwin
-      - name: Build shared-backend CLI + host (and optional Node bundle)
+      - name: Install Linux build dependencies for the system keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
+      - name: Build the standalone CLI and host
         shell: bash
         env:
           LIFELOG_DOCS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           TARGETS: ${{ matrix.targets }}
         run: |
           set -euo pipefail
-          args="$TARGETS"
-          if [[ '${{ matrix.node-bundle }}' == 'true' ]]; then args="$args --node"; fi
-          # shellcheck disable=SC2086
-          node scripts/build-cli.mjs $args
-      - name: Smoke test the built CLI and Node bundle
+          node scripts/build-cli.mjs "$TARGETS"
+      - name: Smoke test the built CLI
         shell: bash
         env:
           TARGETS: ${{ matrix.targets }}
@@ -142,20 +143,20 @@ jobs:
           cp "$cli_dir/lifelog-host-$TARGETS$ext" "$cli_dir/lifelog-host$ext"
           if [[ -z "$ext" ]]; then chmod +x "$cli_dir/lifelog-host$ext"; fi
           node "$PWD/scripts/smoke-cli.mjs" "$cli_dir/lifelog-$TARGETS$ext"
-          if [[ -f "$cli_dir/lifelog-cli-node.mjs" ]]; then
-            printf '#!/bin/sh\nexec node "%s" "$@"\n' "$cli_dir/lifelog-cli-node.mjs" > /tmp/lifelog-cli-node
-            chmod +x /tmp/lifelog-cli-node
-            node "$PWD/scripts/smoke-cli.mjs" /tmp/lifelog-cli-node
-          fi
       - name: Stage CLI binaries
         shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
           mkdir -p dist-release
-          cp "outputs/releases/$version/cli"/lifelog-* dist-release/ 2>/dev/null || true
-          rm -f dist-release/lifelog-host dist-release/lifelog-host.exe
-          if [[ '${{ matrix.node-bundle }}' == 'true' ]]; then
+          ext=""
+          if [[ "$TARGETS" == windows-* ]]; then ext=".exe"; fi
+          for asset in "lifelog-$TARGETS$ext" "lifelog-host-$TARGETS$ext"; do
+            cp "outputs/releases/$version/cli/$asset" "outputs/releases/$version/cli/$asset.sha256" dist-release/
+          done
+          if [[ "$TARGETS" == linux-x64 ]]; then
             cp scripts/install-cli.sh dist-release/lifelog-cli-install.sh
             cp scripts/install-cli.ps1 dist-release/lifelog-cli-install.ps1
             chmod +x dist-release/lifelog-cli-install.sh

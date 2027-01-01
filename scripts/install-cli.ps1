@@ -10,14 +10,13 @@
 # credentials with the desktop app (never modified).
 #
 # Usage:
-#   install-cli.ps1 [-From DIR | -Tag vX.Y.Z] [-Dir DIR] [-Node] [-NoPath]
+#   install-cli.ps1 [-From DIR | -Tag vX.Y.Z] [-Dir DIR] [-NoPath]
 #                   [-Overwrite] [-AllowUnverified] [-ForcePath] [-Check]
 #   install-cli.ps1 -Uninstall [-Dir DIR]
 param(
     [string]$From,
     [string]$Tag,
     [string]$Dir,
-    [switch]$Node,
     [switch]$NoPath,
     [switch]$Overwrite,
     [switch]$AllowUnverified,
@@ -138,7 +137,6 @@ if ($Uninstall) {
 $target = 'windows-x64'
 $cliAsset = "lifelog-$target.exe"
 $hostAsset = "lifelog-host-$target.exe"
-$nodeAsset = 'lifelog-cli-node.mjs'
 if ($From) {
     $From = [System.IO.Path]::GetFullPath($From)
     if (-not (Test-Path $From -PathType Container)) { throw "-From directory not found: $From" }
@@ -169,7 +167,6 @@ try {
         } catch { Remove-Item -LiteralPath $dest -ErrorAction SilentlyContinue; return $false }
     }
     $assets = @($cliAsset, $hostAsset)
-    if ($Node) { $assets += $nodeAsset }
     foreach ($a in $assets) {
         if (-not (& $fetch $a)) { throw "Missing asset: $a ($(if ($From) { $From } else { "release $Tag" }))" }
         $staged = Join-Path $stage $a
@@ -185,7 +182,6 @@ try {
     }
     $destCli = Join-Path $Dir 'lifelog.exe'
     $destHost = Join-Path $Dir 'lifelog-host.exe'
-    $destNode = Join-Path $Dir $nodeAsset
     if (Test-Path -LiteralPath $Dir) {
         $item = Get-Item -LiteralPath $Dir -Force
         if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Install path must be a real directory: $Dir" }
@@ -211,7 +207,6 @@ try {
     }
     & $checkSlot $destCli (Join-Path $stage $cliAsset)
     & $checkSlot $destHost (Join-Path $stage $hostAsset)
-    if ($Node) { & $checkSlot $destNode (Join-Path $stage $nodeAsset) }
     $guiOnPath = (Test-Path (Join-Path $guiCliDir 'lifelog.exe')) -and (Test-PathHas $guiCliDir)
     $wantPath = (-not $NoPath) -and ((-not $guiOnPath) -or $ForcePath)
     $hasPathNow = Test-PathHas $Dir
@@ -235,14 +230,12 @@ try {
     & $installOne (Join-Path $stage $cliAsset) $destCli
     & $installOne (Join-Path $stage $hostAsset) $destHost
     Write-Host "Installed $destCli and $destHost"
-    if ($Node) { & $installOne (Join-Path $stage $nodeAsset) $destNode; Write-Host "Installed $destNode (Node.js 22.13+)" }
     $pathChanged = $false
     if ($wantPath) { $pathChanged = Set-UserPath add $Dir }
-    # Preserve ownership of still-matching previously installed files (e.g. earlier -Node).
+    # Preserve ownership of still-matching previously installed files.
     $installedNorm = @((& $norm $destCli), (& $norm $destHost))
-    if ($Node) { $installedNorm += (& $norm $destNode) }
     $files = @()
-    foreach ($d in @($destCli, $destHost) + $(if ($Node) { @($destNode) } else { @() })) {
+    foreach ($d in @($destCli, $destHost)) {
         $files += [ordered]@{ path = $d; sha256 = (Get-FileHash -LiteralPath $d -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
     if ($mf) {
