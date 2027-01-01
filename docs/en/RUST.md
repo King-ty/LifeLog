@@ -186,6 +186,10 @@ When the local copy is clean, compare Git subtrees and fetch changed catalog obj
 
 If the remote head changed while local edits were pending, reconstruct the acknowledged version from the checked local files and their saved originals. Compare that version with both clients by stable ID, including related structural edits. The CLI validates all three inputs in temporary storage. It installs an integrated snapshot only after checking the head again. A conflict saves both candidates locally and exits with code 6. Choosing an unchanged remote candidate leaves the Git head intact.
 
+### Restarting after an interrupted Git publication
+
+An exclusive sync lease lets the CLI clear an abandoned owner. For an unacknowledged batch it walks the first-parent chain to the expected commit. A matching message must also have the expected parent, workspace ID and complete file checksum. A missing part of the chain leaves the receipt pending. A confirmed batch updates only local sync metadata. Edits made after the interruption remain pending and can be sent once.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

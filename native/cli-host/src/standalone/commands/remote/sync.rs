@@ -158,8 +158,24 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         git: Git::open(store, &target, args)?,
         target,
     };
+    let Some((h, changed)) = super::recovery::resume(&session, h)? else {
+        return Ok(None);
+    };
+    let result = direct(&session, h, args)?;
+    if changed && result.is_none() {
+        return Err(CHANGED.into());
+    }
+    Ok(result)
+}
+
+fn direct(session: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
+    let store = session.store;
+    let before = &h.meta;
+    if before["remote"] != session.target.stored {
+        return Err("sync.connectionChanged".into());
+    }
     if super::initial::fresh(before) {
-        return super::initial::first(&session, h, args);
+        return super::initial::first(session, h, args);
     }
     if !session.matches(before) {
         return Ok(None);
@@ -179,11 +195,11 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     }
     if current["baselineHead"] != head {
         if !args.has("merge-workspace") {
-            if let Some(result) = super::receive::receive(&session, current, &head, &tree)? {
+            if let Some(result) = super::receive::receive(session, current, &head, &tree)? {
                 return Ok(Some(result));
             }
         }
-        return super::reconcile::same(&session, args, current, &head, &tree).map(Some);
+        return super::reconcile::same(session, args, current, &head, &tree).map(Some);
     }
     if current["dirty"] == false
         && current["pendingEntries"]
@@ -192,7 +208,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     {
         return Ok(Some(receipt(current, &session.target)));
     }
-    send::send(&session, current, &head, args)
+    send::send(session, current, &head, args)
 }
 pub(in crate::commands) fn sync(args: &Args) -> Option<Reply> {
     let store = Store::open(args)?;
