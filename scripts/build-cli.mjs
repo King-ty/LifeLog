@@ -1,9 +1,9 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import {
   buildCliExecutable,
-  buildHost,
+  host,
   isWindowsTarget,
   targets,
 } from './cli-build-core.mjs';
@@ -14,9 +14,10 @@ const docsTag =
   (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME);
 const docsRef = docsTag ? encodeURIComponent(docsTag) : 'main';
 const compileTargets = process.argv.slice(2);
-if (!compileTargets.length) compileTargets.push(...Object.keys(targets));
+if (!compileTargets.length) compileTargets.push(host);
 for (const target of compileTargets)
-  if (!(target in targets)) throw new Error(`Unsupported target ${target}`);
+  if (!Object.hasOwn(targets, target))
+    throw new Error(`Unsupported target ${target}`);
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const output = resolve('outputs/releases', version, 'cli');
 await mkdir(output, { recursive: true });
@@ -26,29 +27,23 @@ const digestFile = async (file, name) => {
     .digest('hex');
   await writeFile(file + '.sha256', `${digest}  ${name}\n`);
 };
-// Shared-backend builds pair every standalone CLI with its `lifelog-host`
-// sidecar (file store, Git transport, keychain, ZIP spools) from cargo.
 for (const target of compileTargets) {
   const name = `lifelog-${target}${isWindowsTarget(target) ? '.exe' : ''}`;
-  const hostName = `lifelog-host-${target}${isWindowsTarget(target) ? '.exe' : ''}`;
   const file = join(output, name);
   buildCliExecutable(target, file);
-  const hostOut = join(output, hostName);
-  await copyFile(buildHost(target), hostOut);
   await digestFile(file, name);
-  await digestFile(hostOut, hostName);
 }
 await writeFile(
   join(output, 'README.txt'),
   `LifeLog ${version} · CLI
 
-选择与系统匹配的 lifelog-* 可执行文件（改名为 lifelog，Windows 为 lifelog.exe），并与对应的 lifelog-host-*（改名为 lifelog-host，Windows 为 lifelog-host.exe）放在同一目录后加入 PATH。
+选择匹配系统的单个 lifelog-* 可执行文件，改名为 lifelog（Windows 为 lifelog.exe）后加入 PATH。
 独立可执行文件自带运行时，无需另装 Node.js。
 桌面应用和 CLI 默认共用 ~/.local/share/timeflow 与同一套存储/钥匙串凭据。可用 --path 或 TIMEFLOW_DIR 另选目录。
 
-Keep lifelog-host (lifelog-host.exe on Windows) beside lifelog (renamed from the matching lifelog-*/lifelog-host-* files) in PATH.
+Rename the matching standalone binary to lifelog (lifelog.exe on Windows) and put it on PATH.
 Standalone executables include their runtime. You do not need to install Node.js.
-Linux x64 requires SSE4.2. macOS requires version 13 or later. The desktop app and CLI share ~/.local/share/timeflow, the shared storage and OS-keychain credentials by default; override with --path or TIMEFLOW_DIR.
+The desktop app and CLI share ~/.local/share/timeflow and OS-keychain credentials by default. Override the directory with --path or TIMEFLOW_DIR.
 
 在新建的空目录中试用 · Try these commands in a new, empty folder
 

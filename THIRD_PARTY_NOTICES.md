@@ -9,7 +9,7 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 - UI 组件使用 shadcn／Base UI 等依赖；相关许可原文保留在 `third-party/notices`。
 - Windows NSIS 模板的 Tauri 许可已在 `src-tauri/windows/TAURI-LICENSE-MIT` 中保留。
 
-## 直接 npm 依赖
+## npm 依赖与随附声明
 
 包括运行时和开发工具。版本取自锁定依赖实际安装的 package.json；许可证原文按包内文件复制，不修改作者归属。
 
@@ -42,6 +42,25 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 | tw-animate-css | 1.4.0 | MIT | [LICENSE](third-party/notices/tw-animate-css__LICENSE) |
 | typescript | 5.9.3 | Apache-2.0 | [LICENSE.txt](third-party/notices/typescript__LICENSE.txt) |
 | vite | 8.0.13 | MIT | [LICENSE.md](third-party/notices/vite__LICENSE.md) |
+| @playwright/test | 1.66.1 | Apache-2.0 | [LICENSE](third-party/notices/playwright__test__LICENSE) / [NOTICE](third-party/notices/playwright__test__NOTICE) |
+| @zip.js/zip.js | 2.31.0 | BSD-3-Clause | [LICENSE](third-party/notices/zip.js__zip.js__LICENSE) |
+| abort-controller | 3.0.0 | MIT | [LICENSE](third-party/notices/abort-controller__LICENSE) |
+| buffer | 6.0.3 | MIT | [LICENSE](third-party/notices/buffer__LICENSE) |
+| web-streams-polyfill | 4.2.0 | MIT | [LICENSE](third-party/notices/web-streams-polyfill__LICENSE) |
+| base64-js | 1.5.1 | MIT | [LICENSE](third-party/notices/base64-js__LICENSE) |
+| event-target-shim | 5.0.1 | MIT | [LICENSE](third-party/notices/event-target-shim__LICENSE) |
+| ieee754 | 1.2.1 | BSD-3-Clause | [LICENSE](third-party/notices/ieee754__LICENSE) |
+
+## CLI runtime / 命令行运行时
+
+The standalone CLI embeds QuickJS-NG through rquickjs. It uses jiff for IANA time zones and ureq for HTTPS provider requests.
+
+独立 CLI 通过 rquickjs 内嵌 QuickJS-NG，使用 jiff 处理 IANA 时区、ureq 访问托管服务的 HTTPS 接口。
+
+- QuickJS-NG [LICENSE](third-party/notices/QuickJS-NG__LICENSE)
+- rquickjs [LICENSE](third-party/notices/rquickjs__LICENSE)
+- jiff [LICENSE-MIT](third-party/notices/jiff__LICENSE-MIT)
+- ureq [LICENSE-MIT](third-party/notices/ureq__LICENSE-MIT)
 
 ## 间接依赖与原生平台
 

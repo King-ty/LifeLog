@@ -19,11 +19,14 @@ on:
       - 'native/store/**'
       - 'lib/**'
       - 'scripts/*cli*.mjs'
+      - 'scripts/cli-toolchain/**'
       - 'scripts/smoke-cli.mjs'
       - 'scripts/*cli-install*'
       - 'scripts/install-cli.*'
       - 'tests/unit/install-cli.test.mjs'
-      - 'tests/unit/cli-agent*.mjs'
+      - 'tests/fixtures/cli-*.mjs'
+      - 'tests/unit/cli*.test.mjs'
+      - 'tests/unit/portable-recovery.test.mjs'
       - 'skills/lifelog/**'
       - 'docs/*/AGENT-SKILL.md'
   push:
@@ -36,11 +39,14 @@ on:
       - 'native/store/**'
       - 'lib/**'
       - 'scripts/*cli*.mjs'
+      - 'scripts/cli-toolchain/**'
       - 'scripts/smoke-cli.mjs'
       - 'scripts/*cli-install*'
       - 'scripts/install-cli.*'
       - 'tests/unit/install-cli.test.mjs'
-      - 'tests/unit/cli-agent*.mjs'
+      - 'tests/fixtures/cli-*.mjs'
+      - 'tests/unit/cli*.test.mjs'
+      - 'tests/unit/portable-recovery.test.mjs'
       - 'skills/lifelog/**'
       - 'docs/*/AGENT-SKILL.md'
 
@@ -66,7 +72,7 @@ jobs:
           - os: ${{ inputs.macos || 'macos-15-intel' }}
             target: ${{ inputs.macos == 'macos-26' && 'macos-arm64' || 'macos-x64' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,16 +80,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
-      - name: Install Rust (shared CLI host) and macOS cross target
+      - name: Install Rust and macOS cross target
         shell: bash
         run: |
           set -euo pipefail
           rustup show active-toolchain || rustup toolchain install stable --profile minimal
-          if [[ '${{ matrix.target }}' == macos-x64 && "$(uname -m)" == arm64 ]]; then
-            rustup target add x86_64-apple-darwin
+          if [[ '${{ runner.os }}' == macOS ]]; then
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
           fi
       - name: Install Linux D-Bus build dependency (OS keychain on Linux)
         if: runner.os == 'Linux'
@@ -104,11 +107,12 @@ jobs:
           target='${{ matrix.target }}'
           test "$(node -p 'process.arch')" = "${target##*-}"
           node scripts/build-cli.mjs "$target"
+          cargo test --locked --manifest-path native/cli-host/Cargo.toml --features standalone --profile compact --bin lifelog
           binary="outputs/releases/$version/cli/lifelog-$target"
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
-          LIFELOG_HOST_TRACE=1 LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --test tests/unit/cli-agent-skill.test.mjs
+          LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-legacy-export,cli-incremental-sync,cli-search}.test.mjs
       - name: Smoke standalone CLI installer (POSIX, isolated HOME)
         if: runner.os != 'Windows'
         shell: bash
@@ -133,6 +137,10 @@ jobs:
           cd "outputs/releases/$version/cli"
           lipo lifelog-macos-arm64 -verify_arch arm64
           lipo lifelog-macos-x64 -verify_arch x86_64
-          shasum -a 256 -c lifelog-{,host-}macos-{x64,arm64}.sha256 2>/dev/null || shasum -a 256 -c lifelog-macos-{x64,arm64}.sha256 lifelog-host-macos-{x64,arm64}.sha256
-      - name: Check agent protocol with Node
-        run: node --experimental-strip-types --test tests/unit/cli-agent.test.mjs
+          shasum -a 256 -c lifelog-macos-{x64,arm64}.sha256
+      - name: Check agent protocol with the packaged CLI
+        shell: bash
+        run: |
+          binary="outputs/releases/$(node -p 'require("./package.json").version')/cli/lifelog-${{ matrix.target }}"
+          if [[ '${{ runner.os }}' == Windows ]]; then binary+=".exe"; fi
+          LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/cli-agent.test.mjs

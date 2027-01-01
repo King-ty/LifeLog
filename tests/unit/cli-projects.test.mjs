@@ -3,23 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
 import { spawnSync } from 'node:child_process';
 void test('CLI long-term tasks, inherited recording, weekly default/override, portable export and search', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'timeflow-projects-'));
   const run = (args) =>
     spawnSync(
-      process.execPath,
-      [
-        '--experimental-strip-types',
-        resolve('cli/lifelog.mjs'),
-        '--path',
-        dir,
-        '--timezone',
-        'UTC',
-        ...args,
-        '--json',
-      ],
+      cliProgram,
+      [...cliArgs, '--path', dir, '--timezone', 'UTC', ...args, '--json'],
       { encoding: 'utf8' },
     );
   const ok = (args) => {

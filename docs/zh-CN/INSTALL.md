@@ -40,7 +40,7 @@
 
 最低 macOS 14。打开通用版 `LifeLog_<version>_universal.dmg`，将应用拖入「应用程序」。该版本兼容 Intel 和 Apple 芯片，采用 ad hoc 签名，未经 Apple 公证。核验来源和文件后，若系统允许，可在「隐私与安全性」中选择「仍要打开」。公开包不含系统小组件，可用菜单栏和快捷小窗。编译系统卡片需要[匹配的签名与 App Group](../../native/macos-widgets/README.md#sign-an-explicit-staging-app)。改名前 TimeFlow 的应用身份和数据目录保持不变。
 
-安装包自带 `lifelog` 命令（及其宿主），与桌面端默认共用工作区和系统钥匙串。从「应用程序」打开应用后会建立受管链接 `~/.local/bin/lifelog`（不覆盖其他程序），并在未自行配置时向 zsh 配置追加带标记的 PATH 块（也可在设置 →「终端命令行（CLI）」查看、修复或移除；直接从 DMG 挂载运行时暂不建立）。macOS 拖放卸载不会触发脚本，卸载应用前可先在设置中移除终端入口，或删除该链接与 `# >>> lifelog-cli >>>` 标记块（不影响工作区数据）。设置 `LIFELOG_CLI_SETUP=off` 可关闭启动时自动配置。
+安装包自带 `lifelog` 命令，与桌面端默认共用工作区和系统钥匙串。从「应用程序」打开应用后会建立受管链接 `~/.local/bin/lifelog`（不覆盖其他程序），并在未自行配置时向 zsh 配置追加带标记的 PATH 块（也可在设置 →「终端命令行（CLI）」查看、修复或移除；直接从 DMG 挂载运行时暂不建立）。macOS 拖放卸载不会触发脚本，卸载应用前可先在设置中移除终端入口，或删除该链接与 `# >>> lifelog-cli >>>` 标记块（不影响工作区数据）。设置 `LIFELOG_CLI_SETUP=off` 可关闭启动时自动配置。
 
 ## Android
 
@@ -70,7 +70,7 @@
 
 放行前请先核对仓库、版本与 `SHA256SUMS.txt` 校验值；不要为此关闭系统安全功能。若设备由单位或学校管理并开启了 Smart App Control 等策略，未签名程序可能被直接禁止运行且无放行选项。
 
-安装器同时附带 `lifelog` CLI 与宿主，并加入当前用户的 PATH（直接读写注册表、保留已有条目；新开的终端窗口生效）。卸载应用时自动移除该条目与捆绑文件；就地升级保留 PATH 条目。
+安装器同时附带 `lifelog` CLI，并加入当前用户的 PATH（直接读写注册表、保留已有条目；新开的终端窗口生效）。卸载应用时自动移除该条目与捆绑文件；就地升级保留 PATH 条目。
 
 ## iOS
 
@@ -88,13 +88,13 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 
 macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见上方对应章节）；Linux 以单独安装 CLI 为主。以下说明基于发行页产物的单独安装方式。
 
-v0.5.0 的 CLI 通过轻量原生宿主复用图形端共享后端（文件存储、合并与同步引擎）。从发行页下载与平台匹配的 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`，以及配套的 `lifelog-host-*` 宿主程序。独立版本自带运行时；Mac 命令行要求 macOS 13+，Linux x64 需要 SSE4.2。
+从 v0.5.0 起，单个可执行文件已包含 CLI、运行时、文件存储与同步引擎。根据系统选择 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`。本机命令可在桌面应用关闭时离线使用。Linux 用系统 D-Bus 和 Secret Service 保存凭据。
 
 单装脚本（推荐，macOS／Linux／Windows 均提供）会校验发行页 SHA-256，自动复用默认工作区与系统钥匙串，且不改动工作区数据或凭据：
 
 - macOS / Linux：下载发行页 `lifelog-cli-install.sh`（同时核对发行页摘要）后运行 `bash lifelog-cli-install.sh`。默认安装到 `~/.local/bin`，在 zsh／bash／`.profile` 配置中写入可整段移除的受管 PATH 块（已自行配置或已被桌面应用托管时不重复写入）。常用选项：`--tag vX.Y.Z`、`--check`（预演）、`--dir DIR`、`--overwrite`（显式覆盖）；卸载用 `bash lifelog-cli-install.sh --uninstall`，仅删除哈希相符的自有文件与受管块，不覆盖桌面应用托管的链接或其他程序文件。
 - Windows PowerShell：下载发行页 `lifelog-cli-install.ps1` 后运行 `powershell -ExecutionPolicy Bypass -File lifelog-cli-install.ps1`。默认安装到 `%LOCALAPPDATA%\LifeLog\cli-standalone`，与图形安装包自带的 CLI 目录相互独立；直接读写注册表管理当前用户 PATH（保留既有条目与 `REG_EXPAND_SZ`，图形端 CLI 已在 PATH 时默认跳过，可加 `-ForcePath`）；支持 `-Tag`、`-Check`、`-Dir`、`-Overwrite`、`-Uninstall`。新开终端生效。
-- 也可手动安装：macOS 或 Linux 将校验后的可执行文件改名为 `lifelog`、宿主改名为 `lifelog-host` 放入同一目录，`chmod +x lifelog lifelog-host` 并加入 PATH，用 `command -v lifelog` 检查；Windows 改名为 `lifelog.exe` 与 `lifelog-host.exe`，把所在目录加入用户 PATH 并重新打开终端，用 `Get-Command lifelog` 检查。
+- 手动安装时，macOS 或 Linux 将校验后的可执行文件改名为 `lifelog`，运行 `chmod +x lifelog`，把所在目录加入 PATH 并用 `command -v lifelog` 检查。Windows 改名为 `lifelog.exe`，把所在目录加入用户 PATH 并重新打开终端，用 `Get-Command lifelog` 检查。
 - Agent 需要 PATH 中的 `lifelog` 命令。独立 CLI 无需预装 Node.js。开发者也可以[从源码运行](BUILD.md)。
 
 先阅读 `lifelog help`。桌面应用与 CLI 默认使用 `~/.local/share/timeflow`，同一工作区路径共享存储、合并／同步引擎与系统钥匙串凭据；每次显式传入 `--path` 或设置 `TIMEFLOW_DIR` 可避免误用工作区。同步行为与图形端一致：托管 GitHub/Gitee 仓库（如 `lifelog remote set OWNER/REPO --token TOKEN`，默认记住于系统钥匙串并与桌面端复用；显式 `--remember false` 会清空该工作区已存令牌、仅持久化连接，令牌不落盘，后续 `sync` 用 `--token T` 或 `LIFELOG_SYNC_TOKEN` 按次传入（加 `sync --remember true` 才写入钥匙串），钥匙串已存令牌仍可用于未带令牌的 `sync`；传输失败时 Git 优先并可回退 API，认证或权限错误则直接报错不悄悄切换），也支持本机 Git 仓库文件夹或自建 SSH/HTTPS 地址（经 SSH 代理或 Git 凭据助手鉴权，直连与本地目标绝不回落托管接口）。终端中同步审阅会交互询问；仅在已获授权的非交互场景传 `--yes`，并入其他工作区时加 `--merge-workspace`。接入 [Agent](AGENT-SKILL.md) 前先确认 `lifelog agent help` 返回 protocol 1。

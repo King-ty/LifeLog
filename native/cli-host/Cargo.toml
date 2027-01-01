@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
+default-run = "lifelog-host"
 description = "Headless host for the shared LifeLog file store, Git transport, credentials and ZIP spools"
 
 [[bin]]
@@ -17,9 +18,44 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 
+# Only the self-contained CLI embeds the script engine and HTTP adapter.
+rquickjs = { version = "=0.15.0", optional = true }
+base64 = { version = "0.22", optional = true }
+flate2 = { version = "1.1", optional = true }
+getrandom = { version = "0.4", optional = true }
+jiff = { version = "0.2", features = ["tzdb-bundle-always"], optional = true }
+sha1 = { version = "0.10", optional = true }
+ureq = { version = "3", default-features = false, features = ["native-tls"], optional = true }
+url = { version = "2", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+
+[[bin]]
+name = "lifelog"
+path = "src/standalone/main.rs"
+required-features = ["standalone"]
+
+[features]
+standalone = [
+    "dep:rquickjs", "dep:base64", "dep:flate2", "dep:getrandom", "dep:jiff",
+    "dep:sha1", "dep:ureq", "dep:url", "dep:uuid",
+]
+
+[build-dependencies]
+rquickjs = { version = "=0.15.0", optional = true }
+
+[profile.compact]
+inherits = "release"
+opt-level = "s"
+strip = "symbols"
+codegen-units = 8
+
+# Keep the interpreter hot loop optimized, even in the size-oriented build.
+[profile.compact.package.rquickjs-sys]
+opt-level = 3

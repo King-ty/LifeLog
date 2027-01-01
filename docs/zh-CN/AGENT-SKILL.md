@@ -10,7 +10,7 @@ v0.4.1 下载版没有 `agent` 命令。请使用支持协议 1 的构建。先�
 
 **开始前**　把与你系统匹配的 LifeLog CLI 放进 Agent 能使用的 PATH。macOS 和 Linux 命名为 `lifelog`，Windows 为 `lifelog.exe`。需要支持[自动化接口](AGENT-CLI.md)的构建。桌面端默认与 CLI 共用本机工作区。自定义目录请在启动 Agent 前设置 `TIMEFLOW_DIR`，也可以每一步都指定相同的 `--path`。在远程容器里运行的 Agent 可能看不到你的本机文件。
 
-**从源码获取 CLI**　已有兼容版本可以跳过。安装 Node.js 和 Bun 后，在 LifeLog 根目录运行 `npm ci`，再执行 `npm run cli:build -- macos-arm64`。按操作系统与处理器替换最后一项，可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从 `outputs/releases/<版本>/cli/` 找到对应的可执行文件，按上面的命名放入 PATH。
+**从源码获取 CLI**　已有兼容版本可以跳过。安装 Node.js、Rust 与 C 编译工具链后，在 LifeLog 根目录运行 `npm ci`，再执行 `npm run cli:build -- macos-arm64`。按操作系统与处理器替换最后一项，可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从 `outputs/releases/<版本>/cli/` 找到对应的可执行文件，按上面的命名放入 PATH。
 
 **安装**　从可信来源取完整的 [lifelog 目录](../../skills/lifelog)，包括 `SKILL.md` 和 `references`。从 LifeLog 源码根目录执行下方适合系统的一组命令，或者直接把该目录复制到下表位置。个人安装一次即可在其他项目使用。仅限单个项目时用该项目的绝对路径替换命令中定义安装范围的 `$HOME`。同名目录已存在时先核对来源。不会因安装而自动打开或初始化记录。
 

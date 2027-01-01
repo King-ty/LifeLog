@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   backup,
@@ -27,15 +28,8 @@ async function clients(t) {
   }
   function cli(client, args, fail = false) {
     const r = spawnSync(
-      process.execPath,
-      [
-        '--experimental-strip-types',
-        resolve('cli/lifelog.mjs'),
-        '--path',
-        join(dir, client),
-        ...args,
-        '--json',
-      ],
+      cliProgram,
+      [...cliArgs, '--path', join(dir, client), ...args, '--json'],
       { encoding: 'utf8' },
     );
     if (fail) {
@@ -49,15 +43,8 @@ async function clients(t) {
     exportDoc((a) =>
       Promise.resolve(
         spawnSync(
-          process.execPath,
-          [
-            '--experimental-strip-types',
-            resolve('cli/lifelog.mjs'),
-            '--path',
-            join(dir, client),
-            ...a,
-            '--json',
-          ],
+          cliProgram,
+          [...cliArgs, '--path', join(dir, client), ...a, '--json'],
           { encoding: 'utf8' },
         ),
       ),
@@ -76,9 +63,8 @@ async function clients(t) {
     const raw = join(dir, `portable-${serial}.json`);
     const out = join(dir, `portable-${serial}.zip`);
     writeFileSync(raw, JSON.stringify(value));
-    const conv = spawnSync(process.execPath, [
-      '--experimental-strip-types',
-      resolve('cli/lifelog.mjs'),
+    const conv = spawnSync(cliProgram, [
+      ...cliArgs,
       '--path',
       dir,
       'convert-backup',

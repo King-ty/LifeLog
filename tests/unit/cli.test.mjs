@@ -9,9 +9,9 @@ import {
   stat,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliProgram, cliArgs } from '../fixtures/cli-command.mjs';
 import { spawnSync } from 'node:child_process';
-const cli = resolve('cli/lifelog.mjs');
 function reviewed(path, args, extra = [], ok = true) {
   const { preview, version } = JSON.parse(
     run(path, [...args, '--preview']).stdout,
@@ -21,8 +21,8 @@ function reviewed(path, args, extra = [], ok = true) {
 }
 function run(path, args, ok = true) {
   const r = spawnSync(
-    process.execPath,
-    ['--experimental-strip-types', cli, '--path', path, ...args, '--json'],
+    cliProgram,
+    [...cliArgs, '--path', path, ...args, '--json'],
     { encoding: 'utf8' },
   );
   if (ok) assert.equal(r.status, 0, r.stderr);

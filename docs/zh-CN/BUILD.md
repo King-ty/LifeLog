@@ -12,11 +12,13 @@
 | Android arm64  | `npm run android:build`                                                         | JDK、Android SDK／NDK、Rust Android 目标；诊断 `npm run mobile:doctor -- --target android`                                                                                                    |
 | iOS            | `npm run ios:prepare`；`npm run ios:build -- --debug --target aarch64-sim --ci` | macOS、完整 Xcode、Simulator runtime、XcodeGen、CocoaPods、相关 Rust 目标；见下方 iOS 指南                                                                                                 |
 | HarmonyOS NEXT | `npm run harmony:prepare`，再用 DevEco 构建 `harmonyos`                         | DevEco Studio／官方 CLI、HarmonyOS SDK、目标设备签名与能力                                                                                                                            |
-| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Bun 和 Rust。宿主复用共享 Git 传输模块。                                                                                                                                   |
+| 独立 CLI       | `npm run cli:build -- <target>`                                                 | Rust 与 C 编译工具链。Windows 使用 LLVM clang-cl 和 MSVC。Linux 需 pkg-config 和 D-Bus 开发头文件。                                                                                                                                   |
 
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。
 
 Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist-desktop`、`dist-mobile`。鸿蒙打包资源位于 `harmonyos/entry/src/main/resources/rawfile/web`；这些均不跟踪。修改共享界面后重建对应前端，不能混用不同目标产物。
+
+[CLI 打包脚本](../../scripts/bundle-cli-source.mjs)用锁定的 npm 依赖打包共享命令逻辑。[原生构建](../../native/cli-host/build.rs)使用固定版本的 QuickJS 预编译，再将运行时和共享后端链接到一个可执行文件。请在目标系统构建。macOS 通用包先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 安装两种架构，再运行 `node scripts/bundle-gui-cli.mjs macos`。Windows 使用 `node scripts/bundle-gui-cli.mjs windows`。Debian 或 Ubuntu 需安装 `pkg-config` 和 `libdbus-1-dev` 用于系统钥匙串。
 
 独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行时，先执行 `cargo build --locked --manifest-path native/cli-host/Cargo.toml` 构建宿主，再运行 `npm run cli -- help`。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
 

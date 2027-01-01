@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install, inspect (--check) or uninstall the standalone LifeLog CLI
-# (`lifelog` + its native sidecar `lifelog-host`) for the current user on
+# (`lifelog`) for the current user on
 # macOS (arm64/x64) and Linux (x64).
 #
 # Shares the default workspace (~/.local/share/timeflow, or TIMEFLOW_DIR) and
@@ -313,7 +313,6 @@ fi
 
 TARGET="$(detect_target)"
 CLI_ASSET="lifelog-$TARGET"
-HOST_ASSET="lifelog-host-$TARGET"
 if [ -n "$FROM" ] && [ ! -d "${FROM/#\~/$HOME}" ]; then
   echo "--from directory not found: $FROM" >&2
   exit 2
@@ -341,29 +340,25 @@ if [ -z "$FROM" ] && [ -z "$TAG" ]; then
   echo "Could not resolve a release tag; pass --tag vX.Y.Z or --from DIR" >&2
   exit 1
 fi
-ASSETS="$CLI_ASSET $HOST_ASSET"
-for a in $ASSETS; do
-  fetch "$a" || { echo "Missing asset: $a (${FROM:-release $TAG})" >&2; exit 1; }
-  if fetch "$a.sha256"; then
-    expected="$(awk 'NR==1{print $1}' "$STAGE/$a.sha256")"
-    actual="$(sha256_of "$STAGE/$a")"
-    if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-      echo "SHA-256 mismatch for $a; refusing to install" >&2
-      exit 1
-    fi
-  elif [ "$ALLOW_UNVERIFIED" != 1 ]; then
-    echo "No published checksum ($a.sha256) found; pass --allow-unverified only for local unhashed builds" >&2
+fetch "$CLI_ASSET" || { echo "Missing asset: $CLI_ASSET (${FROM:-release $TAG})" >&2; exit 1; }
+if fetch "$CLI_ASSET.sha256"; then
+  expected="$(awk 'NR==1{print $1}' "$STAGE/$CLI_ASSET.sha256")"
+  actual="$(sha256_of "$STAGE/$CLI_ASSET")"
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "SHA-256 mismatch for $CLI_ASSET; refusing to install" >&2
     exit 1
-  else
-    say "WARNING: installing $a without a published checksum (--allow-unverified)"
   fi
-done
+elif [ "$ALLOW_UNVERIFIED" != 1 ]; then
+  echo "No published checksum ($CLI_ASSET.sha256) found; pass --allow-unverified only for local unhashed builds" >&2
+  exit 1
+else
+  say "WARNING: installing $CLI_ASSET without a published checksum (--allow-unverified)"
+fi
 if [ -L "$DIR" ] || { [ -e "$DIR" ] && [ ! -d "$DIR" ]; }; then
   echo "Install path must be a real directory (not a symlink/file): $DIR" >&2
   exit 1
 fi
 DEST_CLI="$DIR/lifelog"
-DEST_HOST="$DIR/lifelog-host"
 check_slot() { # dest src
   local d="$1" s="$2" cur old
   if [ -L "$d" ]; then
@@ -388,7 +383,6 @@ check_slot() { # dest src
   exit 1
 }
 check_slot "$DEST_CLI" "$STAGE/$CLI_ASSET"
-check_slot "$DEST_HOST" "$STAGE/$HOST_ASSET"
 
 # Plan profile edits (newline-separated profile names) before writing anything.
 PATH_PLAN=''
@@ -441,8 +435,7 @@ install_one() { # src dest mode
   mv -f "$tmp" "$2"
 }
 install_one "$STAGE/$CLI_ASSET" "$DEST_CLI" 755
-install_one "$STAGE/$HOST_ASSET" "$DEST_HOST" 755
-say "Installed $DEST_CLI and $DEST_HOST"
+say "Installed $DEST_CLI"
 UPDATED_PROFILES=''
 while IFS= read -r prof; do
   [ -n "$prof" ] || continue
@@ -489,9 +482,7 @@ LIST
     [ "$first" = 1 ] && first=0 || printf ',\n'
     printf '    "%s": "%s"' "$(json_escape "$1")" "$2"
   }
-  for p in "$DEST_CLI" "$DEST_HOST"; do
-    emit_file "$p" "$(sha256_of "$p")"
-  done
+  emit_file "$DEST_CLI" "$(sha256_of "$DEST_CLI")"
   # Retain only previously owned files that still match their recorded hash.
   if [ -f "$STATE" ]; then
     PREV_LIST="$(mktemp "${TMPDIR:-/tmp}/lifelog-prev.XXXXXX")"
@@ -500,7 +491,7 @@ LIST
       op="$(printf '%s' "$ep" | json_unescape)"
       [ -n "$op" ] || continue
       case "$op" in
-        "$DEST_CLI" | "$DEST_HOST") continue ;;
+        "$DEST_CLI") continue ;;
       esac
       if [ -f "$op" ] && [ ! -L "$op" ] && [ "$(sha256_of "$op")" = "$h" ]; then
         emit_file "$op" "$h"

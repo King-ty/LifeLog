@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { fromFiles } from '../../lib/core.ts';
+import { fileBaseVersion } from '../../lib/file-base-version.ts';
 
 void test('manual CLI sync skips cold files and an explicit check safely recovers external edits', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'lifelog-daily-'));
@@ -87,7 +89,7 @@ void test('manual CLI sync skips cold files and an explicit check safely recover
   assert.equal(a(sync, 'clean').head, second.head);
   const path = join(root, 'local', 'entries', '2010', '03', '04.json');
   const rows = JSON.parse(await readFile(path, 'utf8'));
-  rows[0].description = 'external change';
+  rows[0].description = 'external change 中文🙂 e\u0301';
   await writeFile(path, JSON.stringify(rows));
   assert.equal(a(sync, 'clean').head, second.head);
   assert.equal(a(['check']).pending, true);
@@ -107,6 +109,20 @@ void test('manual CLI sync skips cold files and an explicit check safely recover
   );
   assert.equal(copy.id, cold.id);
   assert.equal(copy.description, rows[0].description);
+  // The packaged runtime and the GUI must agree on UTF-16 marks and UTF-8
+  // sizes, including surrogate pairs and combining characters.
+  const paths = git('ls-tree', '-r', '--name-only', last.head).split(/\r?\n/);
+  const snapshot = fromFiles(
+    Object.fromEntries(paths.map((p) => [p, git('show', last.head + ':' + p)])),
+  );
+  assert.ok(snapshot);
+  const expected = fileBaseVersion(snapshot);
+  for (const name of ['local', 'peer']) {
+    const state = JSON.parse(
+      await readFile(join(root, name, '.timeflow-local', 'state.json'), 'utf8'),
+    );
+    assert.equal(state.baseline.checksum, expected);
+  }
   // Missing files are never a tombstone. A failed check cannot advance the
   // base, publish a deletion or rewrite the out-of-band files.
   await writeFile(path, '{');

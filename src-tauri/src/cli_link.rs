@@ -275,11 +275,9 @@ fn user_configures_local_bin(home: &Path, shell_file: &str) -> bool {
 #[cfg(unix)]
 fn bundle_ready(bundle_cli_dir: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    ["lifelog", "lifelog-host"].iter().all(|name| {
-        fs::metadata(bundle_cli_dir.join(name))
-            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    })
+    fs::metadata(bundle_cli_dir.join("lifelog"))
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 #[cfg(unix)]
@@ -545,8 +543,8 @@ mod tests {
     fn fake_bundle(root: &Path, name: &str) -> PathBuf {
         let cli = root.join(name).join("Contents/Resources/cli");
         fs::create_dir_all(&cli).unwrap();
-        for bin in ["lifelog", "lifelog-host"] {
-            let p = cli.join(bin);
+        {
+            let p = cli.join("lifelog");
             fs::write(&p, b"#!/bin/sh\nexit 0\n").unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
         }

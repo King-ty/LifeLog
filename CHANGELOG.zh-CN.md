@@ -25,10 +25,10 @@
 
 ### 共享后端 CLI（`lifelog`）、发行与 Agent
 
-- 命令由 `timeflow` 更名为 `lifelog`（Windows 为 `lifelog.exe`），搭配 `lifelog-host` 宿主复用图形端存储、合并、同步、ZIP 引擎与系统钥匙串凭据；传输失败 Git 优先可回退 API（认证／权限错误不回退），按需读取，恢复确认改用按批摘要的 `r2-` 码（不再兼容旧整库码），拒绝未知选项；旧 JSON 备份不直接导入，需经 `lifelog convert-backup OLD.json --output NEW.zip` 显式转换。
+- 命令由 `timeflow` 更名为 `lifelog`（Windows 为 `lifelog.exe`），单文件离线运行，复用桌面端存储、合并、同步、ZIP 逻辑与系统钥匙串凭据。传输失败 Git 优先可回退 API（认证／权限错误不回退），按需读取，恢复确认改用按批摘要的 `r2-` 码（不再兼容旧整库码），拒绝未知选项；旧 JSON 备份不直接导入，需经 `lifelog convert-backup OLD.json --output NEW.zip` 显式转换。
 - 托管同步支持显式 `--remember false`（清空该工作区已存令牌、仅持久化连接信息，按次经 `--token` 或 `LIFELOG_SYNC_TOKEN` 传入，或用 `sync --remember true` 显式写入钥匙串）。
 - 桌面端与 CLI 经共享引擎支持本机 Git 仓库文件夹与自建 SSH／HTTPS 直连；手机与鸿蒙仅支持托管仓库（GitHub／Gitee）。
-- **安装包自带 CLI**：Windows NSIS 安装／卸载管理用户 PATH（就地升级保留），macOS 启动时在 `~/.local/bin/lifelog` 建立受管链接与可逆 PATH 块（状态查看／修复／移除在「数据与设置」，可用 `LIFELOG_CLI_SETUP=off` 关闭）。请注意安装包体积明显增大：Windows NSIS 约 37 MB（0.4.1 约 4 MB），macOS 通用 DMG 约 74 MiB（原约 8 MiB）。
+- **安装包自带 CLI**：Windows NSIS 安装／卸载管理用户 PATH（就地升级保留），macOS 启动时在 `~/.local/bin/lifelog` 建立受管链接与可逆 PATH 块（状态查看／修复／移除在「数据与设置」，可用 `LIFELOG_CLI_SETUP=off` 关闭）。下载的安装包包含 CLI 运行时。
 - 提供 macOS／Linux／Windows 单装脚本（`lifelog-cli-install.sh` / `.ps1`），校验发行页 SHA-256，自动复用既有工作区与钥匙串，卸载按哈希可逆清理。
 - [Agent CLI](docs/zh-CN/AGENT-CLI.md) 支持查询、预览、授权提交、本机防重与回执核对；[LifeLog Skill](docs/zh-CN/AGENT-SKILL.md) 要求主动建议先取得同意。
 - 修复鸿蒙原生 Git 桥接失败与回执丢失、ArkWeb 无响应后的手动恢复，以及手机端启动过多读取历史记录的问题；iOS 小组件存储改依赖 `lifelog-store` 修复构建并纳入 CI。文档按英文／简体中文分语言整理（[设备验收计划](docs/testing/ACCEPTANCE.md)）。

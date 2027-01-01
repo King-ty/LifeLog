@@ -36,17 +36,18 @@ npm run smoke:macos
 # Rust 单元测试
 npm run desktop:test
 
-# CLI 全流程冒烟（需已构建共享后端宿主，如 cargo build -p lifelog-cli-host 或 npm run cli:build；未装 Bun 时可用 Node 包装脚本）
-printf '#!/bin/sh\nexport LIFELOG_HOST_BIN="${LIFELOG_HOST_BIN:-$PWD/src-tauri/target/debug/cli/lifelog-host}"\nexec node --experimental-strip-types "$PWD/cli/lifelog.mjs" "$@"\n' > /tmp/lifelog-cli
-chmod +x /tmp/lifelog-cli
-node scripts/smoke-cli.mjs /tmp/lifelog-cli
+# CLI 单文件冒烟。Intel 机器使用 macos-x64。
+npm run cli:build -- macos-arm64
+CLI="outputs/releases/$(node -p 'require("./package.json").version')/cli/lifelog-macos-arm64"
+LIFELOG_HOST_EPHEMERAL_VAULT=1 node scripts/smoke-cli.mjs "$CLI"
 
 # 原生桥接冒烟（WKWebView + 真实钥匙串 + 菜单动作 + CLI 实时刷新）
 npx tauri build --debug --no-bundle -- --locked
-node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop /tmp/lifelog-cli /tmp/smoke-report
+node scripts/smoke-desktop.mjs src-tauri/target/debug/timeflow-desktop "$CLI" "$(mktemp -d)"
 
 # 正式 .app（本地临时签名，未公证）
-npx tauri build --bundles app -- --locked
+node scripts/bundle-gui-cli.mjs macos --native
+npx tauri build --bundles app --config src-tauri/target/bundled-cli/macos/tauri-cli.json -- --locked
 open -n --env "TIMEFLOW_DIR=/tmp/qa-workspace" /tmp/LifeLog-E2E.app
 ```
 

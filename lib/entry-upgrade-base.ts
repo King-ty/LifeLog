@@ -1,3 +1,4 @@
+import { localChecksum as mark } from './local-checksum.ts';
 // Only an explicit conversion may read a pre-day merge base.
 // Verify the stored digest *before* replacing it. The prior Git tip points
 // to a different tree layout, so it can no longer authorize a delta push.
@@ -49,11 +50,6 @@ function priorVersion(base: Workspace, expected: string) {
     return compactBase(old, old).checksum;
   const groups = new Map<string, [number, number, number]>();
   const encoder = new TextEncoder();
-  function mark(input: string, h = 2166136261) {
-    for (let i = 0; i < input.length; i++)
-      h = Math.imul(h ^ input.charCodeAt(i), 16777619);
-    return h >>> 0;
-  }
   function add(folder: string, path: string, body: string) {
     const [n, size, hash] = groups.get(folder) ?? [0, 0, 2166136261];
     groups.set(folder, [

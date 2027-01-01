@@ -89,7 +89,7 @@ For an older workspace, [back up and check all connected devices](docs/en/INSTAL
 
 ## CLI and agents
 
-LifeLog was originally called TimeFlow (older builds used the `timeflow` command). The current CLI is `lifelog` (`lifelog.exe` on Windows), shipped as a release executable with its `lifelog-host` sidecar and running on the same storage and sync engine as the GUI. Starting with 0.5.0, the macOS and Windows desktop installers bundle it so it works in a terminal right after installation (macOS manages a `~/.local/bin/lifelog` link you can review or remove under **Data & settings**; uninstalling cleans up its PATH entry), and standalone installers are provided for macOS, Linux and Windows to reuse the same workspace and credentials. [Install the CLI](docs/en/INSTALL.md#cli) and run `lifelog help`.
+LifeLog was originally called TimeFlow (older builds used the `timeflow` command). The current CLI is `lifelog` (`lifelog.exe` on Windows), distributed as one executable that shares the desktop app’s storage and sync engine. You can use it offline with the app closed. Starting with 0.5.0, the macOS and Windows desktop installers bundle it so it works in a terminal right after installation (macOS manages a `~/.local/bin/lifelog` link you can review or remove under **Data & settings**; uninstalling cleans up its PATH entry), and standalone installers are provided for macOS, Linux and Windows to reuse the same workspace and credentials. [Install the CLI](docs/en/INSTALL.md#cli) and run `lifelog help`.
 
 [Install the LifeLog skill](docs/en/AGENT-SKILL.md) to ask your agent to “Log my reading from 8 to 8:30 last night” or “Show me gaps in today’s timeline.” The v0.4.1 CLI lacks these commands; builds with the shared backend include them. The skill uses your existing local workspace and CLI. If the agent suggests an entry, it must ask for your approval before saving it. Run `lifelog agent help` to check support. The [agent CLI guide](docs/en/AGENT-CLI.md) covers queries, previews, approved changes, and how to check a request if its receipt goes missing.
 
@@ -148,7 +148,7 @@ npm run ios:build
 npm run harmony:prepare
 ```
 
-Run `npm run mobile:doctor -- --target android` to check the toolchain. You can also specify `ios` or `harmonyos`. Keep signing keys out of the source tree. With Bun installed, `npm run cli:build` creates a standalone CLI that runs without Node.js.
+Run `npm run mobile:doctor -- --target android` to check the toolchain. You can also specify `ios` or `harmonyos`. Keep signing keys out of the source tree. With Rust and a C toolchain installed, `npm run cli:build -- <target>` creates a [standalone CLI](docs/en/BUILD.md) that runs without Node.js.
 
 Run `npm run verify` for shared checks and frontend builds. Native compilation and physical device testing are separate. See [platform builds](docs/en/BUILD.md) and [contributing](CONTRIBUTING.md).
 

@@ -1,5 +1,4 @@
-import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -278,11 +277,12 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
         join(tmpdir(), 'lifelog-merge-conflicts-'),
       );
       const conflictSpool = join(conflictSpoolDir, 'conflicts.ndjson');
-      const conflictWriter = createWriteStream(conflictSpool, { mode: 0o600 });
       let count = 0;
       const localId = view.workspace.manifest.workspaceId;
       let archiveHeader = null;
       try {
+        // Flush each batch before the reader can open the conflict file.
+        await writeFile(conflictSpool, '', { mode: 0o600, flag: 'wx' });
         const parsed = await readArchive(
           opened.input,
           undefined,
@@ -314,9 +314,11 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
             const entryConflicts = merged.conflicts.filter(
               (c) => c.collection === 'entries' && incomingIds.has(c.entityId),
             );
-            for (const c of entryConflicts)
-              if (!conflictWriter.write(JSON.stringify(c) + '\n'))
-                await new Promise((res) => conflictWriter.once('drain', res));
+            if (entryConflicts.length)
+              await appendFile(
+                conflictSpool,
+                entryConflicts.map((c) => JSON.stringify(c) + '\n').join(''),
+              );
             const before = new Map(
               scoped.workspace.entries.map((e) => [e.id, e]),
             );
@@ -392,7 +394,6 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
         else await session.transact(mergeCollections);
         return { status: 'imported', entries: count };
       } finally {
-        conflictWriter.destroy();
         await opened.dispose();
         await rm(conflictSpoolDir, { recursive: true, force: true });
       }
