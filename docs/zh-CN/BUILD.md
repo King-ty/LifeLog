@@ -49,4 +49,4 @@ npm run build:check -- dist-web
 
 `release-candidate.json` 是平台版本映射的依据。发布候选先跑 `npm run verify`，另行执行原生构建与设备验收。按 [贡献规范](../../CONTRIBUTING.zh-CN.md) 区分已验收范围和待测项。
 
-[发布工作流](../../.github/workflows/release.yml) 由 `v*` 标签或手动操作触发，构建 Windows x64、macOS 通用包和 CLI。Web 需独立部署。Android 在本地签名，上传前复核版本、证书与校验清单。密钥和密码文件留在仓库外，通过 `LIFELOG_RELEASE_KEYSTORE`、`LIFELOG_RELEASE_PASSWORD_FILE` 和 `LIFELOG_RELEASE_KEY_ALIAS` 提供给 [签名脚本](../../scripts/sign-android-release.mjs)。鸿蒙通过应用市场分发，iOS 需要签名与审核。发布说明必须双语，文档链接使用实际发布标签。检查 `SHA256SUMS.txt` 与该版实际附件一致。
+可在待验收分支上手动运行[发布工作流](../../.github/workflows/release.yml)，演练 Windows x64、macOS 通用包和 CLI 构建。手动运行会检查从 v0.4.1 覆盖升级 Windows，生成包含安装包、CLI、安装脚本、第三方声明和校验清单的临时工作流产物 `verified-packages`。仓库权限只读，跳过发布。只有推送与软件包版本一致的 `v*` 标签，才会启用单独的发布任务。Web 需独立部署。Android 在本地签名，上传前复核版本、证书与校验清单。密钥和密码文件留在仓库外，通过 `LIFELOG_RELEASE_KEYSTORE`、`LIFELOG_RELEASE_PASSWORD_FILE` 和 `LIFELOG_RELEASE_KEY_ALIAS` 提供给 [签名脚本](../../scripts/sign-android-release.mjs)。鸿蒙通过应用市场分发，iOS 需要签名与审核。发布说明必须双语，文档链接使用实际发布标签。检查 `SHA256SUMS.txt` 与该版实际附件一致。

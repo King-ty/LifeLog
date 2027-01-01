@@ -44,7 +44,7 @@ const changed = new Set();
 if (base || pr) {
   if (!/^[a-f0-9]{40}$/.test(base))
     throw new Error('Expected a full base commit SHA');
-  // The pull_request checkout is GitHub's merge commit. Depth 2 includes its base parent.
+  // Check the event's base explicitly. Retargeting can change it before the merge ref refreshes.
   for (const path of paths(
     'diff',
     '--no-renames',
