@@ -598,3 +598,163 @@ fn record_commits_non_entry_collections_with_guards_and_resolves_id_prefixes() {
     assert!(store.resolve_id_prefixes(&["missing".into()]).unwrap().is_empty());
     assert!(store.resolve_id_prefixes(&["../bad".into()]).is_err());
 }
+
+fn direct_state_stamp(root: &std::path::Path) -> String {
+    // Independent digest(&[state, manifest, directories]) for parity checks.
+    let state = fs::read_to_string(root.join(".timeflow-local/state.json")).unwrap_or_default();
+    let manifest = fs::read_to_string(root.join("manifest.json")).unwrap();
+    fn walk(base: &std::path::Path, rel: &str, depth: u8, out: &mut Vec<String>) {
+        let dir = base.join(rel);
+        let Ok(meta) = fs::symlink_metadata(&dir) else { return };
+        let ns = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        out.push(format!("{rel}:{ns}\n"));
+        if depth == 2 { return; }
+        for child in fs::read_dir(dir).unwrap() {
+            let name = child.unwrap().file_name().into_string().unwrap();
+            let ok = name.len() == if depth == 0 { 4 } else { 2 } && name.bytes().all(|b| b.is_ascii_digit());
+            if ok { walk(base, &format!("{rel}/{name}"), depth + 1, out); }
+        }
+    }
+    let mut stamps = Vec::new();
+    if root.join("entries").exists() { walk(root, "entries", 0, &mut stamps); }
+    stamps.sort();
+    let directories = stamps.concat();
+    let mut hasher = Sha256::new();
+    for (i, part) in [state.as_str(), manifest.as_str(), directories.as_str()].into_iter().enumerate() {
+        if i > 0 { hasher.update([0]); }
+        hasher.update(part.as_bytes());
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn seed_with_flight_meta(flight: Value, baseline: Value) -> (TestRoot, Store) {
+    let root = TestRoot::new();
+    let store = root.store();
+    let empty = store.read().unwrap();
+    let meta = json!({
+        "revision": 1,
+        "dirty": false,
+        "keep": {"note": "retained"},
+        "baseline": baseline,
+        "joinBackups": [{"blob": "y".repeat(200_000)}],
+        "pendingEntries": {"test-record": 1},
+        "flight": flight,
+    });
+    let idx = ImportIndex {
+        catalog: "{}".into(),
+        month_catalogs: BTreeMap::from([("2026/09".into(), "{}".into())]),
+    };
+    let mut seeded = files();
+    seeded.insert(
+        "entries/2026/09/01.json".into(),
+        r#"[{"id":"test-record","description":"中文记录","startedAt":"2026-09-01T01:00:00.000Z","endedAt":"2026-09-01T02:00:00.000Z","timeZone":"UTC","updatedAt":"2026-09-01T02:00:00.000Z"}]"#.into(),
+    );
+    store
+        .commit_indexed(&empty.version, seeded, meta, false, Some(idx))
+        .unwrap()
+        .unwrap();
+    store.clear_state_memo();
+    (root, store)
+}
+
+fn seed_with_flight(flight: Value) -> (TestRoot, Store) {
+    seed_with_flight_meta(
+        flight,
+        json!({"kind": "timeflow-base-v1", "id": "w", "checksum": "file-months-v2:x", "originals": {}}),
+    )
+}
+
+fn day_select(store: &Store, stamp: &str) -> Snapshot {
+    store
+        .select_entries(
+            stamp,
+            &FileSelection {
+                folders: vec![],
+                ids: vec![],
+                days: vec!["2026/09/01".into()],
+                write: false,
+            },
+        )
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn state_memo_reuses_parse_keeps_exact_digest_and_projects_meta() {
+    let (root, store) = seed_with_flight(json!({"sent": {"entries": "x".repeat(500_000)}}));
+    let first = store.catalog(false).unwrap().unwrap();
+    assert_eq!(first.stamp, direct_state_stamp(&root.0));
+    for _ in 0..5 {
+        let snapshot = day_select(&store, &first.stamp);
+        assert_eq!(snapshot.meta["keep"]["note"], "retained");
+        assert!(snapshot.meta.get("flight").is_none());
+        assert!(snapshot.meta.get("baseline").is_none());
+        assert!(snapshot.meta.get("joinBackups").is_none());
+        assert!(snapshot.meta.get("pendingEntries").is_none());
+        assert_eq!(snapshot.meta["dirty"], true);
+        let next = store.catalog(false).unwrap().unwrap();
+        assert_eq!(next.stamp, first.stamp);
+    }
+    let (parses, hits) = store.state_memo_stats();
+    assert!(parses <= 2, "first catalog parses at most once after seed ({parses})");
+    assert!(hits >= 10, "{hits}");
+    let parses_before_dir = parses;
+    // Directory-only change (state bytes untouched): stamp recomputed from the
+    // memoized state-prefix hasher matches the direct digest; no re-parse.
+    fs::write(root.0.join("entries/2026/09/02.json"), "[]").unwrap();
+    let dir = root.0.join("entries/2026/09");
+    let f = fs::OpenOptions::new().append(true).open(dir.join("02.json")).unwrap();
+    drop(f);
+    fs::write(dir.join("02.json"), r#"[{"id":"test-record-2","description":"b"}]"#).unwrap();
+    let touched = store.catalog(false).unwrap().unwrap();
+    assert_eq!(touched.stamp, direct_state_stamp(&root.0));
+    assert_eq!(store.state_memo_stats().0, parses_before_dir);
+    // Null flight with an existing baseline and dirty=false stays non-dirty.
+    let (root2, store2) = seed_with_flight(Value::Null);
+    let s2 = day_select(&store2, &store2.catalog(false).unwrap().unwrap().stamp);
+    assert_eq!(s2.meta["dirty"], false);
+    drop(root2);
+}
+
+#[test]
+fn state_memo_invalidates_on_inplace_atomic_replace_delete_and_corruption() {
+    let (root, store) = seed_with_flight_meta(json!({"sent": {"entries": "keep-me"}}), Value::Null);
+    let state_path = root.0.join(".timeflow-local/state.json");
+    let initial = store.catalog(false).unwrap().unwrap();
+    let parses_after_initial = store.state_memo_stats().0;
+    // Same-length in-place edit (revision 1 -> 2) is picked up without rename.
+    let text = fs::read_to_string(&state_path).unwrap();
+    let edited = text.replacen("\"revision\": 1", "\"revision\": 2", 1);
+    assert_ne!(edited, text);
+    assert_eq!(edited.len(), text.len());
+    fs::write(&state_path, &edited).unwrap();
+    assert_eq!(store.catalog(false).unwrap().unwrap().stamp, direct_state_stamp(&root.0));
+    assert_eq!(store.state_memo_stats().0, parses_after_initial + 1);
+    assert_ne!(store.catalog(false).unwrap().unwrap().stamp, initial.stamp);
+    assert_eq!(store.catalog(false).unwrap().unwrap().stamp, direct_state_stamp(&root.0));
+    // Record commit while a flight exists preserves unrelated meta on disk and refreshes the guard.
+    let patch = draft_entry(&store, "entries/2026/09/01.json", "edited");
+    assert!(store.record(patch).unwrap().is_some());
+    let disk: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert_eq!(disk["revision"], 3);
+    assert_eq!(disk["flight"]["sent"]["entries"], "keep-me");
+    let after_commit = store.catalog(false).unwrap().unwrap();
+    assert_eq!(after_commit.stamp, direct_state_stamp(&root.0));
+    // External atomic rename replace is detected immediately (new inode/file id).
+    let renamed: Value = json!({"revision": 9, "dirty": false});
+    let tmp = root.0.join(".timeflow-local/tmp-state.json");
+    fs::write(&tmp, renamed.to_string()).unwrap();
+    fs::rename(&tmp, &state_path).unwrap();
+    assert_eq!(store.catalog(false).unwrap().unwrap().stamp, direct_state_stamp(&root.0));
+    // Corrupted content surfaces as journal error and is never cached/sticky.
+    fs::write(&state_path, "{broken").unwrap();
+    assert!(store.catalog(false).is_err());
+    fs::write(&state_path, r#"{"revision":10,"dirty":false}"#).unwrap();
+    assert_eq!(store.catalog(false).unwrap().unwrap().stamp, direct_state_stamp(&root.0));
+    // Removing state.json (data-only checkout) drops cached state cleanly.
+    fs::remove_file(&state_path).unwrap();
+    assert!(store.catalog(false).unwrap().unwrap().fresh);
+    assert!(!store.state_memo_has_entry());
+    let reopened = root.store();
+    assert!(reopened.catalog(false).unwrap().unwrap().fresh);
+}

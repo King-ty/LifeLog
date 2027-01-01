@@ -4,6 +4,8 @@ use super::*;
 #[path = "entry_upload.rs"]
 mod entry_upload;
 use std::collections::BTreeSet;
+use std::io::Read;
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 #[path = "monthly_index.rs"]
@@ -15,7 +17,129 @@ struct Guard {
     manifest: String,
     directories: String,
     folders: BTreeMap<String, u128>,
-    meta: Value,
+    meta: Arc<Value>,
+}
+
+// One memoized parse of `.timeflow-local/state.json` per Store. During a first
+// large upload the sync flight journal lives in state.json (hundreds of MB) and
+// catalog/select/record checks previously re-read, re-hashed, re-parsed and
+// cloned it on every call. Stamps stay byte-identical (digest over the exact
+// state bytes, manifest and directory stamps); only recomputation is skipped
+// while file identity (device/inode, length, mtime/ctime) is unchanged. Reads
+// take place under the workspace write lock; rename-based writes change inode,
+// in-place writes change ctime/mtime, and our own atomic publishes also drop
+// the memo explicitly. A torn/concurrently replaced read is never cached.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StateFingerprint {
+    #[cfg(unix)]
+    Unix {
+        dev: u64,
+        ino: u64,
+        len: u64,
+        mtime: i64,
+        mtime_ns: i64,
+        ctime: i64,
+        ctime_ns: i64,
+    },
+    #[cfg(windows)]
+    Windows {
+        size: u64,
+        write_time: u64,
+        create_time: u64,
+        index: Option<u64>,
+        volume: Option<u32>,
+    },
+    Other {
+        len: u64,
+        modified_ns: u128,
+    },
+}
+
+#[cfg(windows)]
+fn windows_file_id(file: &File) -> (Option<u64>, Option<u32>) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: `file` is a valid open handle for the duration of this call.
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+    if ok == 0 {
+        return (None, None);
+    }
+    let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
+    (Some(index), Some(info.dwVolumeSerialNumber))
+}
+
+fn state_fingerprint(file: &File, meta: &fs::Metadata) -> StateFingerprint {
+    #[cfg(unix)]
+    {
+        let _ = file;
+        use std::os::unix::fs::MetadataExt;
+        return StateFingerprint::Unix {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime: meta.mtime(),
+            mtime_ns: meta.mtime_nsec(),
+            ctime: meta.ctime(),
+            ctime_ns: meta.ctime_nsec(),
+        };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let (index, volume) = windows_file_id(file);
+        return StateFingerprint::Windows {
+            size: meta.file_size(),
+            write_time: meta.last_write_time(),
+            create_time: meta.creation_time(),
+            index,
+            volume,
+        };
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = file;
+        let modified_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        StateFingerprint::Other {
+            len: meta.len(),
+            modified_ns,
+        }
+    }
+}
+
+struct StateCache {
+    fingerprint: StateFingerprint,
+    // SHA-256 state fed with the state.json bytes (identical to digest() part 0).
+    prefix: Sha256,
+    manifest: String,
+    directories: String,
+    stamp: String,
+    meta: Arc<Value>,
+}
+
+#[derive(Default)]
+pub(super) struct StateMemo {
+    entry: Option<StateCache>,
+    parses: u64,
+    hits: u64,
+}
+
+/// Continue digest() from a state-prefix hasher with manifest & directory parts
+/// (NUL separators exactly as digest(&[state, manifest, directories])).
+fn finish_state_stamp(prefix: Sha256, manifest: &str, directories: &str) -> String {
+    let mut hasher = prefix;
+    hasher.update([0]);
+    hasher.update(manifest.as_bytes());
+    hasher.update([0]);
+    hasher.update(directories.as_bytes());
+    format!("{:x}", hasher.finalize())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -231,18 +355,96 @@ impl Store {
 
     // A fresh data-only checkout has a manifest but no device identity yet.
     // It may be inspected for indexing, never selected or edited as a device.
-    fn index_guard(&self) -> Result<Option<Guard>, String> {
-        let state = self.read_text(&self.local().join("state.json"))?;
-        let meta = match state.as_deref() {
-            Some(raw) => {
-                let parsed: Value = serde_json::from_str(raw).map_err(display)?;
-                if !parsed.is_object() {
-                    return Err("storage.journal".into());
-                }
-                parsed
+    pub(super) fn clear_state_memo(&self) {
+        if let Ok(mut memo) = self.state_memo.lock() {
+            memo.entry = None;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn state_memo_has_entry(&self) -> bool {
+        self.state_memo
+            .lock()
+            .is_ok_and(|memo| memo.entry.is_some())
+    }
+
+    #[cfg(test)]
+    pub(super) fn state_memo_stats(&self) -> (u64, u64) {
+        let memo = self.state_memo.lock().unwrap();
+        (memo.parses, memo.hits)
+    }
+
+    /// Load state.json (memoized by file identity) and compute its guard stamp
+    /// without re-reading/re-hashing state bytes when only manifest/directories
+    /// changed. Keeps digest(&[state, manifest, directories]) semantics intact.
+    fn memoized_state(
+        &self,
+        manifest: &str,
+        directories: &str,
+    ) -> Result<(Arc<Value>, String), String> {
+        let path = self.local().join("state.json");
+        self.check_components(&path)?;
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                self.clear_state_memo();
+                return Ok((Arc::new(Value::Null), digest(&["", manifest, directories])));
             }
-            None => Value::Null,
+            Err(e) => return Err(display(e)),
         };
+        let fingerprint = state_fingerprint(&file, &file.metadata().map_err(display)?);
+        let hit = if let Ok(mut memo) = self.state_memo.lock() {
+            let matched = memo
+                .entry
+                .as_ref()
+                .is_some_and(|entry| entry.fingerprint == fingerprint);
+            if matched {
+                memo.hits += 1;
+                let entry = memo.entry.as_ref().unwrap();
+                let stamp = if entry.manifest == manifest && entry.directories == directories {
+                    entry.stamp.clone()
+                } else {
+                    finish_state_stamp(entry.prefix.clone(), manifest, directories)
+                };
+                Some((entry.meta.clone(), stamp))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(hit) = hit {
+            return Ok(hit);
+        }
+        let mut text = String::new();
+        file.read_to_string(&mut text).map_err(display)?;
+        let after = state_fingerprint(&file, &file.metadata().map_err(display)?);
+        let parsed: Value = serde_json::from_str(&text).map_err(display)?;
+        if !parsed.is_object() {
+            return Err("storage.journal".into());
+        }
+        let meta = Arc::new(parsed);
+        let mut prefix = Sha256::new();
+        prefix.update(text.as_bytes());
+        let stamp = finish_state_stamp(prefix.clone(), manifest, directories);
+        // Only cache reads that were not rewritten while being read.
+        if after == fingerprint {
+            if let Ok(mut memo) = self.state_memo.lock() {
+                memo.parses += 1;
+                memo.entry = Some(StateCache {
+                    fingerprint,
+                    prefix,
+                    manifest: manifest.to_owned(),
+                    directories: directories.to_owned(),
+                    stamp: stamp.clone(),
+                    meta: meta.clone(),
+                });
+            }
+        }
+        Ok((meta, stamp))
+    }
+
+    fn index_guard(&self) -> Result<Option<Guard>, String> {
         let Some(manifest) = self.read_text(&self.root.join("manifest.json"))? else {
             return Ok(None);
         };
@@ -251,12 +453,9 @@ impl Store {
         self.directory_stamps("entries", 0, &mut stamps, &mut folders)?;
         stamps.sort();
         let directories = stamps.concat();
+        let (meta, stamp) = self.memoized_state(&manifest, &directories)?;
         Ok(Some(Guard {
-            stamp: digest(&[
-                state.as_deref().unwrap_or_default(),
-                &manifest,
-                &directories,
-            ]),
+            stamp,
             manifest,
             directories,
             folders,
@@ -341,22 +540,32 @@ impl Store {
                 }
             }
         }
-        let mut meta = guard.meta.clone();
-        let obj = meta.as_object_mut().ok_or("storage.journal")?;
-        let baseline = obj.remove("baseline").is_some_and(|v| !v.is_null());
-        let flight = obj.remove("flight").is_some_and(|v| !v.is_null());
-        obj.remove("joinBackups");
+        // Copy only retained keys (cloning a multi-hundred-MB flight journal
+        // merely to remove it dominated large-sync selection).
+        let source = guard.meta.as_object().ok_or("storage.journal")?;
+        let present = |key: &str| source.get(key).is_some_and(|v| !v.is_null());
+        let dirty_flag = source
+            .get("dirty")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let dirty = !present("baseline") || present("flight") || dirty_flag;
+        let mut projected = serde_json::Map::with_capacity(source.len());
+        for (key, value) in source {
+            if !matches!(
+                key.as_str(),
+                "baseline" | "flight" | "joinBackups" | "pendingEntries"
+            ) {
+                projected.insert(key.clone(), value.clone());
+            }
+        }
         if !parts.is_empty() {
-            obj.insert(
+            projected.insert(
                 "entryMonths".into(),
                 serde_json::to_value(parts).map_err(display)?,
             );
         }
-        obj.remove("pendingEntries");
-        let dirty =
-            !baseline || flight || obj.get("dirty").and_then(Value::as_bool).unwrap_or(false);
-        obj.insert("dirty".into(), Value::Bool(dirty));
-        self.snapshot_value(files, meta)
+        projected.insert("dirty".into(), Value::Bool(dirty));
+        self.snapshot_value(files, Value::Object(projected))
     }
 
     pub fn select_entries(
@@ -478,7 +687,7 @@ impl Store {
         if patch.force_backup {
             self.backup_locked(&self.snapshot()?)?;
         }
-        let mut meta = guard.meta;
+        let mut meta = Arc::unwrap_or_clone(guard.meta);
         if meta["baseline"]["kind"] == "timeflow-base-v1" {
             let additions = patch.meta["originals"]
                 .as_object()

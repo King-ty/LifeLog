@@ -3,6 +3,7 @@
 //! caller can verify the pending flight against a full workspace instead.
 use super::*;
 use serde_json::json;
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 struct Step {
@@ -47,7 +48,7 @@ impl Store {
         }
         let selected = self.selected_locked(&guard, &step.selection)?;
         let expected = digest(&[&serde_json::to_string(&selected.files).map_err(display)?]);
-        let mut meta = guard.meta;
+        let mut meta = Arc::unwrap_or_clone(guard.meta);
         let base = &meta["baseline"];
         if base["kind"] != "timeflow-base-v1"
             || !base["checksum"]
