@@ -5,7 +5,7 @@ use super::{
         archive::{install, merge},
         transfer::BASE,
     },
-    integrate,
+    integrate, reconcile,
     sync::{Session, CHANGED},
     transport::Git,
     tree, Header, Result, Transfer,
@@ -14,7 +14,13 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 const UNCERTAIN: &str = "sync.publishUncertain";
 
-fn find(git: &Git<'_>, tip: &str, expected: &str, batch: &str) -> Result<Option<(String, String)>> {
+struct Accepted {
+    head: String,
+    root: String,
+    divergent: bool,
+}
+fn find(git: &Git<'_>, tip: &str, expected: &str, batch: &str) -> Result<Option<Accepted>> {
+    let mut accepted = None;
     let mut cursor = tip.to_owned();
     let line = format!("TimeFlow-Batch: {batch}");
     let mut seen = BTreeSet::new();
@@ -39,17 +45,62 @@ fn find(git: &Git<'_>, tip: &str, expected: &str, batch: &str) -> Result<Option<
             .lines()
             .any(|s| s.trim() == line)
         {
-            if parent != expected || parents.len() > 1 {
+            // Multi-file Gitee writes can retain a simultaneous edit in
+            // another file. Prove the old base is still on the same line.
+            if parents.len() > 1 || accepted.is_some() || parent != expected && !git.gitee() {
                 return Err(UNCERTAIN.into());
             }
-            return Ok(Some((
-                cursor,
-                item["tree"]["sha"].as_str().ok_or(UNCERTAIN)?.to_owned(),
-            )));
+            accepted = Some(Accepted {
+                head: cursor,
+                root: item["tree"]["sha"].as_str().ok_or(UNCERTAIN)?.to_owned(),
+                divergent: parent != expected,
+            });
         }
         cursor = parent.to_owned();
     }
-    Ok(None)
+    Ok(accepted)
+}
+
+fn concurrent(
+    s: &Session<'_>,
+    source: &Transfer<'_>,
+    tip: &str,
+    head: &str,
+    remote: &tree::Snapshot,
+) -> Result<()> {
+    let m = &source.meta;
+    let local = tree::Snapshot {
+        files: source.files.clone(),
+        rows: merge::materialize(source)?,
+    };
+    let old = reconcile::expand(&local.files, &local.rows, &m["baseline"])?;
+    let sent = reconcile::expand(&old.files, &old.rows, &m["flight"]["sent"])?;
+    // The batch must contain the transmitted values. Only unrelated
+    // differences may have arrived through this unexpected parent.
+    let changed = install::pack(&remote.files, &remote.rows, &sent.files, &sent.rows)?;
+    if changed["originals"]
+        .as_object()
+        .ok_or(BASE)?
+        .keys()
+        .any(|key| m["flight"]["sent"]["originals"].get(key).is_some())
+        || sent.rows.ids().any(|id| !remote.rows.contains(id))
+        || sent.files.keys().any(|key| !remote.files.contains_key(key))
+    {
+        return Err(UNCERTAIN.into());
+    }
+    let (files, rows, conflicts) = integrate::combine(Some(&sent), &local, remote)?;
+    let packed = install::pack(&files, &rows, &remote.files, &remote.rows)?;
+    let mut next = s.linked(source, packed, head)?;
+    merge::combine(&mut next, conflicts)?;
+    next["dirty"] = json!(integrate::changed(&next["baseline"])?);
+    next["syncOwner"] = Value::Null;
+    install::pending(&mut next)?;
+    install::guarded(source, &files, &rows, next, false, || {
+        if s.git.fetch()?.as_ref().map(|v| v.0.as_str()) != Some(tip) {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    })
 }
 
 fn settle(s: &Session<'_>, source: &Transfer<'_>, first: bool) -> Result<()> {
@@ -93,11 +144,20 @@ fn settle(s: &Session<'_>, source: &Transfer<'_>, first: bool) -> Result<()> {
         find(&s.git, &tip, expected, batch)?
     };
     let mut step = json!({"op":"resolvePush","expected":source.version,"owner":m["syncOwner"],"remoteKey":s.target.key,"expectedHead":expected,"batchId":batch});
-    if let Some((head, root)) = accepted {
+    if let Some(Accepted {
+        head,
+        root,
+        divergent,
+    }) = accepted
+    {
         let remote = tree::snapshot(&s.git, &root)?;
-        if remote.files["manifest.json"]["workspaceId"] != *id
-            || remote.files.keys().any(|p| !source.files.contains_key(p))
-        {
+        if remote.files["manifest.json"]["workspaceId"] != *id {
+            return Err(BASE.into());
+        }
+        if divergent && !first {
+            return concurrent(s, source, &tip, &head, &remote);
+        }
+        if remote.files.keys().any(|p| !source.files.contains_key(p)) {
             return Err(BASE.into());
         }
         let current = merge::materialize(source)?;

@@ -24,6 +24,17 @@ pub struct Session<'a> {
     pub git: Git<'a>,
 }
 impl Session<'_> {
+    pub fn approval(&self) -> Result<Value> {
+        Ok(json!({"key":self.target.key,"visibility":self.git.visibility()?}))
+    }
+    pub fn review_needed(&self, m: &Value) -> Result<bool> {
+        let prior = &m["approvedTarget"];
+        if prior["key"] != self.target.key {
+            return Ok(true);
+        }
+        let visibility = self.git.visibility()?;
+        Ok(visibility != "private" && prior["visibility"] != visibility)
+    }
     pub fn matches(&self, m: &Value) -> bool {
         m["remote"] == self.target.stored
             && m["linkedRemoteKey"] == self.target.key
@@ -33,9 +44,6 @@ impl Session<'_> {
             && m["baselineHead"].is_string()
             && m["baseline"]["kind"] == "timeflow-base-v1"
             && m["baseline"]["order"].is_null()
-            && !m["autoBlocked"].as_bool().unwrap_or(false)
-            && m["autoBlocked"].as_str().is_none_or(str::is_empty)
-            && m["autoFailures"].as_u64().unwrap_or_default() == 0
             && replica::Transfer {
                 matching_head: true,
                 matching_remote: true,
@@ -150,9 +158,6 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         return Err(super::BAD.into());
     }
     let target = Target::read(&before["remote"])?;
-    if target.hosted() {
-        return Ok(None);
-    }
     let session = Session {
         store,
         git: Git::open(store, &target, args)?,
@@ -161,7 +166,23 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     let Some((h, changed)) = super::recovery::resume(&session, h)? else {
         return Ok(None);
     };
-    let result = direct(&session, h, args)?;
+    let result = match direct(&session, h, args) {
+        Err(code) if code == send::RACING && session.git.gitee() => {
+            // This is an acknowledged file-level write with a different
+            // parent. Resolve it once before another publication is possible.
+            let h = Transfer::header(store)?;
+            let (fresh, _) =
+                super::recovery::resume(&session, h)?.ok_or("sync.publishUncertain")?;
+            direct(&session, fresh, args).map_err(|e| {
+                if e == send::RACING {
+                    "sync.publishUncertain".into()
+                } else {
+                    e
+                }
+            })?
+        }
+        result => result?,
+    };
     if changed && result.is_none() {
         return Err(CHANGED.into());
     }

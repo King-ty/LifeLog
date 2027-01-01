@@ -68,7 +68,7 @@ pub fn same(
     merge::combine(&mut m, conflicts)?;
     let note = if m["conflicts"].as_array().is_some_and(Vec::is_empty)
         && integrate::changed(&m["baseline"])?
-        && m["approvedTarget"]["key"] != s.target.key
+        && s.review_needed(&m)?
     {
         Some(review::ask(s, args, Action::Upload)?)
     } else {

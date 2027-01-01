@@ -56,6 +56,25 @@ fn kind(path: &str) -> Result<Kind> {
         _ => Kind::Skip,
     })
 }
+pub fn writable(path: &str, remove: bool, upgrade: bool) -> bool {
+    if path.len() > 256 {
+        return false;
+    }
+    match kind(path) {
+        Ok(Kind::Body) => !remove || path.starts_with("entries/"),
+        Err(code) => {
+            remove
+                && upgrade
+                && code == "migration.remoteRequired"
+                && path
+                    .split('/')
+                    .nth(2)
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .is_some_and(|n| (1..=12).contains(&n))
+        }
+        _ => false,
+    }
+}
 #[derive(Clone)]
 pub struct Node {
     pub oid: String,

@@ -218,9 +218,10 @@ impl<'a, 'b> Stage<'a, 'b> {
         if self.first {
             return Err("sync.uploadInvalid".into());
         }
-        Ok(())
+        self.git.prepare()
     }
 }
+pub const RACING: &str = "gitee.concurrent";
 pub fn push(git: &Git<'_>, head: &str, batch: &str) -> Result<String> {
     let out = git.call(json!({"op":"push","head":head,"batch":batch,"init":head.is_empty()}))?;
     match out["status"].as_str() {
@@ -229,6 +230,7 @@ pub fn push(git: &Git<'_>, head: &str, batch: &str) -> Result<String> {
             .map(str::to_owned)
             .ok_or("sync.publishUncertain".into()),
         Some("stale") => Err(CHANGED.into()),
+        Some("concurrent") => Err(RACING.into()),
         Some("rejected") => Err("sync.gitRejected".into()),
         Some("unavailable") => Err("sync.gitUnavailable".into()),
         _ => Err("sync.publishUncertain".into()),
@@ -298,8 +300,8 @@ pub fn send(s: &Session<'_>, m: &Value, head: &str, args: &Args) -> Result<Optio
         }
         return Ok(Some(receipt(m, &s.target)));
     }
-    let approval = json!({"key":s.target.key,"visibility":"local"});
-    let note = if m["approvedTarget"] != approval {
+    let approval = s.approval()?;
+    let note = if s.review_needed(m)? {
         Some(review::ask(s, args, Action::Upload)?)
     } else {
         None

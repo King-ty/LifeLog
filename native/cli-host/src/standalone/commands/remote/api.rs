@@ -6,17 +6,23 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use lifelog_core::remote::portable;
 use serde_json::{json, Value};
 use std::{
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::BTreeMap,
 };
 
+mod upload;
+
 type Send = dyn Fn(http::Request) -> Result<http::Response>;
 pub struct Api {
-    gitee: bool,
+    pub(super) gitee: bool,
     root: String,
     branch: String,
     send: Box<Send>,
     pub reading: Cell<bool>,
+    pub posting: Cell<Option<bool>>,
+    visibility: Cell<Option<&'static str>>,
+    pending: RefCell<Option<upload::Batch>>,
+    project: String,
 }
 
 fn encode(text: &str) -> String {
@@ -63,6 +69,10 @@ impl Api {
             root: format!("{origin}/repos/{owner}/{project}"),
             branch: branch.to_owned(),
             reading: Cell::new(false),
+            posting: Cell::new(None),
+            visibility: Cell::new(None),
+            pending: RefCell::new(None),
+            project: format!("{owner}/{project}"),
             send: Box::new(move |data| {
                 http::send(agent.get_or_init(http::client), data).map_err(|_| "sync.network".into())
             }),
@@ -82,7 +92,33 @@ pub struct Client<'a> {
     guard: &'a dyn Fn() -> Result<()>,
 }
 impl Client<'_> {
+    pub fn visibility(&self) -> Result<&'static str> {
+        if let Some(saved) = self.api.visibility.get() {
+            return Ok(saved);
+        }
+        let data = match self.get("") {
+            Ok(d) => d,
+            Err(code) if code == "sync.revoked" => return Err(code),
+            Err(_) => Value::Null,
+        };
+        let value = if data["visibility"] == "public" || data["public"] == true {
+            "public"
+        } else if data["visibility"] == "internal" {
+            "unknown"
+        } else if data["private"] == true || data["visibility"] == "private" {
+            "private"
+        } else if data["private"] == false {
+            "public"
+        } else {
+            "unknown"
+        };
+        self.api.visibility.set(Some(value));
+        Ok(value)
+    }
     fn get(&self, path: &str) -> Result<Value> {
+        self.request(path, None)
+    }
+    fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
         (self.guard)()?;
         let accept = if self.api.gitee {
             "application/json"
@@ -96,10 +132,18 @@ impl Client<'_> {
             ("Cache-Control".into(), "no-store".into()),
         ]);
         let res = (self.api.send)(http::Request {
-            url: format!("{}{path}", self.api.root),
+            url: if path == "/graphql" && !self.api.gitee {
+                "https://api.github.com/graphql".to_owned()
+            } else {
+                format!("{}{path}", self.api.root)
+            },
             headers,
-            method: "GET".into(),
-            body: None,
+            method: if body.is_some() {
+                "POST".into()
+            } else {
+                "GET".into()
+            },
+            body: body.map(|b| b.to_string()),
         })?;
         (self.guard)()?;
         let limited = res.status == 429
@@ -154,6 +198,9 @@ impl Client<'_> {
         Ok(json!({"tree":{"sha":tree},"message":message,"parents":parents}))
     }
     fn tree(&self, id: &str) -> Result<Value> {
+        if id == upload::EMPTY {
+            return Ok(json!({"tree":[]}));
+        }
         let data = self.get(&format!("/git/trees/{id}"))?;
         if data["truncated"] == true {
             return Err("sync.capacity".into());

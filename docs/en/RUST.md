@@ -212,6 +212,14 @@ An explicit repository check can recover a missing hosted commit through the con
 
 The CLI host tests use simulated, in-process provider responses and verify missing history, branch encoding, invalid objects, failed authentication, rate limits and redaction. They do not establish live account access.
 
+### Hosted sync and approval
+
+A configured GitHub or Gitee repository uses native Git first. If the initial fetch cannot use Git, the CLI uses the provider API. An ongoing publication stays on one transport. Public and unknown visibility are called out during review. A changed target or a change from private to public needs a new decision. A per-run token is saved only with explicit `--remember`.
+
+GitHub can stage immutable tree pages and update one ref with the expected parent. Gitee uses one request with each changed file pinned to its own last commit. Its API limits apply only to that transport. If another file changed in the meantime, recovery checks the accepted batch against the actual tree before updating the local receipt. The API cannot convert a legacy Gitee layout. Use native Git for that conversion.
+
+The host tests simulate both providers, including a public first upload, concurrent file edits, refusal of oversized Gitee requests and a missing response. These tests do not publish to a live account.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
