@@ -62,7 +62,7 @@ fn input(c: &Input<'_>, v: &mut View, t: &mut Value, creating: bool) -> Option<(
         .filter(|k| a.has(k));
     if let Some(key) = changes.next() {
         if changes.next().is_some() {
-            return None;
+            return c.reject("reminder");
         }
         let value = a.get(key)?;
         let next = match (key, value) {

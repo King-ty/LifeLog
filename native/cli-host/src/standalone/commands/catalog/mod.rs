@@ -27,6 +27,9 @@ struct Input<'a> {
     label: String,
     at: String,
     today: Date,
+    /// A nested validator can attach a specific localized reason to a
+    /// rejected draft. A successful command never consults this value.
+    error: std::cell::Cell<Option<&'static str>>,
 }
 impl<'a> Input<'a> {
     fn new(a: &'a Args) -> Option<Self> {
@@ -40,7 +43,12 @@ impl<'a> Input<'a> {
             label,
             at: wire::iso(now.as_millisecond())?,
             today: now.to_zoned(zone).date(),
+            error: std::cell::Cell::new(None),
         })
+    }
+    fn reject<T>(&self, key: &'static str) -> Option<T> {
+        self.error.set(Some(key));
+        None
     }
     fn day(&self) -> Option<Date> {
         if self.a.has("date") {
@@ -241,17 +249,25 @@ pub(super) fn handle(a: &Args) -> Option<Reply> {
     let mut tx = Transaction::open(&store, index, scope)?;
     let v = &mut tx.draft;
     let result = match cmd {
-        "plan" => plan::write(&c, v)?,
-        "task" => task::write(&c, v)?,
-        "category" => category(&c, v)?,
-        "project" => project::write(&c, v)?,
-        "note" => notes::write(&c, v)?,
+        "plan" => plan::write(&c, v),
+        "task" => task::write(&c, v),
+        "category" => category(&c, v),
+        "project" => project::write(&c, v),
+        "note" => notes::write(&c, v),
         "habit" if c.op == "set" => match habit::set(&c, v)? {
-            Ok(changes) => changes,
+            Ok(changes) => Some(changes),
             Err(rejection) => return Some(rejection),
         },
-        "habit" => habit::write(&c, v)?,
+        "habit" => habit::write(&c, v),
         _ => return None,
+    };
+    let Some(result) = result else {
+        return Reply::invalid(
+            a.locale(),
+            c.error
+                .get()
+                .unwrap_or_else(|| super::diagnostics::catalog(a)),
+        );
     };
     tx.save(a, result)
 }

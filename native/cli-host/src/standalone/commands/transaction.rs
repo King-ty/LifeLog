@@ -7,6 +7,11 @@ use super::{
 use lifelog_core::{changes, index::Selection};
 use serde_json::{json, Value};
 
+enum Prepared {
+    Patch(Value),
+    Conflict,
+}
+
 pub struct Transaction<'a> {
     store: &'a Store,
     index: Index,
@@ -36,11 +41,21 @@ impl<'a> Transaction<'a> {
         self.prepare_review(None)
     }
     pub fn prepare_review(&self, resolve: Option<(&str, &str)>) -> Option<Value> {
+        self.validate_content()?;
+        match self.prepare_validated(resolve)? {
+            Prepared::Patch(request) => Some(request),
+            Prepared::Conflict => None,
+        }
+    }
+    fn validate_content(&self) -> Option<()> {
+        if self.previous.files != self.draft.files {
+            super::store::content_check(&self.draft.files)?;
+        }
+        Some(())
+    }
+    fn prepare_validated(&self, resolve: Option<(&str, &str)>) -> Option<Prepared> {
         let previous = &self.previous;
         let next = &self.draft;
-        if previous.files != next.files {
-            super::store::content_check(&next.files)?;
-        }
         let mut patch = changes::prepare(
             &self.index.catalog,
             &previous.meta["entryMonths"],
@@ -111,7 +126,7 @@ impl<'a> Transaction<'a> {
                 conflict["entityId"].as_str()?
             );
             if patch.originals.contains_key(&key) {
-                return None;
+                return Some(Prepared::Conflict);
             }
         }
         let revision = previous.meta["revision"].as_u64()?.checked_add(1)?;
@@ -130,12 +145,12 @@ impl<'a> Transaction<'a> {
                 meta[k] = v.clone();
             }
         }
-        Some(json!({"patch":{
+        Some(Prepared::Patch(json!({"patch":{
             "stamp":self.index.stamp,"expected":previous.version,"selection":self.scope,
             "files":patch.files,"removed":patch.removed,
             "catalog":serde_json::to_string(&patch.index).ok()?,
             "monthCatalogs":patch.months,"meta":meta,"forceBackup":false
-        }}))
+        }})))
     }
     pub fn submit(self, patch: Value) -> Result<(), String> {
         match self.store.call("workspace_record", patch)? {
@@ -146,7 +161,14 @@ impl<'a> Transaction<'a> {
     }
     pub fn save(self, args: &Args, result: Value) -> Option<Reply> {
         let reply = Reply::output(result, args.has("json"))?;
-        let patch = self.prepare()?;
+        if self.validate_content().is_none() {
+            return super::diagnostics::invalid_draft(args);
+        }
+        let patch = match self.prepare_validated(None) {
+            Some(Prepared::Patch(patch)) => patch,
+            Some(Prepared::Conflict) => return Reply::invalid(args.locale(), "entryConflict"),
+            None => return Some(Reply::storage_error(args.locale(), "entryEdit.changed")),
+        };
         if let Err(code) = super::archive::protect(args, self.store)? {
             return Some(Reply::storage_error(args.locale(), &code));
         }

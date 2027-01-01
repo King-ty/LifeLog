@@ -17,6 +17,9 @@ function catalog<const Rows extends readonly Source[]>(rows: Rows) {
 
 // Never translate stored user content.
 export const zhCN = catalog([
+  '该日期或时间不存在，请重新选择',
+  '用法：backup list / create / export ID --output FILE.zip / restore ID',
+  '用法：remote set / show / forget-token',
   '完整检查',
   '已检查 {{count}} 条记录。',
   '检查全部记录并重建索引。若文件在应用外被修改，可能需要读取仓库中的共同版本。检查本身不会上传。',
@@ -856,7 +859,7 @@ export const zhCN = catalog([
   '请填写长期任务名称',
   '请指定 --week 日期和 --minutes 分钟或 none',
   '未知长期任务命令，请运行 lifelog help',
-  '搜索类型必须是 entry、task、plan、note 或 project',
+  '搜索类型必须是 entry、task、plan、habit、note 或 project',
   '仓库配置无效，请检查所有者、仓库名称和分支',
   '已重新连接并同步；原自动同步设置保持不变',
   '重新连接这个仓库？',

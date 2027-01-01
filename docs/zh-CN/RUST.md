@@ -226,6 +226,12 @@ GitHub 可以分批暂存不可变目录树，再核对原提交并一次更新�
 
 运行 `node --experimental-strip-types scripts/verify-cli-pending-archive.mjs <binary>`，验证新旧回执校验值、丢失回执、证明不符、后续编辑和未提交批次。
 
+### 拒绝请求和多个 Agent 同时提交
+
+独立 CLI 在打开工作区前检查选项。普通命令向标准错误输出本地化的 JSON。Agent 仍通过标准输出返回协议 v1 的响应，失败时也会附上处理建议。诊断信息不应包含令牌、本机路径或未经处理的参数。
+
+Agent 等待共用同步锁的时间最多为一分钟。取得锁之后才查询回执或改动草稿。重复请求会读到第一次写入的回执和原始 ID。回执丢失后不能直接重做写入。用 `node --experimental-strip-types scripts/verify-cli-diagnostics.mjs <binary>` 检查两种语言、锁竞争，以及拒绝请求后状态是否保持不变。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

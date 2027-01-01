@@ -13,11 +13,14 @@ pub(super) fn write(c: &Input<'_>, v: &mut View) -> Option<Value> {
         if a.has("text") {
             fields["text"] = json!(a.get("text")?);
         }
+        if c.op == "add" && !a.has("file") && !a.has("text") {
+            return c.reject("noteNothing");
+        }
         if a.has("date") || c.op == "add" {
             fields["date"] = json!(c.day()?.to_string());
         }
         if fields.as_object()?.is_empty() {
-            return None;
+            return c.reject("editNote");
         }
         if c.op == "add" {
             return subjects::new(v, "notes", fields, &entry::uid(), &c.at);
@@ -25,7 +28,7 @@ pub(super) fn write(c: &Input<'_>, v: &mut View) -> Option<Value> {
     }
     let mut row = entry::by_prefix(v, "notes/", c.arg?)?.clone();
     if !row["deletedAt"].is_null() && c.op != "restore" {
-        return None;
+        return c.reject("noteDeleted");
     }
     match c.op {
         "edit" => merge(&mut row, fields)?,

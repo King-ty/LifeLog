@@ -1,5 +1,11 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '该日期或时间不存在，请重新选择':
+    'This date or time does not exist. Choose another one.',
+  '用法：backup list / create / export ID --output FILE.zip / restore ID':
+    'Usage: backup list / create / export ID --output FILE.zip / restore ID',
+  '用法：remote set / show / forget-token':
+    'Usage: remote set / show / forget-token',
   完整检查: 'Full check',
   '已检查 {{count}} 条记录。': 'Checked {{count}} entries.',
   '检查全部记录并重建索引。若文件在应用外被修改，可能需要读取仓库中的共同版本。检查本身不会上传。':
@@ -1108,8 +1114,8 @@ export const en = {
     'Specify --week DATE and --minutes MINUTES or none.',
   '未知长期任务命令，请运行 lifelog help':
     'Unknown project command. Run lifelog help.',
-  '搜索类型必须是 entry、task、plan、note 或 project':
-    'Search type must be entry, task, plan, note or project.',
+  '搜索类型必须是 entry、task、plan、habit、note 或 project':
+    'Search type must be entry, task, plan, habit, note or project.',
   '仓库配置无效，请检查所有者、仓库名称和分支':
     'Invalid repository configuration. Check the owner, repository name and branch.',
   '已重新连接并同步；原自动同步设置保持不变':

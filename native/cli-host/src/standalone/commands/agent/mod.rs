@@ -171,7 +171,7 @@ fn call(args: &Args, raw: &[u8]) -> Answer {
     valid(text(&request["workspace"]))?;
     need(present(&args.root().ok_or(Defer)?), "uninitialized")?;
     let store = Store::open(args).ok_or(Defer)?;
-    let token = store.call("sync_acquire", Value::Null).map_err(|_| Defer)?;
+    let token = store.agent_lease().map_err(Code)?;
     let result = execute(args, &store, &input);
     // Store::drop also owns the lease on exit. Never replay a possibly
     // committed request if releasing the lease fails.

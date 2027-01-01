@@ -201,6 +201,9 @@ fn remote(store: &Store, args: &Args) -> Result<Value> {
 
 pub(super) fn handle(args: &Args) -> Option<Reply> {
     let store = Store::open(args)?;
+    if !matches!(args.subcommand(), "" | "show" | "forget-token" | "set") {
+        return Reply::invalid(args.locale(), "remoteUse");
+    }
     match remote(&store, args) {
         Ok(out) => Reply::output(out, args.has("json")),
         Err(e) => Some(Reply::storage_error(args.locale(), &e)),

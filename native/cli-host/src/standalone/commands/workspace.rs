@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn initialize(args: &Args) -> Option<Reply> {
     let store = Store::at(args.root()?)?;
     if !store.call("workspace_manifest", json!({})).ok()?.is_null() {
-        return None;
+        return Reply::invalid(args.locale(), "occupied");
     }
     let snapshot = store.call("workspace_read", json!({})).ok()?;
     if !snapshot["files"].as_object()?.is_empty() || !snapshot["meta"].is_null() {
@@ -174,7 +174,7 @@ pub(super) fn inspect(args: &Args) -> Option<Reply> {
                 let bytes = git_bytes(&store, "size");
                 json!({"backend":"shared-host","sharedCacheBytes":bytes,"gitCacheBytes":bytes})
             }
-            _ => return None,
+            _ => return Some(Reply::storage_error(args.locale(), "cache.usage")),
         }
     } else {
         let mut ids = BTreeSet::new();

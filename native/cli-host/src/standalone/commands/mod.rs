@@ -1,12 +1,12 @@
 //! Native command dispatch. Only the selected implementation owns a request.
-//! During migration, an unavailable read projection may defer to the existing
-//! reader. A command that has begun a write must always return a reply.
+//! Never retry a rejected operation through another reader or writer.
 mod agent;
 mod archive;
 mod args;
 mod arrange;
 mod catalog;
 mod conflicts;
+mod diagnostics;
 mod entry;
 mod occurrences;
 mod read;
@@ -111,7 +111,7 @@ impl Reply {
             body: json!({"code":safe,"error":messages[safe].as_str().unwrap_or_default().replace("{status}",&status.map(|v|v.to_string()).unwrap_or_default())}).to_string(),
             code: if matches!(safe, "sync.conflictScope" | "sync.conflicts") {
                 6
-            } else if matches!(safe, "storage.busy" | "sync.busy" | "sync.nativeBusy") {
+            } else if matches!(safe, "storage.locked" | "storage.busy" | "sync.busy" | "sync.nativeBusy") {
                 3
             } else {
                 2
@@ -146,6 +146,10 @@ pub(super) fn dispatch() -> Option<Reply> {
             .skip(1)
             .map(|s| s.to_string_lossy().into_owned()),
     );
+    route(&args).or_else(|| diagnostics::rejected(&args))
+}
+
+fn route(args: &Args) -> Option<Reply> {
     let cmd = args.command();
     let lang = args.locale();
     if cmd.is_empty() || cmd == "help" || args.has("help") {
@@ -157,10 +161,19 @@ pub(super) fn dispatch() -> Option<Reply> {
         }
         match args.subcommand() {
             "" | "help" => return Reply::agent(contract()["agent"][lang].clone()),
-            "context" => return read::context(&args),
-            "receipt" | "query" | "preview" | "apply" => return agent::handle(&args),
-            _ => return None,
+            "context" => return read::context(args),
+            "receipt" | "query" | "preview" | "apply" => return agent::handle(args),
+            _ => return Reply::failure(lang, "invalid_request"),
         }
+    }
+    if !args.valid_locale() {
+        return Reply::invalid(lang, "lang");
+    }
+    if let Err(code) = args.options() {
+        return Some(Reply::storage_error(lang, code));
+    }
+    if cmd == "migrate-paths" {
+        return Some(Reply::storage_error(lang, "sync.unsupportedEndpoint"));
     }
     if (cmd == "import"
         && (args.has("preview")
@@ -169,26 +182,24 @@ pub(super) fn dispatch() -> Option<Reply> {
             || args.has("details")))
         || (cmd == "backup" && args.subcommand() == "restore")
     {
-        return archive::restore(&args);
+        return archive::restore(args);
     }
-    if !args.read_options() {
-        return None;
-    }
+
     match cmd {
-        "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
-        "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
-        "category" | "note" | "habit" | "project" | "plan" | "task" => catalog::handle(&args),
-        "import" | "convert-backup" | "export" | "backup" => archive::handle(&args),
-        "init" => workspace::initialize(&args),
-        "doctor" | "cache" => workspace::inspect(&args),
-        "search" => search::run(&args),
-        "conflicts" => conflicts::handle(&args),
-        "sync" => remote::sync(&args),
-        "check" => remote::check(&args),
-        "remote" => remote::handle(&args),
-        "report" => report::report(&args),
-        "list" => read::list(&args),
-        "status" => read::status(&args),
-        _ => None,
+        "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(args),
+        "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(args),
+        "category" | "note" | "habit" | "project" | "plan" | "task" => catalog::handle(args),
+        "import" | "convert-backup" | "export" | "backup" => archive::handle(args),
+        "init" => workspace::initialize(args),
+        "doctor" | "cache" => workspace::inspect(args),
+        "search" => search::run(args),
+        "conflicts" => conflicts::handle(args),
+        "sync" => remote::sync(args),
+        "check" => remote::check(args),
+        "remote" => remote::handle(args),
+        "report" => report::report(args),
+        "list" => read::list(args),
+        "status" => read::status(args),
+        _ => Reply::invalid(lang, "unknown"),
     }
 }

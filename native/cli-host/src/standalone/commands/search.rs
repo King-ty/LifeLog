@@ -220,20 +220,23 @@ pub(super) fn run(args: &Args) -> Option<Reply> {
             Some(default)
         }
     };
-    let limit = number("limit", 50)?;
-    let offset = number("offset", 0)?;
-    let kind = args.get("type");
-    if !(1..=1000).contains(&limit)
-        || offset > 9_007_199_254_740_991
-        || terms.is_empty()
-        || (args.has("type")
-            && !matches!(
-                kind,
-                Some("entry" | "task" | "plan" | "habit" | "note" | "project")
-            ))
-    {
-        return None;
+    if terms.is_empty() {
+        return Reply::invalid(args.locale(), "query");
     }
+    let kind = args.get("type");
+    if args.has("type")
+        && !matches!(
+            kind,
+            Some("entry" | "task" | "plan" | "habit" | "note" | "project")
+        )
+    {
+        return Reply::invalid(args.locale(), "searchType");
+    }
+    let (Some(limit @ 1..=1000), Some(offset @ 0..=9_007_199_254_740_991)) =
+        (number("limit", 50), number("offset", 0))
+    else {
+        return Reply::invalid(args.locale(), "searchRange");
+    };
     let store = Store::open(args)?;
     let index = store.index()?;
     let view = store.view(&index, &Selection::default())?;

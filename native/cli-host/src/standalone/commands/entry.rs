@@ -193,6 +193,9 @@ pub(super) fn record(a: &Args) -> Option<Reply> {
 
 pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
     let cmd = a.command();
+    if cmd == "add" && (a.get("from").is_none() || a.get("to").is_none()) {
+        return Reply::invalid(a.locale(), "addRange");
+    }
     let label = cli_zone(a)?;
     let zone = TimeZone::get(&label).ok()?;
     let now = Timestamp::now().as_millisecond();
@@ -249,6 +252,27 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
         None if cmd == "stop" && active.len() == 1 => Some(active[0]),
         _ => None,
     };
+    if cmd == "stop" && position.is_none() {
+        return Reply::invalid(a.locale(), "stop");
+    }
+    if let Some(i) = position.filter(|_| cmd == "stop" || matches!(cmd, "start" | "repeat")) {
+        let before = &v.entries[i];
+        if !before["deletedAt"].is_null() || !before["endedAt"].is_null() {
+            return Reply::invalid(a.locale(), "ended");
+        }
+        if a.has("keep") && a.has("discard") {
+            return Reply::invalid(a.locale(), "shortChoice");
+        }
+        use lifelog_core::recording::{stop, Stop};
+        let ms = now.checked_sub(super::wire::instant(&before["startedAt"])?)?;
+        match stop(ms as f64) {
+            Stop::Reversed => return Some(Reply::storage_error(a.locale(), "timer.reversed")),
+            Stop::Short if !a.has("discard") && !a.has("keep") => {
+                return Reply::invalid(a.locale(), "shortTimer")
+            }
+            _ => {}
+        }
+    }
     let answer = match cmd {
         "start" | "add" | "repeat" => {
             let timer = cmd != "add";
@@ -256,7 +280,14 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
                 && ((a.has("switch") && a.has("parallel"))
                     || (!active.is_empty() && !a.has("parallel") && !a.has("switch")))
             {
-                return None;
+                return Reply::invalid(
+                    a.locale(),
+                    if a.has("switch") {
+                        "switchChoice"
+                    } else {
+                        "running"
+                    },
+                );
             }
             let id = uid();
             let mut fields = if let Some(id) = repeat {
@@ -269,7 +300,17 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
                     .to_string();
                 super::catalog::habit::timer(v, a.get("habit")?, &day)?
             } else {
-                links(v, a, &at, true, timer)?
+                let Some(fields) = links(v, a, &at, true, timer) else {
+                    let key = origin
+                        .or_else(|| {
+                            ["task", "plan", "category", "project", "habit"]
+                                .into_iter()
+                                .find(|key| a.has(key))
+                        })
+                        .unwrap_or("badEntry");
+                    return Reply::invalid(a.locale(), key);
+                };
+                fields
             };
             fields["timeZone"] = json!(label);
             fields["source"] = json!(if timer { "timer" } else { "manual" });
