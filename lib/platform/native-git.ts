@@ -12,9 +12,11 @@ const oid = (s: unknown): s is string =>
   typeof s === 'string' && /^[0-9a-f]{40}$/.test(s);
 const destination = (target: RemoteConfig) => nativeGitTarget(target);
 const key = (target: RemoteConfig) => remoteIdentityKey(target);
+// Large first uploads replay validated pages from temporary storage. A
+// native staging failure can still use the same source on a hosted API.
+type Changes = Change[] | (() => AsyncIterable<Change[]>);
 type Receipt =
-  | { oid: string; rejected?: undefined }
-  | { rejected: string; oid?: undefined };
+  { oid: string; rejected?: undefined } | { rejected: string; oid?: undefined };
 type Tip = { head: string; tree: string };
 type Update = {
   status: 'ok' | 'stale' | 'unavailable' | 'rejected' | 'uncertain';
@@ -49,8 +51,7 @@ export type GitInspection = {
   foreignPaths?: string[];
 };
 export type GitFetchResult =
-  | { status: 'ok'; head: string; tree: string }
-  | { status: 'empty' };
+  { status: 'ok'; head: string; tree: string } | { status: 'empty' };
 export type GitPushResult =
   | { status: 'ok'; oid: string }
   | { status: 'rejected'; reason: string }
@@ -163,17 +164,21 @@ export function createNativeGit(invoke: NativeInvoke) {
     config: RemoteConfig,
     head: string,
     batch: string,
-    changes: Change[],
+    changes: Changes,
     check: () => Promise<void>,
     upgrade: boolean,
     init = false,
   ): Promise<boolean> {
     let first = true;
-    for (const page of batches(
-      changes,
-      (c) => ('content' in c ? c.content.length * 3 : 128),
-      100,
-    )) {
+    const pages =
+      typeof changes === 'function'
+        ? changes()
+        : batches(
+            changes,
+            (c) => ('content' in c ? c.content.length * 3 : 128),
+            100,
+          );
+    for await (const page of pages) {
       await check();
       const rows = page.map((c) => ({
         path: c.path,
@@ -199,7 +204,7 @@ export function createNativeGit(invoke: NativeInvoke) {
       if (!oid(staged.tree)) return false;
       first = false;
     }
-    return true;
+    return !first;
   }
   async function push(
     config: RemoteConfig,
@@ -298,11 +303,13 @@ export function createNativeGit(invoke: NativeInvoke) {
       config: RemoteConfig,
       head: string | null,
       batch: string,
-      changes: Change[],
+      changes: Changes,
       check: () => Promise<void>,
       upgrade = false,
+      beforePush?: () => Promise<void>,
     ): Promise<GitPushResult> {
-      if (!changes.length) return { status: 'unavailable' };
+      if (Array.isArray(changes) && !changes.length)
+        return { status: 'unavailable' };
       const emptyBranch =
         current?.key === key(config) && current.tip === undefined;
       if (head === null ? !emptyBranch : objects(config)?.tip.head !== head)
@@ -319,6 +326,7 @@ export function createNativeGit(invoke: NativeInvoke) {
         ))
       )
         throw new SyncError('sync.gitUnavailable', 'retry');
+      await beforePush?.();
       return push(config, '', head, batch, check, true);
     },
     async fetch(config: RemoteConfig, token: string) {
@@ -335,13 +343,19 @@ export function createNativeGit(invoke: NativeInvoke) {
       token: string,
       head: string,
       batch: string,
-      changes: Change[],
+      changes: Changes,
       check: () => Promise<void>,
       upgrade = false,
+      beforePush?: () => Promise<void>,
     ): Promise<Receipt | null> {
-      if (objects(config)?.tip.head !== head || !changes.length) return null;
+      if (
+        objects(config)?.tip.head !== head ||
+        (Array.isArray(changes) && !changes.length)
+      )
+        return null;
       if (!(await stage(config, head, batch, changes, check, upgrade)))
         return null; // Immutable objects only, no branch write.
+      await beforePush?.();
       const result = await push(config, token, head, batch, check, false).catch(
         (error) => {
           if (

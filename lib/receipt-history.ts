@@ -65,6 +65,10 @@ export async function findReceipt({
       checked = undefined;
       return cursor;
     }
+    if (!expectedHead && commit.parents?.length === 0) {
+      checked = undefined;
+      return null;
+    }
     cursor = commit.parents?.[0]?.sha ?? '';
   }
 }

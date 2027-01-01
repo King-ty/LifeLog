@@ -32,8 +32,7 @@ export type UploadProgress = {
   repositoryId: string | null;
 };
 export type Change = { path: string; mode: '100644'; type: 'blob' } & (
-  | { content: string }
-  | { sha: null }
+  { content: string } | { sha: null }
 );
 export function fileChanges(
   previous: Workspace | null,
@@ -132,7 +131,7 @@ export async function uploadChanges(
   changes: Change[],
   save: (progress: UploadProgress) => Promise<void>,
 ): Promise<string | null> {
-  let progress = flight.upload!;
+  const progress = flight.upload!;
   if (
     progress.version !== 1 ||
     progress.changesHash !==
@@ -144,6 +143,33 @@ export async function uploadChanges(
     progress.next > changes.length ||
     progress.total !== changes.length ||
     (progress.next > 0 && !progress.tree)
+  )
+    throw new SyncError('sync.uploadInvalid', 'blocked');
+  async function* pages() {
+    for (const page of batches(changes, encodedSize, 100)) yield page;
+  }
+  return uploadPages(config, request, flight, progress, pages(), save);
+}
+
+// Pages are deterministic but a legacy checkpoint may fall inside one of
+// them. Resume by file offset. Only the final updateRefs can publish.
+export async function uploadPages(
+  config: RemoteConfig,
+  request: GithubRequest,
+  flight: Pick<Flight, 'expectedHead' | 'batchId'>,
+  progress: UploadProgress,
+  pages: AsyncIterable<Change[]>,
+  save: (progress: UploadProgress) => Promise<void>,
+  beforePublish?: (progress: UploadProgress) => Promise<void>,
+) {
+  if (
+    !Number.isSafeInteger(progress.total) ||
+    !Number.isSafeInteger(progress.next) ||
+    progress.total < 1 ||
+    progress.next < 0 ||
+    progress.next > progress.total ||
+    (progress.next && !progress.tree) ||
+    (progress.commit && progress.next !== progress.total)
   )
     throw new SyncError('sync.uploadInvalid', 'blocked');
   const checkpoint = async (next: UploadProgress) => {
@@ -163,19 +189,19 @@ export async function uploadChanges(
       repositoryId: repository.node_id,
     });
   }
-  while (progress.next < changes.length) {
-    const chunk: Change[] = [];
-    let bytes = 0;
-    for (const change of changes.slice(progress.next, progress.next + 100)) {
-      const size = new TextEncoder().encode(JSON.stringify(change)).length;
-      if (chunk.length && bytes + size > BATCH_BYTES) break;
-      // A single unusually large note remains one atomic object; explicit bound
-      // prevents constructing an unbounded request on a mobile device.
-      if (size > MAX_OBJECT_BYTES)
-        throw new SyncError('sync.capacity', 'blocked');
-      bytes += size;
-      chunk.push(change);
-    }
+  let offset = 0;
+  for await (const page of pages) {
+    const skip = Math.max(0, progress.next - offset);
+    offset += page.length;
+    if (offset > progress.total)
+      throw new SyncError('sync.uploadInvalid', 'blocked');
+    if (skip >= page.length) continue;
+    const chunk = page.slice(skip);
+    if (
+      chunk.length > 100 ||
+      chunk.some((change) => encodedSize(change) > MAX_OBJECT_BYTES)
+    )
+      throw new SyncError('sync.capacity', 'blocked');
     const tree = await request<{ sha: string }>(
       repoRoot(config) + '/git/trees',
       {
@@ -190,6 +216,8 @@ export async function uploadChanges(
       next: progress.next + chunk.length,
     });
   }
+  if (progress.next !== progress.total || offset !== progress.total)
+    throw new SyncError('sync.uploadInvalid', 'blocked');
   if (!progress.commit) {
     const commit = await request<{ sha: string }>(
       repoRoot(config) + '/git/commits',
@@ -206,6 +234,7 @@ export async function uploadChanges(
     if (!commit.sha) throw new SyncError('sync.invalidSnapshot', 'blocked');
     await checkpoint({ ...progress, commit: commit.sha });
   }
+  await beforePublish?.(progress);
   let data: GraphResult<{ updateRefs?: { clientMutationId: string } }>;
   try {
     data = await request('/graphql', {

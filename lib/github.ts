@@ -86,7 +86,7 @@ export async function recoverSyncOwnership() {
       if (lock) {
         const s = await readRecordingView();
         if (s.syncOwner)
-          await transact((current) => {
+          await (getPlatform().workspace.syncStatus ?? transact)((current) => {
             current.syncOwner = null;
           });
       }
@@ -446,13 +446,13 @@ export async function syncGithub(token: string, options: SyncOptions = {}) {
     let observedHead: string | null | undefined;
     const largeLocal =
       before.workspace.entryWindow &&
-      before.workspace.entryWindow.total > 1024 &&
+      (before.workspace.entryWindow.total > 1024 || !!before.initialUpload) &&
       !before.baselineHead &&
       !before.historyRemaining &&
       !before.linkedWorkspaceId &&
       !before.recoveryPending &&
       !before.conflicts.length &&
-      !options.forceJoin &&
+      (!options.forceJoin || !!before.initialUpload) &&
       platform.workspace.bulk &&
       platform.workspace.syncStatus !== undefined;
     const status = platform.workspace.syncStatus ?? transact;
@@ -859,6 +859,36 @@ async function syncUnlocked(
     if (merge) reviewedMerge = true;
     approved = true;
   };
+  const channel = {
+    config,
+    token,
+    guard,
+    check: auth.check,
+    signal: options.signal,
+    request: (<T>(path: string, init?: RequestInit) =>
+      request<T>(path, auth, init)) as GithubRequest,
+  };
+  if (original.initialUpload) {
+    const session = await getPlatform().workspace.bulk?.();
+    if (!session || original.recoveryPending || movingRepository)
+      throw new SyncError('sync.uploadInvalid', 'blocked');
+    try {
+      const { recoverInitial } = await import('./initial-upload.ts');
+      observedHead = await branchHead(config, auth);
+      const saved = await recoverInitial(
+        channel,
+        session,
+        observedHead,
+        original,
+      );
+      if (saved) return saved;
+      original = await readRecordingView();
+      guard(original);
+      initialView = original;
+    } finally {
+      await session.dispose().catch(() => {});
+    }
+  }
   if (original.recoveryPending) {
     // Never use the imported baseline to satisfy readAtHead's cache shortcut.
     // A converted backup can refer to a pre-day commit. Verify its logical
@@ -1236,6 +1266,22 @@ async function syncUnlocked(
     } finally {
       await capture.session?.dispose().catch(() => {});
     }
+    if (initialView && initial && !remote && open && !upgraded) {
+      const view = await readRecordingView();
+      guard(view);
+      await reviewTarget(view);
+      const session = await open();
+      if (session) {
+        try {
+          const { uploadInitial } = await import('./initial-upload.ts');
+          const saved = await uploadInitial(channel, session, head);
+          if (saved) return saved;
+          continue;
+        } finally {
+          await session.dispose().catch(() => {});
+        }
+      }
+    }
     if (initialView && (!remote || (!capture.rows && !upgraded))) {
       return syncUnlocked(token, owner, options, head);
     }
@@ -1598,6 +1644,8 @@ export async function adoptRemote(
   return withSyncLock(async (lock) => {
     if (!lock) throw new SyncError('sync.busy', 'busy', 2000);
     const state = await readState();
+    if (state.initialUpload?.publishing)
+      throw new SyncError('sync.publishUncertain', 'retry');
     if (!state.remote) throw new Error('请先保存连接配置');
     const key = options.expectedRemoteKey ?? remoteKey(state.remote);
     const revision =
@@ -1619,6 +1667,7 @@ export async function adoptRemote(
     };
     await transact((s) => {
       guard(s);
+      delete s.initialUpload;
       s.syncOwner = owner;
     });
     try {

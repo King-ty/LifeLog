@@ -69,7 +69,12 @@ export async function checkNativeFiles(
   const { state, external } = await checkedState(snapshot, recover);
   if (state.historyRemaining || state.historyProgress)
     throw new AppError('storage.incomplete');
-  if (state.flight || state.syncOwner || state.recoveryPending)
+  if (
+    state.flight ||
+    state.initialUpload?.publishing ||
+    state.syncOwner ||
+    state.recoveryPending
+  )
     throw new AppError('sync.busy');
   if (external) {
     state.localRevision = (state.localRevision ?? state.revision) + 1;

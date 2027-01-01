@@ -309,3 +309,58 @@ void test('an interrupted native first sync keeps checkpoints, resumes after reo
     globalThis.fetch = savedFetch;
   }
 });
+
+void test('first API upload from file storage streams daily files and confirms through a header write', async () => {
+  const savedFetch = globalThis.fetch;
+  const synthetic = syntheticRows(2300, 'first-upload');
+  try {
+    await fixture(async ({ store, reopen }) => {
+      const state = initialState();
+      state.workspace = clone(synthetic);
+      state.remote = config;
+      commitStore(store, state);
+      const api = server(null);
+      const log = { ops: [], maxStaged: 0, maxCommitFiles: 0 };
+      const detach = attach(store, log);
+      try {
+        let pages = 0;
+        api.beforeStage = ({ tree }) => {
+          assert.ok(tree.length <= 100);
+          assert.ok(
+            Buffer.byteLength(JSON.stringify(tree)) < BATCH_BYTES + 256,
+          );
+          assert.equal(api.publications, 0);
+          pages++;
+        };
+        await syncGithub('test-token');
+        assert.ok(pages > 1);
+        assert.equal(api.publications, 1);
+        assert.equal(log.ops.includes('workspace_read'), false);
+        assert.equal(log.ops.includes('workspace_commit'), false);
+        assert.ok(log.ops.includes('transfer:firstUpload'));
+        assert.ok(log.ops.includes('transfer:confirmFirst'));
+        assert.equal(log.ops.includes('transfer:commit'), false);
+        assert.ok(log.maxStaged <= BATCH_BYTES);
+        const after = reopen().read();
+        assert.equal(after.meta.baselineHead, api.head());
+        assert.equal(after.meta.initialUpload, undefined);
+        assert.equal(after.meta.dirty, false);
+        const files = api.files();
+        assert.deepEqual(
+          Object.keys(after.files).sort(),
+          Object.keys(files).sort(),
+        );
+        for (const [path, body] of Object.entries(files))
+          assert.equal(after.files[path], body, path);
+        assert.equal(
+          workspaceFingerprint(api.current()),
+          workspaceFingerprint(synthetic),
+        );
+      } finally {
+        detach();
+      }
+    });
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+});

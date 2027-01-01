@@ -98,6 +98,14 @@ ZIP imports stage current and baseline entries separately. The review holds chan
 
 On desktop, Android and iOS the file adapter fingerprints day files individually and streams verified pages to private storage. A durable journal references the replacement batches. Both the native host and CLI check every page and destination before replay, including changes made after an interruption. A later local edit stops recovery. HarmonyOS stages immutable objects and atomically swaps its workspace header. Both adapters derive month indexes while writing the replacement.
 
+### First upload into an empty workspace
+
+[Large local uploads](../../lib/initial-upload.ts) use the file or IndexedDB transfer session when a complete, unlinked workspace has more than 1,024 records. Opening a fresh connection changes only local metadata. A remote workspace requires the existing join and review flow.
+
+Read and verify temporary pages, assemble UTC days, and stage at most 100 files or about 512 KiB per batch. Keep a larger day together, subject to the transport's single-object limit. A local journal holds a batch ID, the expected branch head and a checksum. GitHub API staging can also resume a verified tree offset. Git pushes once. GitHub updates the ref conditionally. Gitee's API requires a single request and stops before publishing if it exceeds 1,000 actions or 8 MiB.
+
+After acknowledgement an unchanged client installs only the baseline metadata. A concurrent edit remains pending against the accepted version. If the response was lost, verify the batch in the repository and read the accepted tree in pages before retrying. Temporary bodies are bounded by the page and largest day. ID and path indexes still grow with history.
+
 ### How one edit reaches Git
 
 1. [Local recording](../../lib/browser-store.ts) declares the [transaction range](../../lib/entry-transaction.ts) and registers pending IDs. Keep the first shared original across edits. A new item has no original. Reconstruct unchanged data through the [merge base](../../lib/merge-base.ts).

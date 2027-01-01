@@ -1,4 +1,5 @@
 import { uid, encodeDataFile, type Entry } from '../core.ts';
+import { persistedRemote } from '../remote-target.ts';
 import { entryPath, readEntryDay } from '../entry-path.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import {
@@ -45,10 +46,22 @@ export async function fileStatus(
   invoke: NativeInvoke,
   recent: Recent,
   change: (s: LocalState) => void,
+  mode?: 'connect',
 ) {
   const call = channel(invoke);
   for (let i = 0; i < 3; i++) {
-    const { version } = await call<Inventory>('header');
+    const { version, meta } = await call<Inventory>('header');
+    if (
+      mode &&
+      (!meta ||
+        meta.baseline ||
+        meta.flight ||
+        meta.remote ||
+        meta.initialUpload ||
+        meta.historyProgress ||
+        meta.syncOwner)
+    )
+      throw new AppError('sync.connectionChanged');
     const state = await recent();
     change(state);
     const {
@@ -60,6 +73,14 @@ export async function fileStatus(
       approvedTarget,
     } = state;
     const status = {
+      ...(mode &&
+        state.remote && {
+          remote: persistedRemote(state.remote),
+          connectionRevision: state.connectionRevision,
+          revision: state.revision,
+          baselineHead: state.baselineHead,
+          lastSyncedAt: state.lastSyncedAt,
+        }),
       syncOwner,
       autoBlocked,
       autoBlockedError,
@@ -67,7 +88,7 @@ export async function fileStatus(
       nextAutoAttemptAt,
       approvedTarget,
     };
-    if (await call('status', { expected: version, status })) {
+    if (await call(mode ?? 'status', { expected: version, status })) {
       announceWorkspace(state);
       return state;
     }
@@ -231,17 +252,52 @@ export async function fileTransfer(
     await check(source);
     return source;
   }
+  async function checkpoint(
+    source: BulkSource,
+    marker: LocalState['initialUpload'],
+  ) {
+    if (closed || !originals.has(source) || source.base) throw stale();
+    const version = await call<string | null>('firstUpload', {
+      expected: source.version,
+      status: { initialUpload: marker },
+    });
+    if (!version || typeof version !== 'string') throw stale();
+    source.version = version;
+    if (marker) source.state.initialUpload = marker;
+    else delete source.state.initialUpload;
+  }
   async function commit(source: BulkSource, next: BulkWorkspace) {
     if (closed || !originals.has(source)) throw stale();
     const { state, entries, base } = next;
     if (!!base !== !!state.baseline) throw invalid();
-    await entries.validate(state.workspace);
-    if (base && state.baseline) await base.validate(state.baseline);
+    // A successful first upload whose source did not change installs only
+    // its confirmed base. The validated files and their index already exist.
+    const receipt = source.state.initialUpload;
+    const confirm =
+      receipt?.publishing &&
+      !state.initialUpload &&
+      !source.base &&
+      state.workspace === source.state.workspace &&
+      base === entries &&
+      entries === source.entries &&
+      state.baseline === state.workspace &&
+      !state.dirty;
+    if (!confirm) {
+      await entries.validate(state.workspace);
+      if (base && state.baseline) await base.validate(state.baseline);
+    }
     const { files, meta } = encodeDesktopState(
       { ...state, baseline: null },
       originals.get(source) ?? null,
     );
-    const packed = await writeBase(next);
+    const packed = confirm
+      ? compactBase(
+          state.workspace,
+          state.workspace,
+          () => receipt.checksum,
+          'by-id',
+        )
+      : await writeBase(next);
     meta.baseline = packed;
     meta.dirty = !packed || state.dirty !== false;
     delete meta.pendingEntries;
@@ -253,6 +309,13 @@ export async function fileTransfer(
         meta.pendingEntries = Object.fromEntries(
           pending.map((key) => [key.slice(8), state.revision]),
         );
+    }
+    if (confirm) {
+      if (!(await call('confirmFirst', { expected: source.version, meta })))
+        throw stale();
+      const saved = await recent();
+      announceWorkspace(saved);
+      return saved;
     }
     delete meta.entryMonths;
     const catalog = emptyCatalog();
@@ -300,6 +363,7 @@ export async function fileTransfer(
   return {
     table,
     current,
+    checkpoint,
     check,
     commit,
     async dispose() {

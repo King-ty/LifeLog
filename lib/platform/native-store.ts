@@ -68,11 +68,15 @@ export function createNativeStore(
       ? {
           bulk: async () =>
             (await import('./native-bulk.ts')).fileTransfer(invoke, recent),
-          syncStatus: async (change: (s: LocalState) => void) =>
+          syncStatus: async (
+            change: (s: LocalState) => void,
+            mode?: 'connect',
+          ) =>
             (await import('./native-bulk.ts')).fileStatus(
               invoke,
               recent,
               change,
+              mode,
             ),
         }
       : {}),

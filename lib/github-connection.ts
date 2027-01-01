@@ -1,5 +1,11 @@
 import { AppError } from './errors.ts';
-import { readState, remoteKey, transact } from './browser-store.ts';
+import { getPlatform } from './platform/index.ts';
+import {
+  readRecordingView,
+  readState,
+  remoteKey,
+  transact,
+} from './browser-store.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
 import {
   credentialIsCurrent,
@@ -63,7 +69,25 @@ export async function saveGithubConnection(
     : githubRemoteFromKey(remoteKey(remote));
   if (!config) throw new AppError('sync.invalidConnection');
   const gitOnly = isGitRemote(config);
-  const original = await readState();
+  const store = getPlatform().workspace;
+  const view = await readRecordingView(true);
+  // The first connection has no baseline to discard. Check the persisted
+  // header inside the write as a projection cannot prove absence of a flight.
+  const connect =
+    store.syncStatus &&
+    view.workspace.entryWindow &&
+    !view.remote &&
+    !view.nativeRemoteUrl &&
+    !view.baselineHead &&
+    !view.linkedRemoteKey &&
+    !view.linkedWorkspaceId &&
+    !view.historyProgress &&
+    !view.recoveryPending &&
+    !view.initialUpload
+      ? store.syncStatus
+      : undefined;
+  const original =
+    connect || !view.workspace.entryWindow ? view : await readState();
   const beforeKey = remoteKey(original.remote);
   const nextKey = remoteKey(config);
   const guard = (s: LocalState) => {
@@ -80,7 +104,11 @@ export async function saveGithubConnection(
     if (s.syncOwner) throw new AppError('sync.busy');
     if (s.historyProgress && nextKey && s.historyProgress.key !== nextKey)
       throw new AppError('storage.incomplete');
-    if (beforeKey !== nextKey && s.flight && !s.recoveryPending)
+    if (
+      beforeKey !== nextKey &&
+      (s.flight || s.initialUpload?.publishing) &&
+      !s.recoveryPending
+    )
       throw new Error('请先核对上次提交结果再切换仓库');
   };
   guard(original);
@@ -107,48 +135,49 @@ export async function saveGithubConnection(
   const portableReconnect = original.recoveryPending
     ? await remoteKeysEquivalent(nextKey, original.linkedRemoteKey)
     : false;
-  const state = await transact(
-    (s) => {
-      guard(s);
-      if (!gitOnly && !unremembered && !credentialIsCurrent(credential))
-        throw new AppError('sync.revoked');
-      if (
-        beforeKey !== nextKey &&
-        !s.historyRemaining &&
-        !(
-          s.recoveryPending &&
-          (nextKey === s.linkedRemoteKey ||
-            (portableReconnect &&
-              s.linkedRemoteKey === original.linkedRemoteKey &&
-              s.recoveryPending === original.recoveryPending))
-        )
-      ) {
-        if (s.baseline) {
-          s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;
-          s.linkedRemoteKey ||= beforeKey;
-        }
-        if (s.recoveryPending) {
-          s.flight = null;
-          delete s.recoveryPending;
-        }
-        s.baseline = null;
-        s.baselineHead = null;
-        s.lastSyncedAt = null;
+  const apply = (s: LocalState) => {
+    guard(s);
+    if (!gitOnly && !unremembered && !credentialIsCurrent(credential))
+      throw new AppError('sync.revoked');
+    if (
+      beforeKey !== nextKey &&
+      !s.historyRemaining &&
+      !(
+        s.recoveryPending &&
+        (nextKey === s.linkedRemoteKey ||
+          (portableReconnect &&
+            s.linkedRemoteKey === original.linkedRemoteKey &&
+            s.recoveryPending === original.recoveryPending))
+      )
+    ) {
+      if (s.baseline) {
+        s.linkedWorkspaceId ||= s.baseline.manifest.workspaceId;
+        s.linkedRemoteKey ||= beforeKey;
       }
-      if (beforeKey !== nextKey) delete s.approvedTarget;
-      if (beforeKey !== nextKey)
-        s.connectionRevision = (s.connectionRevision || 0) + 1;
-      s.remote = config;
-      delete s.nativeRemoteUrl;
-      s.autoBlocked = null;
-      s.autoBlockedError = null;
-      s.autoFailures = 0;
-      s.nextAutoAttemptAt = 0;
-      s.revision++;
-    },
-    {
-      withBaseline: true,
-    },
-  );
+      if (s.recoveryPending) {
+        s.flight = null;
+        delete s.recoveryPending;
+      }
+      s.baseline = null;
+      s.baselineHead = null;
+      s.lastSyncedAt = null;
+    }
+    if (beforeKey !== nextKey) {
+      delete s.approvedTarget;
+      delete s.initialUpload;
+    }
+    if (beforeKey !== nextKey)
+      s.connectionRevision = (s.connectionRevision || 0) + 1;
+    s.remote = config;
+    delete s.nativeRemoteUrl;
+    s.autoBlocked = null;
+    s.autoBlockedError = null;
+    s.autoFailures = 0;
+    s.nextAutoAttemptAt = 0;
+    s.revision++;
+  };
+  const state = connect
+    ? await connect(apply, 'connect')
+    : await transact(apply, { withBaseline: true });
   return { state, credential };
 }

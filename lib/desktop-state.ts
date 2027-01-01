@@ -112,6 +112,7 @@ const SHARED_FIELDS = [
   'conflicts',
   'lastSyncedAt',
   'flight',
+  'initialUpload',
   'autoSync',
   'approvedTarget',
   'localRevision',
