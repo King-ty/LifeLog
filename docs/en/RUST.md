@@ -190,6 +190,10 @@ If the remote head changed while local edits were pending, reconstruct the ackno
 
 An exclusive sync lease lets the CLI clear an abandoned owner. For an unacknowledged batch it walks the first-parent chain to the expected commit. A matching message must also have the expected parent, workspace ID and complete file checksum. A missing part of the chain leaves the receipt pending. A confirmed batch updates only local sync metadata. Edits made after the interruption remain pending and can be sent once.
 
+### Sync during a conflict review
+
+The CLI checks dependencies across the base, local and remote versions. It can sync independent changes, even in the same day file. Disputed rows and linked changes stay local while the published snapshot retains their acknowledged versions. If either candidate has changed or the dependency scope cannot be verified, sync stops and preserves the original review. This exceptional path can require a paged comparison of all three versions.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

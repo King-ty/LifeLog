@@ -4,6 +4,7 @@ mod check;
 mod download;
 mod initial;
 mod integrate;
+mod isolate;
 mod receive;
 mod reconcile;
 mod recovery;

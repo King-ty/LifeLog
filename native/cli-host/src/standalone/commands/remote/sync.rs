@@ -174,6 +174,12 @@ fn direct(session: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>
     if before["remote"] != session.target.stored {
         return Err("sync.connectionChanged".into());
     }
+    if before["conflicts"]
+        .as_array()
+        .is_some_and(|v| !v.is_empty())
+    {
+        return super::isolate::sync(session, h, args).map(Some);
+    }
     if super::initial::fresh(before) {
         return super::initial::first(session, h, args);
     }
