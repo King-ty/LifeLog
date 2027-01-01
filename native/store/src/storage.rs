@@ -63,6 +63,8 @@ pub struct Store {
     sync: Mutex<Option<DirectoryLock>>,
     // At most one unfinished month of file names. Record bodies never live here.
     index_paths: Mutex<Option<(String, Vec<String>)>>,
+    // Parsed state.json memo keyed by file identity (see recording.rs).
+    state_memo: Mutex<recording::StateMemo>,
 }
 
 impl Store {
@@ -71,6 +73,7 @@ impl Store {
             root,
             sync: Mutex::new(None),
             index_paths: Mutex::new(None),
+            state_memo: Mutex::new(recording::StateMemo::default()),
         }
     }
 

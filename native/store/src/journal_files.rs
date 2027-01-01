@@ -107,6 +107,14 @@ impl Store {
     pub(super) fn atomic(&self, path: &Path, text: &str) -> Result<(), String> {
         self.stage(path, text, &Uuid::new_v4().to_string(), true)?
             .publish(path)?;
+        // File identity changes on rename (caught by the memo fingerprint too);
+        // drop cached parses explicitly as soon as we publish state/journal.
+        if matches!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some("state.json" | "transaction.json")
+        ) {
+            self.clear_state_memo();
+        }
         sync_directory(path.parent().ok_or("无效文件路径")?)
     }
 
