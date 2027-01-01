@@ -182,8 +182,13 @@ jobs:
           cli="$app/Contents/Resources/cli/lifelog"
           test -x "$cli"
           test ! -e "$app/Contents/Resources/cli/lifelog-host"
-          lipo "$cli" -verify_arch arm64 x86_64
-          lipo "$app/Contents/MacOS/timeflow-desktop" -verify_arch arm64 x86_64
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          for binary in "$cli" "$app/Contents/MacOS/$executable"; do
+            # Some lipo versions parse the second architecture as another file.
+            lipo "$binary" -verify_arch arm64
+            lipo "$binary" -verify_arch x86_64
+            stat -f '%z' "$binary"
+          done
           codesign --verify --strict "$cli"
           codesign --verify --deep --strict "$app"
           LIFELOG_HOST_EPHEMERAL_VAULT=1 "$app/Contents/Resources/cli/lifelog" init --path "$RUNNER_TEMP/dmg-cli-smoke/ws" --json >/dev/null
