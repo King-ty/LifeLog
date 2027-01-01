@@ -7,6 +7,7 @@ mod integrate;
 mod isolate;
 mod receive;
 mod reconcile;
+mod reconnect;
 mod recovery;
 mod review;
 mod send;

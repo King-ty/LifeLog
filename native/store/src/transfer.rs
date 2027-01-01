@@ -13,6 +13,34 @@ pub(super) fn measure(body: &str) -> String {
 fn valid_id(id: &str) -> bool {
     (8..=80).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
+// Never import a target approval, the vault, device settings or record
+// receipts from an acknowledgement. Only the verified link may change.
+fn accept_link(meta: &mut Value, next: &mut Value) -> Result<(), String> {
+    for field in [
+        "linkedRemote",
+        "linkedRemoteKey",
+        "linkedWorkspaceId",
+        "baseline",
+        "baselineHead",
+        "revision",
+        "lastSyncedAt",
+        "dirty",
+        "autoBlocked",
+        "autoBlockedError",
+        "autoFailures",
+        "nextAutoAttemptAt",
+    ] {
+        meta[field] = next[field].take();
+    }
+    if next["pendingEntries"].is_object() {
+        meta["pendingEntries"] = next["pendingEntries"].take();
+    } else {
+        meta.as_object_mut()
+            .ok_or(INVALID)?
+            .remove("pendingEntries");
+    }
+    Ok(())
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Paged {
@@ -128,6 +156,45 @@ impl Store {
         if op == "check" {
             return Ok(Value::Bool(true));
         }
+        if op == "verifyLink" {
+            let mut meta = snapshot.meta;
+            let next = &step["meta"];
+            if meta["recoveryPending"] != true
+                || !meta["flight"].is_null()
+                || !meta["initialUpload"].is_null()
+                || !meta["syncOwner"].is_null()
+                || !meta["remote"].is_object()
+                || meta["remote"] != next["remote"]
+                || !meta["linkedRemoteKey"].is_string()
+                || meta["linkedRemoteKey"] != step["portable"]
+                || !meta["baselineHead"].is_string()
+                || meta["baselineHead"] != next["baselineHead"]
+                || meta["linkedWorkspaceId"] != next["linkedWorkspaceId"]
+                || meta["linkedWorkspaceId"] != meta["baseline"]["id"]
+                || next["linkedWorkspaceId"] != next["baseline"]["id"]
+                || !next["linkedWorkspaceId"].is_string()
+                || !next["linkedRemoteKey"].is_string()
+                || !next["baseline"]["originals"].is_object()
+                || next["baseline"]["kind"] != "timeflow-base-v1"
+                || !next["baseline"]["checksum"].is_string()
+                || !next["dirty"].is_boolean()
+                || next["revision"].as_u64()
+                    != Some(
+                        meta["revision"]
+                            .as_u64()
+                            .and_then(|n| n.checked_add(1))
+                            .ok_or(INVALID)?,
+                    )
+            {
+                return Err(INVALID.into());
+            }
+            accept_link(&mut meta, &mut step["meta"])?;
+            meta.as_object_mut()
+                .ok_or(INVALID)?
+                .remove("recoveryPending");
+            self.write_transfer_meta(&meta)?;
+            return Ok(Value::Bool(true));
+        }
         if op == "resolvePush" {
             // A restart may coexist with newer edits. Bind the exact old
             // receipt to this full inventory, and replace only sync metadata.
@@ -181,29 +248,7 @@ impl Store {
                 {
                     return Err(INVALID.into());
                 }
-                for field in [
-                    "linkedRemote",
-                    "linkedRemoteKey",
-                    "linkedWorkspaceId",
-                    "baseline",
-                    "baselineHead",
-                    "revision",
-                    "lastSyncedAt",
-                    "dirty",
-                    "autoBlocked",
-                    "autoBlockedError",
-                    "autoFailures",
-                    "nextAutoAttemptAt",
-                ] {
-                    meta[field] = step["meta"][field].take();
-                }
-                if step["meta"]["pendingEntries"].is_object() {
-                    meta["pendingEntries"] = step["meta"]["pendingEntries"].take();
-                } else {
-                    meta.as_object_mut()
-                        .ok_or(INVALID)?
-                        .remove("pendingEntries");
-                }
+                accept_link(&mut meta, &mut step["meta"])?;
             }
             meta["flight"] = Value::Null;
             meta.as_object_mut().ok_or(INVALID)?.remove("initialUpload");
@@ -714,6 +759,33 @@ mod tests {
         assert_eq!(next["baselineHead"], "head");
         assert!(next.get("initialUpload").is_none());
         assert_eq!(fs::read_to_string(&row).unwrap(), "first");
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn reconnect_checks_the_complete_snapshot_and_keeps_approvals_separate() {
+        let dir = std::env::temp_dir().join(format!("ll-reconnect-{}", Uuid::new_v4()));
+        let store = Store::new(dir.clone());
+        store.prepare().unwrap();
+        fs::write(store.root.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
+        let before = json!({"recoveryPending":true,"revision":4,"deviceId":"original","remote":{"branch":"main"},"linkedRemoteKey":"digest","linkedWorkspaceId":"id","baselineHead":"head","baseline":{"id":"id"}});
+        store
+            .atomic(&store.local().join("state.json"), &before.to_string())
+            .unwrap();
+        let stamp = store.inventory(true).unwrap().0.version;
+        let mut step = json!({"op":"verifyLink","id":"transfer-test","expected":stamp,"portable":"wrong",
+            "meta":{"remote":{"branch":"main"},"deviceId":"bad","approvedTarget":{"key":"key"},"revision":5,"linkedWorkspaceId":"id","linkedRemoteKey":"key","baselineHead":"head","dirty":true,"baseline":{"id":"id","kind":"timeflow-base-v1","checksum":"proof","originals":{"entries/one":null}},"pendingEntries":{"one":5}}});
+        assert!(store.transfer(step.clone()).is_err());
+        step["portable"] = json!("digest");
+        step["meta"]["baselineHead"] = json!("other");
+        assert!(store.transfer(step.clone()).is_err());
+        step["meta"]["baselineHead"] = json!("head");
+        assert_eq!(store.transfer(step.clone()).unwrap(), true);
+        assert!(store.transfer(step).unwrap().is_null());
+        let after = store.inventory(true).unwrap().0.meta;
+        assert_eq!(after["deviceId"], "original");
+        assert_eq!(after["pendingEntries"]["one"], 5);
+        assert!(after["approvedTarget"].is_null());
+        assert!(after.get("recoveryPending").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]

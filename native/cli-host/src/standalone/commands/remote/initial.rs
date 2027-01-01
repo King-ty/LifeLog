@@ -16,16 +16,9 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn fresh(m: &Value) -> bool {
-    [
-        "baseline",
-        "baselineHead",
-        "linkedWorkspaceId",
-        "linkedRemoteKey",
-        "flight",
-        "historyProgress",
-    ]
-    .iter()
-    .all(|k| m[*k].is_null())
+    ["baseline", "baselineHead", "flight", "historyProgress"]
+        .iter()
+        .all(|k| m[*k].is_null())
         && m["historyRemaining"].as_u64().unwrap_or_default() == 0
         && m["conflicts"].as_array().is_some_and(Vec::is_empty)
         && m["recoveryPending"] != true

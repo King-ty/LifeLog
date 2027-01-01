@@ -194,6 +194,12 @@ An exclusive sync lease lets the CLI clear an abandoned owner. For an unacknowle
 
 The CLI checks dependencies across the base, local and remote versions. It can sync independent changes, even in the same day file. Disputed rows and linked changes stay local while the published snapshot retains their acknowledged versions. If either candidate has changed or the dependency scope cannot be verified, sync stops and preserves the original review. This exceptional path can require a paged comparison of all three versions.
 
+### Reconnect a restored backup
+
+Restoring a ZIP clears the destination and any prior upload approval. Reconnecting to the same repository checks the portable identity, the current workspace ID and the content at the recorded commit. Entries are compared by stable ID in temporary files. Missing or inconsistent evidence keeps recovery pending. An inventory check guards the metadata update. Uploads and moves to a different repository still require the ordinary review.
+
+Run `node --experimental-strip-types scripts/verify-cli-reconnect.mjs <binary>` to exercise a changed branch, a mismatched commit, an unapproved upload and a new target with local Git.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
