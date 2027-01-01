@@ -444,8 +444,10 @@ async function run() {
       },
     );
 
-    await step('settings shows sync capacity usage', async () => {
+    await step('settings measures sync capacity on demand', async () => {
       await click('数据与设置');
+      await waitFor(`text().includes('完整检查')`, 'full check control');
+      await click('完整检查');
       await waitFor(
         `text().includes('Git 仓库同步') && /同步数据约\\s*[\\d,]+\\s*个文件/.test(text())`,
         'sync capacity summary in settings',
