@@ -122,6 +122,10 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
         scope.days.insert(utc_day(now).ok_or(Defer)?);
     }
     for range in ranges {
+        // The overlap reader selects existing files only. A new UTC day
+        // inside a populated month still needs the destination checkpoint
+        // so that the sparse transaction preserves all unselected siblings.
+        scope.days.insert(utc_day(range.0).ok_or(Defer)?);
         let part = s.index.catalog.select(Some(range), false).ok_or(Defer)?;
         scope.days.extend(part.days);
         scope.folders.extend(part.folders);
