@@ -241,6 +241,7 @@ dependencies = [
  "base64",
  "chrono",
  "libc",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
