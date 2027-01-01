@@ -16,6 +16,7 @@ mod target;
 pub(super) use sync::sync;
 mod transport;
 mod tree;
+mod upgrade;
 use super::{
     archive::document,
     store::Store,

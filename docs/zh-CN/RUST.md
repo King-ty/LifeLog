@@ -200,6 +200,12 @@ CLI 在共同基线、本机和远端三个版本中检查依赖关系。同一�
 
 运行 `node --experimental-strip-types scripts/verify-cli-reconnect.mjs <binary>`，用本机 Git 验证分支前进、提交内容不符、未授权上传和更换目标。
 
+### 转换旧仓库
+
+手动同步遇到一条记录一个文件的仓库时，经确认后可以转换。转换只读取远端提交，按记录开始时刻对应的 UTC 日期分组，在同一次提交中仅删除核实过的旧路径。本机编辑另行合并。ID 重复、新旧格式混用、分支变化或本机确认已过期都会阻止转换。备份也可能指向旧格式的历史提交，核实时不会改写该提交。
+
+运行 `node --experimental-strip-types scripts/verify-cli-upgrade.mjs <binary>`，将转换后的文件树与原有实现对照，包括已删除的记录、运行中计时、无关文件和后续合并。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

@@ -55,6 +55,14 @@ pub struct Node {
     pub directory: bool,
 }
 pub fn list(git: &Git<'_>, prefix: &str, tree: &str) -> Result<BTreeMap<String, Node>> {
+    walk(git, prefix, tree, false)
+}
+fn walk(
+    git: &Git<'_>,
+    prefix: &str,
+    tree: &str,
+    conversion: bool,
+) -> Result<BTreeMap<String, Node>> {
     let mut result = BTreeMap::new();
     let mut offset = 0;
     let mut seen = BTreeSet::new();
@@ -70,7 +78,11 @@ pub fn list(git: &Git<'_>, prefix: &str, tree: &str) -> Result<BTreeMap<String, 
                 return Err(INVALID.into());
             }
             let path = format!("{prefix}{name}");
-            let directory = match kind(&path)? {
+            let selected = match kind(&path) {
+                Err(code) if conversion && code == "migration.remoteRequired" => Kind::Body,
+                other => other?,
+            };
+            let directory = match selected {
                 Kind::Skip => continue,
                 Kind::Folder if item["type"] == "tree" => true,
                 Kind::Body if item["type"] == "blob" => false,
@@ -99,11 +111,11 @@ pub fn list(git: &Git<'_>, prefix: &str, tree: &str) -> Result<BTreeMap<String, 
     }
     Ok(result)
 }
-pub fn inventory(git: &Git<'_>, root: &str) -> Result<BTreeMap<String, Node>> {
+fn collect(git: &Git<'_>, root: &str, conversion: bool) -> Result<BTreeMap<String, Node>> {
     let mut out = BTreeMap::new();
     let mut remaining = vec![(String::new(), root.to_owned())];
     while let Some((prefix, oid)) = remaining.pop() {
-        for (path, node) in list(git, &prefix, &oid)? {
+        for (path, node) in walk(git, &prefix, &oid, conversion)? {
             if node.directory {
                 remaining.push((format!("{path}/"), node.oid))
             } else if out.insert(path, node).is_some() {
@@ -163,12 +175,55 @@ pub fn day(path: &str, body: &str) -> Result<Vec<Value>> {
     Ok(rows)
 }
 pub fn snapshot(git: &Git<'_>, root: &str) -> Result<Snapshot> {
-    let listing = inventory(git, root)?;
+    Ok(decode(git, root, false)?.data)
+}
+pub struct Layout {
+    pub data: Snapshot,
+    pub legacy: Option<Vec<String>>,
+}
+/// Only conversion and recovery may inspect an old tree. A mixed layout is
+/// always invalid, even when all individual JSON documents are well formed.
+pub fn inspect_layout(git: &Git<'_>, root: &str) -> Result<Layout> {
+    decode(git, root, true)
+}
+fn decode(git: &Git<'_>, root: &str, conversion: bool) -> Result<Layout> {
+    const BAD: &str = "migration.invalid";
+    let listing = collect(git, root, conversion)?;
+    let mut legacy = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut daily = false;
     let mut files = Files::new();
     let mut builder = Builder::new()?;
     visit(git, &listing, |path, text| {
         if day_path(path) {
+            if !legacy.is_empty() {
+                return Err(BAD.into());
+            }
+            daily = true;
             builder.append(&day(path, text)?)?;
+        } else if path.starts_with("entries/") {
+            let row: Value = serde_json::from_str(text).map_err(|_| BAD)?;
+            let id = transfer::check_entry(&row).ok_or(BAD)?;
+            if daily
+                || !conversion
+                || path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|s| s.strip_suffix(".json"))
+                    != Some(id)
+                || !path
+                    .split('/')
+                    .nth(2)
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .is_some_and(|v| (1..=12).contains(&v))
+            {
+                return Err(BAD.into());
+            }
+            if !seen.insert(id.to_owned()) {
+                return Err("migration.duplicates".into());
+            }
+            legacy.push(path.to_owned());
+            builder.append(&[row])?;
         } else {
             let row: Value = serde_json::from_str(text).map_err(|_| INVALID)?;
             if let Some((_, file)) = path.split_once('/') {
@@ -180,10 +235,32 @@ pub fn snapshot(git: &Git<'_>, root: &str) -> Result<Snapshot> {
         }
         Ok(())
     })?;
+    let features = files
+        .get_mut("manifest.json")
+        .and_then(|m| m["requiredFeatures"].as_array_mut())
+        .ok_or(INVALID)?;
+    let legacy = if features.iter().any(|v| v == "entry-days-v1") {
+        if !legacy.is_empty() {
+            return Err(BAD.into());
+        }
+        None
+    } else {
+        if !conversion {
+            return Err("migration.remoteRequired".into());
+        }
+        if daily {
+            return Err(BAD.into());
+        }
+        features.push(json!("entry-days-v1"));
+        Some(legacy)
+    };
     transfer::check_files(&files).map_err(|_| INVALID)?;
     let rows = builder.finish()?;
     rows.validate(&files).map_err(|_| INVALID)?;
-    Ok(Snapshot { files, rows })
+    Ok(Layout {
+        data: Snapshot { files, rows },
+        legacy,
+    })
 }
 
 #[cfg(test)]

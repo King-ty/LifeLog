@@ -320,7 +320,11 @@ pub fn receive(s: &Session<'_>, m: &Value, head: &str, root: &str) -> Result<Opt
     let Ok(previous) = s.git.root(m["baselineHead"].as_str().ok_or(BASE)?) else {
         return Ok(None);
     };
-    let Some(delta) = changed(&s.git, &previous, root)? else {
+    let Some(delta) = (match changed(&s.git, &previous, root) {
+        // An acknowledged pre-conversion commit has no comparable day tree.
+        Err(code) if code == "migration.remoteRequired" => None,
+        other => other?,
+    }) else {
         return Ok(None);
     };
     install(s, m, head, delta)
