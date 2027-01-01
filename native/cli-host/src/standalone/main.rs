@@ -1,7 +1,8 @@
-//! Packaged CLI. Only the build-time bundle is executed. The source CLI
-//! calls the very same Host via stdin/stdout, without linking a JS runtime.
+//! Dispatch native commands before constructing the compatibility runtime.
+//! Both entry points use the same Host and on-disk transaction protocol.
 mod calendar;
 mod codec;
+mod commands;
 mod files;
 mod http;
 
@@ -133,6 +134,12 @@ fn run(ctx: Ctx<'_>) -> rquickjs::Result<i32> {
 }
 
 fn execute() -> rquickjs::Result<i32> {
+    if let Some(reply) = commands::dispatch() {
+        if std::env::var("LIFELOG_HOST_TRACE").as_deref() == Ok("1") {
+            eprintln!("[lifelog-cli] native");
+        }
+        return Ok(reply.finish());
+    }
     let rt = Runtime::new()?;
     rt.set_max_stack_size(4 * 1024 * 1024);
     let context = Context::full(&rt)?;

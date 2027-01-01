@@ -5,8 +5,8 @@ import {
   uid,
   validZone,
 } from '../lib/core.ts';
-import { actions, prepare, simulate } from './agent-changes.mjs';
-import { collections, queryResult, queryScope, timers } from './agent-read.mjs';
+import { prepare, simulate } from './agent-changes.mjs';
+import { queryResult, queryScope, timers } from './agent-read.mjs';
 import {
   RequestError,
   digest,
@@ -19,8 +19,7 @@ import {
   workspaceKey,
 } from './agent-protocol.mjs';
 
-const windowSize = 128;
-const commands = ['context', 'query', 'preview', 'apply', 'receipt'];
+import { windowSize, commands, capabilities } from './agent-spec.mjs';
 const success = (data) => ({ ok: true, protocol: 1, ...data });
 
 // Display only. A repeated wall time can have two different offsets.
@@ -119,16 +118,7 @@ export async function agentCommand({
     )
       fail();
     if (command === 'help' || flags.help || !command)
-      return success({
-        commands,
-        actions,
-        collections,
-        receiptWindow: windowSize,
-        usage:
-          locale === 'en'
-            ? 'Run context first. Send JSON via stdin to query, preview, apply or receipt. Preview saves nothing (applied=false). Only apply explicitly authorized changes. Confirm applied=true before reporting success.'
-            : '先执行 context。query、preview、apply 和 receipt 从标准输入读取 JSON。预览不会保存（applied=false）。只提交明确授权的更改，确认 applied=true 后再告知已保存。',
-      });
+      return success(capabilities(locale));
     if (!commands.includes(command)) fail();
     const input = command === 'context' ? {} : await readRequest();
     const commit = command === 'apply' ? validateCommit(input) : null;

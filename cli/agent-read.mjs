@@ -11,17 +11,8 @@ import { dayPortion } from '../lib/time-coverage.ts';
 import { planList } from '../lib/plans.ts';
 import { digest, fail, fields, instant, text } from './agent-protocol.mjs';
 
-export const collections = [
-  'entries',
-  'categories',
-  'tags',
-  'projects',
-  'plans',
-  'tasks',
-  'notes',
-  'habits',
-  'habitLogs',
-];
+import { collections } from './agent-spec.mjs';
+export { collections } from './agent-spec.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
 const interval = ({ start, end }) => ({

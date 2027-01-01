@@ -1,0 +1,110 @@
+//! Native command dispatch. Only the selected implementation owns a request.
+//! During migration, an unavailable read projection may defer to the existing
+//! reader. A command that has begun a write must always return a reply.
+mod args;
+mod read;
+mod report;
+mod store;
+mod wire;
+
+use args::Args;
+use serde_json::{json, Value};
+use std::{
+    io::{self, Write},
+    sync::OnceLock,
+};
+
+fn contract() -> &'static Value {
+    static SPEC: OnceLock<Value> = OnceLock::new();
+    SPEC.get_or_init(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/embedded/contract.json"
+        )))
+        .expect("compiled CLI contract")
+    })
+}
+
+pub struct Reply {
+    body: String,
+    code: i32,
+    stderr: bool,
+}
+impl Reply {
+    fn output(value: Value, json: bool) -> Option<Self> {
+        let body = match value {
+            Value::String(text) if !json => text,
+            other => serde_json::to_string_pretty(&other).ok()?,
+        };
+        Some(Self {
+            body,
+            code: 0,
+            stderr: false,
+        })
+    }
+    fn agent(payload: Value) -> Option<Self> {
+        let mut body = payload;
+        body["ok"] = Value::Bool(true);
+        body["protocol"] = json!(1);
+        Some(Self {
+            body: body.to_string(),
+            code: 0,
+            stderr: false,
+        })
+    }
+    fn failure(locale: &str, error: &str) -> Option<Self> {
+        let descriptor = &contract()["errors"][error];
+        let message = descriptor[if locale == "en" { 2 } else { 1 }].as_str()?;
+        let body = json!({"ok":false,"protocol":1,"error":{"code":error,
+          "action":descriptor[0],"message":message}});
+        Some(Self {
+            body: body.to_string(),
+            code: 1,
+            stderr: false,
+        })
+    }
+    pub fn finish(self) -> i32 {
+        let written = if self.stderr {
+            writeln!(io::stderr().lock(), "{}", self.body)
+        } else {
+            writeln!(io::stdout().lock(), "{}", self.body)
+        };
+        if written.is_ok() {
+            self.code
+        } else {
+            2
+        }
+    }
+}
+
+pub(super) fn dispatch() -> Option<Reply> {
+    let args = Args::parse(
+        std::env::args_os()
+            .skip(1)
+            .map(|s| s.to_string_lossy().into_owned()),
+    );
+    let cmd = args.command();
+    let lang = args.locale();
+    if cmd.is_empty() || cmd == "help" || args.has("help") {
+        return Reply::output(contract()["help"][lang].clone(), args.has("json"));
+    }
+    if cmd == "agent" {
+        if !args.valid_agent() {
+            return Reply::failure(lang, "invalid_request");
+        }
+        match args.subcommand() {
+            "" | "help" => return Reply::agent(contract()["agent"][lang].clone()),
+            "context" => return read::context(&args),
+            _ => return None,
+        }
+    }
+    if !args.read_options() {
+        return None;
+    }
+    match cmd {
+        "report" => report::report(&args),
+        "list" => read::list(&args),
+        "status" => read::status(&args),
+        _ => None,
+    }
+}

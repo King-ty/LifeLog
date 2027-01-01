@@ -1,5 +1,9 @@
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { HELP_EN_NEW, HELP_ZH } from '../cli/shell/help.mjs';
+import { known } from '../cli/shell/flags.mjs';
+import { capabilities, errors, operations } from '../cli/agent-spec.mjs';
 
 // Keep the Node development entry and the native entry on one command graph.
 // The explicit allow list makes new Node dependencies fail the packaged build.
@@ -20,10 +24,9 @@ await build({
           { filter: /^@zip\.js\/zip\.js\/index-native\.js$/ },
           () => ({ path: resolve('cli/embedded/zip.mjs') }),
         );
-        builder.onResolve(
-          { filter: /\/local-checksum\.ts$/ },
-          () => ({ path: resolve('cli/embedded/checksum.mjs') }),
-        );
+        builder.onResolve({ filter: /\/local-checksum\.ts$/ }, () => ({
+          path: resolve('cli/embedded/checksum.mjs'),
+        }));
         builder.onResolve(
           {
             filter:
@@ -39,3 +42,16 @@ await build({
     },
   ],
 });
+
+// Native commands consume the exact contract of the development entry.
+// Keep help strings out of the Rust sources and avoid a second translation list.
+await writeFile(
+  'native/cli-host/target/embedded/contract.json',
+  JSON.stringify({
+    help: { en: HELP_EN_NEW, 'zh-CN': HELP_ZH },
+    agent: { en: capabilities('en'), 'zh-CN': capabilities('zh-CN') },
+    flags: [...known],
+    errors,
+    operations,
+  }),
+);

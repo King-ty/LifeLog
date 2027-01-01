@@ -23,31 +23,8 @@ import {
   text,
 } from './agent-protocol.mjs';
 
-const links = {
-  categoryId: 'categories',
-  projectId: 'projects',
-  taskId: 'tasks',
-  planId: 'plans',
-  habitId: 'habits',
-};
-const details = ['text', 'tags', ...Object.keys(links)];
-const target = ['id', 'version'];
-const label = ['text', 'categoryId', 'projectId', 'tags'];
-const operations = {
-  add: ['from', 'to', ...details],
-  edit: [...target, 'startedAt', 'endedAt', 'from', 'to', ...details],
-  start: ['parallel', ...details],
-  switch: [...target, 'short', ...details],
-  stop: [...target, 'short'],
-  'note.add': ['text', 'date'],
-  'task.add': [...label, 'date', 'deadline'],
-  'task.done': target,
-  'plan.add': [...label, 'from', 'to', 'taskId'],
-  'project.add': ['text'],
-  'habit.add': ['text', 'date'],
-  'habit.check': [...target, 'date', 'amount'],
-};
-export const actions = Object.keys(operations);
+import { actions, details, links, operations } from './agent-spec.mjs';
+export { actions } from './agent-spec.mjs';
 
 function period(from, to) {
   const start = Date.parse(from),
