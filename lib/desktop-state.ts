@@ -1,5 +1,6 @@
 import { compactRecovery, expandRecovery } from './merge-base.ts';
 import { fileBaseVersion } from './file-base-version.ts';
+import { DAY_FEATURE } from './entry-path.ts';
 import { clone, fromFiles, toFiles, validateWorkspace } from './core.ts';
 import type { LocalState, RemoteConfig } from './local-state.ts';
 import {
@@ -203,10 +204,17 @@ export function encodeDesktopState(
         })
       : null;
   }
+  // Day-file workspaces validate sparse merge bases with file-months-v2 in the
+  // native bulk reader (readBase) and expandBase for every target kind (hosted,
+  // local folder, direct Git URL). Packing a non-GitHub-hosted base with the
+  // legacy FNV measure created bases that readBase had to reject on first
+  // downloads over one batch. Pre-upgrade (pre-day) workspaces stay legacy until
+  // explicit conversion repacks them.
   if (
-    isHostedRemote(state.remote) &&
-    state.remote.provider === 'github' &&
-    state.linkedRemoteKey === key(state.remote)
+    state.workspace.manifest.requiredFeatures.includes(DAY_FEATURE) ||
+    (isHostedRemote(state.remote) &&
+      state.remote.provider === 'github' &&
+      state.linkedRemoteKey === key(state.remote))
   )
     compactRecovery(state.workspace, meta, fileBaseVersion, 'by-id');
   else compactRecovery(state.workspace, meta);
