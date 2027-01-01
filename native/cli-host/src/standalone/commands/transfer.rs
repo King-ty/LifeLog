@@ -189,9 +189,15 @@ pub struct Base<'a> {
 impl<'a> Base<'a> {
     pub fn expand(files: &Files, packed: &'a Value) -> Result<Self> {
         let checksum = packed["checksum"].as_str().ok_or(BASE)?;
+        if !checksum.starts_with("file-months-v2:") {
+            return Err(BASE.into());
+        }
+        Self::parts(files, packed)
+    }
+    pub fn parts(files: &Files, packed: &'a Value) -> Result<Self> {
+        let checksum = packed["checksum"].as_str().ok_or(BASE)?;
         if packed["kind"] != "timeflow-base-v1"
             || packed["id"] != files["manifest.json"]["workspaceId"]
-            || !checksum.starts_with("file-months-v2:")
         {
             return Err(BASE.into());
         }
@@ -238,8 +244,20 @@ impl<'a> Base<'a> {
     pub fn visit(
         &self,
         source: &impl DaySource,
-        mut accept: impl FnMut(&str, Vec<Value>) -> Result<()>,
+        accept: impl FnMut(&str, Vec<Value>) -> Result<()>,
     ) -> Result<()> {
+        if self.project(source, accept)? != self.checksum {
+            return Err(BASE.into());
+        }
+        Ok(())
+    }
+    // The receipt reader also handles the older logical checksum. Always
+    // verify the returned proof or the corresponding historical digest.
+    pub fn project(
+        &self,
+        source: &impl DaySource,
+        mut accept: impl FnMut(&str, Vec<Value>) -> Result<()>,
+    ) -> Result<String> {
         let mut marks = FileVersion::new(&self.files).ok_or(BASE)?;
         let mut old = self.originals.iter().peekable();
         let mut emit = |key: &str, mut rows: Vec<Value>, pre: &[&Value]| -> Result<()> {
@@ -273,9 +291,6 @@ impl<'a> Base<'a> {
         for (key, extra) in old {
             emit(key, Vec::new(), extra)?;
         }
-        if marks.encode().as_deref() != Some(self.checksum) {
-            return Err(BASE.into());
-        }
-        Ok(())
+        marks.encode().ok_or_else(|| BASE.into())
     }
 }

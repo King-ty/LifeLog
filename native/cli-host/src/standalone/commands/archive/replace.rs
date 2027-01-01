@@ -92,6 +92,7 @@ pub fn apply(
     meta["linkedRemote"] = json!(key.and_then(hosted));
     meta["baseline"] = Value::Null;
     meta["baselineHead"] = Value::Null;
+    let mut base = None;
     if headed {
         let confirmed = schema::workspace(&mut recovery["baseline"], false)?;
         meta["baseline"] = install::pack(
@@ -101,9 +102,18 @@ pub fn apply(
             input.base.as_ref().ok_or(INVALID)?,
         )?;
         meta["baselineHead"] = recovery["baselineHead"].take();
+        base = Some(super::rows::Snapshot {
+            files: confirmed,
+            rows: input.base.take().ok_or(INVALID)?,
+        });
     }
-    meta["flight"] = if scoped {
-        recovery["flight"].take()
+    meta["flight"] = if scoped && !recovery["flight"].is_null() {
+        super::receipt::repack(
+            &mut recovery["flight"],
+            base,
+            input.flight.take(),
+            meta["linkedRemoteKey"].as_str().ok_or(INVALID)?,
+        )?
     } else {
         Value::Null
     };

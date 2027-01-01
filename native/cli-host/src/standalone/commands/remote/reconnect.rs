@@ -16,7 +16,7 @@ pub fn same_target(s: &Session<'_>, key: &str) -> bool {
     key == s.target.key || key == document::portable_id(&s.target.key)
 }
 
-fn equivalent(left: &Snapshot, right: &Snapshot) -> Result<bool> {
+pub(super) fn equivalent(left: &Snapshot, right: &Snapshot) -> Result<bool> {
     if left.files.len() != right.files.len()
         || left.rows.len() != right.rows.len()
         || left.files.iter().any(|(key, value)| {

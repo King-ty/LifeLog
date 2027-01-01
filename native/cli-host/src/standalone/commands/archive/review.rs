@@ -245,9 +245,6 @@ pub(in crate::commands) fn restore(args: &Args) -> Option<Reply> {
         Ok(t) => t,
         Err(e) => return Some(Reply::storage_error(args.locale(), &e)),
     };
-    if super::compatibility_reader(&source.meta) {
-        return None;
-    }
     let value = args.pos.last()?;
     let output = reader::open(&store, value, snapshot).and_then(|input| {
         let reviewed = compare(&source, &input, value, args.has("details"))?;

@@ -19,6 +19,10 @@ struct Stream {
     reader: BufReader<File>,
     cursor: u64,
 }
+pub struct Snapshot {
+    pub files: Files,
+    pub rows: Rows,
+}
 pub struct Rows {
     stream: RefCell<Stream>,
     slots: Vec<Offset>,

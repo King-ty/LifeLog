@@ -6,6 +6,7 @@ mod download;
 mod initial;
 mod integrate;
 mod isolate;
+mod portable;
 mod receive;
 mod reconcile;
 mod reconnect;

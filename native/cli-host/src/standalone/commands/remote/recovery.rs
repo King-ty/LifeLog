@@ -14,12 +14,17 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 const UNCERTAIN: &str = "sync.publishUncertain";
 
-struct Accepted {
-    head: String,
-    root: String,
-    divergent: bool,
+pub(super) struct Accepted {
+    pub head: String,
+    pub root: String,
+    pub divergent: bool,
 }
-fn find(git: &Git<'_>, tip: &str, expected: &str, batch: &str) -> Result<Option<Accepted>> {
+pub(super) fn find(
+    git: &Git<'_>,
+    tip: &str,
+    expected: &str,
+    batch: &str,
+) -> Result<Option<Accepted>> {
     let mut accepted = None;
     let mut cursor = tip.to_owned();
     let line = format!("TimeFlow-Batch: {batch}");
@@ -190,6 +195,9 @@ pub fn resume(s: &Session<'_>, h: Header) -> Result<Option<(Header, bool)>> {
     let m = &h.meta;
     let first = !m["initialUpload"].is_null();
     let flight = &m["flight"];
+    if !first && m["historyProgress"].is_null() && super::portable::needed(m) {
+        return super::portable::recover(s, h).map(Some);
+    }
     if !first && flight.is_null() {
         if let Some(owner) = m["syncOwner"].as_str() {
             s.release(owner)?;

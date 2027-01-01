@@ -24,6 +24,7 @@ pub struct Input {
     pub doc: Value,
     pub entries: Rows,
     pub base: Option<Rows>,
+    pub flight: Option<(Rows, Rows)>,
 }
 #[derive(Deserialize)]
 struct Manifest {
@@ -102,11 +103,12 @@ fn resolve<'a, 'b>(folder: &'a str, map: &'b mut Tables) -> Result<(&'a str, &'b
     let name = map.get_mut(key).ok_or(INVALID)?;
     Ok((key, name))
 }
-fn read_rows(
-    zip: &mut ZipArchive<File>,
-    manifest: &Manifest,
-    doc: &mut Value,
-) -> Result<(Rows, Option<Rows>)> {
+struct Streams {
+    entries: Rows,
+    base: Option<Rows>,
+    flight: Option<(Rows, Rows)>,
+}
+fn read_rows(zip: &mut ZipArchive<File>, manifest: &Manifest, doc: &mut Value) -> Result<Streams> {
     let mut tables = Tables::new();
     for (name, ptr) in document::bindings(doc)? {
         if !doc
@@ -119,6 +121,11 @@ fn read_rows(
         tables.insert(name, Indexed { ptr, items: vec![] });
     }
     let mut entries = Builder::new()?;
+    let mut flight = if doc["recovery"]["flight"].is_null() {
+        None
+    } else {
+        Some((Builder::new()?, Builder::new()?))
+    };
     let mut base = (!doc["recovery"]["baseline"].is_null())
         .then(Builder::new)
         .transpose()?;
@@ -142,6 +149,8 @@ fn read_rows(
             match key {
                 "workspace/entries" => entries.push(pos, &row)?,
                 "baseline/entries" => base.as_mut().ok_or(INVALID)?.push(pos, &row)?,
+                "flight/sent/entries" => flight.as_mut().ok_or(INVALID)?.0.push(pos, &row)?,
+                "flight/captured/entries" => flight.as_mut().ok_or(INVALID)?.1.push(pos, &row)?,
                 _ => table.items.push((pos, row)),
             }
         }
@@ -160,7 +169,15 @@ fn read_rows(
             dst.push(item);
         }
     }
-    Ok((entries.finish()?, base.map(Builder::finish).transpose()?))
+    let flight = match flight {
+        Some((a, b)) => Some((a.finish()?, b.finish()?)),
+        None => None,
+    };
+    Ok(Streams {
+        entries: entries.finish()?,
+        base: base.map(Builder::finish).transpose()?,
+        flight,
+    })
 }
 fn verified(source: String, digest: String, file: File) -> Result<Input> {
     let mut zip = ZipArchive::new(file).map_err(|_| INVALID)?;
@@ -185,7 +202,11 @@ fn verified(source: String, digest: String, file: File) -> Result<Input> {
     {
         return Err(INVALID.into());
     }
-    let (entries, base) = read_rows(&mut zip, &manifest, &mut doc)?;
+    let Streams {
+        entries,
+        base,
+        flight,
+    } = read_rows(&mut zip, &manifest, &mut doc)?;
     for (table, ptr) in document::bindings(&doc)? {
         let Some(ptr) = ptr.strip_suffix("/entries") else {
             continue;
@@ -197,6 +218,8 @@ fn verified(source: String, digest: String, file: File) -> Result<Input> {
         match table.as_str() {
             "workspace/entries" => entries.validate(&files)?,
             "baseline/entries" => base.as_ref().ok_or(INVALID)?.validate(&files)?,
+            "flight/sent/entries" => flight.as_ref().ok_or(INVALID)?.0.validate(&files)?,
+            "flight/captured/entries" => flight.as_ref().ok_or(INVALID)?.1.validate(&files)?,
             _ => {
                 let mut ids = std::collections::HashSet::new();
                 let group = rows.as_array().ok_or(INVALID)?;
@@ -219,6 +242,7 @@ fn verified(source: String, digest: String, file: File) -> Result<Input> {
         doc,
         entries,
         base,
+        flight,
     })
 }
 pub fn open(store: &Store, value: &str, snapshot: bool) -> Result<Input> {
