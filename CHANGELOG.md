@@ -36,6 +36,7 @@ Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a 
 
 ### Platform fixes and verification
 
+- Clean Android arm64 builds now use the NDK's LLVM archive indexer when compiling OpenSSL, including on NDKs without the GNU tool name.
 - HarmonyOS now delivers large replies through a message port and prepares date files in small batches to prevent freezes during restore. Native Git errors reach the app and users can recover an unresponsive ArkWeb page. Android loads system certificates for native Git and starts on affected ARM64 emulator images. Mobile startup reads less history. The iOS widget storage build now runs in CI.
 - The [test plan](docs/testing/ACCEPTANCE.md) records checks on Chromium, Firefox, WebKit, macOS, Linux and Windows, including an in-place Windows upgrade from 0.4.1. Android, iOS and HarmonyOS tests used emulators or simulators, including GitHub sync with synthetic records.
 - Physical mobile devices, live Gitee accounts and macOS system folder picker interaction remain unverified in this round. Guide updates are available in English and Simplified Chinese.
