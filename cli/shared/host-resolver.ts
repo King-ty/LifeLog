@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,10 +29,10 @@ export type HostBinarySearch = {
   realpath?: (path: string) => string;
 };
 
-/** Ordered lookup: explicit/env override, installed next to the CLI executable
- * (following symlinks, e.g. ~/.local/bin/lifelog -> GUI Resources/cli), packaged
- * GUI bundle (macOS Resources/cli or Windows install dir/cli), then local cargo
- * build outputs (release before debug). */
+/** Explicit overrides win. A source checkout can have both a stale release
+ * host and a fresh debug build (or vice versa). Check the module's own tree,
+ * never the caller's working directory. Installed clients retain the adjacent
+ * executable, symlink and GUI bundle search order. */
 export function hostBinaryCandidates({
   explicit,
   env = process.env,
@@ -66,9 +66,23 @@ export function hostBinaryCandidates({
       ...(bundledHost ? [join(base, bundledHost)] : []),
     ]);
   });
+  const project = join(repoRoot, 'native/cli-host');
+  const local = ['release', 'debug'].map((profile) =>
+    join(project, 'target', profile, name),
+  );
+  const built = existsSync(join(project, 'Cargo.toml'))
+    ? local
+        .flatMap((path) => {
+          const stat = statSync(path, { throwIfNoEntry: false });
+          return stat?.isFile() ? [{ path, time: stat.mtimeMs }] : [];
+        })
+        .sort((a, b) => b.time - a.time)
+        .map((item) => item.path)
+    : [];
   const candidates = [
     explicit,
     env.LIFELOG_HOST_BIN,
+    ...built,
     ...dirCandidates,
     platform === 'darwin'
       ? '/Applications/LifeLog.app/Contents/Resources/cli/' + name
@@ -76,8 +90,7 @@ export function hostBinaryCandidates({
     platform === 'darwin'
       ? '/Applications/LifeLog.app/Contents/Resources/' + name
       : undefined,
-    join(repoRoot, 'native/cli-host/target/release', name),
-    join(repoRoot, 'native/cli-host/target/debug', name),
+    ...local,
   ].filter((p): p is string => !!p);
   return [...new Set(candidates)];
 }

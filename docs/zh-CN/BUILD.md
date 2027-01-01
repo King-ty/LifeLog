@@ -22,7 +22,7 @@ Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist
 
 [CLI 打包脚本](../../scripts/bundle-cli-source.mjs)用锁定的 npm 依赖打包共享命令逻辑。[原生构建](../../native/cli-host/build.rs)使用固定版本的 QuickJS 预编译，再将运行时和共享后端链接到一个可执行文件。请在目标系统构建。macOS 通用包先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 安装两种架构，再运行 `node scripts/bundle-gui-cli.mjs macos`。Windows 使用 `node scripts/bundle-gui-cli.mjs windows`。Debian 或 Ubuntu 需安装 `pkg-config` 和 `libdbus-1-dev` 用于系统钥匙串。
 
-独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行时，先执行 `cargo build --locked --manifest-path native/cli-host/Cargo.toml` 构建宿主，再运行 `npm run cli -- help`。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
+独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行时，先执行 `cargo build --locked --manifest-path native/cli-host/Cargo.toml` 构建宿主，再运行 `npm run cli -- help`。原生代码变更后请重新构建宿主。源码 CLI 优先选择当前工程中修改时间较新的 debug 或 release 宿主。使用 `LIFELOG_HOST_BIN` 或 `--host-bin` 可明确指定宿主。独立 CLI 自带宿主。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
 
 - [Android／iOS 宿主](../../native/README.md)
 - [iOS 构建和系统卡片](../../native/ios/README.md)
