@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod coverage;
 pub mod day;
 pub mod goals;
+pub mod index;
 pub mod organize;
 pub mod recording;
 pub mod replica;

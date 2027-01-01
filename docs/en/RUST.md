@@ -54,6 +54,14 @@ The archive writer separates pages at 512 rows or 512 KiB and allows an individu
 
 Run the [replica comparison](../../scripts/verify-replica.mjs) through `npm run core:check`. It covers 1,024 transfer states, 360 window adjustments, both merge directions, archive pages, UTC files and restore previews. The storage and transport tests separately exercise interrupted operations and concurrent edits.
 
+## Native command reads
+
+The [packaged CLI](../../native/cli-host/src/standalone/commands/mod.rs) checks native support before starting the embedded interpreter. The build embeds the same bilingual help, options, capabilities and error codes as the source CLI. Read commands share the storage host. Agent context uses its synchronization lock and computes the same workspace and record versions.
+
+The [index reader](../../native/core/src/index.rs) checks month and day counts, earlier cross-day intervals and running timers. A dated list or report selects the relevant UTC files. An unfiltered list returns all matching records. Status counts live rows month by month because physical counts include deleted rows. Missing or stale indexes and unsupported cases still go through the existing reader and its validation and repair rules. The command never switches implementations after starting a write.
+
+Run `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE` against the packaged binary. This [comparison](../../scripts/verify-cli-reads.mjs) checks the actual dispatch and compares list and report results with the source rules, including 23-hour and 25-hour days. It uses a temporary synthetic workspace and checks that normal reads never open credentials or a whole-workspace snapshot.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

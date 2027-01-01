@@ -4,6 +4,7 @@
 fn main() {
     use rquickjs::{Context, Module, Runtime, WriteOptions};
     use std::{env, fs, path::PathBuf};
+    println!("cargo:rerun-if-changed=target/embedded/contract.json");
     let js = PathBuf::from("target/embedded/lifelog.js");
     println!("cargo:rerun-if-changed={}", js.display());
     assert_eq!(

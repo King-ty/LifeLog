@@ -6,22 +6,25 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 pub struct Breakdown {
-    days: Vec<[f64; 2]>,
-    parents: Vec<i32>,
-    rows: Vec<(f64, f64, i32, Vec<usize>, i32)>,
+    pub days: Vec<[f64; 2]>,
+    pub parents: Vec<i32>,
+    pub rows: Vec<(f64, f64, i32, Vec<usize>, i32)>,
 }
 
 #[derive(Default, Serialize)]
-struct Totals {
-    categories: BTreeMap<usize, f64>,
-    tags: BTreeMap<usize, f64>,
-    tasks: BTreeMap<usize, f64>,
-    daily: Vec<(usize, i32, f64)>,
-    unassigned: f64,
+pub struct Totals {
+    pub categories: BTreeMap<usize, f64>,
+    pub tags: BTreeMap<usize, f64>,
+    pub tasks: BTreeMap<usize, f64>,
+    pub daily: Vec<(usize, i32, f64)>,
+    pub unassigned: f64,
 }
 
 impl Breakdown {
     pub fn sum(&self) -> Option<Value> {
+        Some(json!(self.aggregate()?))
+    }
+    pub fn aggregate(&self) -> Option<Totals> {
         if self.days.len() > 366 || self.rows.len() > 256 {
             return None;
         }
@@ -65,7 +68,7 @@ impl Breakdown {
                 totals.daily[pos].2 += ms;
             }
         }
-        Some(json!(totals))
+        Some(totals)
     }
 }
 

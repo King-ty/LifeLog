@@ -22,6 +22,7 @@ on:
       - 'scripts/*cli*.mjs'
       - 'scripts/cli-toolchain/**'
       - 'scripts/smoke-cli.mjs'
+      - 'scripts/fixtures/mixed-workspace.mjs'
       - 'scripts/*cli-install*'
       - 'scripts/install-cli.*'
       - 'tests/unit/install-cli.test.mjs'
@@ -43,6 +44,7 @@ on:
       - 'scripts/*cli*.mjs'
       - 'scripts/cli-toolchain/**'
       - 'scripts/smoke-cli.mjs'
+      - 'scripts/fixtures/mixed-workspace.mjs'
       - 'scripts/*cli-install*'
       - 'scripts/install-cli.*'
       - 'tests/unit/install-cli.test.mjs'
@@ -113,6 +115,7 @@ jobs:
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
+          node --experimental-strip-types scripts/verify-cli-reads.mjs "$binary"
           LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-legacy-export,cli-incremental-sync,cli-search,cli-storage-safety}.test.mjs
       - name: Smoke standalone CLI installer (POSIX, isolated HOME)
         if: runner.os != 'Windows'
@@ -144,4 +147,5 @@ jobs:
         run: |
           binary="outputs/releases/$(node -p 'require("./package.json").version')/cli/lifelog-${{ matrix.target }}"
           if [[ '${{ runner.os }}' == Windows ]]; then binary+=".exe"; fi
+          node --experimental-strip-types scripts/verify-cli-reads.mjs "$binary"
           LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/cli-agent.test.mjs
