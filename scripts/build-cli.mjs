@@ -13,7 +13,8 @@ const docsTag =
   process.env.LIFELOG_DOCS_TAG ||
   (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME);
 const docsRef = docsTag ? encodeURIComponent(docsTag) : 'main';
-const compileTargets = process.argv.slice(2);
+const testHost = process.argv[2] === '--test-host';
+const compileTargets = process.argv.slice(testHost ? 3 : 2);
 if (!compileTargets.length) compileTargets.push(host);
 for (const target of compileTargets)
   if (!Object.hasOwn(targets, target))
@@ -30,7 +31,7 @@ const digestFile = async (file, name) => {
 for (const target of compileTargets) {
   const name = `lifelog-${target}${isWindowsTarget(target) ? '.exe' : ''}`;
   const file = join(output, name);
-  buildCliExecutable(target, file);
+  buildCliExecutable(target, file, { testHost });
   await digestFile(file, name);
 }
 await writeFile(
