@@ -2,15 +2,12 @@
 //! ordered change identities and the first page survive the comparison.
 use super::{
     document,
+    merge::materialize,
     reader::{self, Input},
-    rows::Builder,
-    transfer::{Base, DaySource, Result, Transfer, INVALID, TABLES},
+    transfer::{Base, Result, Transfer, INVALID, TABLES},
     Args, Reply, Store,
 };
-use lifelog_core::{
-    json::same_content,
-    replica::{self, ABSENT, DELETED, LIVE},
-};
+use lifelog_core::{json::same_content, reconcile::presence, replica};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -46,15 +43,6 @@ struct Binding<'a> {
     incoming_exported_at: Option<&'a str>,
 }
 
-fn presence(v: &Value) -> u32 {
-    if v.is_null() {
-        ABSENT
-    } else if v["deletedAt"].is_null() {
-        LIVE
-    } else {
-        DELETED
-    }
-}
 fn fields(l: &Value, r: &Value) -> Vec<String> {
     let mut result = Vec::new();
     for key in [l, r]
@@ -192,9 +180,7 @@ fn compare(source: &Transfer<'_>, input: &Input, value: &str, details: bool) -> 
         input.base.is_some(),
         !input.doc["recovery"]["baseline"].is_null()
     );
-    let mut builder = Builder::new()?;
-    source.visit(|_, rows| builder.append(&rows))?;
-    let current = builder.finish()?;
+    let current = materialize(source)?;
     let mut review = Review {
         details,
         ..Review::default()

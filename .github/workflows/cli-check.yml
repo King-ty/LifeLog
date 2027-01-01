@@ -124,6 +124,7 @@ jobs:
           node --experimental-strip-types scripts/verify-cli-reports.mjs "$binary"
           node --experimental-strip-types scripts/verify-cli-archives.mjs "$binary"
           node --experimental-strip-types scripts/verify-cli-restore.mjs "$binary"
+          node --experimental-strip-types scripts/verify-cli-merge.mjs "$binary"
           LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-habit-total,cli-legacy-export,cli-incremental-sync,cli-search,cli-storage-safety}.test.mjs
       - name: Smoke standalone CLI installer (POSIX, isolated HOME)
         if: runner.os != 'Windows'

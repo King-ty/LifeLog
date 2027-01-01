@@ -130,6 +130,12 @@ A replacement requires the exact confirmation code from the preview. The [apply 
 
 The [installer](../../native/cli-host/src/standalone/commands/archive/install.rs) groups records by UTC start day, orders each day by ID and prepares the corresponding month indexes while staging the files. It uses the shared journal once and checks the source version under the write lock. No transfer directory is deleted by the command itself. The store owns its recovery after interruption.
 
+### Merging an archive
+
+A plain `import` keeps unrelated local data. The CLI validates the complete archive and the workspace identity, spools entries to private files and compares them by stable ID. Splits and merges can span days and pages. A conflict on a member keeps the whole edit together, including deletion markers for an absent side. The application and CLI compare their results on the same ZIP.
+
+The native command stages the result, the sparse sync baseline and month indexes under one revision check. It advances the local revision once per import. Previous page-by-page writes could have exposed earlier pages before a later failure. An explicitly requested safety copy must succeed before publication. Use `--replace` and the confirmation workflow for a replacement.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
