@@ -1,4 +1,5 @@
-import { setActionEngine, type Exchange } from './action-engine.ts';
+import { withWidgetRules } from './widget-rules.ts';
+import type { Exchange } from './action-engine.ts';
 import { AppError } from './errors.ts';
 import { clone, validateWorkspace } from './core.ts';
 import { sameContent } from './content-equal.ts';
@@ -62,30 +63,11 @@ export function prepareBackgroundWidget(
     throw new Error('本机工作区清单缺失，未覆盖现有记录');
   const state = decodeDesktopState(previous, initialState);
   const before = clone(state.workspace);
-  // Native planning stays synchronous. Never retain a widget binding over a
-  // store read, compare-and-swap, retry or redraw.
-  const previousEngine = plan
-    ? setActionEngine((input) => {
-        try {
-          const value = plan(input);
-          if (typeof value === 'string' && value.length) return value;
-        } catch {
-          // Drop host diagnostics and preserve the queued action.
-        }
-        throw new AppError('storage.busy');
-      })
-    : undefined;
-  try {
+  withWidgetRules(plan, () => {
     if (request.kind.startsWith('habit-'))
       applyHabitWidgetRequest(state, request);
     else applyWidgetRequest(state, request);
-  } catch (error) {
-    if (plan && error instanceof AppError && error.code === 'storage.journal')
-      throw new AppError('storage.busy');
-    throw error;
-  } finally {
-    if (plan) setActionEngine(previousEngine);
-  }
+  });
   for (const c of state.conflicts) {
     if (c.collection === 'preferences') continue;
     if (

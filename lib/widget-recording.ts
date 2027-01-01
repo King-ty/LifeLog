@@ -1,4 +1,5 @@
-import { setActionEngine } from './action-engine.ts';
+import { withWidgetRules } from './widget-rules.ts';
+import type { Exchange } from './action-engine.ts';
 import { utcDay } from './entry-path.ts';
 import { clone } from './core.ts';
 import { decodeDesktopState, type DesktopSnapshot } from './desktop-state.ts';
@@ -26,6 +27,7 @@ export function recordWidgetTimer(
   request: WidgetRequest | null,
   locale: Locale,
   systemZone: string,
+  rules?: Exchange,
 ) {
   if (request && request.kind !== 'start' && request.kind !== 'stop')
     throw new AppError('timer.stale');
@@ -88,7 +90,9 @@ export function recordWidgetTimer(
     }
     if (request) {
       s.workspace = clone(before);
-      if (applyWidgetRequest(s, request)?.changed) {
+      if (
+        withWidgetRules(rules, () => applyWidgetRequest(s, request))?.changed
+      ) {
         const patch = entryPatch(
           catalog,
           before,
@@ -139,22 +143,15 @@ export function timerBridge(
   zone: string,
 ) {
   const language = locale === 'en' ? 'en' : 'zh-CN';
-  // This bridge is synchronous. Restore the previous binding even when an
-  // expired widget request or a stale transaction aborts the action.
-  const previous = setActionEngine((message) => {
-    try {
-      const reply = JSON.parse(
-        call(JSON.stringify({ operation: 'rule', message })),
-      );
-      if (!reply.error && typeof reply.value === 'string') return reply.value;
-    } catch {
-      // Never include a native message, path or user content in the card.
-    }
-    throw new AppError('storage.busy');
-  });
+  const plan = (message: string) => {
+    const reply = JSON.parse(
+      call(JSON.stringify({ operation: 'rule', message })),
+    );
+    return reply.error ? null : reply.value;
+  };
   try {
     return JSON.stringify({
-      view: recordWidgetTimer(call, JSON.parse(input), language, zone),
+      view: recordWidgetTimer(call, JSON.parse(input), language, zone, plan),
     });
   } catch (error) {
     const code = error instanceof AppError ? error.code : 'widget.cache';
@@ -167,7 +164,5 @@ export function timerBridge(
         code === 'storage.busy' ||
         code === 'storage.journal',
     });
-  } finally {
-    setActionEngine(previous);
   }
 }
