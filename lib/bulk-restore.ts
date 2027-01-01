@@ -97,7 +97,10 @@ async function review(
   // needs at most one screen of before/after bodies for rendering.
   async function page(offset: number, filter?: RestoreKind) {
     const ids: string[] = [];
-    for (const ref of refs) {
+    const start = filter ? 0 : Math.max(0, Math.min(offset, refs.length));
+    offset -= start;
+    for (let i = start; i < refs.length; i++) {
+      const ref = refs[i];
       if (filter && filter !== ref.kind) continue;
       if (offset > 0) {
         offset--;
@@ -128,6 +131,16 @@ async function review(
     changes: await page(0),
     paged: {
       count: entries.count,
+      *summaries() {
+        for (const { id, kind } of refs)
+          yield { collection: 'entries' as const, entityId: id, kind };
+        for (const change of other)
+          yield {
+            collection: change.collection,
+            entityId: change.entityId,
+            kind: restoreKind(change),
+          };
+      },
       page,
       dispose: () => session.dispose(),
       refresh: async () =>
