@@ -332,7 +332,9 @@ fn logs(c: &Input<'_>, v: &mut View, h: &Value, total: Option<Value>) -> Option<
     {
         change["after"] = saved;
     } else {
-        for row in &active {
+        // A total already collected all removals. Only a regular check-in
+        // can additionally clear a skipped marker at this point.
+        for row in active.iter().filter(|_| c.op == "check") {
             let current = v
                 .files
                 .get(&format!("habit-logs/{}.json", row["id"].as_str()?))?;

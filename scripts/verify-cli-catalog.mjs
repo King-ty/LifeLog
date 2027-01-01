@@ -219,7 +219,22 @@ try {
   assert.ok(resumed[0].after.deletedAt);
   call('habit', 'uncheck', resumed[1].after.id);
   const total = call('habit', 'set', h.id, '--amount', '2.75', '--date', day);
+  assert.equal(total.length, 2);
+  assert.equal(total[0].after.id, log[0].after.id);
+  assert.ok(total[0].after.deletedAt);
   assert.equal(total.at(-1).after.note, 'first');
+  const replacement = call(
+    'habit',
+    'set',
+    h.id,
+    '--amount',
+    '3.5',
+    '--date',
+    day,
+  );
+  assert.equal(replacement.length, 1);
+  assert.deepEqual(replacement[0].before, total.at(-1).after);
+  assert.equal(replacement[0].after.amount, 3.5);
   const update = call('habit', 'edit', h.id, '--target', '8', '--date', day);
   assert.equal(update.goals.at(-1).effectiveFrom, '2024-03-04');
   for (const op of ['pause', 'resume', 'archive', 'unarchive'])
