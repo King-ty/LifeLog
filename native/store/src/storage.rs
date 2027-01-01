@@ -6,6 +6,8 @@
 
 #[path = "journal_files.rs"]
 mod journal_files;
+#[path = "lock_publication.rs"]
+mod lock_publication;
 #[path = "recording.rs"]
 mod recording;
 #[path = "transfer.rs"]
@@ -791,7 +793,7 @@ fn reclaim_dead(path: &Path) -> Result<bool, String> {
         Err(e) => return Err(display(e)),
     }
     if lock_owner(path).as_ref() == Some(&before) && process_dead(before.pid) {
-        fs::remove_dir_all(path).map_err(display)?;
+        lock_publication::retire(path).map_err(display)?;
         Ok(true)
     } else {
         // A new owner may already have replaced the whole directory. Leave its
@@ -831,7 +833,7 @@ fn reclaim_unowned(path: &Path, grace: Duration) -> Result<bool, String> {
     }
     // Re-check under the marker: a live owner may have replaced the directory.
     if lock_owner(path).is_none() {
-        fs::remove_dir_all(path).map_err(display)?;
+        lock_publication::retire(path).map_err(display)?;
         return Ok(true);
     }
     Ok(false)
@@ -847,21 +849,8 @@ impl DirectoryLock {
     fn acquire(path: PathBuf, timeout: Duration) -> Result<Self, String> {
         let until = Instant::now() + timeout;
         loop {
-            match fs::create_dir(&path) {
-                Ok(()) => {
-                    let token = Uuid::new_v4().to_string();
-                    let result = (|| {
-                        // Write token first, then pid, so stale-lock recovery can
-                        // never observe a valid PID before ownership is complete.
-                        fs::write(path.join("token"), &token).map_err(display)?;
-                        fs::write(path.join("pid"), std::process::id().to_string())
-                            .map_err(display)?;
-                        Ok::<_, String>(())
-                    })();
-                    if let Err(error) = result {
-                        let _ = fs::remove_dir_all(&path);
-                        return Err(error);
-                    }
+            match lock_publication::acquire(&path) {
+                Ok(token) => {
                     return Ok(Self {
                         path,
                         token,
@@ -869,7 +858,7 @@ impl DirectoryLock {
                     });
                 }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    // The previous owner can release between mkdir and this
+                    // The previous owner can release between publication and this
                     // inspection. Retry that ordinary hand-off instead of
                     // reporting a spurious missing-directory error.
                     match fs::symlink_metadata(&path) {
@@ -907,7 +896,7 @@ impl DirectoryLock {
         if !matches {
             return Err("本机锁所有权已变化，未删除其他任务的锁".into());
         }
-        fs::remove_dir_all(&self.path).map_err(display)?;
+        lock_publication::retire(&self.path).map_err(display)?;
         self.released = true;
         Ok(())
     }
