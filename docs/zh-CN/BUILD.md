@@ -14,6 +14,8 @@
 | HarmonyOS NEXT | `npm run harmony:prepare`，再用 DevEco 构建 `harmonyos`                         | DevEco Studio／官方 CLI、HarmonyOS SDK、目标设备签名与能力                                                                                                                            |
 | 独立 CLI       | `npm run cli:build -- <target>`                                                 | Rust 与 C 编译工具链。Windows 使用 LLVM clang-cl 和 MSVC。Linux 需 pkg-config 和 D-Bus 开发头文件。                                                                                                                                   |
 
+用 `npm run android:build -- --debug --apk` 构建调试 APK。构建和开发命令会为 arm64 选择 NDK 自带的 `llvm-ranlib`，首次构建无需手动指定。可用 `NDK_HOME` 固定 NDK 版本。显式设置的 `RANLIB` 优先。
+
 ARM64 Android SDK 模拟器直接使用常规调试 APK。应用在模拟器加载原生库之前选择通用指令路径，真机维持自动识别处理器能力。冷启动和原生 Git 验收步骤见 [Android 测试手册](../testing/ANDROID.md)。
 
 macOS 最低 14，Android 最低 8（API 26），iOS 最低 16.4、系统小组件需 17+。鸿蒙工程目标和兼容 API 见 `harmonyos/build-profile.json5`，与 Android APK 是独立平台。

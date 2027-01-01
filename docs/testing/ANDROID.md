@@ -25,11 +25,8 @@ export ANDROID_HOME=~/Library/Android/sdk
 export JAVA_HOME=$(/usr/libexec/java_home)
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# 首次或原生资源变更后执行（会生成 src-tauri/gen/android 并构建小组件 worker）
-npm run android:prepare
-
-# debug APK（模拟器与真机调试均可用）
-npx tauri android build --debug --apk --target aarch64
+# 同时准备工程与小组件，使用 NDK 归档工具，调试包可用于模拟器和真机
+npm run android:build -- --debug --apk
 # 产物：src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 

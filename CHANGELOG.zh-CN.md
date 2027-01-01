@@ -36,6 +36,7 @@
 
 ### 平台修复和验证范围
 
+- Android arm64 构建时使用 NDK 自带的 LLVM 归档索引工具，修复部分新版 NDK 首次编译 OpenSSL 失败的问题。
 - 鸿蒙改用消息端口传递大批量响应，分批准备日文件，避免恢复时界面卡死。修复原生 Git 出错时回执丢失的问题，支持手动恢复无响应的 ArkWeb 页面。Android 原生 Git 能加载系统证书，并修复部分 ARM64 模拟器上的启动问题。移动端启动减少了历史数据读取。iOS 小组件存储构建已纳入 CI。
 - [设备验收计划](docs/testing/ACCEPTANCE.md)记录了 Chromium、Firefox、WebKit、macOS、Linux 和 Windows 的验证范围，包含从 Windows 0.4.1 就地升级。Android、iOS 与鸿蒙使用模拟器，包含合成数据的 GitHub 同步联测。
 - 本轮尚未验证移动真机、真实 Gitee 账号和 macOS 系统文件夹选择面板的实际点击。项目指南提供英文和简体中文两种版本。
