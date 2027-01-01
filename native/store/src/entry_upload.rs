@@ -1,4 +1,4 @@
-//! Conditional claim, optional upload checkpoints and receipt for entry-only pushes.
+//! Conditional claim, optional upload checkpoints and receipt for incremental pushes.
 //! No lock spans network I/O. A changed stamp or body returns null so the
 //! caller can verify the pending flight against a full workspace instead.
 use super::*;
@@ -38,8 +38,15 @@ enum Operation {
         batch_id: String,
         progress: Value,
     },
+    Settle {
+        expected: String,
+        checksum: String,
+        head: String,
+    },
     Claim {
         expected: String,
+        #[serde(default)]
+        approval: Value,
         owner: String,
         batch_id: String,
         flight: Value,
@@ -55,7 +62,7 @@ enum Operation {
 
 impl Store {
     pub(super) fn match_months(&self, guard: &Guard, pages: &[MonthProof]) -> Result<bool, String> {
-        // The JS side processed one month per read. Recheck each exact
+        // The caller processed one month per read. Recheck each exact
         // projection, one at a time, under this single lock. The directory
         // stamp alone would miss an external in-place edit of a day.
         for page in pages {
@@ -132,8 +139,31 @@ impl Store {
                 }
                 meta["flight"]["upload"] = progress;
             }
+            Operation::Settle {
+                expected: supplied,
+                checksum,
+                head,
+            } => {
+                // Selecting the remote side of the last conflict can leave
+                // bookkeeping pending with no actual files left to publish.
+                if supplied != expected
+                    || meta["baselineHead"] != head
+                    || head.is_empty()
+                    || base["checksum"] != checksum
+                    || !meta["flight"].is_null()
+                    || !meta["syncOwner"].is_null()
+                {
+                    return Ok(Value::Null);
+                }
+                meta["baseline"]["originals"] = json!({});
+                meta["dirty"] = Value::Bool(false);
+                meta.as_object_mut()
+                    .ok_or("storage.journal")?
+                    .remove("pendingEntries");
+            }
             Operation::Claim {
                 expected: supplied,
+                approval,
                 owner,
                 batch_id,
                 flight,
@@ -156,6 +186,19 @@ impl Store {
                         .is_some_and(|v| v.is_empty())
                 {
                     return Ok(Value::Null);
+                }
+                if !approval.is_null() {
+                    if !step.manual
+                        || approval["key"] != meta["linkedRemoteKey"]
+                        || !approval["key"].is_string()
+                        || !matches!(
+                            approval["visibility"].as_str(),
+                            Some("local" | "public" | "private" | "unknown")
+                        )
+                    {
+                        return Ok(Value::Null);
+                    }
+                    meta["approvedTarget"] = approval;
                 }
                 meta["syncOwner"] = json!(owner);
                 meta["flight"] = flight;

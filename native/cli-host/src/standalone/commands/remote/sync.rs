@@ -167,31 +167,27 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     let Some((head, tree)) = session.git.fetch()? else {
         return Ok(None);
     };
-    let current = Transfer::header(store)?.meta;
+    let h = Transfer::header(store)?;
+    let current = &h.meta;
     if before["connectionRevision"] != current["connectionRevision"]
         || before["remote"] != current["remote"]
     {
         return Err("sync.connectionChanged".into());
     }
-    if !session.matches(&current) || before["baselineHead"] != current["baselineHead"] {
+    if !session.matches(current) || before["baselineHead"] != current["baselineHead"] {
         return Ok(None);
     }
     if current["baselineHead"] != head {
-        return super::receive::receive(&session, &current, &head, &tree);
+        return super::receive::receive(&session, current, &head, &tree);
     }
     if current["dirty"] == false
         && current["pendingEntries"]
             .as_object()
             .is_none_or(|v| v.is_empty())
     {
-        return Ok(Some(receipt(&current, &session.target)));
+        return Ok(Some(receipt(current, &session.target)));
     }
-    if current["approvedTarget"]["key"] != session.target.key
-        || current["approvedTarget"]["visibility"] != "local"
-    {
-        return Ok(None);
-    }
-    send::send(&session, &current, &head)
+    send::send(&session, current, &head, args)
 }
 pub(in crate::commands) fn sync(args: &Args) -> Option<Reply> {
     let store = Store::open(args)?;

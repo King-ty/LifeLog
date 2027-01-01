@@ -168,6 +168,10 @@ The process holds a synchronization lease. It checks the reviewed state, validat
 
 For a device with only its original defaults, the CLI verifies the chosen Git tree and keeps the device identity. It spools validated entries in private temporary storage and builds each monthly checkpoint, the day file and the baseline checksum from the same rows. A final branch check precedes the guarded local installation. A download grants no upload permission. The fast path requires an unambiguous match for every original category.
 
+### Publishing catalog and day edits together
+
+An acknowledged device can publish a note, task, category, or a combination with time records in one Git commit. The CLI verifies the previous catalog and recomputes only the affected monthly summaries. It stores first-upload approval with the guarded claim. If resolving a conflict leaves the data identical to the acknowledged version, the CLI clears the pending flag under the same checks without asking to publish or creating another commit.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
