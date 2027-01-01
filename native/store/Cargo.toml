@@ -10,6 +10,7 @@ description = "Local workspace file store shared by the LifeLog desktop/mobile a
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+lifelog-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

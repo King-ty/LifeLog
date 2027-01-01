@@ -48,6 +48,24 @@ export async function checkBuild(directory, version, platform) {
       assert.ok(files.has(imported), `Missing imported chunk ${imported}`);
   }
   if (manifest.target === 'web') {
+    const modules = manifest.files.filter((file) =>
+      file.path.endsWith('.wasm'),
+    );
+    assert.equal(modules.length, 1, 'Expected one portable core module');
+    const core = await WebAssembly.compile(
+      await readFile(resolve(root, modules[0].path)),
+    );
+    assert.deepEqual(
+      WebAssembly.Module.imports(core),
+      [],
+      'Unexpected host calls',
+    );
+    assert.ok(
+      WebAssembly.Module.exports(core).some(
+        (entry) => entry.kind === 'function' && entry.name === 'lifelog_abi',
+      ),
+      'Missing core ABI',
+    );
     const html = await readFile(resolve(root, 'index.html'), 'utf8');
     assert.ok(html.includes('id="root"'), 'Missing web entry HTML');
     assert.ok(

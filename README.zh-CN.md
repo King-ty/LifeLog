@@ -60,9 +60,10 @@ macOS 安装包未经 Apple 公证，Windows 安装包未签名。安装前请�
 
 ## 本地开发
 
-需要 Node.js 22.13+ 和 npm；桌面／手机构建还需 Rust 与对应平台 SDK。
+安装 Node.js 22.13+、npm，并通过 rustup 安装 Rust。原生应用构建还需要对应平台的 SDK。
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run dev
 ```

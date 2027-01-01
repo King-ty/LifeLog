@@ -38,7 +38,9 @@ export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
         const files = Object.values(bundle)
           .filter(
             (output) =>
-              output.type === 'chunk' || output.fileName.endsWith('.css'),
+              output.type === 'chunk' ||
+              output.fileName.endsWith('.css') ||
+              output.fileName.endsWith('.wasm'),
           )
           .map((output) => {
             const source =

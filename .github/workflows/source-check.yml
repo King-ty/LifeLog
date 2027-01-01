@@ -35,6 +35,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
           rustup show active-toolchain || rustup toolchain install stable --profile minimal
+      - name: Install the portable core target
+        run: rustup target add wasm32-unknown-unknown
       - run: npm ci
       - name: Build the shared CLI host used by CLI and agent unit tests
         run: cargo build --locked --manifest-path native/cli-host/Cargo.toml
@@ -55,6 +57,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Install the portable core target
+        run: rustup target add wasm32-unknown-unknown
       - run: npm ci
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

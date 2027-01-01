@@ -2,6 +2,8 @@
 
 # Architecture and data model
 
+[Portable Rust core](RUST.md) describes the current migration boundary and compatibility checks.
+
 ## Layers
 
 The React shell in `components/timeflow-app.tsx` assembles navigation and lazy-loaded `components/*-workspace.tsx` views. Hooks coordinate timers, edits, filters, analytics and repository connections. The `lib` modules implement time arithmetic, entities, reporting, transactions, merging and sync across Web, Tauri and HarmonyOS. UI code reaches native services through the platform layer.

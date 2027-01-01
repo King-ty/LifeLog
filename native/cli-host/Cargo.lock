@@ -1033,6 +1033,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifelog-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
 name = "lifelog-git-cache"
 version = "0.1.0"
 dependencies = [
@@ -1051,6 +1059,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "libc",
+ "lifelog-core",
  "serde",
  "serde_json",
  "sha2",

@@ -196,12 +196,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "lifelog-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
 name = "lifelog-store"
 version = "0.1.0"
 dependencies = [
  "base64",
  "chrono",
  "libc",
+ "lifelog-core",
  "serde",
  "serde_json",
  "sha2",
