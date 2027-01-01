@@ -1,0 +1,203 @@
+//! Only recognized data paths can supply a workspace. Follow the supported
+//! directory levels explicitly and load blob bodies in byte-bounded batches.
+use super::{
+    super::{
+        archive::rows::{Builder, Rows},
+        transfer::{self, Files, TABLES},
+    },
+    transport::{Git, INVALID},
+    Result,
+};
+use lifelog_core::day::{day_path, valid_id};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub struct Snapshot {
+    pub files: Files,
+    pub rows: Rows,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Folder,
+    Body,
+    Skip,
+}
+fn digits(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|c| c.is_ascii_digit())
+}
+fn kind(path: &str) -> Result<Kind> {
+    let items = path.split('/').collect::<Vec<_>>();
+    let catalog = |s: &str| TABLES.iter().any(|(_, folder)| *folder == s);
+    let valid = |s: &str| s.strip_suffix(".json").is_some_and(valid_id);
+    Ok(match items.as_slice() {
+        ["manifest.json" | "preferences.json"] => Kind::Body,
+        ["entries"] => Kind::Folder,
+        ["entries", y] if digits(y, 4) => Kind::Folder,
+        ["entries", y, m] if digits(y, 4) && digits(m, 2) => Kind::Folder,
+        ["entries", _, _, _] if day_path(path) => Kind::Body,
+        ["entries", _, _, file] if valid(file) => return Err("migration.remoteRequired".into()),
+        ["entries", ..] if path.ends_with(".json") => return Err(INVALID.into()),
+        ["conflicts" | "resolutions", ..] => return Err(INVALID.into()),
+        [dir] if catalog(dir) => Kind::Folder,
+        [dir, name] if catalog(dir) && name.ends_with(".json") => {
+            if !valid(name) {
+                return Err(INVALID.into());
+            }
+            Kind::Body
+        }
+        _ => Kind::Skip,
+    })
+}
+#[derive(Clone)]
+pub struct Node {
+    pub oid: String,
+    pub size: u64,
+    pub directory: bool,
+}
+pub fn list(git: &Git<'_>, prefix: &str, tree: &str) -> Result<BTreeMap<String, Node>> {
+    let mut result = BTreeMap::new();
+    let mut offset = 0;
+    let mut seen = BTreeSet::new();
+    loop {
+        let page = git.call(json!({"op":"tree","oid":tree,"offset":offset}))?;
+        let items = page["tree"].as_array().ok_or(INVALID)?;
+        for item in items {
+            let name = item["path"].as_str().ok_or(INVALID)?;
+            if matches!(name, "" | ".." | ".")
+                || name.contains('/')
+                || !seen.insert(name.to_owned())
+            {
+                return Err(INVALID.into());
+            }
+            let path = format!("{prefix}{name}");
+            let directory = match kind(&path)? {
+                Kind::Skip => continue,
+                Kind::Folder if item["type"] == "tree" => true,
+                Kind::Body if item["type"] == "blob" => false,
+                _ => return Err(INVALID.into()),
+            };
+            result.insert(
+                path,
+                Node {
+                    oid: item["sha"].as_str().ok_or(INVALID)?.to_owned(),
+                    size: if directory {
+                        0
+                    } else {
+                        item["size"].as_u64().ok_or(INVALID)?
+                    },
+                    directory,
+                },
+            );
+        }
+        offset += items.len();
+        if page["more"] != true {
+            break;
+        }
+        if items.is_empty() {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(result)
+}
+pub fn inventory(git: &Git<'_>, root: &str) -> Result<BTreeMap<String, Node>> {
+    let mut out = BTreeMap::new();
+    let mut remaining = vec![(String::new(), root.to_owned())];
+    while let Some((prefix, oid)) = remaining.pop() {
+        for (path, node) in list(git, &prefix, &oid)? {
+            if node.directory {
+                remaining.push((format!("{path}/"), node.oid))
+            } else if out.insert(path, node).is_some() {
+                return Err(INVALID.into());
+            }
+        }
+    }
+    Ok(out)
+}
+pub fn visit(
+    git: &Git<'_>,
+    files: &BTreeMap<String, Node>,
+    mut apply: impl FnMut(&str, &str) -> Result<()>,
+) -> Result<()> {
+    let mut it = files.iter().peekable();
+    while it.peek().is_some() {
+        let mut size = 0;
+        let mut chunk = Vec::new();
+        while let Some((_, node)) = it.peek() {
+            if !chunk.is_empty() && (chunk.len() >= 128 || size + node.size > 512 * 1024) {
+                break;
+            }
+            if node.size > 64 * 1024 * 1024 {
+                return Err("sync.capacity".into());
+            }
+            size += node.size;
+            chunk.push(it.next().ok_or(INVALID)?);
+        }
+        let oids = chunk
+            .iter()
+            .map(|(_, node)| node.oid.as_str())
+            .collect::<Vec<_>>();
+        let values = git.call(json!({"op":"blobs","oids":oids}))?;
+        let bodies = values.as_array().ok_or(INVALID)?;
+        if bodies.len() != chunk.len() {
+            return Err(INVALID.into());
+        }
+        for ((name, node), item) in chunk.into_iter().zip(bodies) {
+            let text = item.as_str().ok_or(INVALID)?;
+            if node.size != text.len() as u64 {
+                return Err(INVALID.into());
+            }
+            apply(name, text)?;
+        }
+    }
+    Ok(())
+}
+pub fn day(path: &str, body: &str) -> Result<Vec<Value>> {
+    let rows = serde_json::from_str::<Vec<Value>>(body).map_err(|_| INVALID)?;
+    if rows.is_empty()
+        || rows.iter().any(|v| {
+            transfer::check_entry(v).is_none() || transfer::path_of(v).as_deref() != Some(path)
+        })
+    {
+        return Err(INVALID.into());
+    }
+    Ok(rows)
+}
+pub fn snapshot(git: &Git<'_>, root: &str) -> Result<Snapshot> {
+    let listing = inventory(git, root)?;
+    let mut files = Files::new();
+    let mut builder = Builder::new()?;
+    visit(git, &listing, |path, text| {
+        if day_path(path) {
+            builder.append(&day(path, text)?)?;
+        } else {
+            let row: Value = serde_json::from_str(text).map_err(|_| INVALID)?;
+            if let Some((_, file)) = path.split_once('/') {
+                if file.strip_suffix(".json") != row["id"].as_str() {
+                    return Err(INVALID.into());
+                }
+            }
+            files.insert(path.into(), row);
+        }
+        Ok(())
+    })?;
+    transfer::check_files(&files).map_err(|_| INVALID)?;
+    let rows = builder.finish()?;
+    rows.validate(&files).map_err(|_| INVALID)?;
+    Ok(Snapshot { files, rows })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_malformed_and_legacy_day_paths() {
+        assert_eq!(kind("entries/2024/02/29.json").unwrap(), Kind::Body);
+        assert!(kind("entries/2023/02/29.json").is_err());
+        assert!(kind("resolutions").is_err());
+        assert_eq!(
+            kind("entries/2023/02/legacy-item.json").unwrap_err(),
+            "migration.remoteRequired"
+        );
+        assert_eq!(kind("README.md").unwrap(), Kind::Skip);
+    }
+}

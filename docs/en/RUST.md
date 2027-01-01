@@ -146,6 +146,10 @@ A local folder or direct Git endpoint uses Git authentication. Only a hosted Git
 
 `conflicts list` reads the local header. `conflicts resolve ID --use local` or `--use remote` reads the affected IDs and destination days. The store repeats the decision under the write lock. A changed local candidate is retained in the review along with its previous version. Review it again before choosing a side. Grouped edits keep their members together. The selected data, the review and monthly index changes share a journal.
 
+### Explicit workspace checks
+
+`check` visits every UTC day in bounded reads and rebuilds local checkpoints without rewriting the day files. It reports canonical portable bytes. A valid local baseline needs no fetch. If an external edit invalidated a sparse baseline, repair requires the exact previously acknowledged commit, matching workspace identity and checksum, and all its stable IDs. Missing files, outstanding uploads and incomplete downloads block unsafe repair. The check never pushes changes.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
