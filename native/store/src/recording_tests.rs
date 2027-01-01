@@ -363,7 +363,7 @@ fn recording_interop_cli_native() {
         let output = std::process::Command::new("node")
             .args([
                 "--experimental-strip-types",
-                "../cli/timeflow.mjs",
+                "../../cli/lifelog.mjs",
                 "--json",
                 "--timezone",
                 "UTC",

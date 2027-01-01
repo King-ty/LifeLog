@@ -1,13 +1,13 @@
 {
-  "version": "0.4.1",
+  "version": "0.5.0",
   "harmony": {
-    "versionName": "0.4.1",
-    "versionCode": 52
+    "versionName": "0.5.0",
+    "versionCode": 53
   },
   "ios": {
-    "bundleVersion": "75"
+    "bundleVersion": "76"
   },
   "android": {
-    "versionCode": 2007
+    "versionCode": 2008
   }
 }

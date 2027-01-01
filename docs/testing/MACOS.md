@@ -36,8 +36,8 @@ npm run smoke:macos
 # Rust 单元测试
 npm run desktop:test
 
-# CLI 全流程冒烟（本机未装 Bun 时可用 Node 包装脚本代替独立可执行文件）
-printf '#!/bin/sh\nexec node --experimental-strip-types "$PWD/cli/timeflow.mjs" "$@"\n' > /tmp/lifelog-cli
+# CLI 全流程冒烟（需已构建共享后端宿主，如 cargo build -p lifelog-cli-host 或 npm run cli:build；未装 Bun 时可用 Node 包装脚本）
+printf '#!/bin/sh\nexport LIFELOG_HOST_BIN="${LIFELOG_HOST_BIN:-$PWD/src-tauri/target/debug/cli/lifelog-host}"\nexec node --experimental-strip-types "$PWD/cli/lifelog.mjs" "$@"\n' > /tmp/lifelog-cli
 chmod +x /tmp/lifelog-cli
 node scripts/smoke-cli.mjs /tmp/lifelog-cli
 

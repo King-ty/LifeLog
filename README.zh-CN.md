@@ -90,7 +90,7 @@ npm run harmony:prepare
 
 ## 数据与 Git 同步
 
-源码仓库与个人记录的数据仓库是两个不同的仓库。图形界面可直接连接自己的 GitHub 或 Gitee 仓库，设置中有默认折叠的配置教程；Gitee 真实账号联测仍待完成。CLI 通过标准 Git 连接 GitHub、Gitee 或自建远端。
+源码仓库与个人记录的数据仓库是两个不同的仓库。各端均可连接 GitHub 或 Gitee 仓库（网页端走托管接口，原生端优先走 Git）；桌面应用与 `lifelog` CLI 还可复用共享同步引擎，连接本机 Git 仓库文件夹或自建直连 Git 远端（SSH / HTTPS）。设置中有默认折叠的配置教程；Gitee 真实账号联测仍待完成。
 
 - 本机先保存，打开应用、恢复网络及重要操作后自动同步；关闭应用或系统挂起时不持续执行网络同步。
 - 首次上传先核对平台、仓库、分支和可见性。公开仓库中的记录和随记任何人都能读取。两端都有数据时，合并前可先导出 ZIP、直接继续或取消。
@@ -112,7 +112,7 @@ npm run harmony:prepare
 
 想在常用 Agent 里说“帮我补记昨晚的阅读”或“今天哪里没记”，可以[安装 LifeLog Skill](docs/zh-CN/AGENT-SKILL.md)。主动建议会先询问，写入沿用本机 CLI 和已有工作区。
 
-LifeLog 原名 TimeFlow（旧构建使用 `lifelog` 命令）。当前命令行名为 `lifelog`（Windows 为 `lifelog.exe`），以发行可执行文件搭配同目录 `lifelog-host` 宿主提供，复用图形端同款存储与同步引擎。v0.4.1 的 CLI 尚无 Agent 命令，共享后端构建已支持。
+LifeLog 原名 TimeFlow（旧构建使用 `timeflow` 命令）。当前命令行名为 `lifelog`（Windows 为 `lifelog.exe`），以发行可执行文件搭配同目录 `lifelog-host` 宿主提供，复用图形端同款存储与同步引擎，v0.4.1 的 CLI 尚无 Agent 命令。自 0.5.0 起，macOS／Windows 图形安装包已自带 CLI，装好后即可在终端直接运行（macOS 在「数据与设置」中可查看或移除受管的 `~/.local/bin/lifelog` 链接，卸载会清理 PATH），同时提供 macOS／Linux／Windows 单装脚本，自动复用已有工作区与凭据。
 
 支持本地自动化的版本可先运行 `lifelog agent help` 检查能力。通过[接口说明](docs/zh-CN/AGENT-CLI.md)查询时间、预览补记、提交已授权的变更，或在回执丢失时核对同一次请求。
 

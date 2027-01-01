@@ -4,7 +4,7 @@
 
 [Install the skill](AGENT-SKILL.md) · [CLI setup](INSTALL.md)
 
-Use `lifelog` on macOS and Linux or `lifelog.exe` on Windows. For a source checkout use `node --experimental-strip-types cli/timeflow.mjs`. Reuse the authorized desktop workspace via `TIMEFLOW_DIR` or the same `--path` on every call. The app's fixed zone or the system zone is used by default. Keep any `--timezone` override consistent. Full `status` still compares sync state.
+Use `lifelog` on macOS and Linux or `lifelog.exe` on Windows (bundled with the macOS/Windows desktop installers, or installed standalone; see [CLI setup](INSTALL.md)). For a source checkout with the shared-backend host built, use `node --experimental-strip-types cli/lifelog.mjs` (or `npm run cli -- <args>`); set `LIFELOG_HOST_BIN` if the host binary cannot be found automatically. Reuse the authorized desktop workspace via `TIMEFLOW_DIR` or the same `--path` on every call. The app's fixed zone or the system zone is used by default. Keep any `--timezone` override consistent. Full `status` still compares sync state.
 
 1. Run `lifelog agent help` without opening data. Check `ok`, `protocol: 1`, `commands` and `actions`. Offer a read-only draft and an upgrade if unsupported.
 2. `lifelog agent context` returns a local workspace handle, time, date, zone and active timers. Verify the intended directory first. Never create a new workspace, export data or sync by default.

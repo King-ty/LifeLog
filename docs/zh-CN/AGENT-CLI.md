@@ -4,7 +4,7 @@
 
 [安装 Skill](AGENT-SKILL.md) · [安装命令行工具](INSTALL.md)
 
-本机 `lifelog agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `lifelog.exe`，macOS 和 Linux 用 `lifelog`。也可以在完整源码目录运行 `node --experimental-strip-types cli/timeflow.mjs`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
+本机 `lifelog agent` 使用与桌面应用相同的工作区、月索引和事务。Windows 用 `lifelog.exe`，macOS 和 Linux 用 `lifelog`。也可以在已构建共享后端宿主的源码目录运行 `node --experimental-strip-types cli/lifelog.mjs`（或 `npm run cli -- <参数>`）；若未能自动找到宿主可执行文件，可设置 `LIFELOG_HOST_BIN`。选择已获授权的工作区，沿用 `TIMEFLOW_DIR` 或在每一步指定相同的 `--path`。默认尊重应用固定时区或系统时区，若显式指定 `--timezone Asia/Shanghai`，整个流程保持一致。旧的 `status` 仍会比较完整同步状态。
 
 1. `lifelog agent help` 无需打开工作区。核对 `ok`、`protocol: 1`、`commands` 和 `actions`。旧版缺少命令时请升级，保留只读草稿。
 2. `lifelog agent context` 返回本机工作区代号 `workspace`、当前时刻 `now`、当地日期 `today`、`timeZone` 和 `running`。根据用户允许的目录选定工作区。不要自动初始化、导出或同步。
