@@ -195,6 +195,75 @@ fn month_members(raw: &str) -> Option<BTreeMap<String, Vec<String>>> {
 // Verify physical replacements as one logical transaction. Every old ID
 // must still exist (possibly in a different day or as a tombstone), and
 // only modified rows become pending. Same-day siblings are not edits.
+/// Recompute a requested resolution under the write lock. A caller cannot
+/// supply a replacement conflict list. The selected local values and the
+/// rows about to be written must agree with the reviewed side.
+fn reviewed(previous: &Snapshot, patch: &EntryPatch, request: &Value) -> Option<Value> {
+    use lifelog_core::resolution;
+    let read_entries = |files: &BTreeMap<String, String>| {
+        let mut rows = BTreeMap::new();
+        for (_, text) in files.iter().filter(|(path, _)| day_path(path)) {
+            for row in serde_json::from_str::<Vec<Value>>(text).ok()? {
+                let key = row["id"].as_str()?.to_owned();
+                if rows.insert(key, row).is_some() {
+                    return None;
+                }
+            }
+        }
+        Some(rows)
+    };
+    let mut entries = read_entries(&previous.files)?;
+    let mut files = BTreeMap::new();
+    for (name, text) in &previous.files {
+        if !day_path(name) {
+            files.insert(name.clone(), serde_json::from_str::<Value>(text).ok()?);
+        }
+    }
+    let current = |table: &str, key: &str| {
+        if table == "entries" {
+            if !patch.selection.ids.iter().any(|id| id == key) {
+                return None;
+            }
+            return Some(entries.get(key).cloned().unwrap_or_default());
+        }
+        Some(
+            files
+                .get(&resolution::catalog_path(table, key)?)
+                .cloned()
+                .unwrap_or_default(),
+        )
+    };
+    let result = resolution::resolve(
+        previous.meta["conflicts"].as_array()?,
+        request["id"].as_str()?,
+        request["side"].as_str()?,
+        current,
+    )?;
+    let modified = patch.meta["originals"].as_object()?;
+    if result.stale && !modified.is_empty() {
+        return None;
+    }
+    entries.extend(read_entries(&patch.files)?);
+    for (table, id, before) in result.apply {
+        if table == "entries" {
+            if entries.get(&id) != Some(&before) {
+                return None;
+            }
+        } else {
+            let path = resolution::catalog_path(&table, &id)?;
+            let value = if let Some(text) = patch.files.get(&path) {
+                serde_json::from_str::<Value>(text).ok()?
+            } else {
+                files.get(&path)?.clone()
+            };
+            if value != before {
+                return None;
+            }
+        }
+    }
+    Some(Value::Array(result.pending))
+}
+
 fn changed_records(previous: &Snapshot, patch: &EntryPatch) -> Result<BTreeSet<String>, String> {
     let mut before = BTreeMap::new();
     let mut after = BTreeMap::new();
@@ -673,6 +742,14 @@ impl Store {
                 return Err("storage.journal".into());
             }
         }
+        let review = if let Some(request) = patch.meta.get("resolve") {
+            if !patch.meta["pull"].is_null() {
+                return Err("storage.journal".into());
+            }
+            Some(reviewed(&previous, &patch, request).ok_or("entryEdit.changed")?)
+        } else {
+            None
+        };
         if patch.force_backup {
             self.backup_locked(&self.snapshot()?)?;
         }
@@ -734,6 +811,9 @@ impl Store {
             } else if key == "entryUndo" {
                 meta.as_object_mut().unwrap().remove(key);
             }
+        }
+        if let Some(conflicts) = review {
+            meta["conflicts"] = conflicts;
         }
         if pull.is_null() && !changed.is_empty() {
             if meta["pendingEntries"].is_null() {

@@ -142,6 +142,10 @@ The native command stages the result, the sparse sync baseline and month indexes
 
 A local folder or direct Git endpoint uses Git authentication. Only a hosted GitHub or Gitee target uses the application credential port. A GitHub or Gitee URL in supported HTTPS, SSH or scp syntax is normalized to a hosted target. Use `--remember false` to clear the saved token and supply one per sync. Embedded passwords, HTTPS user information, URL query strings and fragments are rejected. Tests use an ephemeral vault.
 
+### Resolving conflicts
+
+`conflicts list` reads the local header. `conflicts resolve ID --use local` or `--use remote` reads the affected IDs and destination days. The store repeats the decision under the write lock. A changed local candidate is retained in the review along with its previous version. Review it again before choosing a side. Grouped edits keep their members together. The selected data, the review and monthly index changes share a journal.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

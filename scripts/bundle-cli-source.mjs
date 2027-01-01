@@ -69,7 +69,7 @@ await build({
       );
       export const validation = Object.fromEntries(['en','zh-CN'].map(locale => {
         const { tr } = createI18n(locale);
-        return [locale, { check:tr('请输入有效数量'), belowRecorded:tr('总量不能小于关联时间记录的投入') }];
+        return [locale, { conflictChanged:tr('当前内容已变化，新的本机候选已保留，请重新查看后选择'), conflictMissing:tr('冲突不存在'), conflictSide:tr('请指定 --use local 或 --use remote'), check:tr('请输入有效数量'), belowRecorded:tr('总量不能小于关联时间记录的投入') }];
       }));
       export const search = Object.fromEntries(['en','zh-CN'].map(locale => {
         const { tr } = createI18n(locale);

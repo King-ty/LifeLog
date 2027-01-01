@@ -6,6 +6,7 @@ mod archive;
 mod args;
 mod arrange;
 mod catalog;
+mod conflicts;
 mod entry;
 mod occurrences;
 mod read;
@@ -174,6 +175,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         "init" => workspace::initialize(&args),
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),
+        "conflicts" => conflicts::handle(&args),
         "remote" => remote::handle(&args),
         "report" => report::report(&args),
         "list" => read::list(&args),
