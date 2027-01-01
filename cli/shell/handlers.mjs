@@ -223,7 +223,7 @@ export function createHandlers({
         conflict: index.blocked.has(h.id),
       }));
     }
-    throw new Error('Unknown habit command; run lifelog help');
+    throw new Error(tr('未知习惯命令，请运行 lifelog help'));
   }
 
   async function project() {
@@ -641,7 +641,7 @@ export function createHandlers({
         ),
       };
     }
-    throw new Error('未知任务命令，请运行 lifelog help');
+    throw new Error('未知待办命令，请运行 lifelog help');
   }
   function addPlanLikeTask(w, m) {
     return d.addTask(w, { title: arg, ...d.taskInput(w, true) }, m.deviceId);

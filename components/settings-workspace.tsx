@@ -270,7 +270,7 @@ export function SettingsWorkspace({
           {state.nativeRemoteUrl && (
             <output className="microcopy">
               {tr(
-                '此工作区使用 CLI 配置的 Git 仓库。可运行 timeflow sync；在这里保存连接会更换同步仓库。',
+                '此工作区使用 CLI 配置的 Git 仓库。可运行 lifelog sync；在这里保存连接会更换同步仓库。',
               )}
             </output>
           )}
@@ -929,13 +929,13 @@ export function SettingsWorkspace({
             <Terminal size={19} />
           </div>
           <pre className="cli-preview">
-            {tr('timeflow start --text "阅读"')}
+            {tr('lifelog start --text "阅读"')}
             <br />
-            timeflow stop
+            lifelog stop --keep
             <br />
-            timeflow report --week
+            lifelog report --week
             <br />
-            timeflow sync
+            lifelog sync
           </pre>
           <p className="microcopy">
             {getPlatform().navigation

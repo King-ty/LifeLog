@@ -145,7 +145,8 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
       throw new AppError('backup.legacyJsonImport');
     },
     async convertBackup(source, output) {
-      if (!output) throw new AppError('backup.destination');
+      if (typeof output !== 'string' || !output.trim())
+        throw new AppError('file.compactUsage');
       const result = await convertLegacyJsonToZip(
         session.context,
         resolve(source),
@@ -430,7 +431,7 @@ export function createDataCommands({ session, dir, zone, flags, locale, tr }) {
           backend: 'shared-host',
         };
       }
-      throw new Error('用法：cache info / clear');
+      throw new AppError('cache.usage');
     },
     effectiveZoneText: (w) => effectiveZone(w),
   };

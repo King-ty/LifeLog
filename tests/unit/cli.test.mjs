@@ -33,6 +33,58 @@ function git(args) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
+void test('settings examples work in both languages with a configured local remote', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lifelog-cli-settings-'));
+  try {
+    for (const [lang, text] of [
+      ['en', 'Reading'],
+      ['zh-CN', '阅读'],
+    ]) {
+      const path = join(root, lang);
+      const repo = join(root, lang + '.git');
+      git(['init', '--bare', repo]);
+      const cli = (...args) => run(path, ['--lang', lang, ...args]);
+      cli('init');
+      cli('remote', 'set', repo);
+      cli('sync', '--yes');
+      cli('start', '--text', text);
+      cli('stop', '--keep');
+      cli('report', '--week');
+      cli('sync');
+      cli('cache', 'info');
+      assert.equal(JSON.parse(cli('list').stdout)[0].description, text);
+      assert.match(cli('help').stdout, /format v1|格式 v1/);
+      const failure = (...args) => {
+        const result = run(path, ['--lang', lang, ...args], false);
+        assert.notEqual(result.status, 0);
+        const { error } = JSON.parse(result.stderr);
+        assert.doesNotMatch(error, /timeflow /);
+        return error;
+      };
+      assert.match(
+        failure('invalid'),
+        lang === 'en'
+          ? /Unknown command.*lifelog help/
+          : /未知命令.*lifelog help/,
+      );
+      assert.match(
+        failure('habit', 'invalid'),
+        lang === 'en' ? /Unknown habit command/ : /未知习惯命令/,
+      );
+      assert.match(failure('start', '--bad'), /lifelog help/);
+      assert.match(failure('cache', 'invalid'), /lifelog cache info/);
+      for (const suffix of [[], ['--output'], ['--output', '  ']]) {
+        assert.match(
+          failure('convert-backup', 'old.json', ...suffix),
+          /lifelog convert-backup FILE.json --output NEW.zip/,
+        );
+      }
+      assert.match(failure('export', '--output'), /lifelog help/);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 void test('a local morning crosses the UTC file boundary without losing either day’s neighbours', async () => {
   const root = await mkdtemp(join(tmpdir(), 'timeflow-cli-day-'));
   try {
