@@ -52,9 +52,7 @@ pub fn on_day(schedule: &Value, day: Date) -> Option<Value> {
     Some(result)
 }
 
-pub fn occurrence(series: &Value, day: Date) -> Option<Value> {
-    let first = anchor(&series["schedule"])?;
-    let rule = &series["recurrence"];
+pub fn matches(rule: &Value, first: Date, day: Date) -> Option<bool> {
     let frequency = match rule["frequency"].as_str()? {
         "daily" => 0,
         "weekdays" => 1,
@@ -62,10 +60,20 @@ pub fn occurrence(series: &Value, day: Date) -> Option<Value> {
         "monthly" => 3,
         _ => return None,
     };
+    Some(agenda::matches(
+        frequency,
+        date_number(first),
+        date_number(day),
+    ))
+}
+
+pub fn occurrence(series: &Value, day: Date) -> Option<Value> {
+    let first = anchor(&series["schedule"])?;
+    let rule = &series["recurrence"];
     let date = day.to_string();
     if day < first
         || rule["until"].as_str().is_some_and(|v| v < date.as_str())
-        || !agenda::matches(frequency, date_number(first), date_number(day))
+        || !matches(rule, first, day)?
     {
         return None;
     }
@@ -96,6 +104,24 @@ pub fn effective(view: &View, row: &Value) -> Option<Value> {
         }
     }
     Some(result)
+}
+
+/// Persist a generated occurrence only when the same transaction also
+/// stores its first linked entry. Never overwrite an existing exception.
+pub fn materialize(view: &mut View, term: &str) -> Option<Value> {
+    let plan = resolve(view, term)?;
+    if plan["occurrence"].is_object()
+        && !view
+            .files
+            .contains_key(&format!("plans/{}.json", plan["id"].as_str()?))
+    {
+        super::subjects::put(view, "plans", plan.clone())?;
+    }
+    Some(plan)
+}
+
+pub fn resolve(view: &View, term: &str) -> Option<Value> {
+    get(view, term).or_else(|| super::entry::by_prefix(view, "plans/", term).cloned())
 }
 
 pub fn get(view: &View, id: &str) -> Option<Value> {

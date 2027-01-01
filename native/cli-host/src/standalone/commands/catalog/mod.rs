@@ -1,10 +1,14 @@
 //! Human-facing catalog commands. Resolve input before mutating the draft.
 //! All persisted edits share the entry journal and its conflict guard.
 pub(super) mod habit;
+mod linked;
 mod notes;
+mod plan;
 mod project;
+mod series;
+mod task;
 use super::{
-    contract, entry,
+    contract, entry, occurrences,
     read::cli_zone,
     store::{Store, View},
     subjects,
@@ -70,6 +74,37 @@ impl<'a> Input<'a> {
         }
         Some(())
     }
+}
+fn local_day(ms: i64, zone: &TimeZone) -> Option<Date> {
+    Some(
+        Timestamp::from_millisecond(ms)
+            .ok()?
+            .to_zoned(zone.clone())
+            .date(),
+    )
+}
+fn shift(d: Date, days: i64) -> Option<Date> {
+    d.checked_add(jiff::Span::new().try_days(days).ok()?).ok()
+}
+fn diff(from: Date, to: Date) -> Option<i64> {
+    Some(i64::from(from.until(to).ok()?.get_days()))
+}
+fn rule(c: &Input<'_>, previous: &Value, creating: bool) -> Option<Value> {
+    let frequency =
+        c.a.get("repeat")
+            .or_else(|| previous["frequency"].as_str())?;
+    if !matches!(frequency, "daily" | "weekdays" | "weekly" | "monthly") {
+        return None;
+    }
+    let until = if c.a.has("until") {
+        match c.a.get("until")? {
+            "none" if !creating => Value::Null,
+            d => json!(date(d)?.to_string()),
+        }
+    } else {
+        previous["until"].clone()
+    };
+    Some(json!({"frequency":frequency,"until":until}))
 }
 fn date(text: &str) -> Option<Date> {
     let day = text.parse::<Date>().ok()?;
@@ -154,6 +189,9 @@ pub(super) fn handle(a: &Args) -> Option<Reply> {
     ) {
         let view = store.view(&index, &Selection::default())?;
         let result = match (cmd, c.op) {
+            ("plan" | "task", "list" | "show" | "report") => {
+                linked::read(&c, &view, &store, &index)?
+            }
             ("note", _) => return notes::read(&c, &view),
             ("project" | "habit", "show") => entry::by_prefix(
                 &view,
@@ -199,6 +237,8 @@ pub(super) fn handle(a: &Args) -> Option<Reply> {
     let mut tx = Transaction::open(&store, index, scope)?;
     let v = &mut tx.draft;
     let result = match cmd {
+        "plan" => plan::write(&c, v)?,
+        "task" => task::write(&c, v)?,
         "category" => category(&c, v)?,
         "project" => project::write(&c, v)?,
         "note" => notes::write(&c, v)?,

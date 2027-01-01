@@ -92,6 +92,14 @@ The [catalog commands](../../native/cli-host/src/standalone/commands/catalog/mod
 
 Run `node --experimental-strip-types scripts/verify-cli-catalog.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-catalog.mjs) reads the result through the application codec, checks linked timers and cross-midnight totals and verifies that rejected edits leave the workspace unchanged. The production command never compares implementations by repeating an edit.
 
+## Tasks and scheduled plans
+
+[Task operations](../../native/cli-host/src/standalone/commands/catalog/task.rs) use civil dates and keep the same ID when the task moves into a time slot. Two devices arranging one task use the same slot ID. Marking a recurring task as done creates at most one successor. A running timer and previous sessions keep their original links.
+
+[Recurring plans](../../native/cli-host/src/standalone/commands/catalog/series.rs) expand inside the requested range. Recording a generated occurrence stores the exception in the same transaction as the entry. Editing future plans preserves the IDs of stored exceptions. A list of tasks accumulates effort one month at a time. A detail query retains only the requested object's entries.
+
+Run `node --experimental-strip-types scripts/verify-cli-agenda.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-agenda.mjs) compares list and effort output with the application readers, covers individual, future and series edits, and checks daylight saving gaps and monthly rules.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
