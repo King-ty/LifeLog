@@ -69,6 +69,8 @@ export function server(workspace) {
     requests: 0,
     beforeRef: null,
     beforeTree: null,
+    missingTree: null,
+    emptyRoot: null,
     beforeBlob: null,
     truncateBatch: false,
     beforeCommit: null,
@@ -118,7 +120,13 @@ export function server(workspace) {
       const input = JSON.parse(init.body);
       if (api.beforeStage) await api.beforeStage(input);
       const before =
-        stagedTrees.get(input.base_tree) || history.get(input.base_tree)?.files;
+        api.emptyRoot &&
+        !Object.hasOwn(input, 'base_tree') &&
+        !Object.keys(history.get(head).files).length &&
+        !api.stages
+          ? {}
+          : stagedTrees.get(input.base_tree) ||
+            history.get(input.base_tree)?.files;
       assert.ok(before, 'base tree preserves all unrelated files');
       const files = { ...before };
       for (const f of input.tree) {
@@ -160,7 +168,12 @@ export function server(workspace) {
       const h = path.split('/').at(-1),
         record = history.get(h);
       return json({
-        tree: { sha: h },
+        tree: {
+          sha:
+            api.emptyRoot && !Object.keys(record.files).length
+              ? api.emptyRoot
+              : h,
+        },
         message: record.message,
         parents: record.parents.map((sha) => ({ sha })),
       });
@@ -168,6 +181,7 @@ export function server(workspace) {
     if (path.includes('/git/trees/')) {
       if (api.beforeTree) await api.beforeTree();
       const h = path.split('/').at(-1);
+      if (h === api.missingTree) return json({ message: 'Not Found' }, 404);
       return json({
         truncated: api.truncated,
         tree: Object.entries(history.get(h).files).map(([path, content]) => ({

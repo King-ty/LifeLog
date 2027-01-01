@@ -659,6 +659,7 @@ void test('a local edit between downloading the remote day and applying it remai
 });
 
 void test('a remote move retiring the source file updates the Web baseline before the next pull', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const { w, api } = await seed();
   const id = w.entries[0].id;
   const peer = clone(w);
@@ -669,6 +670,8 @@ void test('a remote move retiring the source file updates the Web baseline befor
   const io = operations(t);
   api.advance(peer);
   await send();
+  // Automatic requests within the same millisecond are coalesced.
+  t.mock.timers.tick(1);
   updateEntry(peer, id, { description: 'second change' });
   api.advance(peer);
   await send();

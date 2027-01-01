@@ -4,6 +4,9 @@ import { SyncError } from './sync-error.ts';
 export type GitFile = { path: string; sha: string; size?: number };
 type GitNode = GitFile & { type: string };
 export type GitListing = { truncated?: boolean; tree: GitNode[] };
+// Git's canonical empty tree. A valid commit can reference this object even
+// when the hosting service does not expose it through the trees endpoint.
+export const EMPTY_GIT_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 export type TreeVersions = {
   key: string;
   head: string;
@@ -149,6 +152,7 @@ export async function listDataTree(
     oid: string,
     recursive: boolean,
   ): Promise<void> {
+    if (oid === EMPTY_GIT_TREE) return;
     const tree = await load(oid, recursive);
     if (!Array.isArray(tree?.tree)) invalid();
     if (tree.truncated) {
@@ -189,7 +193,7 @@ export async function changedDays(
   let reads = 0;
   async function children(prefix: string, id?: string) {
     const nodes = new Map<string, GitNode>();
-    if (!id) return nodes;
+    if (!id || id === EMPTY_GIT_TREE) return nodes;
     const page = await load(id);
     if (!Array.isArray(page?.tree) || page.truncated) invalid();
     for (const node of page.tree) {
