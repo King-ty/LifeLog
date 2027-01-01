@@ -209,7 +209,7 @@ impl Store {
                 || step["reset"] == true && !changed
                 || changed
                     && (!meta["flight"].is_null() || meta["initialUpload"]["publishing"] == true)
-                    && meta["recoveryPending"].is_null()
+                    && meta["recoveryPending"] != true
             {
                 return Err(INVALID.into());
             }
@@ -236,7 +236,7 @@ impl Store {
                 for key in ["baseline", "baselineHead", "lastSyncedAt"] {
                     target.insert(key.into(), Value::Null);
                 }
-                if target.get("recoveryPending").is_some_and(|v| !v.is_null()) {
+                if target.get("recoveryPending").is_some_and(|v| *v == true) {
                     target.insert("flight".into(), Value::Null);
                     target.remove("recoveryPending");
                 }
@@ -506,7 +506,7 @@ mod tests {
         store.prepare().unwrap();
         fs::write(store.root.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
         let state = store.local().join("state.json");
-        let before = json!({"revision":3,"baseline":{"id":"keep"},"pendingEntries":{"row":true},"initialUpload":{"publishing":true}});
+        let before = json!({"revision":3,"recoveryPending":false,"baseline":{"id":"keep"},"pendingEntries":{"row":true},"initialUpload":{"publishing":true}});
         store.atomic(&state, &before.to_string()).unwrap();
         let step = |expected: String| {
             json!({"op":"connection","id":"test-connection","expected":expected,

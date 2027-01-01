@@ -101,7 +101,7 @@ fn configure_step(h: &Header, t: &Target) -> Result<Value> {
     }
     let old = document::identity(&m["remote"]);
     let changed = old.as_deref() != Some(&t.key);
-    let recovering = !m["recoveryPending"].is_null();
+    let recovering = m["recoveryPending"] == true;
     if changed
         && !recovering
         && (!m["flight"].is_null() || m["initialUpload"]["publishing"] == true)
@@ -205,6 +205,7 @@ mod tests {
                 .unwrap();
         for state in [
             json!({"flight":{}}),
+            json!({"flight":{},"recoveryPending":false}),
             json!({"initialUpload":{"publishing":true}}),
             json!({"syncOwner":"other"}),
             json!({"historyProgress":{"key":"other"}}),
