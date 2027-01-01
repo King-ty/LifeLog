@@ -99,9 +99,46 @@ function parse(v: string) {
   }
 }
 
+// Verify the old contents of one complete UTC month at a time. The
+// caller keeps the file guard across reads and rechecks each page's digest
+// under the write lock. Other months contribute only their cached totals.
+export function fileMonthUpdate(v: string) {
+  const groups = parse(v);
+  if (!groups) return null;
+  const seen = new Set<string>();
+  return {
+    replace(month: string, w: Workspace, previous: Entry[], current: Entry[]) {
+      if (seen.has(month)) return false;
+      const before = summarize(w, previous);
+      for (const name of ['catalog', month]) {
+        if (
+          JSON.stringify(before.get(name)) !== JSON.stringify(groups.get(name))
+        )
+          return false;
+      }
+      seen.add(month);
+      const after = summarize(w, current).get(month);
+      if (after) groups.set(month, after);
+      else groups.delete(month);
+      return true;
+    },
+    finish(count: number) {
+      let files = 0,
+        records = 0,
+        bytes = 0;
+      for (const [n, b, , rows] of groups.values()) {
+        records += rows;
+        files += n;
+        bytes += b;
+      }
+      if (records !== count) return null;
+      return { files, bytes, checksum: version(groups) };
+    },
+  };
+}
+
 // selected contains whole folders, including tombstones. Never pass a
-// filtered display window here. A move from an unselected folder, a
-// noncanonical file or a broken summary falls back to full verification.
+// filtered display window here.
 export function nextFileVersion(
   v: string,
   selected: Workspace,
@@ -110,41 +147,35 @@ export function nextFileVersion(
   count: number,
 ) {
   requireComplete(selected);
-  const groups = parse(v);
-  if (!groups) return null;
+  const update = fileMonthUpdate(v);
+  if (!update) return null;
   const affected = new Set<string>();
+  const originals = new Map<string, Entry[]>();
+  const changed = new Set(rows.map((r) => r.entry.id));
   for (const { entry, original } of rows) {
     affected.add(entryPath(entry).slice(8, 15));
-    if (original) affected.add(entryPath(original).slice(8, 15));
+    if (original) {
+      const month = entryPath(original).slice(8, 15);
+      affected.add(month);
+      const prior = originals.get(month) ?? [];
+      prior.push(original);
+      originals.set(month, prior);
+    }
   }
-  // A newly created folder can be missing on one side of a move. All
-  // pre-existing months must be included in the on-disk selection.
-  for (const folder of affected) if (!folders.includes(folder)) return null;
-  const relevant = selected.entries.filter((e) =>
-    affected.has(entryPath(e).slice(8, 15)),
-  );
-  const changed = new Set(rows.map((r) => r.entry.id));
-  const prior = relevant.filter((e) => !changed.has(e.id));
-  for (const row of rows) if (row.original) prior.push(row.original);
-  const before = summarize(selected, prior);
-  for (const name of ['catalog', ...affected]) {
-    if (JSON.stringify(before.get(name)) !== JSON.stringify(groups.get(name)))
-      return null;
+  const groups = new Map<string, Entry[]>();
+  for (const entry of selected.entries) {
+    const month = entryPath(entry).slice(8, 15);
+    const entries = groups.get(month) ?? [];
+    entries.push(entry);
+    groups.set(month, entries);
   }
-  const after = summarize(selected, relevant);
   for (const month of affected) {
-    const group = after.get(month);
-    if (group) groups.set(month, group);
-    else groups.delete(month);
+    if (!folders.includes(month)) return null;
+    const current = groups.get(month) ?? [];
+    const before = current
+      .filter((e) => !changed.has(e.id))
+      .concat(originals.get(month) ?? []);
+    if (!update.replace(month, selected, before, current)) return null;
   }
-  let files = 0,
-    records = 0,
-    bytes = 0;
-  for (const [n, b, , rows] of groups.values()) {
-    records += rows;
-    files += n;
-    bytes += b;
-  }
-  if (records !== count) return null;
-  return { files, bytes, checksum: version(groups) };
+  return update.finish(count);
 }

@@ -113,6 +113,148 @@ async function check(api) {
   return saved;
 }
 
+function offline(w, count, days) {
+  return Array.from({ length: count }, (_, i) => {
+    const at = Date.UTC(2022, 5, 14 + (i % days));
+    return addEntry(
+      w,
+      {
+        startedAt: new Date(at).toISOString(),
+        endedAt: new Date(at + 60000).toISOString(),
+        timeZone: 'UTC',
+        description: 'offline ' + i,
+      },
+      'device-for-test',
+    );
+  });
+}
+
+for (const count of [99, 100, 101, 1000]) {
+  void test(
+    'Web pages ' + count + ' pending IDs without reading unrelated days',
+    async (t) => {
+      const { api } = await seed();
+      await record((w) => {
+        offline(w, count, count === 101 ? 1 : 20);
+      });
+      const io = operations(t);
+      const lookups = t.mock.method(IDBObjectStore.prototype, 'getAllKeys');
+      await send();
+      const pages = lookups.mock.calls
+        .filter((call) => call.this.name === 'pending')
+        .map((call) => call.arguments[1]);
+      assert.equal(api.commits, 1);
+      assert.equal(api.current().entries.length, count + 1);
+      assert.ok(pages.length >= Math.ceil(count / 100));
+      assert.ok(pages.every((v) => v > 0 && v <= 100));
+      assert.equal(io.filter(([method]) => method === 'get').length, count);
+      assert.equal(
+        io.some(([method]) => ['getAll', 'openCursor'].includes(method)),
+        false,
+      );
+      await check(api);
+    },
+  );
+}
+
+void test('Web stages a large entry-only batch once and keeps edits made after capture', async (t) => {
+  const { api } = await seed();
+  let rows;
+  await record((w) => {
+    rows = offline(w, 221, 221);
+  });
+  const io = operations(t);
+  const chunks = [];
+  api.beforeStage = ({ tree }) => chunks.push(tree.length);
+  api.beforePublish = async () => {
+    api.beforePublish = null;
+    await edit(rows[110].id, { description: 'updated while in flight' });
+  };
+  await send();
+  assert.deepEqual(chunks, [100, 100, 21]);
+  assert.equal(api.publications, 1);
+  assert.equal(
+    io.some(([method]) => ['getAll', 'openCursor'].includes(method)),
+    false,
+  );
+  const saved = await readState();
+  assert.ok(workspaceDirty(saved));
+  assert.equal(
+    saved.baseline.entries.find((e) => e.id === rows[110].id).description,
+    rows[110].description,
+  );
+  await send();
+  await check(api);
+  assert.equal(api.commits, 2);
+});
+
+void test('Web resumes an interrupted entry-only tree without publishing partial days', async () => {
+  const { api } = await seed();
+  await record((w) => {
+    offline(w, 220, 220);
+  });
+  api.beforeStage = () => {
+    if (api.stages === 1) throw new TypeError('offline');
+  };
+  await assert.rejects(send());
+  assert.equal(api.publications, 0);
+  assert.equal((await readState()).flight.upload.next, 100);
+  api.beforeStage = null;
+  await syncGithub('synthetic');
+  assert.equal(api.stages, 3);
+  assert.equal(api.publications, 1);
+  await check(api);
+});
+
+void test('a lost receipt for an entry-only tree is verified without another publication', async () => {
+  const { api } = await seed();
+  await record((w) => {
+    offline(w, 120, 120);
+  });
+  api.afterCommit = () => {
+    api.afterCommit = null;
+    throw new TypeError('lost response');
+  };
+  await assert.rejects(send());
+  assert.equal(api.publications, 1);
+  assert.ok((await readState()).flight.upload.commit);
+  await syncGithub('synthetic');
+  assert.equal(api.publications, 1);
+  assert.equal(api.prepared, 1);
+  await check(api);
+});
+
+void test('an entry-only publication racing a peer keeps both sets of records', async () => {
+  const { api } = await seed();
+  await record((w) => {
+    offline(w, 120, 120);
+  });
+  api.beforePublish = () => {
+    api.beforePublish = null;
+    const remote = api.current();
+    offline(remote, 1, 1);
+    api.advance(remote);
+  };
+  await send();
+  assert.equal(api.publications, 1);
+  assert.equal(api.current().entries.length, 122);
+  await check(api);
+});
+
+void test('Web receives more than 100 changed days without a full entry scan', async (t) => {
+  const { api, w } = await seed();
+  offline(w, 225, 225);
+  api.advance(w);
+  const io = operations(t);
+  await send();
+  assert.equal(
+    io.some(([method]) => ['getAll', 'openCursor'].includes(method)),
+    false,
+  );
+  assert.equal(api.commits, 0);
+  await check(api);
+});
+
 void test('Web transports both full days of a move, retaining concurrent sibling edits for the following push', async () => {
   const { w, api } = await seed(63);
   const [first, second, sibling] = w.entries;

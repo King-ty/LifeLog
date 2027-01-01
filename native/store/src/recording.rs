@@ -718,8 +718,15 @@ impl Store {
         if patch.force_backup {
             self.backup_locked(&self.snapshot()?)?;
         }
-        let mut meta = Arc::unwrap_or_clone(guard.meta);
         let pull = &patch.meta["pull"];
+        if let Some(pages) = pull.get("pages") {
+            let proofs: Vec<entry_upload::MonthProof> =
+                serde_json::from_value(pages.clone()).map_err(display)?;
+            if !self.match_months(&guard, &proofs)? {
+                return Ok(None);
+            }
+        }
+        let mut meta = Arc::unwrap_or_clone(guard.meta);
         if !pull.is_null() {
             if meta["dirty"] != false
                 || patch.meta["dirty"] != false

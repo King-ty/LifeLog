@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostBinaryCandidates } from '../../cli/shared/host-resolver.ts';
+import { mkdtemp, mkdir, writeFile, utimes, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  hostBinaryCandidates,
+  resolveHostBinary,
+  hostBinaryName,
+} from '../../cli/shared/host-resolver.ts';
 
 void test('host binary candidates honour explicit/env, adjacent installs and repo builds in order', () => {
   for (const [arch, target] of [
@@ -68,5 +75,36 @@ void test('symlinked CLI executables resolve the host inside the GUI bundle', ()
       list.indexOf(
         '/Applications/LifeLog.app/Contents/Resources/cli/lifelog-host',
       ),
+  );
+});
+
+void test('source commands use the newest host in their checkout and preserve explicit overrides', async (t) => {
+  const repoRoot = await mkdtemp(join(tmpdir(), 'lifelog-host-test-'));
+  t.after(() => rm(repoRoot, { recursive: true, force: true }));
+  const project = join(repoRoot, 'native/cli-host');
+  const name = hostBinaryName();
+  const debug = join(project, 'target/debug', name),
+    release = join(project, 'target/release', name);
+  const adjacent = join(repoRoot, name);
+  const opts = { repoRoot, execDir: repoRoot, env: {} };
+  for (const profile of ['debug', 'release'])
+    await mkdir(join(project, 'target', profile), { recursive: true });
+  for (const file of [adjacent, debug, release])
+    await writeFile(file, 'fixture');
+  assert.equal(resolveHostBinary(opts), adjacent);
+  await writeFile(join(project, 'Cargo.toml'), '');
+  await utimes(release, 100, 100);
+  await utimes(debug, 200, 200);
+  assert.equal(resolveHostBinary(opts), debug);
+  await utimes(release, 300, 300);
+  assert.equal(resolveHostBinary(opts), release);
+  assert.equal(
+    resolveHostBinary({ ...opts, env: { LIFELOG_HOST_BIN: debug } }),
+    debug,
+  );
+  assert.equal(resolveHostBinary({ ...opts, explicit: adjacent }), adjacent);
+  assert.equal(
+    resolveHostBinary({ ...opts, explicit: join(repoRoot, 'missing') }),
+    null,
   );
 });

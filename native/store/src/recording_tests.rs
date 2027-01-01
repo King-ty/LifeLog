@@ -507,6 +507,59 @@ fn entry_sync_preserves_unread_bodies_and_rebinds_a_verified_catalog() {
 }
 
 #[test]
+fn entry_sync_rechecks_month_pages_and_binds_progress_to_the_active_upload() {
+    let root = TestRoot::new();
+    let (store, mut claim, mut confirm, path) = upload_fixture(&root);
+    let page = store
+        .entry_sync(json!({
+            "action": "page", "stamp": claim["stamp"], "selection": claim["selection"]
+        }))
+        .unwrap();
+    assert!(page.get("base").is_none());
+    assert!(page.get("pending").is_none());
+    assert!(page["snapshot"]["files"].get(&path).is_some());
+    let empty = json!({"ids": [], "folders": []});
+    let header = store
+        .entry_sync(json!({
+            "action": "read", "stamp": claim["stamp"], "selection": empty
+        }))
+        .unwrap();
+    assert!(header["snapshot"]["files"].get(&path).is_none());
+    for step in [&mut claim, &mut confirm] {
+        step["selection"] = empty.clone();
+        step["expected"] = header["expected"].clone();
+        step["pages"] = json!([{"folder": "2026/09", "expected": page["expected"]}]);
+    }
+    let file = root.0.join(path);
+    let original = fs::read(&file).unwrap();
+    let other =
+        json!([{"id":"test-record","startedAt":"2026-09-01T04:05:06Z","description":"changed"}])
+            .to_string();
+    fs::write(&file, &other).unwrap();
+    assert!(store.entry_sync(claim.clone()).unwrap().is_null());
+    fs::write(&file, &original).unwrap();
+    let stamp = store.entry_sync(claim).unwrap();
+    assert!(stamp.is_string());
+    let mut save = json!({"action":"checkpoint","owner":"owner","batchId":"other","stamp":stamp,"selection":empty,"progress":{"next":100,"tree":"tree-1"}});
+    assert!(store.entry_sync(save.clone()).unwrap().is_null());
+    save["batchId"] = json!("batch");
+    confirm["stamp"] = store.entry_sync(save.clone()).unwrap();
+    assert!(confirm["stamp"].is_string());
+    assert!(store.entry_sync(save).unwrap().is_null());
+    let reopened = root.store();
+    assert_eq!(
+        reopened.read().unwrap().meta["flight"]["upload"]["next"],
+        100
+    );
+    fs::write(&file, &other).unwrap();
+    assert!(reopened.entry_sync(confirm.clone()).unwrap().is_null());
+    assert_eq!(reopened.read().unwrap().meta["baselineHead"], "head-0");
+    fs::write(&file, &original).unwrap();
+    assert!(reopened.entry_sync(confirm).unwrap().is_string());
+    assert!(reopened.read().unwrap().meta["flight"].is_null());
+}
+
+#[test]
 fn entry_sync_stops_on_external_content_edits_before_claim_and_before_receipt() {
     let root = TestRoot::new();
     let (store, claim, mut confirm, path) = upload_fixture(&root);

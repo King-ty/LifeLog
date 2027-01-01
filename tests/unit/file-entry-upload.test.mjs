@@ -183,6 +183,68 @@ function sameFiles(state, api) {
   assert.deepEqual(toFiles(state.baseline), api.files());
   assert.equal(state.flight, null);
 }
+
+for (const [count, days] of [
+  [101, 1],
+  [221, 221],
+  [1000, 20],
+]) {
+  void test(
+    'file upload groups ' +
+      count +
+      ' pending IDs across ' +
+      days +
+      ' days under one receipt',
+    () =>
+      native(async ({ ops, reads, coldObject, coldPage, api, restart }) => {
+        await mutateWorkspace(
+          (w) => {
+            for (let i = 0; i < count; i++)
+              add(w, Date.UTC(2022, 5, 14 + (i % days)), 'offline ' + i);
+          },
+          { recording: await readRecordingView(), scope: { running: true } },
+        );
+        ops.length = reads.length = 0;
+        await send();
+        noFull(ops);
+        assert.ok(ops.includes('page'));
+        assert.equal(
+          reads.includes(coldObject) || reads.includes(coldPage),
+          false,
+        );
+        assert.equal(api.commits, 1);
+        if (days > 100) {
+          assert.equal(api.stages, 3);
+          assert.equal(api.publications, 1);
+          assert.ok(ops.includes('checkpoint'));
+        }
+        assert.equal(api.current().entries.length, count + 2);
+        sameFiles(restart(), api);
+      }),
+  );
+}
+void test('file upload persists confirmed stages when a later page fails', () =>
+  native(async ({ api, restart }) => {
+    await mutateWorkspace(
+      (w) => {
+        for (let i = 0; i < 220; i++)
+          add(w, Date.UTC(2022, 5, 14 + i), 'offline ' + i);
+      },
+      { recording: await readRecordingView(), scope: { running: true } },
+    );
+    api.beforeStage = () => {
+      if (api.stages === 1) throw new TypeError('offline');
+    };
+    await assert.rejects(send());
+    assert.equal(api.publications, 0);
+    assert.equal(restart().flight.upload.next, 100);
+    api.beforeStage = null;
+    await syncGithub('synthetic');
+    assert.equal(api.stages, 3);
+    assert.equal(api.publications, 1);
+    sameFiles(restart(), api);
+  }));
+
 void test('a file upload proves recent months, commits only one change, retags the catalog, and remains CLI-readable', () =>
   native(async ({ ops, reads, coldPage, coldObject, api, restart, raw }) => {
     const { id, saved } = await start();
@@ -524,6 +586,23 @@ void test('manual file sync works when background sync is off and never opens un
     },
     { autoSync: false },
   ));
+
+void test('a multi-month pull checks a page at a time and installs all changed days together', () =>
+  native(async ({ ops, api, reads, coldObject, restart }) => {
+    const peer = api.current();
+    for (let i = 0; i < 206; i++)
+      add(peer, Date.UTC(2022, 0, i + 1), 'peer ' + i);
+    api.advance(peer);
+    await send();
+    assert.equal(
+      ops.includes('workspace_read') || ops.includes('workspace_commit'),
+      false,
+    );
+    assert.equal(ops.filter((op) => op === 'workspace_record').length, 1);
+    assert.ok(ops.filter((op) => op === 'pull').length > 1);
+    assert.equal(reads.includes(coldObject), false);
+    sameFiles(restart(), api);
+  }));
 
 void test('a remote-only day is installed with its baseline and indexes, without reading cold bodies', () =>
   native(

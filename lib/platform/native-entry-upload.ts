@@ -1,9 +1,8 @@
 import { currentBase, proveDays } from '../entry-pull.ts';
-import { nextFileVersion } from '../file-base-version.ts';
+import { fileMonthUpdate, nextFileVersion } from '../file-base-version.ts';
 import {
-  planEntries,
-  uploadDays,
-  entryUploadLimit,
+  entryPlan,
+  entryPageSize,
   type EntryChange,
   type EntryUploadStore,
 } from '../entry-upload.ts';
@@ -11,10 +10,14 @@ import { sparse } from '../merge-base.ts';
 import { decodeDesktopState, type DesktopSnapshot } from '../desktop-state.ts';
 import {
   selectionAgrees,
+  buildFileCatalog,
+  monthCatalogs,
   entryPatch,
   type FileCatalog,
 } from '../file-entries.ts';
-import { entryPath } from '../entry-path.ts';
+import { batches } from '../sync-batches.ts';
+import { AppError } from '../errors.ts';
+import { entryDays, entryPath } from '../entry-path.ts';
 import { initialState, type LocalState } from '../local-state.ts';
 import { announceWorkspace } from './workspace-events.ts';
 import type { NativeInvoke } from './native-store.ts';
@@ -49,7 +52,16 @@ export function fileUploads(
       const ids = [...delta.after.values()].flatMap((day) =>
         day.map((row) => row.id),
       );
-      const selection = { folders, ids };
+      // The final transaction needs complete changed days and an ID collision
+      // check. Prove other days of a multi-month pull one month at a time.
+      const split = folders.length > 1;
+      const selection = split
+        ? {
+            folders: [],
+            ids,
+            days: [...delta.before.keys()].map((path) => path.slice(8, 18)),
+          }
+        : { folders, ids };
       const projection = await invoke<Projection | null>(
         'workspace_entry_sync',
         {
@@ -72,25 +84,81 @@ export function fileUploads(
         Object.keys(base.originals).length ||
         Object.keys(pending ?? {}).length ||
         !currentBase(delta, current) ||
-        w.entries.some((e) => !folders.includes(entryPath(e).slice(8, 15))) ||
+        w.entries.some((e) =>
+          split
+            ? !delta.before.has(entryPath(e))
+            : !folders.includes(entryPath(e).slice(8, 15)),
+        ) ||
         !selectionAgrees(index.catalog, selection, w)
       )
         return null;
       const proof = await proveDays(delta, w);
       if (!proof) return null;
+      const pages: { folder: string; expected: string }[] = [];
+      const shards: Record<string, string> = {};
+      const update = split ? fileMonthUpdate(base.checksum) : null;
+      if (split) {
+        if (!update) return null;
+        const incoming = new Map<string, Entry[]>();
+        for (const entry of proof.next.entries) {
+          const month = entryPath(entry).slice(8, 15);
+          const target = incoming.get(month) ?? [];
+          target.push(entry);
+          incoming.set(month, target);
+        }
+        for (const folder of folders) {
+          const part = { folders: [folder], ids: [] };
+          const page = await invoke<Projection | null>('workspace_entry_sync', {
+            step: {
+              action: 'pull',
+              selection: part,
+              manual: delta.manual,
+              stamp: index.stamp,
+            },
+          });
+          if (!page) return null;
+          const local = decodeDesktopState(page.snapshot, initialState);
+          const month = local.workspace;
+          if (
+            !currentBase(delta, local) ||
+            local.revision !== current.revision ||
+            !selectionAgrees(index.catalog, part, month)
+          )
+            return null;
+          const kept = month.entries.filter(
+            (entry) => !delta.before.has(entryPath(entry)),
+          );
+          if (
+            !update.replace(
+              folder,
+              month,
+              month.entries,
+              kept.concat(incoming.get(folder) ?? []),
+            )
+          )
+            return null;
+          Object.assign(
+            shards,
+            monthCatalogs(buildFileCatalog(month), [folder]),
+          );
+          pages.push({ folder, expected: page.expected });
+        }
+      }
       const patch = entryPatch(
         index.catalog,
         w,
         proof.next,
-        snapshot.meta?.entryMonths,
+        split ? shards : snapshot.meta?.entryMonths,
       );
-      const summary = nextFileVersion(
-        base.checksum,
-        proof.next,
-        proof.rows,
-        folders,
-        patch.catalog.count,
-      );
+      const summary = update
+        ? update.finish(patch.catalog.count)
+        : nextFileVersion(
+            base.checksum,
+            proof.next,
+            proof.rows,
+            folders,
+            patch.catalog.count,
+          );
       if (!summary || !patch.modified) return null;
       delta.check(current);
       const stamp = await invoke<string | null>('workspace_record', {
@@ -108,6 +176,7 @@ export function fileUploads(
             dirty: false,
             originals: {},
             pull: {
+              pages,
               previous: delta.previous,
               head: delta.head,
               key: delta.key,
@@ -128,56 +197,24 @@ export function fileUploads(
     async begin(claim, view) {
       const index = bound.get(view);
       if (!index) return null;
-      // Ask for the pending IDs under the same stamp first. A backdated
-      // edit must not force an unrelated recent (or full) workspace read.
-      const project = (folders: string[]) =>
-        invoke<Projection | null>('workspace_entry_sync', {
-          step: {
-            action: 'read',
-            manual: claim.manual,
-            selection: { folders, ids: [] },
-            stamp: index.stamp,
-          },
-        });
-      const header = await project([]);
+      const selection = { folders: [], ids: [] };
+      const header = await invoke<Projection | null>('workspace_entry_sync', {
+        step: {
+          action: 'read',
+          selection,
+          stamp: index.stamp,
+          manual: claim.manual,
+        },
+      });
       if (!header || !sparse(header.base) || header.base.order) return null;
-      const missing = new Set(Object.keys(header.pending || {}));
-      if (!missing.size || missing.size > entryUploadLimit) return null;
-      const folders = new Set<string>();
-      const include = (entry: Entry) =>
-        folders.add(entryPath(entry).slice(8, 15));
-      for (const id of missing) {
-        const original = header.base.originals['entries/' + id];
-        if (original) include(original as Entry);
-      }
-      for (const entry of view.workspace.entries)
-        if (missing.delete(entry.id)) include(entry);
-      if (missing.size) {
-        // A cold edit may have moved since the last sync. Resolve its
-        // current day via the private monthly lists before proving both ends.
-        const located = await invoke<DesktopSnapshot | null>(
-          'workspace_select',
-          {
-            stamp: index.stamp,
-            selection: { ids: [...missing], folders: [] },
-          },
-        );
-        if (!located) return null;
-        for (const entry of decodeDesktopState(located, initialState).workspace
-          .entries)
-          if (missing.delete(entry.id)) include(entry);
-        if (missing.size) return null;
-      }
-      const selection = { folders: [...folders].sort(), ids: [] };
-      const projection = await project(selection.folders);
-      if (!projection) return null;
-      const { snapshot, base, pending, expected } = projection;
+      const { base, pending, snapshot } = header;
       const current = decodeDesktopState(snapshot, initialState);
       claim.check(current);
       const w = current.workspace;
+      const missing = new Set(Object.keys(pending || {}));
       if (
-        !sparse(base) ||
-        base.order ||
+        !missing.size ||
+        missing.size !== Object.keys(base.originals).length ||
         base.id !== w.manifest.workspaceId ||
         current.syncOwner ||
         !snapshot.meta?.dirty ||
@@ -185,26 +222,30 @@ export function fileUploads(
         current.baselineHead !== claim.head ||
         current.linkedWorkspaceId !== base.id ||
         current.linkedRemoteKey !== claim.key ||
-        (!claim.manual && current.autoSync === false) ||
-        !selectionAgrees(index.catalog, selection, w)
+        (!claim.manual && current.autoSync === false)
       )
         return null;
-
-      const ids = Object.keys(pending || {});
-      if (
-        !ids.length ||
-        ids.length > entryUploadLimit ||
-        ids.length !== Object.keys(base.originals || {}).length
-      )
-        return null;
-      const local = new Map(w.entries.map((e) => [e.id, e]));
-      const rows: EntryChange[] = [];
-      for (const id of ids) {
-        const entry = local.get(id),
-          original = base.originals['entries/' + id] as
-            Entry | null | undefined;
+      const update = fileMonthUpdate(base.checksum);
+      if (!update) return null;
+      const months = new Map<
+        string,
+        { ids: Set<string>; originals: Entry[] }
+      >();
+      const monthOf = (entry: Entry) => {
+        const m = entryPath(entry).slice(8, 15);
+        let value = months.get(m);
+        if (!value) {
+          value = { ids: new Set(), originals: [] };
+          months.set(m, value);
+        }
+        return value;
+      };
+      for (const id of missing) {
+        const original = base.originals['entries/' + id] as
+          | Entry
+          | null
+          | undefined;
         if (
-          !entry ||
           original === undefined ||
           (original !== null && original.id !== id) ||
           !Number.isSafeInteger(pending[id]) ||
@@ -212,30 +253,94 @@ export function fileUploads(
           pending[id] > current.revision
         )
           return null;
-        rows.push({ entry, original });
+        if (original) monthOf(original).originals.push(original);
       }
-      const summary = nextFileVersion(
-        base.checksum,
-        w,
-        rows,
-        selection.folders,
-        index.catalog.count,
-      );
+      const locate = (entry: Entry) => {
+        if (missing.delete(entry.id)) monthOf(entry).ids.add(entry.id);
+      };
+      view.workspace.entries.forEach(locate);
+      // Bound the cold lookup even when IDs are distributed across years.
+      // Re-read the actual rows from a verified complete month below.
+      for (const ids of batches([...missing], () => 1, entryPageSize)) {
+        const located = await invoke<DesktopSnapshot | null>(
+          'workspace_select',
+          {
+            stamp: index.stamp,
+            selection: { ids, folders: [] },
+          },
+        );
+        if (!located) return null;
+        decodeDesktopState(located, initialState).workspace.entries.forEach(
+          locate,
+        );
+      }
+      if (missing.size) return null;
+      const pages: { folder: string; expected: string }[] = [];
+      const rows: EntryChange[] = [];
+      const builder = entryPlan();
+      for (const [folder, { ids, originals }] of months) {
+        const part = { folders: [folder], ids: [] };
+        const page = await invoke<Pick<
+          Projection,
+          'snapshot' | 'expected'
+        > | null>('workspace_entry_sync', {
+          step: {
+            action: 'page',
+            selection: part,
+            stamp: index.stamp,
+            manual: claim.manual,
+          },
+        });
+        if (!page) return null;
+        const live = decodeDesktopState(page.snapshot, initialState);
+        claim.check(live);
+        const workspace = live.workspace;
+        if (
+          live.revision !== current.revision ||
+          !selectionAgrees(index.catalog, part, workspace)
+        )
+          return null;
+        const previous = originals.slice();
+        const touched = new Set(originals.map(entryPath));
+        for (const entry of workspace.entries) {
+          if (entryPath(entry).slice(8, 15) !== folder) return null;
+          if (ids.delete(entry.id)) {
+            rows.push({
+              entry,
+              original: base.originals['entries/' + entry.id] as Entry | null,
+            });
+            touched.add(entryPath(entry));
+          } else {
+            if (Object.hasOwn(pending, entry.id)) return null;
+            previous.push(entry);
+          }
+        }
+        if (
+          ids.size ||
+          !update.replace(folder, workspace, previous, workspace.entries)
+        )
+          return null;
+        const before = entryDays(previous),
+          after = entryDays(workspace.entries);
+        for (const path of touched)
+          builder.add(path, before.get(path), after.get(path));
+        pages.push({ folder, expected: page.expected });
+      }
+      const summary = update.finish(index.catalog.count);
       if (!summary) return null;
-      const days = uploadDays(w.entries, rows);
-      if (!days) return null;
-      const plan = planEntries(claim, w, base, rows, days, summary);
+      const plan = builder.finish(claim, w, base, rows, summary.checksum);
       if (!plan) return null;
       claim.check(current);
       const { batchId, changes, flight } = plan;
       const common = {
         manual: claim.manual,
         selection,
-        expected,
+        expected: header.expected,
+        pages,
         owner: claim.owner,
         batchId,
       };
-      const stamp = await invoke<string | null>('workspace_entry_sync', {
+      let stamp = await invoke<string | null>('workspace_entry_sync', {
         step: { action: 'claim', ...common, stamp: index.stamp, flight },
       });
       if (!stamp) return null;
@@ -244,6 +349,23 @@ export function fileUploads(
         batchId,
         changes,
         existing: plan.existing,
+        async checkpoint(progress) {
+          claim.check(current);
+          const next = await invoke<string | null>('workspace_entry_sync', {
+            step: {
+              action: 'checkpoint',
+              stamp,
+              selection,
+              owner: claim.owner,
+              manual: claim.manual,
+              batchId,
+              progress,
+            },
+          });
+          if (!next || !stamp) throw new AppError('sync.uploadInvalid');
+          retag(stamp, next);
+          stamp = next;
+        },
         async confirm(head) {
           claim.check(current);
           const accepted = await invoke<string | null>('workspace_entry_sync', {
@@ -255,7 +377,7 @@ export function fileUploads(
               at: new Date().toISOString(),
             },
           });
-          if (!accepted) return null;
+          if (!accepted || !stamp) return null;
           retag(stamp, accepted);
           const saved = await readView();
           claim.check(saved);
