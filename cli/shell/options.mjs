@@ -29,14 +29,20 @@ export function checkOptions(pos, flags, duplicate) {
   if (flags.help || cmd === 'help') return;
   const snapshot = cmd === 'backup' && sub === 'restore';
   if (cmd === 'convert-backup') {
+    if (keys.some((k) => !convertOptions.includes(k))) badOption();
     if (
       pos.length !== 2 ||
-      keys.some((k) => !convertOptions.includes(k)) ||
-      flags.output === true
+      typeof flags.output !== 'string' ||
+      !flags.output.trim()
     )
-      badOption();
+      throw new AppError('file.compactUsage');
     return;
   }
+  if (
+    flags.output !== undefined &&
+    (typeof flags.output !== 'string' || !flags.output.trim())
+  )
+    badOption();
   if (cmd !== 'import' && !snapshot) {
     if (
       flags.replace !== undefined ||

@@ -3,7 +3,8 @@
 export const ERROR_MESSAGES = {
   'sync.mergeReview':
     '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
-  'backup.destination': '请用 --backup FILE.zip 指定新的备份文件。',
+  'backup.destination':
+    '请指定尚不存在的 ZIP 文件，导出或转换用 --output，操作前备份用 --backup。',
   'cli.uninitialized': '尚未初始化工作区，请先运行 lifelog init。',
   'review.cancelled': '已取消操作。要继续同步，请在终端确认或加 --yes 后重试。',
   'template.invalid': '活动模板的名称、关联或格式无效，请检查后重试。',
@@ -20,7 +21,7 @@ export const ERROR_MESSAGES = {
   'migration.usage': '请在图形端预览布局转换并确认后再继续同步。',
   'migration.duplicates': '多份记录使用同一 ID，请先核对重复文件。',
 
-  'cli.invalidOption': '选项无效或重复，请运行 timeflow help 核对命令。',
+  'cli.invalidOption': '选项无效或重复，请运行 lifelog help 核对命令。',
   'backup.reviewRequired':
     '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。',
   'backup.reviewUsage':
@@ -33,16 +34,16 @@ export const ERROR_MESSAGES = {
   'backup.confirmRequired':
     '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。',
   'backup.legacyJsonImport':
-    '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。',
+    '不再直接导入 旧版 JSON 备份（格式 v1），请先运行 lifelog convert-backup 将其转换为 ZIP。',
   'backup.unverified':
     '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步',
   'cache.unsafe': '无法安全替换本机 Git 缓存，已保留原数据',
-  'cache.usage': '请运行 timeflow cache status 或 timeflow cache clear',
+  'cache.usage': '请运行 lifelog cache info 或 lifelog cache clear',
   'cache.unconfirmed': '本机尚无可核实的最新版本，完成同步后再清理缓存',
 
   'file.compactExists': '目标文件已存在，请换一个新文件名',
   'file.compactUsage':
-    '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
+    '请指定 旧版 JSON 备份（格式 v1）和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip',
   'file.backupInvalid': '备份格式或同步恢复信息无效，未替换本机数据',
   'storage.incomplete': '历史记录尚未完整载入，请稍后重试',
   'desktop.windowMode': '无法切换小窗，请重试或重新打开应用',

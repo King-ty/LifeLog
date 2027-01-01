@@ -61,10 +61,10 @@ The desktop app and CLI share ~/.local/share/timeflow and OS-keychain credential
 同步与恢复 · Sync & restore
   与图形端共用同步引擎：托管 GitHub/Gitee 仓库（令牌默认存系统钥匙串并与桌面端复用，Git 优先、API 回退照图形端），或本地文件夹、自建 SSH/HTTPS Git 地址（SSH 代理/凭据助手，不回落托管接口）。切勿把令牌写入仓库地址。
   替换式导入与快照恢复须先 --preview 查看分批摘要（r2- 确认码）；非交互同步确认加 --yes（仅在已获授权时使用），迁入其他工作区加 --merge-workspace。
-  v0.4.x 旧版单文件 JSON 备份不再直接导入，请先运行 lifelog convert-backup 转为 ZIP。
+  旧版单文件 JSON 备份（格式 v1）不再直接导入，请先运行 lifelog convert-backup 转为 ZIP。
   Shared sync engine (same as the GUI): hosted GitHub/Gitee (tokens in the OS keychain shared with the desktop app; Git-first with GUI-style API fallback) or local folders / self-hosted SSH/HTTPS Git URLs (SSH agent/credential helpers, never API-fallback). Never embed tokens in URLs.
   Replacement imports and snapshot restores need --preview first (r2- code); pass --yes for non-interactive approval only when authorized, and --merge-workspace when joining another workspace.
-  Legacy v0.4.x single-JSON backups are not imported directly; run lifelog convert-backup to convert them to ZIP first.
+  Legacy JSON backups (format v1) are not imported directly; run lifelog convert-backup to convert them to ZIP first.
 
 使用指南 · Guides
   https://github.com/King-ty/LifeLog/blob/${docsRef}/docs/en/INSTALL.md

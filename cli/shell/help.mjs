@@ -41,9 +41,9 @@ note show ID / note edit ID [--text 文字|--file FILE] [--date DATE]
 note delete ID / note restore ID       移入回收站或恢复
 note export --output FILE [--format zip|csv]
                                         导出 ZIP 备份（默认，独占创建不覆盖）或按 UTC 起始月流式导出 CSV
-convert-backup FILE.json --output NEW.zip  将 v0.4.x 旧版 JSON 备份流式转换为 ZIP（不打开工作区）
+convert-backup FILE.json --output NEW.zip  将 旧版 JSON 备份（格式 v1）流式转换为 ZIP（不打开工作区）
 import FILE.zip [--replace]                分批合并导入 ZIP；替换须先 --preview [--details] 后带 --expect-review r2-… 确认
-cache info / clear                        查看或清理共享同步缓存（不触碰本机记录与待上传变更）
+cache info / clear                        查看或清理命令行同步缓存（不触碰本机记录与待上传变更）
 backup list / create                      列出本机快照或立即创建快照
 backup export ID --output FILE.zip        将某个本机快照流式转换为 ZIP（不含连接令牌）
 backup restore ID                         恢复快照（先 --preview 再带 --expect-review r2-… 确认，断开远端）
@@ -108,9 +108,9 @@ note show ID / note edit ID [--text TEXT|--file FILE] [--date DATE]
 note delete ID / note restore ID           Move to trash or restore
 note export --output FILE [--format zip|csv]
                                             Export ZIP (default, never overwrites) or stream entries to CSV
-convert-backup FILE.json --output NEW.zip   Stream-convert a v0.4.x JSON backup to ZIP (no workspace needed)
+convert-backup FILE.json --output NEW.zip   Stream-convert a legacy JSON backup (format v1) to ZIP (no workspace needed)
 import FILE.zip [--replace]                 Merge a ZIP in bounded batches; replacement requires --preview [--details] then --expect-review r2-…
-cache info / clear                          Show or clear the shared sync cache (never touches local records)
+cache info / clear                          Show or clear the CLI sync cache (never touches local records)
 backup list / create                        List local snapshots or create one now
 backup export ID --output FILE.zip          Stream-convert a snapshot to ZIP (no tokens)
 backup restore ID                           Restore snapshot (preview first, confirm with --expect-review r2-…)

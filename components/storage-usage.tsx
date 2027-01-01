@@ -106,7 +106,7 @@ export function StorageUsage({
       {getPlatform().kind === 'desktop' && (
         <p className="microcopy">
           {tr(
-            '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。',
+            '命令行的 Git 缓存单独管理，可运行 lifelog cache info 查看或 lifelog cache clear 清理。',
           )}
         </p>
       )}

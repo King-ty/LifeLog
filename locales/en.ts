@@ -79,8 +79,8 @@ export const en = {
     'Import refused because the backup belongs to a different workspace identity; local data is kept. To load it, use replace import (import FILE.zip --replace) with preview confirmation.',
   '需要先用 --preview 查看分批恢复摘要，再携带对应的 r2- 确认码执行恢复（旧版确认码不再支持）。':
     'Run with --preview to inspect the batched restore summary, then confirm with the matching r2- code (legacy confirmation codes are not supported).',
-  '不再直接导入 v0.4.x 旧版 JSON 备份，请先运行 lifelog convert-backup 将其转换为 ZIP。':
-    'Direct import of v0.4.x JSON backups is no longer supported. Run lifelog convert-backup to convert them to ZIP first.',
+  '不再直接导入 旧版 JSON 备份（格式 v1），请先运行 lifelog convert-backup 将其转换为 ZIP。':
+    'Direct import of legacy JSON backups (format v1) is no longer supported. Run lifelog convert-backup to convert them to ZIP first.',
   '初始化这个同步仓库？': 'Initialize this sync repository?',
   '该文件夹或分支尚无 LifeLog 数据。确认后会在这里建立同步仓库并写入首批提交（本机已有记录会一并写入）。':
     'This folder or branch has no LifeLog data yet. Confirming creates the sync repository here and writes the first commit (including any records already on this device).',
@@ -119,8 +119,8 @@ export const en = {
     'These records have changed or have conflicts. Review the changes before undoing.',
   '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。':
     'Both workspaces contain data. Confirm with sync --merge-workspace. Add --backup FILE.zip to export first.',
-  '请用 --backup FILE.zip 指定新的备份文件。':
-    'Specify a new ZIP file with --backup FILE.zip.',
+  '请指定尚不存在的 ZIP 文件，导出或转换用 --output，操作前备份用 --backup。':
+    'Choose a new ZIP file. Use --output for export or conversion and --backup for a safety copy.',
   '已更换数据仓库，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip':
     'The repository changed. Confirm with sync --merge-workspace and optionally --backup FILE.zip.',
   '已合并工作区，有冲突需运行 conflicts list 处理':
@@ -288,8 +288,8 @@ export const en = {
   返回汇总: 'Back to summary',
   '已恢复备份，当前处于离线状态。恢复前的数据已保存为本机快照。':
     'Backup restored offline. The previous workspace was saved as a local snapshot.',
-  '选项无效或重复，请运行 timeflow help 核对命令。':
-    'Invalid or duplicate option. Check the command with timeflow help.',
+  '选项无效或重复，请运行 lifelog help 核对命令。':
+    'Invalid or duplicate option. Check the command with lifelog help.',
   '覆盖恢复前请先用 --preview 比较，再改用 --expect-review 和预览版本值确认。':
     'Preview the replacement with --preview first. Then replace it with --expect-review VERSION to confirm.',
   '请使用 import 文件 --replace 或 backup restore ID 比较整个工作区。':
@@ -300,8 +300,8 @@ export const en = {
     'Restore {{count}} time records, {{notes}} notes and the rest of this backup. Your local workspace will be replaced. You’ll stay offline.',
   '切换后的记录已被修改，无法撤销。请分别编辑这两项记录。':
     'An entry changed after the switch. Edit the entries individually to keep those changes.',
-  '请指定 v0.4.x 原 JSON 备份和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
-    'Specify the original v0.4.x JSON backup and a new output file: lifelog convert-backup FILE.json --output NEW.zip.',
+  '请指定 旧版 JSON 备份（格式 v1）和新的输出文件。用法为 lifelog convert-backup FILE.json --output NEW.zip':
+    'Specify a legacy JSON backup (format v1) and a new output file with lifelog convert-backup FILE.json --output NEW.zip.',
   '目标文件已存在，请换一个新文件名':
     'The output file already exists. Choose a new name.',
   '未能核实备份对应的仓库、分支或工作区，已保留本机数据并停止同步':
@@ -310,8 +310,8 @@ export const en = {
   恢复备份: 'Restore backup',
   '无法安全替换本机 Git 缓存，已保留原数据':
     'Could not safely replace the local Git cache. Existing data was kept.',
-  '请运行 timeflow cache status 或 timeflow cache clear':
-    'Run timeflow cache status or timeflow cache clear.',
+  '请运行 lifelog cache info 或 lifelog cache clear':
+    'Run lifelog cache info or lifelog cache clear.',
   '本机尚无可核实的最新版本，完成同步后再清理缓存':
     'Finish syncing before cleaning the cache. The latest local version cannot be verified yet.',
   业务数据: 'Workspace data',
@@ -326,8 +326,8 @@ export const en = {
     'Unable to clear cached content. Try again later.',
   '按文件内容估算。同步缓存上限为 {{size}}，清理会保留历年记录、待同步修改、合并依据和下载进度。':
     'Estimates use file contents. The sync cache is limited to {{size}}. Clearing keeps all years, pending edits, merge history and download progress.',
-  '命令行的 Git 缓存单独管理，可运行 timeflow cache status 查看或 timeflow cache clear 清理。':
-    'The CLI Git cache is separate. Use timeflow cache status to inspect it or timeflow cache clear to clean it.',
+  '命令行的 Git 缓存单独管理，可运行 lifelog cache info 查看或 lifelog cache clear 清理。':
+    'The CLI Git cache is separate. Use lifelog cache info to inspect it or lifelog cache clear to clean it.',
   存储空间用量: 'Storage usage',
   '正在清理…': 'Clearing…',
   正在下载历史数据: 'Downloading history',
@@ -527,8 +527,8 @@ export const en = {
   '仓库请求失败 ({{status}})': 'Repository request failed ({{status}})',
   '仓库权限不足，请检查令牌读写权限及仓库规则':
     'Repository access denied. Check token read/write permissions and repository rules.',
-  '此工作区使用 CLI 配置的 Git 仓库。可运行 timeflow sync；在这里保存连接会更换同步仓库。':
-    'This workspace uses a CLI Git remote. Run timeflow sync, or save a connection here to change repositories.',
+  '此工作区使用 CLI 配置的 Git 仓库。可运行 lifelog sync；在这里保存连接会更换同步仓库。':
+    'This workspace uses a CLI Git remote. Run lifelog sync, or save a connection here to change repositories.',
   '从 Web 迁移：先在原页面同步，再连接同一个数据仓库；也可导入完整 ZIP 备份。':
     'Moving from Web: sync there first, then connect to the same data repository, or import a full ZIP backup.',
 
@@ -1106,8 +1106,8 @@ export const en = {
   请填写长期任务名称: 'Enter a long-term task name.',
   '请指定 --week 日期和 --minutes 分钟或 none':
     'Specify --week DATE and --minutes MINUTES or none.',
-  '未知长期任务命令，请运行 timeflow help':
-    'Unknown project command. Run timeflow help.',
+  '未知长期任务命令，请运行 lifelog help':
+    'Unknown project command. Run lifelog help.',
   '搜索类型必须是 entry、task、plan、note 或 project':
     'Search type must be entry, task, plan, note or project.',
   '仓库配置无效，请检查所有者、仓库名称和分支':
@@ -1223,7 +1223,7 @@ export const en = {
     'The Web preview supports up to 2,000 files per sync. Use the CLI for larger repositories.',
   'macOS 会在 App 完全退出后发送已排队的提醒。每次打开会补排未来 8 天内最近 60 条；日程修改和稍后提醒会更新队列。休眠、关机和专注模式可能延迟展示。':
     'macOS delivers queued reminders even after the app quits. Each launch queues the nearest 60 reminders within 8 days. Edits and snoozes update the queue. Sleep, shutdown and Focus may delay display.',
-  'timeflow start --text "阅读"': 'timeflow start --text "Reading"',
+  'lifelog start --text "阅读"': 'lifelog start --text "Reading"',
   '{{value0}} {{value1}} {{value2}}%，查看记录':
     '{{value0}} {{value1}} {{value2}}%, view entries',
   '{{value0}} {{value1}} 新建日程 ({{value2}})':
@@ -2286,8 +2286,8 @@ export const en = {
     'The backup directory must be a regular directory, not a symlink.',
   '本机备份必须是普通 JSON 文件': 'Local backups must be regular JSON files',
   本机备份格式或创建时间无效: 'Invalid backup format or creation time',
-  '工作区未初始化，请先运行 timeflow init':
-    'Workspace not initialized. Run timeflow init first.',
+  '工作区未初始化，请先运行 lifelog init':
+    'Workspace not initialized. Run lifelog init first.',
   '记录 ID 不存在或匹配不唯一': 'Entry ID was not found or is ambiguous',
   '请指定随手记 ID': 'Specify a note ID',
   '随手记 ID 不存在或匹配不唯一': 'Note ID was not found or is ambiguous',
@@ -2338,20 +2338,22 @@ export const en = {
   '需要 --text、--file 或 --date': 'Specify --text, --file or --date',
   请先恢复已删除的随手记: 'Restore the deleted note first',
   '需要 --output 文本文件路径': 'Specify a text file path with --output',
-  '未知随手记命令，请运行 timeflow help':
-    'Unknown note command. Run timeflow help.',
+  '未知随手记命令，请运行 lifelog help':
+    'Unknown note command. Run lifelog help.',
   请输入日程标题: 'Enter an event title',
   请先恢复已取消日程: 'Restore the cancelled event first',
   '范围应为 this、future 或 all': 'Scope must be this, future or all',
   '修改重复规则需指定重复日程、--scope all 或 future 及有效频率':
     'To change recurrence, specify a recurring event, --scope all or future, and a valid frequency.',
-  '未知日程命令，请运行 timeflow help':
-    'Unknown event command. Run timeflow help.',
+  '未知日程命令，请运行 lifelog help':
+    'Unknown event command. Run lifelog help.',
   请输入任务标题: 'Enter a task title',
   请先恢复已删除任务: 'Restore the deleted task first',
   未知任务视图: 'Unknown task view',
-  '未知任务命令，请运行 timeflow help':
-    'Unknown task command. Run timeflow help.',
+  '未知习惯命令，请运行 lifelog help':
+    'Unknown habit command. Run lifelog help.',
+  '未知待办命令，请运行 lifelog help':
+    'Unknown task command. Run lifelog help.',
   '本机没有正在计时的记录，请用 --id 指定':
     'No timer is running on this device. Specify an entry with --id.',
   记录已结束或已删除: 'The entry was already stopped or deleted',
@@ -2367,8 +2369,8 @@ export const en = {
     'Do not put tokens or passwords in repository URLs. Use a Git credential helper or SSH.',
   '请指定 --use local 或 --use remote': 'Specify --use local or --use remote',
   冲突不存在: 'Conflict not found',
-  '未知命令。运行 timeflow help 查看用法':
-    'Unknown command. Run timeflow help for usage.',
+  '未知命令。运行 lifelog help 查看用法':
+    'Unknown command. Run lifelog help for usage.',
   '另一个 LifeLog 任务正在{{value0}}；请稍后重试。无法确认归属的锁不会自动删除：.timeflow-local/{{value1}}':
     'Another LifeLog task is {{value0}}. Try again later. Unrecognized locks are not removed automatically: .timeflow-local/{{value1}}',
   同步: 'syncing',

@@ -194,7 +194,7 @@ function legacyTables(scan: LegacyScan) {
   };
 }
 
-/** Convert a v0.4.x (v1) JSON backup into a v2 ZIP backup, streaming entry
+/** Convert a legacy v1 JSON backup into a v2 ZIP backup, streaming entry
  * arrays through disk spools so entries are never held in memory at once. */
 export async function convertLegacyJsonToZip(
   ctx: CliContext,
