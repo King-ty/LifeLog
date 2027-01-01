@@ -39,17 +39,45 @@ function buildEnv() {
     [];
   for (const [root, alias] of roots)
     flags.push(`--remap-path-prefix=${root}=${alias}`);
-  return {
+  const env = {
     ...process.env,
     CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join('\x1f'),
   };
+  // Some C libraries also embed __FILE__. Rust's path mapping only
+  // covers the Rust portion. clang-cl accepts the clang options below.
+  if (process.platform !== 'darwin' && roots.every(([r]) => !/\s/.test(r))) {
+    const windows = process.platform === 'win32';
+    const prefix = windows ? '/clang:' : '';
+    if (windows && !env.CC && spawnSync('clang-cl', ['--version']).status === 0)
+      env.CC = 'clang-cl';
+    if (!windows || env.CC === 'clang-cl') {
+      const maps = roots.flatMap(([root, alias]) =>
+        [...new Set([root, root.replaceAll('\\', '/')])].map(
+          (path) => prefix + '-ffile-prefix-map=' + path + '=' + alias,
+        ),
+      );
+      env.CFLAGS = [env.CFLAGS, ...maps].filter(Boolean).join(' ');
+    }
+  }
+  return env;
 }
 function checkPaths(binary) {
   const bytes = readFileSync(binary);
-  for (const [root] of roots) {
+  for (const [root, alias] of [...roots].reverse()) {
     for (const path of new Set([root, root.replaceAll('\\', '/')])) {
-      if (bytes.includes(path) || bytes.includes(path, 'utf16le'))
-        throw new Error('CLI contains an absolute build path');
+      for (const encoding of ['utf8', 'utf16le']) {
+        const at = bytes.indexOf(Buffer.from(path, encoding));
+        if (at < 0) continue;
+        // Describe only known origins in public logs, never the path itself.
+        const tail = bytes.subarray(at, at + 480).toString(encoding);
+        const kind =
+          /quickjs|libgit2|openssl|libssh2|registry|target|\.rs\b|\.c\b/i.exec(
+            tail,
+          );
+        throw new Error(
+          `CLI contains an absolute build path (${alias}, ${encoding}, ${kind?.[0] || 'other'})`,
+        );
+      }
     }
   }
 }

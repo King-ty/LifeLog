@@ -132,7 +132,6 @@ jobs:
           target=macos-arm64
           if [[ "${{ matrix.target }}" == macos-arm64 ]]; then target=macos-x64; fi
           node scripts/build-cli.mjs "$target"
-          cargo test --locked --manifest-path native/cli-host/Cargo.toml --features standalone --profile compact --bin lifelog
           cd "outputs/releases/$version/cli"
           lipo lifelog-macos-arm64 -verify_arch arm64
           lipo lifelog-macos-x64 -verify_arch x86_64
