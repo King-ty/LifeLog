@@ -24,6 +24,23 @@ export function reconnectRemote(state: LocalState | null): RemoteConfig | null {
   return githubRemoteFromKey(state.linkedRemoteKey);
 }
 
+// Folder and direct URL connections use native Git authentication. The
+// sync owner still checks the connection revision, workspace and abort signal.
+export function syncCredentialValid(
+  remote: RemoteConfig | null | undefined,
+  issued: Credential,
+  active: Credential,
+): boolean {
+  if (!remote || issued.key !== remoteKey(remote)) return false;
+  if (isGitRemote(remote)) return issued.token === '';
+  return (
+    credentialIsCurrent(issued) &&
+    active.key === issued.key &&
+    active.generation === issued.generation &&
+    active.token === issued.token
+  );
+}
+
 export function availableCredential(
   key: string,
   current?: Credential,

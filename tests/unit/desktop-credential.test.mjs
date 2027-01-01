@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { syncCredentialValid } from '../../lib/github-connection.ts';
+import { remoteKey } from '../../lib/browser-store.ts';
 import assert from 'node:assert/strict';
 import {
   bootstrapDesktopCredential,
@@ -111,5 +113,74 @@ void test('desktop keychain errors are visible and never fall back to plaintext 
     await bootstrapDesktopCredential();
     assert.equal(readCredential(saved.key).token, saved.token);
     assert.equal(getCredentialError(), '');
+  });
+});
+
+void test('direct Git targets do not require or consume hosted credentials', async () => {
+  await withKeychain(async (_, calls) => {
+    const active = await saveCredential({
+      key: 'github:owner/data:main',
+      token: 'synthetic',
+      remembered: true,
+    });
+    const start = calls.length;
+    for (const remote of [
+      { kind: 'path', path: '/tmp/example.git', branch: 'main' },
+      {
+        kind: 'url',
+        url: 'ssh://git@example.invalid/team/data.git',
+        branch: 'main',
+      },
+    ]) {
+      const empty = {
+        key: remoteKey(remote),
+        token: '',
+        generation: '',
+        remembered: false,
+      };
+      assert.equal(credentialIsCurrent(empty), false);
+      assert.equal(syncCredentialValid(remote, empty, empty), true);
+      assert.equal(syncCredentialValid(remote, empty, active), true);
+      assert.equal(syncCredentialValid(remote, active, active), false);
+      assert.equal(
+        syncCredentialValid(remote, { ...empty, token: 'unrelated' }, active),
+        false,
+      );
+      assert.equal(
+        syncCredentialValid({ ...remote, branch: 'elsewhere' }, empty, empty),
+        false,
+      );
+    }
+    assert.equal(calls.length, start);
+  });
+});
+
+void test('hosted sync and replace require the same current credential and target', async () => {
+  await withKeychain(async () => {
+    const remote = {
+      provider: 'github',
+      owner: 'owner',
+      repo: 'data',
+      branch: 'main',
+    };
+    const c = await saveCredential({
+      key: remoteKey(remote),
+      token: 'synthetic',
+      remembered: false,
+    });
+    assert.equal(syncCredentialValid(remote, c, c), true);
+    assert.equal(
+      syncCredentialValid({ ...remote, owner: 'other' }, c, c),
+      false,
+    );
+    for (const change of [
+      { key: '' },
+      { token: '' },
+      { generation: 'other' },
+    ]) {
+      assert.equal(syncCredentialValid(remote, c, { ...c, ...change }), false);
+    }
+    await saveCredential({ key: '', token: '', remembered: false });
+    assert.equal(syncCredentialValid(remote, c, c), false);
   });
 });

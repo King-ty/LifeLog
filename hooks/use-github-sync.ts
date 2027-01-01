@@ -24,13 +24,13 @@ import {
   availableCredential,
   saveConnectionCredential,
   saveGithubConnection,
+  syncCredentialValid,
 } from '@/lib/github-connection';
 import {
   readCredential,
   saveCredential,
   getCredentialError,
   type Credential,
-  credentialIsCurrent,
 } from '@/lib/github-credential';
 import { SyncError } from '@/lib/sync-error';
 import { getPlatform } from '@/lib/platform';
@@ -103,7 +103,7 @@ export function useGithubSync(
         s.autoSync !== false &&
         individualConflicts(s.conflicts) &&
         hasSyncAuth(s.remote, credentialRef.current) &&
-        getPlatform().lifecycle.online() &&
+        (s.remote.kind === 'path' || getPlatform().lifecycle.online()) &&
         getPlatform().lifecycle.active()
       );
     };
@@ -126,7 +126,6 @@ export function useGithubSync(
           throw new SyncError('sync.offline', 'retry', 5000);
         if (!gitOnly && (!c.token || c.key !== remoteKey(before.remote)))
           throw new SyncError('sync.tokenRequired', 'blocked');
-        const revision = c.generation;
         const signal = credentialController.current?.signal;
         const { syncGithub } = await import('@/lib/github');
         let captured = before.workspace;
@@ -144,10 +143,7 @@ export function useGithubSync(
           expectedConnectionRevision: before.connectionRevision || 0,
           signal,
           credentialValid: () =>
-            credentialIsCurrent(c) &&
-            credentialRef.current.generation === revision &&
-            credentialRef.current.token === c.token &&
-            credentialRef.current.key === c.key,
+            syncCredentialValid(before.remote, c, credentialRef.current),
         });
         if (
           !after.workspace.entryWindow &&
@@ -358,8 +354,7 @@ export function useGithubSync(
           expectedConnectionRevision: before.connectionRevision || 0,
           signal: credentialController.current?.signal,
           credentialValid: () =>
-            credentialIsCurrent(c) &&
-            credentialRef.current.generation === c.generation,
+            syncCredentialValid(before.remote, c, credentialRef.current),
         },
       );
       return await readState();
@@ -384,7 +379,7 @@ export function useGithubSync(
   }
   const status = demo
     ? tr('示例模式')
-    : credentialError
+    : credentialError && !isGitRemote(state?.remote)
       ? credentialError
       : state?.nativeRemoteUrl
         ? tr('已连接标准 Git 仓库，请通过 CLI 同步')
@@ -399,7 +394,7 @@ export function useGithubSync(
               : !hasSyncAuth(state.remote, credential) &&
                   !isGitRemote(state.remote)
                 ? tr('等待令牌，填写后保存连接')
-                : !online
+                : !online && state.remote.kind !== 'path'
                   ? tr('离线中，本机记录已保存，联网后自动同步')
                   : (state.autoBlocked
                       ? message(
