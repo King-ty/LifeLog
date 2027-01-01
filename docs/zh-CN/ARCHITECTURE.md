@@ -74,7 +74,7 @@ Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 
 
 先保存本地。接入仓库并开启自动同步后，开始、结束和切换立即请求同步，普通编辑停顿 1 秒后合批，持续编辑最长等待 10 秒调度。恢复前台和重新联网时检查更新。前台有计时时每分钟检查，空闲时每 5 分钟检查，后台暂停轮询。正在上传时的新修改留待下一批。
 
-Web 通过 GitHub／Gitee API 同步。[单文件 CLI](../../native/cli-host/src/standalone/main.rs) 通过内嵌的 QuickJS 运行[共享命令](../../cli/main.mjs)。从源码运行时使用 Node.js 和 [RPC 入口](../../native/cli-host/src/main.rs)。两者都调用[同一套 Rust 处理函数](../../native/cli-host/src/lib.rs)，复用[文件存储](../../native/store/src/lib.rs)、Git 传输、按工作区路径区分的系统钥匙串凭据和 ZIP 暂存。下载检查点保存在可丢弃的缓存目录中，首次同步中断后可续传。
+Web 通过 GitHub／Gitee API 同步。[单文件 CLI](../../native/cli-host/src/standalone/main.rs) 直接运行 [Rust 命令](../../native/cli-host/src/standalone/commands/mod.rs)。[源码 CLI](../../cli/main.mjs) 保留为开发对照，使用 Node.js 和 [RPC 入口](../../native/cli-host/src/main.rs)。两者都调用[同一套 Rust 处理函数](../../native/cli-host/src/lib.rs)，复用[文件存储](../../native/store/src/lib.rs)、Git 传输、按工作区路径区分的系统钥匙串凭据和 ZIP 暂存。下载检查点保存在可丢弃的缓存目录中，首次同步中断后可续传。
 
 桌面安装版还可经同一同步编排接入本机 Git 仓库文件夹或直连 Git 地址（使用 SSH 代理或 Git 凭据助手，无需令牌）；本机文件夹选择仅在桌面端开放（移动端／鸿蒙文档 URI 为沙盒路径），SSH 仅在桌面构建中启用。本地与直连目标不回退托管 API，空文件夹需确认后才初始化为裸仓库，非空非仓库与外来仓库会被拒绝，用户文件保持不动，非裸仓库以引用原子比较交换发布且不运行仓库钩子。桌面、Android、iOS 和鸿蒙安装版通过[平台接口](../../lib/platform/native-git.ts)调用[共享 Git 模块](../../native/git-cache/src/lib.rs)，首次拉取目标分支深度为 1，后续按分支增量获取。浅克隆包含当前版本各年份的数据，首次仍需下载当前版本的 Git 对象。拿到目录后先校验并导入基础资料和近期记录，后台分批补齐历史。未补齐的范围会标明，不能据此推断远端删除或导出不完整的工作区备份。
 

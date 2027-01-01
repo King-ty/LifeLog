@@ -1,5 +1,5 @@
 //! A single cross-process lease owns a command, never the recording lock.
-//! While both implementations ship, only an unclaimed request can defer.
+//! A publication is always owned by one transport and one request.
 use super::super::{store::Index, wire};
 use super::{
     send,

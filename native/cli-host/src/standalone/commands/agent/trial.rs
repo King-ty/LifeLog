@@ -2,7 +2,7 @@
 //! proposal and existing dependencies, never to freshly allocated IDs.
 use super::super::entry::{ensure_tags, uid};
 use super::super::subjects;
-use super::{contract, digest, need, valid, wire, Answer, Code, Defer, Error, View};
+use super::{contract, digest, need, valid, wire, Answer, Code, Error, Storage, View};
 use jiff::{tz::TimeZone, Timestamp};
 use lifelog_core::{
     entry,
@@ -34,10 +34,10 @@ fn folder(c: &str) -> &str {
     }
 }
 fn time(t: &Value) -> Answer<i64> {
-    wire::instant(t).ok_or(Defer)
+    wire::instant(t).ok_or(Storage)
 }
 fn calendar(ms: &str) -> Answer<i64> {
-    lifelog_core::calendar::parse_instant(ms.as_bytes()).ok_or(Defer)
+    lifelog_core::calendar::parse_instant(ms.as_bytes()).ok_or(Storage)
 }
 impl<'a> Check<'a> {
     fn row(&self, collection: &str, id: &Value) -> Option<&'a Value> {
@@ -55,11 +55,11 @@ impl<'a> Check<'a> {
                 "not_found",
             )?;
         }
-        let key = format!("{}/{}", collection, r["id"].as_str().ok_or(Defer)?);
+        let key = format!("{}/{}", collection, r["id"].as_str().ok_or(Storage)?);
         if self.deps.contains_key(&key) {
             return Ok(());
         }
-        let conflicts = self.source.meta["conflicts"].as_array().ok_or(Defer)?;
+        let conflicts = self.source.meta["conflicts"].as_array().ok_or(Storage)?;
         need(
             !conflicts
                 .iter()
@@ -67,8 +67,8 @@ impl<'a> Check<'a> {
             "conflict",
         )?;
         self.deps.insert(key, digest(r)?);
-        for (field, name) in contract()["links"].as_object().ok_or(Defer)? {
-            let related = name.as_str().ok_or(Defer)?;
+        for (field, name) in contract()["links"].as_object().ok_or(Storage)? {
+            let related = name.as_str().ok_or(Storage)?;
             if let Some(row) = self.row(related, &r[field]) {
                 self.depend(related, row, true)?;
             }
@@ -85,7 +85,7 @@ impl<'a> Check<'a> {
     fn lookup(&mut self, collection: &str, id: &Value) -> Answer<&'a Value> {
         let r = self.row(collection, id).ok_or(
             if collection == "plans" && id.as_str().is_some_and(|v| v.contains("-on-")) {
-                Defer
+                Storage
             } else {
                 Code("not_found")
             },
@@ -131,10 +131,10 @@ impl<'a> Check<'a> {
         if let Some(description) = item.get("text") {
             fields["description"] = description.clone();
         }
-        for (key, collection) in contract()["links"].as_object().ok_or(Defer)? {
+        for (key, collection) in contract()["links"].as_object().ok_or(Storage)? {
             if let Some(id) = item.get(key) {
                 if !id.is_null() {
-                    self.lookup(collection.as_str().ok_or(Defer)?, id)?;
+                    self.lookup(collection.as_str().ok_or(Storage)?, id)?;
                 }
                 fields[key] = id.clone();
             }
@@ -144,7 +144,7 @@ impl<'a> Check<'a> {
                 .iter()
                 .map(Value::as_str)
                 .collect::<Option<Vec<_>>>()
-                .ok_or(Defer)?;
+                .ok_or(Storage)?;
             for name in &names {
                 let mut matches = self
                     .source
@@ -157,7 +157,7 @@ impl<'a> Check<'a> {
                 }
             }
             fields["tagIds"] =
-                ensure_tags(self.draft, names.into_iter(), &self.saved).ok_or(Defer)?;
+                ensure_tags(self.draft, names.into_iter(), &self.saved).ok_or(Storage)?;
         }
         Ok(fields)
     }
@@ -180,12 +180,12 @@ impl<'a> Check<'a> {
             }
             if fields.get("tagIds").is_none() {
                 let mut names = vec![];
-                for tag in parent["tagIds"].as_array().ok_or(Defer)? {
-                    let known = self.row("tags", tag).ok_or(Defer)?;
-                    names.push(known["name"].as_str().ok_or(Defer)?);
+                for tag in parent["tagIds"].as_array().ok_or(Storage)? {
+                    let known = self.row("tags", tag).ok_or(Storage)?;
+                    names.push(known["name"].as_str().ok_or(Storage)?);
                 }
                 fields["tagIds"] =
-                    ensure_tags(self.draft, names.into_iter(), &self.saved).ok_or(Defer)?;
+                    ensure_tags(self.draft, names.into_iter(), &self.saved).ok_or(Storage)?;
             }
         }
         if let Some(p) = plan {
@@ -216,13 +216,13 @@ impl<'a> Check<'a> {
         entry::create(
             &fields,
             id,
-            self.source.meta["deviceId"].as_str().ok_or(Defer)?,
+            self.source.meta["deviceId"].as_str().ok_or(Storage)?,
             &self.saved,
         )
         .ok_or(Code("invalid_request"))
     }
     fn timer(&mut self, item: &Value, fields: Value) -> Answer {
-        let op = item["op"].as_str().ok_or(Defer)?;
+        let op = item["op"].as_str().ok_or(Storage)?;
         let mut running = self
             .source
             .entries
@@ -276,7 +276,7 @@ impl<'a> Check<'a> {
                 .entries
                 .iter_mut()
                 .find(|r| r["id"] == timer["id"])
-                .ok_or(Defer)? = after.clone();
+                .ok_or(Storage)? = after.clone();
             if op == "stop" {
                 return Ok(after);
             }
@@ -291,16 +291,16 @@ impl<'a> Check<'a> {
         }
         let mut row = self.create(fields, &id, self.at, None)?;
         if let Some((before, stopped)) = previous {
-            let key = self.source.files.get("manifest.json").ok_or(Defer)?["workspaceId"]
+            let key = self.source.files.get("manifest.json").ok_or(Storage)?["workspaceId"]
                 .as_str()
-                .ok_or(Defer)?;
+                .ok_or(Storage)?;
             self.draft.meta["entryUndo"] = entry::switched(&mut row, before, &stopped, key);
         }
         self.draft.entries.push(row.clone());
         Ok(row)
     }
     fn subject(&mut self, item: &Value, fields: Value, i: usize) -> Answer {
-        let op = item["op"].as_str().ok_or(Defer)?;
+        let op = item["op"].as_str().ok_or(Storage)?;
         let text = &item["text"];
         let mut label =
             json!({"title":text,"categoryId":fields["categoryId"],"projectId":fields["projectId"]});
@@ -320,19 +320,19 @@ impl<'a> Check<'a> {
                 let task = self.current("tasks", item)?;
                 need(task["completedAt"].is_null(), "stale")?;
                 if !task["recurrence"].is_null() {
-                    return Err(Defer);
+                    return Err(Storage);
                 }
                 let mut row = task.clone();
                 row["completedAt"] = json!(self.at);
                 row["updatedAt"] = json!(self.saved);
-                return subjects::put(self.draft, "tasks", row).ok_or(Defer);
+                return subjects::put(self.draft, "tasks", row).ok_or(Storage);
             }
             "plan.add" => {
                 let a = time(&item["from"])?;
                 let b = time(&item["to"])?;
                 for (path, plan) in &self.source.files {
                     if path.starts_with("plan-series/") {
-                        return Err(Defer);
+                        return Err(Storage);
                     }
                     if !path.starts_with("plans/") || !plan["deletedAt"].is_null() {
                         continue;
@@ -366,12 +366,12 @@ impl<'a> Check<'a> {
                         self.depend("habitLogs", log, false)?;
                     }
                 }
-                let zone = TimeZone::get(self.zone).map_err(|_| Defer)?;
+                let zone = TimeZone::get(self.zone).map_err(|_| Storage)?;
                 let today = Timestamp::from_millisecond(calendar(&self.saved)?)
-                    .map_err(|_| Defer)?
+                    .map_err(|_| Storage)?
                     .to_zoned(zone)
                     .date();
-                if item["date"].as_str().ok_or(Defer)? > today.to_string().as_str() {
+                if item["date"].as_str().ok_or(Storage)? > today.to_string().as_str() {
                     return Err(Error::Details("invalid_request", json!({"item":i})));
                 }
                 let mut input = json!({"date":item["date"],"timeZone":self.zone});
@@ -379,21 +379,21 @@ impl<'a> Check<'a> {
                     input["amount"] = v.clone();
                 }
                 return subjects::habit_log(self.draft, habit, &input, &uid(), &self.saved)
-                    .ok_or(Defer);
+                    .ok_or(Storage);
             }
-            _ => return Err(Defer),
+            _ => return Err(Storage),
         };
-        subjects::new(self.draft, collection, data, &uid(), &self.saved).ok_or(Defer)
+        subjects::new(self.draft, collection, data, &uid(), &self.saved).ok_or(Storage)
     }
     fn apply(&mut self, i: usize, item: &Value) -> Answer {
         let mut fields = self.fields(item)?;
-        match item["op"].as_str().ok_or(Defer)? {
+        match item["op"].as_str().ok_or(Storage)? {
             "add" => {
                 self.inspect(i, time(&item["from"])?, time(&item["to"])?, None)?;
                 let row = self.create(
                     fields,
                     &uid(),
-                    item["from"].as_str().ok_or(Defer)?,
+                    item["from"].as_str().ok_or(Storage)?,
                     item["to"].as_str(),
                 )?;
                 self.draft.entries.push(row.clone());
@@ -434,7 +434,7 @@ impl<'a> Check<'a> {
                     .entries
                     .iter_mut()
                     .find(|r| r["id"] == old["id"])
-                    .ok_or(Defer)? = next.clone();
+                    .ok_or(Storage)? = next.clone();
                 Ok(next)
             }
             "start" | "stop" | "switch" => self.timer(item, fields),
@@ -449,16 +449,16 @@ pub(super) fn simulate(
     proposal: &Value,
     now: i64,
 ) -> Answer<Trial> {
-    let items = proposal["items"].as_array().ok_or(Defer)?;
+    let items = proposal["items"].as_array().ok_or(Storage)?;
     let mut check = Check {
         source,
         draft,
         items,
         deps: BTreeMap::new(),
         overlaps: vec![],
-        at: proposal["at"].as_str().ok_or(Defer)?,
-        zone: proposal["timeZone"].as_str().ok_or(Defer)?,
-        saved: wire::iso(now).ok_or(Defer)?,
+        at: proposal["at"].as_str().ok_or(Storage)?,
+        zone: proposal["timeZone"].as_str().ok_or(Storage)?,
+        saved: wire::iso(now).ok_or(Storage)?,
     };
     let mut results = vec![];
     for (i, item) in items.iter().enumerate() {
@@ -466,7 +466,7 @@ pub(super) fn simulate(
         if item["op"].as_str().is_some_and(|v| v.contains('.'))
             && super::super::store::content_check(&check.draft.files).is_none()
         {
-            return Err(Defer);
+            return Err(Storage);
         }
         let mut result = json!({"op":item["op"],"id":row["id"]});
         if !row["startedAt"].is_null() {

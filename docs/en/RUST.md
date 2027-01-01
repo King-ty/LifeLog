@@ -56,9 +56,9 @@ Run the [replica comparison](../../scripts/verify-replica.mjs) through `npm run 
 
 ## Native command reads
 
-The [packaged CLI](../../native/cli-host/src/standalone/commands/mod.rs) checks native support before starting the embedded interpreter. The build embeds the same bilingual help, options, capabilities and error codes as the source CLI. Read commands share the storage host. Agent context uses its synchronization lock and computes the same workspace and record versions.
+The [packaged CLI](../../native/cli-host/src/standalone/commands/mod.rs) runs Rust from input validation through the final reply. Its [build metadata](../../scripts/build-cli-contract.mjs) contains help, options, agent schema, workspace defaults and localized messages. The Node.js reference entry runs separately in development. It never receives a failed or partially completed request from the packaged executable. Read commands share the storage host. Agent context uses its synchronization lock and computes the same workspace and record versions.
 
-The [index reader](../../native/core/src/index.rs) checks month and day counts, earlier cross-day intervals and running timers. A dated list or report selects the relevant UTC files. An unfiltered list returns all matching records. Status counts live rows month by month because physical counts include deleted rows. The file host checks the same stamp before reading each month. Unsupported cases still use the existing diagnostic path. The command never switches implementations after starting a write.
+The [index reader](../../native/core/src/index.rs) checks month and day counts, earlier cross-day intervals and running timers. A dated list or report selects the relevant UTC files. An unfiltered list returns all matching records. Status counts live rows month by month because physical counts include deleted rows. The file host checks the same stamp before reading each month.
 
 Run `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE` against the packaged binary. This [comparison](../../scripts/verify-cli-reads.mjs) checks the actual dispatch and compares list and report results with the source rules, including 23-hour and 25-hour days. It uses a temporary synthetic workspace and checks that normal reads never open credentials or a whole-workspace snapshot.
 
@@ -76,7 +76,7 @@ Run the [workspace comparison](../../scripts/verify-cli-workspace.mjs) with `nod
 
 [Preparing a change](../../native/core/src/changes.rs) requires all siblings on each touched UTC day. A move checks both endpoints. IDs are retained as live records or tombstones. A missing shard can only be reconstructed from a complete month. The storage host compares the stamp and selected file version again before journaling. Once the command submits a write, a lost response or storage error cannot replay the operation through a second implementation.
 
-Run `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-writes.mjs) compares the exact day bytes and month membership with the application codec. It also checks review without writing, switch, undo, split, merge, bulk tags and rejection of damaged preferences. A request for a pre-change archive still goes through the compatibility path.
+Run `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-writes.mjs) compares the exact day bytes and month membership with the application codec. It also checks review without writing, switch, undo, split, merge, bulk tags and rejection of damaged preferences. An optional backup must finish before the CLI submits the edit.
 
 ## Agent interoperability
 

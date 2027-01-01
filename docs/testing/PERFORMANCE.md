@@ -23,6 +23,8 @@ Apple Silicon 上的源码 CLI 与 release 模式原生宿主联测结果如下�
 
 ### 独立 CLI 的体积和执行成本
 
+以下数据是 v0.5.0 及以前版本的历史对照。后续开发分支里的独立 CLI 已改为 Rust 命令，不能用这张表推断新版本性能。复验时使用相同工作区副本、相同输入和同一个已修复增量同步的候选版本。用 `node --experimental-strip-types scripts/verify-cli-diagnostics.mjs <binary>` 另测无效输入、双语错误信息和进程间锁竞争。
+
 同一台 Apple Silicon、相同业务逻辑和合成数据，比较旧的 Bun 可执行文件加独立原生宿主，以及内嵌 QuickJS-NG 的单文件构建。两者都无需安装运行时。按未压缩文件大小计算，本机 macOS arm64 从约 68.7 MiB 减到 10.4 MiB。
 
 [打包演练](https://github.com/King-ty/LifeLog/actions/runs/53133075155)的独立 CLI 按文件字节数除以 1,048,576 计量。macOS arm64 为 10.36 MiB，macOS x64 为 10.89 MiB，Windows x64 为 6.22 MiB，Linux x64 为 12.76 MiB。Mac 通用版应用内的 CLI 包含两种架构，约 21.39 MiB。含应用和 CLI 的 Mac DMG 为 24.51 MiB，Windows 安装包为 7.79 MiB。安装包经过压缩，不能据此推算安装后的大小。

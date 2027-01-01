@@ -1,28 +1,15 @@
 //! Provider API transport only. Repository Git traffic continues to use
 //! lifelog-git-cache. Credentials are never forwarded through redirects.
-use rquickjs::{function::Func, Ctx, Error, Result};
-use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
-fn parse_url(text: String) -> Result<String> {
-    let url = Url::parse(&text).map_err(|_| Error::new_from_js("provider", "response"))?;
-    Ok(json!({
-        "hostname":url.host_str().unwrap_or(""),"port":url.port().map(|n|n.to_string()).unwrap_or_default(),
-        "username":url.username(),"password":url.password().unwrap_or(""),"protocol":format!("{}:",url.scheme()),
-        "pathname":url.path(),"search":url.query().unwrap_or(""),"hash":url.fragment().unwrap_or("")
-    }).to_string())
-}
-#[derive(Deserialize)]
 pub(crate) struct Request {
     pub url: String,
     pub method: String,
     pub headers: BTreeMap<String, String>,
     pub body: Option<String>,
 }
-#[derive(Serialize)]
 pub(crate) struct Response {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
@@ -57,13 +44,6 @@ fn provider_url(value: &str) -> std::result::Result<Url, Box<dyn std::error::Err
         return Err("unsupported provider".into());
     }
     Ok(url)
-}
-fn request(
-    agent: &ureq::Agent,
-    payload: String,
-) -> std::result::Result<String, Box<dyn std::error::Error>> {
-    let data: Request = serde_json::from_str(&payload)?;
-    Ok(serde_json::to_string(&send(agent, data)?)?)
 }
 pub(crate) fn send(
     agent: &ureq::Agent,
@@ -112,20 +92,6 @@ pub(crate) fn send(
         body: text,
     })
 }
-pub fn register(ctx: &Ctx<'_>) -> Result<()> {
-    let agent = std::cell::OnceCell::new();
-    let g = ctx.globals();
-    g.set("__parseUrl", Func::from(parse_url))?;
-    g.set(
-        "__request",
-        Func::from(move |input: String| {
-            request(agent.get_or_init(client), input)
-                .map_err(|_| Error::new_from_js("provider", "response"))
-        }),
-    )?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::provider_url;

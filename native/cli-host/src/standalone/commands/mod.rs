@@ -32,7 +32,7 @@ fn contract() -> &'static Value {
     SPEC.get_or_init(|| {
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/target/embedded/contract.json"
+            "/target/cli-contract.json"
         )))
         .expect("compiled CLI contract")
     })
@@ -140,13 +140,15 @@ impl Reply {
     }
 }
 
-pub(super) fn dispatch() -> Option<Reply> {
+pub(super) fn dispatch() -> Reply {
     let args = Args::parse(
         std::env::args_os()
             .skip(1)
             .map(|s| s.to_string_lossy().into_owned()),
     );
-    route(&args).or_else(|| diagnostics::rejected(&args))
+    route(&args)
+        .or_else(|| diagnostics::rejected(&args))
+        .unwrap_or_else(|| Reply::storage_error(args.locale(), "storage.journal"))
 }
 
 fn route(args: &Args) -> Option<Reply> {

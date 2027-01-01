@@ -30,11 +30,6 @@
     "license": "BSD-3-Clause"
   },
   {
-    "name": "allocator-api2",
-    "version": "0.2.22",
-    "license": "MIT OR Apache-2.0"
-  },
-  {
     "name": "android_system_properties",
     "version": "0.1.6",
     "license": "MIT OR Apache-2.0"
@@ -378,6 +373,11 @@
     "name": "concurrent-queue",
     "version": "2.5.0",
     "license": "Apache-2.0 OR MIT"
+  },
+  {
+    "name": "constant_time_eq",
+    "version": "0.6.2",
+    "license": "CC0-1.0 OR MIT-0 OR Apache-2.0"
   },
   {
     "name": "cookie",
@@ -1405,6 +1405,11 @@
     "license": "MIT"
   },
   {
+    "name": "nix",
+    "version": "0.32.0",
+    "license": "MIT"
+  },
+  {
     "name": "notify-rust",
     "version": "4.18.0",
     "license": "MIT OR Apache-2.0"
@@ -1875,11 +1880,6 @@
     "license": "MIT OR Apache-2.0"
   },
   {
-    "name": "relative-path",
-    "version": "2.1.0",
-    "license": "MIT OR Apache-2.0"
-  },
-  {
     "name": "reqwest",
     "version": "0.13.5",
     "license": "MIT OR Apache-2.0"
@@ -1887,21 +1887,6 @@
   {
     "name": "rfd",
     "version": "0.16.0",
-    "license": "MIT"
-  },
-  {
-    "name": "rquickjs",
-    "version": "0.15.0",
-    "license": "MIT"
-  },
-  {
-    "name": "rquickjs-core",
-    "version": "0.15.0",
-    "license": "MIT"
-  },
-  {
-    "name": "rquickjs-sys",
-    "version": "0.15.0",
     "license": "MIT"
   },
   {
@@ -2528,6 +2513,11 @@
     "name": "try-lock",
     "version": "0.2.5",
     "license": "MIT"
+  },
+  {
+    "name": "typed-path",
+    "version": "0.13.0",
+    "license": "MIT OR Apache-2.0"
   },
   {
     "name": "typeid",
@@ -3248,6 +3238,11 @@
     "name": "zerovec-derive",
     "version": "0.11.7",
     "license": "Unicode-3.0"
+  },
+  {
+    "name": "zip",
+    "version": "9.10.1",
+    "license": "MIT"
   },
   {
     "name": "zlib-rs",

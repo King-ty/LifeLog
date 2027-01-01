@@ -53,14 +53,18 @@ LifeLog 自有源码按根目录 MIT 许可证提供。下面是当前依赖元�
 
 ## CLI runtime / 命令行运行时
 
-The standalone CLI embeds QuickJS-NG through rquickjs. It uses jiff for IANA time zones and ureq for HTTPS provider requests.
+The standalone Rust CLI uses jiff for IANA time zones and ureq for HTTPS provider requests.
 
-独立 CLI 通过 rquickjs 内嵌 QuickJS-NG，使用 jiff 处理 IANA 时区、ureq 访问托管服务的 HTTPS 接口。
+独立 Rust CLI 使用 jiff 处理 IANA 时区、ureq 访问托管服务的 HTTPS 接口。
 
-- QuickJS-NG [LICENSE](third-party/notices/QuickJS-NG__LICENSE)
-- rquickjs [LICENSE](third-party/notices/rquickjs__LICENSE)
 - jiff [LICENSE-MIT](third-party/notices/jiff__LICENSE-MIT)
 - ureq [LICENSE-MIT](third-party/notices/ureq__LICENSE-MIT)
+- constant_time_eq [LICENSE-MIT0](third-party/notices/constant_time_eq__LICENSE-MIT0)
+- icu_normalizer [LICENSE](third-party/notices/icu_normalizer__LICENSE)
+- nix [LICENSE](third-party/notices/nix__LICENSE)
+- typed-path [LICENSE-MIT](third-party/notices/typed-path__LICENSE-MIT)
+- uuid [LICENSE-MIT](third-party/notices/uuid__LICENSE-MIT)
+- zip [LICENSE](third-party/notices/zip__LICENSE)
 
 ## 间接依赖与原生平台
 

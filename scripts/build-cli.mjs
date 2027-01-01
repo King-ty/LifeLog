@@ -39,11 +39,11 @@ await writeFile(
   `LifeLog ${version} · CLI
 
 选择匹配系统的单个 lifelog-* 可执行文件，改名为 lifelog（Windows 为 lifelog.exe）后加入 PATH。
-独立可执行文件自带运行时，无需另装 Node.js。
+独立 CLI 直接运行 Rust 命令，无需安装 Node.js。
 桌面应用和 CLI 默认共用 ~/.local/share/timeflow 与同一套存储/钥匙串凭据。可用 --path 或 TIMEFLOW_DIR 另选目录。
 
 Rename the matching standalone binary to lifelog (lifelog.exe on Windows) and put it on PATH.
-Standalone executables include their runtime. You do not need to install Node.js.
+The standalone CLI runs Rust commands directly. You do not need to install Node.js.
 The desktop app and CLI share ~/.local/share/timeflow and OS-keychain credentials by default. Override the directory with --path or TIMEFLOW_DIR.
 
 在新建的空目录中试用 · Try these commands in a new, empty folder
