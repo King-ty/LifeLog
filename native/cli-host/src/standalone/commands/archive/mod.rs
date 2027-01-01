@@ -1,5 +1,8 @@
+use super::transfer::DaySource;
 mod csv;
 mod document;
+mod legacy;
+mod schema;
 mod writer;
 
 use super::{
@@ -159,7 +162,13 @@ fn export(args: &Args, source: &Transfer<'_>, format: &str) -> Result<Value> {
     Ok(json!({"exported":out,"format":format}))
 }
 pub(super) fn handle(args: &Args) -> Option<Reply> {
+    if args.command() == "convert-backup" {
+        return legacy::command(args, None);
+    }
     let store = Store::open(args)?;
+    if args.command() == "backup" && args.subcommand() == "export" {
+        return legacy::command(args, Some(&store));
+    }
     let result = match (args.command(), args.subcommand()) {
         ("backup", "list") => store.call("backups_list", json!({})),
         ("backup", "create") => {

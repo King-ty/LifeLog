@@ -102,6 +102,95 @@ try {
     await portableIdentityKey(remote),
   );
   assert.doesNotMatch(JSON.stringify(copy.recovery), /private-origin/);
+  // Local snapshots retain a sparse file base. Expand it from the frozen
+  // snapshot, never the live directory which may now have changed.
+  const snap = JSON.parse(native('backup', 'create'));
+  const savedSnap = target('exported-snapshot.zip');
+  const snapResult = JSON.parse(
+    native('backup', 'export', snap.id, '--output', savedSnap),
+  );
+  assert.equal(snapResult.entries, 3);
+  assert.deepEqual((await unpack(savedSnap)).recovery.baseline, base);
+  for (const name of ['v0.3.0-cli', 'v0.4.1-cli', 'v0.4.1-gui']) {
+    const source = join('tests', 'fixtures', 'legacy', name + '.json');
+    const text = await readFile(source, 'utf8');
+    const input = JSON.parse(text);
+    const output = target(name + '.zip');
+    const result = JSON.parse(
+      native('convert-backup', source, '--output', output),
+    );
+    assert.equal(result.entries, input.workspace.entries.length);
+    const doc = await unpack(output);
+    assert.deepEqual(doc.workspace.entries, input.workspace.entries);
+    assert.ok(
+      doc.workspace.manifest.requiredFeatures.includes('entry-days-v1'),
+    );
+    assert.equal(await readFile(source, 'utf8'), text);
+    assert.equal((await readFile(output)).subarray(0, 2).toString(), 'PK');
+  }
+  const nested = target('wrapped.json');
+  const secret = 'synthetic-private-origin';
+  const wrapped = {
+    format: 'timeflow-backup',
+    version: 1,
+    workspace: w,
+    recovery: {
+      linkedRemote: secret,
+      remote: { kind: 'path', url: secret, branch: 'main' },
+      linkedRemoteKey: 'git-path:' + secret + '#main',
+      flight: {
+        batchId: 'retry-id',
+        expectedHead: 'test-head',
+        sent: w,
+        captured: w,
+        upload: { local: secret },
+      },
+      joinBackups: [
+        {
+          workspace: w,
+          baseline: base,
+          id: 'origin-backup',
+          createdAt: first.createdAt,
+          extra: secret,
+        },
+      ],
+      conflicts: [
+        {
+          id: 'conflict-id',
+          collection: 'entries',
+          entityId: first.id,
+          base: null,
+          local: first,
+          remote: null,
+          extra: secret,
+        },
+      ],
+    },
+  };
+  await writeFile(nested, JSON.stringify(wrapped));
+  const converted = target('wrapped.zip');
+  native('convert-backup', nested, '--output', converted);
+  const recovered = await unpack(converted);
+  assert.ok(!JSON.stringify(recovered).includes(secret));
+  assert.deepEqual(recovered.recovery.flight.sent.entries, w.entries);
+  assert.deepEqual(
+    recovered.recovery.joinBackups[0].baseline.entries,
+    base.entries,
+  );
+  const untouched = await state();
+  const malformed = target('invalid.zip');
+  for (const bad of [
+    JSON.stringify({ ...w, entries: [first, first] }),
+    JSON.stringify(w) + 'x',
+    JSON.stringify({ ...w, entries: undefined }),
+  ]) {
+    await writeFile(nested, bad);
+    const result = run('convert-backup', nested, '--output', malformed);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /\[lifelog-cli\] native/);
+    assert.equal(await state(), untouched);
+    await assert.rejects(readFile(malformed), { code: 'ENOENT' });
+  }
   meta.baseline.checksum += 'bad';
   await writeState();
   await refuse(target('broken.zip'), 'sync.baseInvalid');

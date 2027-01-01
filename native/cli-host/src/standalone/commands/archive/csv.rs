@@ -1,3 +1,4 @@
+use super::transfer::DaySource;
 use super::{
     transfer::{Files, Result, Transfer, INVALID, WRITE},
     wire,

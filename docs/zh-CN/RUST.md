@@ -112,6 +112,12 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 ZIP 和 CSV 导出都要求新建文件。每次导出请选择新的目标路径。编辑记录时指定 `--backup FILE.zip`，程序先保存 ZIP，再由事务核对版本后写入。创建本机快照沿用现有宿主及其保留策略。运行 `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE`，验证[应用读取归档](../../scripts/verify-cli-archives.mjs)、CSV 转义、跨月移动和失败处理。
 
+## 转换旧备份
+
+只有 `convert-backup` 和本机快照导出会使用 [JSON 转换器](../../native/cli-host/src/standalone/commands/archive/legacy.rs)。每组时间记录分别使用独立临时文件。读完头部后逐批对照各自的目录校验，即使清单位于时间记录之后也能处理。保留位置、标识、删除标记和原导出时间，去掉连接详情和上传计划。含月度合并基线的本机快照直接从快照本身重建上次确认的状态。
+
+转换要求新的 ZIP 目标，不修改源文件，也不安装工作区。运行 `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE` 校验历史样例，复查损坏的末行和待确认的发布回执。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

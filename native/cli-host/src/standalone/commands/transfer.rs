@@ -110,9 +110,14 @@ impl<'a> Transfer<'a> {
         }
         Ok(())
     }
+}
+pub trait DaySource {
+    fn visit(&self, day: impl FnMut(&str, Vec<Value>) -> Result<()>) -> Result<()>;
+}
+impl DaySource for Transfer<'_> {
     /// Verify references, exact day and global identity uniqueness before
     /// handing a batch to a private sink. No page can publish independently.
-    pub fn visit(&self, mut day: impl FnMut(&str, Vec<Value>) -> Result<()>) -> Result<()> {
+    fn visit(&self, mut day: impl FnMut(&str, Vec<Value>) -> Result<()>) -> Result<()> {
         let mut keys = self.days.iter().peekable();
         let mut ids = HashSet::new();
         while keys.peek().is_some() {
@@ -214,7 +219,7 @@ impl<'a> Base<'a> {
     }
     pub fn visit(
         &self,
-        source: &Transfer<'_>,
+        source: &impl DaySource,
         mut accept: impl FnMut(&str, Vec<Value>) -> Result<()>,
     ) -> Result<()> {
         let mut marks = FileVersion::new(&self.files).ok_or(BASE)?;

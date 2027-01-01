@@ -112,6 +112,12 @@ The [archive writer](../../native/cli-host/src/standalone/commands/archive/write
 
 ZIP and CSV files are created exclusively. Select a new destination for each export. With `--backup FILE.zip`, a record edit proceeds only after the ZIP has been saved and the revision is checked again by the transaction. Local snapshot creation uses the existing host and its own retention policy. Run `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE` to verify the [application round trip](../../scripts/verify-cli-archives.mjs), CSV escaping, moves and failure cases.
 
+## Converting older backups
+
+Only `convert-backup` and local snapshot export use the [JSON converter](../../native/cli-host/src/standalone/commands/archive/legacy.rs). Each entry array has its own temporary file. The converter validates rows against the correct catalog after reading the header, even when the manifest appears after the entries. It preserves positions, identifiers, deletion markers and the original export time. It omits connection details and upload plans. Local snapshots with a monthly merge base are reconstructed from the snapshot itself.
+
+Conversion requires a new ZIP destination and does not modify the input or install a workspace. Test the historical fixtures with `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE`. Include malformed final rows and a pending publication receipt in the review.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
