@@ -86,6 +86,12 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 运行 `node --experimental-strip-types scripts/verify-cli-agent.mjs PATH_TO_EXECUTABLE`，与源码实现比对原生操作、审核摘要、每日统计和回执。验证升级时在命令后追加 `PREVIOUS_EXECUTABLE preview`，再把末尾替换为 `PREVIOUS_EXECUTABLE apply` 重试。[每次运行](../../scripts/verify-cli-agent.mjs)均使用新的合成工作区，无需真实账号或智能助手。
 
+## 原生分类、项目、笔记与习惯编辑
+
+[这些命令](../../native/cli-host/src/standalone/commands/catalog/mod.rs)沿用时间记录的事务，支持创建分类、设置项目预算、编辑每日笔记、调整习惯目标的生效日、暂停和打卡。设置当日总量时只替换手动部分。关联记录按各自起始时区的当天范围计算。读取时选择指定的 UTC 日期、前后相邻两天以及与范围重叠的更长记录。总量低于已有记录的投入时，在写入前拒绝。打勾型习惯只允许 0 或 1。
+
+运行 `node --experimental-strip-types scripts/verify-cli-catalog.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-catalog.mjs)通过应用的文件解析器回读结果，核对关联计时和跨午夜总量，并验证拒绝编辑后工作区未变。生产命令不会为了比较两种实现重复执行编辑。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

@@ -5,7 +5,7 @@ use std::{
     path::{Component, PathBuf},
 };
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Args {
     pub pos: Vec<String>,
     // None denotes a valueless option. A supplied string "true" is distinct.
@@ -29,6 +29,16 @@ impl Args {
             args.duplicate |= args.flags.insert(key.to_owned(), flag).is_some();
         }
         args
+    }
+    pub fn timer(&self) -> Option<Self> {
+        let mut routed = self.clone();
+        let id = self.pos.get(2)?.clone();
+        routed.flags.insert(self.command().into(), Some(id));
+        if self.command() == "task" {
+            routed.flags.remove("plan");
+        }
+        routed.pos = vec!["start".into()];
+        Some(routed)
     }
     pub fn has(&self, key: &str) -> bool {
         self.flags.contains_key(key)

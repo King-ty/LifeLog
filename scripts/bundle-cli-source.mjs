@@ -67,6 +67,10 @@ await build({
         ({name, color, icon, style, parentId, archivedAt}) =>
           ({name, color, icon, style, parentId, archivedAt})
       );
+      export const validation = Object.fromEntries(['en','zh-CN'].map(locale => {
+        const { tr } = createI18n(locale);
+        return [locale, { check:tr('请输入有效数量'), belowRecorded:tr('总量不能小于关联时间记录的投入') }];
+      }));
       export const search = Object.fromEntries(['en','zh-CN'].map(locale => {
         const { tr } = createI18n(locale);
         const labels = {entry:'时间记录',task:'待办任务',plan:'日程',note:'每日随手记',
@@ -93,6 +97,7 @@ const {
   default: diagnostics,
   defaults,
   search,
+  validation,
 } = await import(pathToFileURL(messages).href);
 
 // Native commands consume the exact contract of the development entry.
@@ -107,6 +112,7 @@ await writeFile(
     diagnostics,
     defaults,
     search,
+    validation,
     operations,
     links,
     previewMessage,

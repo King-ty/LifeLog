@@ -4,6 +4,7 @@
 mod agent;
 mod args;
 mod arrange;
+mod catalog;
 mod entry;
 mod occurrences;
 mod read;
@@ -77,6 +78,14 @@ impl Reply {
             stderr: false,
         })
     }
+    fn invalid(locale: &str, key: &str) -> Option<Self> {
+        let error = contract()["validation"][locale][key].as_str()?;
+        Some(Self {
+            body: json!({"error":error}).to_string(),
+            code: 2,
+            stderr: true,
+        })
+    }
     fn storage_error(locale: &str, code: &str) -> Self {
         let messages = &contract()["diagnostics"][locale];
         let safe = if messages[code].is_string() {
@@ -136,6 +145,7 @@ pub(super) fn dispatch() -> Option<Reply> {
     match cmd {
         "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
         "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
+        "category" | "note" | "habit" | "project" | "plan" | "task" => catalog::handle(&args),
         "init" => workspace::initialize(&args),
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),

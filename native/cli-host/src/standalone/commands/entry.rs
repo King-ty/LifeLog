@@ -181,6 +181,10 @@ fn choice(a: &Args) -> Option<Option<&'static str>> {
 }
 
 pub(super) fn record(a: &Args) -> Option<Reply> {
+    record_for(a, None)
+}
+
+pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
     if a.has("backup") {
         return None;
     }
@@ -253,6 +257,13 @@ pub(super) fn record(a: &Args) -> Option<Reply> {
             let id = uid();
             let mut fields = if let Some(id) = repeat {
                 reusable(v, &id)?
+            } else if timer && origin == Some("habit") {
+                let day = Timestamp::from_millisecond(now)
+                    .ok()?
+                    .to_zoned(zone)
+                    .date()
+                    .to_string();
+                super::catalog::habit::timer(v, a.get("habit")?, &day)?
             } else {
                 links(v, a, &at, true, timer)?
             };
