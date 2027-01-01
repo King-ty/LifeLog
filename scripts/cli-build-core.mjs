@@ -43,17 +43,22 @@ function buildEnv() {
     ...process.env,
     CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join('\x1f'),
   };
-  // Some C libraries also embed __FILE__. Rust's path mapping only
-  // covers the Rust portion. clang-cl accepts the clang options below.
-  if (process.platform !== 'darwin' && roots.every(([r]) => !/\s/.test(r))) {
-    const windows = process.platform === 'win32';
-    const prefix = windows ? '/clang:' : '';
-    if (windows && !env.CC && spawnSync('clang-cl', ['--version']).status === 0)
+  // cc-rs also maps C __FILE__ locations. Use its per-crate path
+  // mappings on Linux: OpenSSL intentionally opts out, since it embeds
+  // the full CFLAGS string (including any source paths) in libcrypto.
+  if (process.platform === 'linux') {
+    env.CARGO_TRIM_PATHS_SCOPE = 'object';
+    env.CARGO_TRIM_PATHS_REMAP = roots
+      .map(([root, alias]) => root + '=' + alias)
+      .join(':');
+  }
+  if (process.platform === 'win32') {
+    if (!env.CC && spawnSync('clang-cl', ['--version']).status === 0)
       env.CC = 'clang-cl';
-    if (!windows || env.CC === 'clang-cl') {
+    if (env.CC === 'clang-cl' && roots.every(([root]) => !/\s/.test(root))) {
       const maps = roots.flatMap(([root, alias]) =>
         [...new Set([root, root.replaceAll('\\', '/')])].map(
-          (path) => prefix + '-ffile-prefix-map=' + path + '=' + alias,
+          (path) => '/clang:-ffile-prefix-map=' + path + '=' + alias,
         ),
       );
       env.CFLAGS = [env.CFLAGS, ...maps].filter(Boolean).join(' ');
