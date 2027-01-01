@@ -153,6 +153,11 @@ pub(super) fn dispatch() -> Option<Reply> {
             _ => return None,
         }
     }
+    if args.has("preview")
+        && (cmd == "import" || (cmd == "backup" && args.subcommand() == "restore"))
+    {
+        return archive::preview(&args);
+    }
     if !args.read_options() {
         return None;
     }

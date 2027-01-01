@@ -2,6 +2,9 @@ use super::transfer::DaySource;
 mod csv;
 mod document;
 mod legacy;
+mod reader;
+mod review;
+mod rows;
 mod schema;
 mod writer;
 
@@ -214,3 +217,5 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
         Err(code) => Reply::storage_error(args.locale(), &code),
     })
 }
+
+pub(super) use review::preview;

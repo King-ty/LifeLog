@@ -118,6 +118,12 @@ Only `convert-backup` and local snapshot export use the [JSON converter](../../n
 
 Conversion requires a new ZIP destination and does not modify the input or install a workspace. Test the historical fixtures with `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE`. Include malformed final rows and a pending publication receipt in the review.
 
+## Restore review
+
+The [native reader](../../native/cli-host/src/standalone/commands/archive/reader.rs) checks the ZIP directory, member sizes, checksums and collection names before a review. Temporary files contain record bodies for the current and incoming workspaces and the incoming merge base. Memory usage depends on the ID and offset indexes and the size of the catalog. The [review](../../native/cli-host/src/standalone/commands/archive/review.rs) keeps the first 50 changes and covers all changed IDs in the confirmation code.
+
+Run `node --experimental-strip-types scripts/verify-cli-restore.mjs PATH_TO_EXECUTABLE` to compare the preview with the application. Verify that editing the current workspace invalidates the previous code, and that reviewing a local snapshot twice produces the same code.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

@@ -118,6 +118,12 @@ ZIP 和 CSV 导出都要求新建文件。每次导出请选择新的目标路�
 
 转换要求新的 ZIP 目标，不修改源文件，也不安装工作区。运行 `node --experimental-strip-types scripts/verify-cli-archives.mjs PATH_TO_EXECUTABLE` 校验历史样例，复查损坏的末行和待确认的发布回执。
 
+## 恢复预览
+
+[原生读取器](../../native/cli-host/src/standalone/commands/archive/reader.rs)先检查 ZIP 目录、文件大小、校验和及集合名称。当前工作区、导入工作区和导入合并基线中的时间记录正文都暂存在临时文件中。内存用量受 ID 和位置索引、目录大小影响。[预览](../../native/cli-host/src/standalone/commands/archive/review.rs)保留前 50 项差异，确认码覆盖所有发生变化的 ID。
+
+运行 `node --experimental-strip-types scripts/verify-cli-restore.mjs PATH_TO_EXECUTABLE` 对比应用与命令行的预览结果。核对修改工作区后旧确认码失效，重复预览同一本机快照得到相同确认码。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。
