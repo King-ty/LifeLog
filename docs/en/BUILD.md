@@ -16,6 +16,8 @@ Start with Node.js 22.13+, npm and Git. Run `npm ci` at the repository root. Nat
 | HarmonyOS NEXT | `npm run harmony:prepare`, then build `harmonyos` with DevEco | DevEco Studio or official CLI, HarmonyOS SDK, device signing and capabilities. Check `harmonyos/build-profile.json5` for API levels. |
 | CLI | `npm run cli:build -- <target>` | Rust and a C toolchain. Use LLVM clang-cl with MSVC on Windows. Install pkg-config and the D-Bus development headers on Linux. |
 
+Use `npm run android:build -- --debug --apk` for a debug APK. The build and development commands select the NDK's `llvm-ranlib` for arm64 on a clean build. Set `NDK_HOME` to pin an NDK. Explicit `RANLIB` overrides take precedence.
+
 Use the standard debug APK on ARM64 Android SDK emulators. LifeLog selects the portable CPU path there before the native library loads. Physical devices keep automatic CPU detection. See [Android acceptance](../testing/ANDROID.md) for cold-start and native Git checks.
 
 Use the right frontend for each host. The generated projects and assets live in `src-tauri/gen`, `dist-web`, `dist-desktop`, `dist-mobile` and `harmonyos/entry/src/main/resources/rawfile/web`. Rebuild after shared UI changes. See [mobile hosts](../../native/README.md), [iOS signing and widgets](../../native/ios/README.md) and [HarmonyOS](../../harmonyos/README.md).

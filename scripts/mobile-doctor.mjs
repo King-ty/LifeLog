@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { androidNdk, androidSdk } from './android-sdk.mjs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -51,17 +52,7 @@ const rustTargets = rustup
 const installed = rustTargets.text.split(/\s+/);
 
 if (target === 'all' || target === 'android') {
-  const defaultSdk =
-    process.platform === 'win32'
-      ? join(
-          process.env.LOCALAPPDATA || join(userDirectory, 'AppData/Local'),
-          'Android/Sdk',
-        )
-      : process.platform === 'darwin'
-        ? join(userDirectory, 'Library/Android/sdk')
-        : join(userDirectory, 'Android/Sdk');
-  const sdk =
-    process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultSdk;
+  const sdk = androidSdk();
   const java = executable(
     'java',
     [
@@ -98,11 +89,7 @@ if (target === 'all' || target === 'android') {
     children(join(sdk, 'build-tools')).length > 0,
     join(sdk, 'build-tools'),
   );
-  const ndk =
-    process.env.NDK_HOME ||
-    children(join(sdk, 'ndk'))
-      .map((x) => join(sdk, 'ndk', x))
-      .find((p) => existsSync(join(p, 'source.properties')));
+  const ndk = androidNdk(sdk);
   check(
     'android',
     'NDK',

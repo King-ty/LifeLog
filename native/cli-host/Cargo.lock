@@ -1063,6 +1063,7 @@ dependencies = [
  "chrono",
  "libc",
  "lifelog-core",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
