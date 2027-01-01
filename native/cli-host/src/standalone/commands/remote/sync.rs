@@ -4,7 +4,7 @@ use super::super::{store::Index, wire};
 use super::{
     send,
     transport::{self, Git},
-    Args, Reply, Result, Store, Target, Transfer,
+    Args, Header, Reply, Result, Store, Target, Transfer,
 };
 use jiff::Timestamp;
 use lifelog_core::replica;
@@ -53,6 +53,65 @@ impl Session<'_> {
             }
             .eligible()
     }
+    // The process lease is already held. The header stamp binds any prompt
+    // (and safety copy) to this connection and local revision. Day reads and
+    // publication use their own inventory stamp after this short claim.
+    pub fn owned<T>(
+        &self,
+        mut h: Header,
+        approval: Value,
+        run: impl FnOnce(&Transfer<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let owner = uuid::Uuid::new_v4().to_string();
+        h.meta["syncOwner"] = json!(owner);
+        h.meta["approvedTarget"] = approval;
+        let step = json!({"op":"status","id":h.id,"expected":h.version,"status":h.meta});
+        if self
+            .store
+            .call("workspace_transfer", json!({"step":step}))?
+            != true
+        {
+            return Err("backup.staleReview".into());
+        }
+        let result = Transfer::inspect(self.store).and_then(|source| {
+            for key in [
+                "syncOwner",
+                "remote",
+                "revision",
+                "connectionRevision",
+                "localRevision",
+                "approvedTarget",
+            ] {
+                if source.meta[key] != h.meta[key] {
+                    return Err("backup.staleReview".into());
+                }
+            }
+            run(&source)
+        });
+        self.release(&owner)?;
+        result
+    }
+    pub fn linked(&self, source: &Transfer<'_>, base: Value, head: &str) -> Result<Value> {
+        let mut m = source.meta.clone();
+        m["linkedRemote"] = json!(self.target.stored.to_string());
+        m["linkedRemoteKey"] = json!(self.target.key);
+        m["linkedWorkspaceId"] = base["id"].clone();
+        m["baseline"] = base;
+        m["baselineHead"] = json!(head);
+        m["revision"] = json!(super::revision(&m["revision"], true)?);
+        m["lastSyncedAt"] = json!(now()?);
+        m["dirty"] = Value::Bool(false);
+        for key in ["autoBlocked", "autoBlockedError", "flight"] {
+            m[key] = Value::Null;
+        }
+        for key in ["nextAutoAttemptAt", "autoFailures"] {
+            m[key] = json!(0);
+        }
+        for key in ["initialUpload", "pendingEntries", "recoveryPending"] {
+            m.as_object_mut().ok_or(CHANGED)?.remove(key);
+        }
+        Ok(m)
+    }
     pub fn release(&self, owner: &str) -> Result<()> {
         let h = Transfer::header(self.store)?;
         if h.meta["syncOwner"] != owner {
@@ -85,7 +144,8 @@ impl Session<'_> {
 }
 
 fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
-    let before = Transfer::header(store)?.meta;
+    let h = Transfer::header(store)?;
+    let before = &h.meta;
     if before["remote"].is_null() {
         return Err(super::BAD.into());
     }
@@ -98,7 +158,10 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         git: Git::open(store, &target, args)?,
         target,
     };
-    if !session.matches(&before) {
+    if super::initial::fresh(before) {
+        return super::initial::first(&session, h, args);
+    }
+    if !session.matches(before) {
         return Ok(None);
     }
     let Some((head, tree)) = session.git.fetch()? else {

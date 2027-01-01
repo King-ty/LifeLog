@@ -158,6 +158,12 @@ For a previously approved direct Git target with the same branch head, the stand
 
 For a clean workspace, compare the previous and fetched Git trees. Skip identical subtrees. Download only changed days, compare the old Git blob IDs to the local day contents and check every moved or removed ID. The recording journal installs the data, monthly indexes and acknowledgement together. Physical removal without a replacement or deletion marker cannot be accepted. Catalog changes and unavailable old trees still require a wider comparison.
 
+### First publication to a direct Git target
+
+The CLI inspects the chosen directory or URL before writing. Initializing a missing directory or empty branch requires an explicit review. For non-interactive commands, pass `--yes` only after choosing the destination. A requested `--backup` must succeed first. Personal files in a non-repository directory are never replaced.
+
+The process holds a synchronization lease. It checks the reviewed state, validates ordered UTC days and stages pages in a private Git cache. The store records the batch, connection, workspace and file checksum before a single guarded push. Confirmation installs the acknowledged base without replacing any day. An ambiguous response or concurrent edit leaves the receipt available for recovery.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
