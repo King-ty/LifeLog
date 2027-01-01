@@ -86,6 +86,12 @@ The existing synchronization lock serializes duplicate deliveries. The transacti
 
 Run `node --experimental-strip-types scripts/verify-cli-agent.mjs PATH_TO_EXECUTABLE` to compare native actions, review digests, day totals and receipts against the source implementation. To check an upgrade, append `PREVIOUS_EXECUTABLE preview` and repeat with `PREVIOUS_EXECUTABLE apply`. Each [run](../../scripts/verify-cli-agent.mjs) uses a fresh synthetic workspace. No live account or assistant is required.
 
+## Native catalog edits
+
+The [catalog commands](../../native/cli-host/src/standalone/commands/catalog/mod.rs) reuse the same transaction as time entries. They support category creation, project budgets, daily notes, dated habit targets, pauses and progress. Setting a daily total replaces only the manual contribution. It includes linked time clipped to the entry’s own local day. The reader selects the requested UTC day, both adjacent days and any longer intervals that overlap. A smaller total fails before the first write. Check habits accept only zero or one.
+
+Run `node --experimental-strip-types scripts/verify-cli-catalog.mjs PATH_TO_EXECUTABLE`. The [test](../../scripts/verify-cli-catalog.mjs) reads the result through the application codec, checks linked timers and cross-midnight totals and verifies that rejected edits leave the workspace unchanged. The production command never compares implementations by repeating an edit.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
