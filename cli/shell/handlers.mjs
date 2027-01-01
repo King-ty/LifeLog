@@ -5,6 +5,7 @@ import {
   ICONS,
   dateKey,
   periodRange,
+  rangeBounds,
   report,
   shiftDate,
   uid,
@@ -103,11 +104,32 @@ export function createHandlers({
           m.deviceId,
         ),
       );
+    if (sub === 'set') {
+      // Entries contribute on their own local day, which can fall on an
+      // adjacent UTC file. Select that window inside the guarded write.
+      const range = rangeBounds(dayShift(date, -1), dayShift(date, 1), 'UTC');
+      return mutate(
+        (w, m) => {
+          const h = d.habitBy(w, arg);
+          assertHabitEditable(w, h.id, m.conflicts || []);
+          return setHabitTotal(
+            w,
+            h.id,
+            date,
+            zone,
+            Number(flags.amount),
+            m.deviceId,
+            habitDayVersion(w, h.id, date),
+            flags.note === undefined ? undefined : String(flags.note),
+          );
+        },
+        { scopeOverride: { range } },
+      );
+    }
     if (
       [
         'check',
         'skip',
-        'set',
         'start',
         'edit',
         'pause',
@@ -150,17 +172,6 @@ export function createHandlers({
             archivedAt: sub === 'archive' ? now() : null,
           });
         }
-        if (sub === 'set')
-          return setHabitTotal(
-            w,
-            h.id,
-            date,
-            zone,
-            Number(flags.amount),
-            m.deviceId,
-            habitDayVersion(w, h.id, date),
-            flags.note === undefined ? undefined : String(flags.note),
-          );
         return addHabitLog(
           w,
           h.id,

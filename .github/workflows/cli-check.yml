@@ -111,7 +111,7 @@ jobs:
           if [[ "$target" == windows-* ]]; then binary+=".exe"; fi
           if [[ '${{ runner.os }}' == Windows ]]; then export LIFELOG_TEST_TRANSPORT_TRACE=1; fi
           LIFELOG_HOST_TRACE=1 LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types scripts/smoke-cli.mjs "$binary"
-          LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-legacy-export,cli-incremental-sync,cli-search}.test.mjs
+          LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-habit-total,cli-legacy-export,cli-incremental-sync,cli-search}.test.mjs
       - name: Smoke standalone CLI installer (POSIX, isolated HOME)
         if: runner.os != 'Windows'
         shell: bash
