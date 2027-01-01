@@ -3,6 +3,7 @@ mod csv;
 mod document;
 mod install;
 mod legacy;
+mod merge;
 mod reader;
 mod replace;
 mod review;
@@ -175,6 +176,16 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
         return legacy::command(args, Some(&store));
     }
     let result = match (args.command(), args.subcommand()) {
+        ("import", path) if args.pos.len() == 2 && args.only(&["backup"]) => {
+            let source = match Transfer::inspect(&store) {
+                Ok(t) => t,
+                Err(e) => return Some(Reply::storage_error(args.locale(), &e)),
+            };
+            if compatibility_reader(&source.meta) {
+                return None;
+            }
+            merge::import(&source, args, path)
+        }
         ("backup", "list") => store.call("backups_list", json!({})),
         ("backup", "create") => {
             let header = store

@@ -47,10 +47,10 @@ pub fn choose(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Comparison {
-    equal: bool,
-    local_unchanged: bool,
-    remote_unchanged: bool,
+pub(crate) struct Comparison {
+    pub(crate) equal: bool,
+    pub(crate) local_unchanged: bool,
+    pub(crate) remote_unchanged: bool,
 }
 
 impl Comparison {
@@ -69,15 +69,15 @@ impl Comparison {
 /// very large notes and numbers need no second serialization through Wasm.
 #[derive(Deserialize)]
 pub struct Fields {
-    timing: Option<Comparison>,
-    fields: Vec<Comparison>,
-    tags: Vec<[bool; 3]>,
+    pub(crate) timing: Option<Comparison>,
+    pub(crate) fields: Vec<Comparison>,
+    pub(crate) tags: Vec<[bool; 3]>,
 }
 
 #[derive(Serialize)]
 pub struct Selection {
-    fields: Vec<i32>,
-    tags: Vec<usize>,
+    pub(crate) fields: Vec<i32>,
+    pub(crate) tags: Vec<usize>,
 }
 
 impl Fields {
