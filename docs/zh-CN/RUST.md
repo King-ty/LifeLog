@@ -124,6 +124,12 @@ ZIP 和 CSV 导出都要求新建文件。每次导出请选择新的目标路�
 
 运行 `node --experimental-strip-types scripts/verify-cli-restore.mjs PATH_TO_EXECUTABLE` 对比应用与命令行的预览结果。核对修改工作区后旧确认码失效，重复预览同一本机快照得到相同确认码。
 
+## 执行覆盖恢复
+
+覆盖恢复必须携带预览返回的确认码。[执行步骤](../../native/cli-host/src/standalone/commands/archive/replace.rs)重新打开输入、核对当前状态，在提交前保存用户要求的保护 ZIP。保留本机设备身份并断开远端。可携带的关联身份和确认版本相符时，可以保留隔离的合并基线，后续再同用户选择的仓库核实。
+
+[写入过程](../../native/cli-host/src/standalone/commands/archive/install.rs)按记录开始时的 UTC 日期分组，每天按 ID 排序，暂存日文件的同时生成月索引。只提交一次共用事务日志，在写锁内核对源版本。命令本身不删除传输目录，中断恢复由存储层负责。
+
 ## 验证变更
 
 按[平台构建](BUILD.md)准备环境。运行 `npm run core:check` 执行 Rust 测试，并与 TypeScript 实现做可重复的对拍。覆盖负时间戳、嵌套区间、分页边界和 33 万个区间。脚本还会核对 Wasm 内存大小，并通过应用调用入口验证分派。

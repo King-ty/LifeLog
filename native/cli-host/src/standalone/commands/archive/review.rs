@@ -224,17 +224,35 @@ fn compare(source: &Transfer<'_>, input: &Input, value: &str, details: bool) -> 
         "changes":review.changes,"page":{"offset":0,"limit":50,"returned":review.changes.len()}}),
     )
 }
-pub(in crate::commands) fn preview(args: &Args) -> Option<Reply> {
+pub(in crate::commands) fn restore(args: &Args) -> Option<Reply> {
     let snapshot = args.command() == "backup";
-    if !args.only(&["preview", "details", "replace"])
+    let preview = args.has("preview");
+    if !args.only(&["preview", "details", "replace", "expect-review", "backup"])
         || args.pos.len() != if snapshot { 3 } else { 2 }
-        || snapshot == args.has("replace")
+        || (snapshot && args.has("replace"))
         || ["details", "preview", "replace"]
             .iter()
             .any(|k| args.get(k).is_some())
         || (args.has("path") && args.get("path").is_none_or(|s| s.trim().is_empty()))
     {
-        return None;
+        return Some(Reply::storage_error(args.locale(), "cli.invalidOption"));
+    }
+    if !snapshot && !args.has("replace") {
+        return Some(Reply::storage_error(args.locale(), "backup.reviewUsage"));
+    }
+    let review = args
+        .get("expect-review")
+        .and_then(|s| s.strip_prefix("r2-"));
+    if (preview && (args.has("expect-review") || args.has("backup")))
+        || (!preview
+            && (args.has("details")
+                || !review.is_some_and(|s| {
+                    s.len() == 40
+                        && s.bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                })))
+    {
+        return Some(Reply::storage_error(args.locale(), "backup.reviewRequired"));
     }
     let store = Store::open(args)?;
     let source = match Transfer::inspect(&store) {
@@ -245,8 +263,13 @@ pub(in crate::commands) fn preview(args: &Args) -> Option<Reply> {
         return None;
     }
     let value = args.pos.last()?;
-    let output = reader::open(&store, value, snapshot)
-        .and_then(|input| compare(&source, &input, value, args.has("details")));
+    let output = reader::open(&store, value, snapshot).and_then(|input| {
+        let reviewed = compare(&source, &input, value, args.has("details"))?;
+        if preview {
+            return Ok(reviewed);
+        }
+        super::replace::apply(args, &source, input, reviewed)
+    });
     Some(match output {
         Ok(v) => Reply::output(v, args.has("json")).expect("preview"),
         Err(code) => Reply::storage_error(args.locale(), &code),

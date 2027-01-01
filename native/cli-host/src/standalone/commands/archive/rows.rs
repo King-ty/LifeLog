@@ -13,6 +13,7 @@ use std::{
 struct Offset {
     start: u64,
     size: u32,
+    day: u32,
 }
 struct Stream {
     reader: BufReader<File>,
@@ -57,6 +58,9 @@ impl Builder {
         let hash = Sha256::digest(&bytes);
         self.slots.push(Offset {
             start: self.next,
+            day: lifelog_core::calendar::utc_date(
+                super::wire::instant(&row["startedAt"]).ok_or(INVALID)? as f64,
+            ),
             size,
         });
         self.writer
@@ -89,6 +93,9 @@ impl Builder {
 impl Rows {
     pub fn len(&self) -> usize {
         self.slots.len()
+    }
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.ids.keys().map(AsRef::as_ref)
     }
     pub fn contains(&self, id: &str) -> bool {
         self.ids.contains_key(id)
@@ -147,6 +154,30 @@ impl Rows {
             }
         }
         check_rows(files, &page)
+    }
+}
+
+impl super::transfer::DaySource for Rows {
+    fn visit(&self, mut emit: impl FnMut(&str, Vec<Value>) -> Result<()>) -> Result<()> {
+        let mut groups = std::collections::BTreeMap::<u32, Vec<usize>>::new();
+        for (i, slot) in self.slots.iter().enumerate() {
+            groups.entry(slot.day).or_default().push(i);
+        }
+        for (date, indices) in groups {
+            let path = format!(
+                "entries/{:04}/{:02}/{:02}.json",
+                date / 10000,
+                date / 100 % 100,
+                date % 100
+            );
+            let mut rows = Vec::with_capacity(indices.len());
+            for i in indices {
+                rows.push(self.at(i)?);
+            }
+            rows.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+            emit(&path, rows)?;
+        }
+        Ok(())
     }
 }
 

@@ -1,8 +1,10 @@
 use super::transfer::DaySource;
 mod csv;
 mod document;
+mod install;
 mod legacy;
 mod reader;
+mod replace;
 mod review;
 mod rows;
 mod schema;
@@ -218,4 +220,4 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
     })
 }
 
-pub(super) use review::preview;
+pub(super) use review::restore;

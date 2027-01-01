@@ -7,7 +7,8 @@ import { archiveBlob, readArchive } from '../lib/archive-backup.ts';
 import { computeRestoreSummaryCode } from '../cli/shared/backup-ops.ts';
 import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
 import { nativeWorkspace } from './fixtures/native-workspace.mjs';
-const { root, call, run, portable, state, close } = await nativeWorkspace();
+const { root, path, call, run, portable, state, close } =
+  await nativeWorkspace();
 const zip = join(root, '例.zip');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 async function preview(args, ok = true) {
@@ -69,13 +70,11 @@ try {
   assert.deepEqual(normal.counts, diff.counts);
   assert.deepEqual(
     normal.changes,
-    diff.changes
-      .slice(0, 50)
-      .map((c) => ({
-        id: c.entityId,
-        collection: c.collection,
-        action: restoreKind(c),
-      })),
+    diff.changes.slice(0, 50).map((c) => ({
+      id: c.entityId,
+      collection: c.collection,
+      action: restoreKind(c),
+    })),
   );
   assert.equal(normal.page.returned, 50);
   assert.equal(normal.pagedEntries, 1041);
@@ -122,8 +121,72 @@ try {
     'changed after review',
   );
   assert.deepEqual(await readFile(zip), bytes);
+  const current = await portable();
+  const originalState = JSON.parse(await state());
+  const replacement = ['import', zip, '--replace', '--expect-review'];
+  const reject = async (version, code, ...extra) => {
+    const prior = await state();
+    const result = run(...replacement, version, ...extra);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /\[lifelog-cli\] native/);
+    assert.ok(result.stderr.includes(code), result.stderr);
+    assert.equal(await state(), prior);
+    assert.deepEqual(await portable(), current);
+  };
+  await reject(review, 'backup.staleReview');
+  const valid = (await preview(args)).version;
+  await reject(valid, 'backup.destination', '--backup', zip);
+  await reject(valid, 'backup.reviewRequired', '--preview');
+  await writeFile(zip, empty);
+  await reject(valid, 'backup.staleReview');
+  await writeFile(zip, bytes);
+  const safe = join(root, 'protected.zip');
+  function restore(...argv) {
+    const response = run(...argv);
+    assert.equal(response.status, 0, response.stderr);
+    assert.match(response.stderr, /\[lifelog-cli\] native/);
+    assert.doesNotMatch(
+      response.stderr,
+      /workspace_(read|commit|record)\b|credential_read/,
+    );
+    const data = JSON.parse(response.stdout);
+    assert.equal(data.status, 'restored');
+    return data;
+  }
+  const saved = restore(...replacement, valid, '--backup', safe);
+  assert.equal(saved.version, valid);
+  assert.equal(saved.revision, originalState.revision + 1);
+  assert.deepEqual(
+    (await readArchive(new Blob([await readFile(safe)]))).workspace,
+    current,
+  );
+  const restored = await portable();
+  assert.deepEqual(
+    restored.entries,
+    parsed.workspace.entries.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+  );
+  const after = JSON.parse(await state());
+  assert.equal(after.deviceId, originalState.deviceId);
+  assert.equal(after.remote, null);
+  assert.equal(after.dirty, true);
+  assert.equal(after.entryUndo, null);
+  assert.equal(after.localRevision, originalState.localRevision + 1);
+  assert.equal(
+    after.connectionRevision,
+    (originalState.connectionRevision || 0) + 1,
+  );
+  const index = JSON.parse(
+    await readFile(join(path, '.timeflow-local', 'entry-catalog.json'), 'utf8'),
+  );
+  assert.equal(JSON.parse(index.body).count, 1041);
+  const snapNow = await preview(snapshot);
+  restore('backup', 'restore', info.id, '--expect-review', snapNow.version);
+  assert.deepEqual(await portable(), original);
+  const clearNow = await preview(['import', cleared, '--replace', '--preview']);
+  restore('import', cleared, '--replace', '--expect-review', clearNow.version);
+  assert.deepEqual(await portable(), baseline);
   console.log(
-    'Native preview matches r2, pages, details, snapshot binding and malformed input checks',
+    'Native review and replacement verified revisions, protected output, snapshots, stale inputs and monthly counts',
   );
 } finally {
   await close();
