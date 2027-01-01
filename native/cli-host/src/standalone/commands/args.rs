@@ -89,6 +89,15 @@ impl Args {
             && (!self.has("path") || self.get("path").is_some())
             && (!self.has("lang") || matches!(self.get("lang"), Some("zh-CN" | "auto" | "en")))
     }
+    pub fn only(&self, keys: &[&str]) -> bool {
+        !self.duplicate
+            && self.flags.keys().all(|f| {
+                matches!(
+                    f.as_str(),
+                    "json" | "path" | "lang" | "timezone" | "host-bin"
+                ) || keys.contains(&f.as_str())
+            })
+    }
     pub fn read_options(&self) -> bool {
         let options = contract()["flags"].as_array().expect("compiled options");
         !self.duplicate

@@ -160,7 +160,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         "split" | "merge" | "bulk-edit" | "undo-entry-edit" => arrange::organize(&args),
         "repeat" | "add" | "start" | "stop" | "edit" | "delete" | "restore" => entry::record(&args),
         "category" | "note" | "habit" | "project" | "plan" | "task" => catalog::handle(&args),
-        "export" | "backup" => archive::handle(&args),
+        "convert-backup" | "export" | "backup" => archive::handle(&args),
         "init" => workspace::initialize(&args),
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),
