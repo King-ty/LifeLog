@@ -77,6 +77,7 @@ function version(h: Header) {
     h.syncOwner,
     h.historyRemaining,
     h.baselineHead,
+    h.initialUpload,
   ]);
 }
 async function readHeader(store: IDBObjectStore, expected?: string) {
@@ -388,11 +389,40 @@ export async function webBulk(): Promise<BulkSession> {
     return source;
   }
 
+  async function checkpoint(
+    source: BulkSource,
+    marker: LocalState['initialUpload'],
+  ) {
+    const tx = db.transaction('state', 'readwrite');
+    const store = tx.objectStore('state');
+    const updated = await atomic(tx, async () => {
+      const header = await readHeader(store, source.version);
+      if (header.hasBaseline || header.hasFlight || !header.syncOwner)
+        throw stale();
+      if (marker) header.initialUpload = marker;
+      else delete header.initialUpload;
+      store.put(header, 'active');
+      return version(header);
+    });
+    source.version = updated;
+    if (marker) source.state.initialUpload = marker;
+    else delete source.state.initialUpload;
+  }
+
   async function commit(source: BulkSource, next: BulkWorkspace) {
     const { state, entries, base } = next;
     if (!!state.baseline !== !!base) throw damaged();
-    await entries.validate(validateWorkspace(state.workspace));
-    if (state.baseline && base)
+    const confirm =
+      source.state.initialUpload?.publishing &&
+      !state.initialUpload &&
+      !source.base &&
+      state.workspace === source.state.workspace &&
+      base === entries &&
+      entries === source.entries &&
+      state.baseline === state.workspace &&
+      !state.dirty;
+    if (!confirm) await entries.validate(validateWorkspace(state.workspace));
+    if (!confirm && state.baseline && base)
       await base.validate(validateWorkspace(state.baseline));
     const checksum =
       state.baseline && base ? await measure(state.baseline, base) : undefined;
@@ -404,11 +434,11 @@ export async function webBulk(): Promise<BulkSession> {
       get: (i: number) => request<string>(store.get(keys.get(pages)!(i))),
     });
     const result = await atomic(tx, async () => {
-      await readHeader(store, source.version);
+      const original = await readHeader(store, source.version);
       if (hasCheckpoints((await request(store.get('backup-index'))) ?? []))
         throw new AppError('storage.busy');
-      const stamp = uid();
-      bodies.clear();
+      const stamp = confirm ? original.storage.stamp : uid();
+      if (!confirm) bodies.clear();
       pending.clear();
       const { workspace, baseline, joinBackups, flight, ...hot } = state;
       const { entries: _entries, ...catalog } = workspace;
@@ -431,15 +461,17 @@ export async function webBulk(): Promise<BulkSession> {
           ['entries', id],
         );
       };
-      for await (const page of entries.pages(reader(entries))) {
-        let last: IDBRequest | undefined;
-        for (const [position, e] of page) {
-          last = bodies.add(indexed(e, position));
-          if (base && !base.ids.has(e.id)) remember(e.id, null, e);
-          else if (!base && state.dirty) pending.put(stamp, ['entries', e.id]);
+      if (!confirm)
+        for await (const page of entries.pages(reader(entries))) {
+          let last: IDBRequest | undefined;
+          for (const [position, e] of page) {
+            last = bodies.add(indexed(e, position));
+            if (base && !base.ids.has(e.id)) remember(e.id, null, e);
+            else if (!base && state.dirty)
+              pending.put(stamp, ['entries', e.id]);
+          }
+          if (last) await request(last);
         }
-        if (last) await request(last);
-      }
       if (base && checksum) {
         if (base !== entries) {
           for await (const page of base.pages(reader(base))) {
@@ -487,6 +519,7 @@ export async function webBulk(): Promise<BulkSession> {
   return {
     table,
     current,
+    checkpoint,
     check,
     commit,
     async dispose() {
@@ -506,7 +539,10 @@ export async function webBulk(): Promise<BulkSession> {
 
 // Lock ownership and backoff never mutate rows. Running the normal full
 // transaction just to release a first-download lock would reopen all pages.
-export async function webSyncStatus(change: (s: LocalState) => void) {
+export async function webSyncStatus(
+  change: (s: LocalState) => void,
+  mode?: 'connect',
+) {
   const db = await database();
   const tx = db.transaction(STORES, 'readwrite');
   const saved = await atomic(tx, async () => {
@@ -514,7 +550,25 @@ export async function webSyncStatus(change: (s: LocalState) => void) {
     const h = await readHeader(store);
     const view = await readView(tx, Date.now(), true);
     if (!view) throw damaged();
+    if (
+      mode &&
+      (h.hasBaseline ||
+        h.hasFlight ||
+        h.remote ||
+        h.initialUpload ||
+        h.historyProgress ||
+        h.syncOwner)
+    )
+      throw new AppError('sync.connectionChanged');
     change(view);
+    if (mode)
+      Object.assign(h, {
+        remote: view.remote,
+        connectionRevision: view.connectionRevision,
+        revision: view.revision,
+        baselineHead: view.baselineHead,
+        lastSyncedAt: view.lastSyncedAt,
+      });
     for (const key of [
       'syncOwner',
       'autoBlocked',

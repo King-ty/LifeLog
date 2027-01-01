@@ -17,6 +17,12 @@ export interface BulkSession {
   table(): EntryPages;
   current(signal?: AbortSignal): Promise<BulkSource>;
   check(source: BulkSource): Promise<void>;
+  // Store only object identifiers and a checksum under the same snapshot
+  // guard as a bulk commit. Advance the source version after our own write.
+  checkpoint(
+    source: BulkSource,
+    marker: LocalState['initialUpload'],
+  ): Promise<void>;
   commit(source: BulkSource, next: BulkWorkspace): Promise<LocalState>;
   dispose(): Promise<void>;
 }

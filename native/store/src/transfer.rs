@@ -113,7 +113,8 @@ impl Store {
             }
             return Ok(Value::Null);
         }
-        let (snapshot, mut days) = self.inventory(op != "status" && op != "header")?;
+        let (snapshot, mut days) =
+            self.inventory(op != "status" && op != "header" && op != "connect")?;
         if op == "inspect" || op == "header" {
             return Ok(
                 json!({"version":snapshot.version,"files":snapshot.files,"meta":snapshot.meta,"days":days}),
@@ -125,10 +126,95 @@ impl Store {
         if op == "check" {
             return Ok(Value::Bool(true));
         }
-        if op == "status" {
+        if op == "firstUpload" || op == "confirmFirst" {
+            let mut meta = snapshot.meta;
+            if !meta["baseline"].is_null()
+                || !meta["flight"].is_null()
+                || !meta["syncOwner"].is_string()
+            {
+                return Err(INVALID.into());
+            }
+            if op == "firstUpload" {
+                let marker = step["status"]["initialUpload"].take();
+                let target = meta.as_object_mut().ok_or(INVALID)?;
+                if marker.is_null() {
+                    target.remove("initialUpload");
+                } else {
+                    if !marker["batchId"].as_str().is_some_and(valid_id)
+                        || !marker["checksum"].is_string()
+                    {
+                        return Err(INVALID.into());
+                    }
+                    target.insert("initialUpload".into(), marker);
+                }
+            } else {
+                let receipt = &meta["initialUpload"];
+                let next = &step["meta"];
+                if receipt["publishing"] != true
+                    || next["baseline"]["checksum"] != receipt["checksum"]
+                    || !next["baselineHead"].is_string()
+                    || next["linkedRemoteKey"] != receipt["remoteKey"]
+                    || next["linkedWorkspaceId"] != receipt["workspaceId"]
+                {
+                    return Err(INVALID.into());
+                }
+                for field in [
+                    "linkedRemote",
+                    "linkedRemoteKey",
+                    "linkedWorkspaceId",
+                    "baseline",
+                    "baselineHead",
+                    "revision",
+                    "lastSyncedAt",
+                    "dirty",
+                    "autoBlocked",
+                    "autoBlockedError",
+                    "autoFailures",
+                    "nextAutoAttemptAt",
+                ] {
+                    meta[field] = next[field].clone();
+                }
+                let target = meta.as_object_mut().ok_or(INVALID)?;
+                target.remove("pendingEntries");
+                target.remove("initialUpload");
+            }
+            self.atomic(
+                &self.local().join("state.json"),
+                &serde_json::to_string_pretty(&meta).map_err(display)?,
+            )?;
+            let mut files = snapshot.files;
+            files.append(&mut days);
+            return Ok(Value::String(self.snapshot_value(files, meta)?.version));
+        }
+        if op == "status" || op == "connect" {
             let mut meta = snapshot.meta;
             let target = meta.as_object_mut().ok_or(INVALID)?;
             let patch = step["status"].as_object().ok_or(INVALID)?;
+            if op == "connect" {
+                if [
+                    "baseline",
+                    "remote",
+                    "flight",
+                    "initialUpload",
+                    "syncOwner",
+                    "historyProgress",
+                ]
+                .iter()
+                .any(|k| target.get(*k).is_some_and(|v| !v.is_null()))
+                    || !step["status"]["remote"].is_object()
+                {
+                    return Err(INVALID.into());
+                }
+                for key in [
+                    "remote",
+                    "revision",
+                    "connectionRevision",
+                    "baselineHead",
+                    "lastSyncedAt",
+                ] {
+                    target.insert(key.into(), patch.get(key).ok_or(INVALID)?.clone());
+                }
+            }
             for field in [
                 "syncOwner",
                 "autoBlocked",
@@ -308,6 +394,49 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn initial_upload_checks_the_version_and_receipt_without_rewriting_day_files() {
+        let dir = std::env::temp_dir().join(format!("ll-transfer-{}", Uuid::new_v4()));
+        let store = Store::new(dir.clone());
+        store.prepare().unwrap();
+        let state = store.local().join("state.json");
+        let row = dir.join("entries/2026/02/03.json");
+        fs::create_dir_all(row.parent().unwrap()).unwrap();
+        fs::write(&row, "first").unwrap();
+        store
+            .atomic(
+                &state,
+                r#"{"syncOwner":"owner","agentReceipts":{"sequence":1}}"#,
+            )
+            .unwrap();
+        let id = "initial-upload";
+        let marker = json!({"publishing":true,"checksum":"proof","remoteKey":"key","workspaceId":"id","batchId":"batch-123"});
+        let snapshot = store.inventory(true).unwrap().0;
+        let step = json!({"id":id,"op":"firstUpload","expected":snapshot.version,"status":{"initialUpload":marker}});
+        fs::write(&row, "changed").unwrap();
+        assert!(store.transfer(step.clone()).unwrap().is_null());
+        fs::write(&row, "first").unwrap();
+        let stamp = store.transfer(step).unwrap();
+        assert!(stamp.is_string());
+        assert_eq!(stamp, store.inventory(true).unwrap().0.version);
+        let mut receipt = json!({"id":id,"op":"confirmFirst","expected":stamp,"meta":{
+            "linkedRemoteKey":"key","linkedWorkspaceId":"id","baselineHead":"head","revision":1,
+            "baseline":{"checksum":"wrong"},"dirty":false
+        }});
+        assert!(store.transfer(receipt.clone()).is_err());
+        assert_eq!(
+            store.inventory(true).unwrap().0.meta["initialUpload"],
+            marker
+        );
+        receipt["meta"]["baseline"]["checksum"] = json!("proof");
+        store.transfer(receipt).unwrap();
+        let next = store.inventory(true).unwrap().0.meta;
+        assert_eq!(next["agentReceipts"]["sequence"], 1);
+        assert_eq!(next["baselineHead"], "head");
+        assert!(next.get("initialUpload").is_none());
+        assert_eq!(fs::read_to_string(&row).unwrap(), "first");
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn checked_parts_survive_an_interruption_and_reject_later_edits() {
         let dir = std::env::temp_dir().join(format!("ll-transfer-{}", Uuid::new_v4()));

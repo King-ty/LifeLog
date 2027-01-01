@@ -45,7 +45,10 @@ export type WorkspaceStore = {
   checkFiles?: (
     recover: import('./native-check.ts').RecoverBase,
   ) => Promise<LocalState>;
-  syncStatus?: (change: (s: LocalState) => void) => Promise<LocalState>;
+  syncStatus?: (
+    change: (s: LocalState) => void,
+    mode?: 'connect',
+  ) => Promise<LocalState>;
   bulk?: () => Promise<import('../bulk-workspace.ts').BulkSession | undefined>;
   reviewUpgrade?: () => Promise<UpgradeReview | null>;
   saveUploadProgress?(
@@ -170,8 +173,7 @@ const web: Platform = {
       shouldAutoApply: () =>
         (
           performance.getEntriesByType?.('navigation')[0] as
-            | PerformanceNavigationTiming
-            | undefined
+            PerformanceNavigationTiming | undefined
         )?.type === 'reload',
       onChange: (ready) => {
         updateReady = ready;

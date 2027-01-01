@@ -65,7 +65,8 @@ export function restoreDifferences(current: Workspace, incoming: Workspace) {
 
 export function guardRestore(original: LocalState, current: LocalState) {
   if (current.historyRemaining) throw new AppError('storage.incomplete');
-  if (current.syncOwner) throw new AppError('sync.busy');
+  if (current.syncOwner || current.initialUpload?.publishing)
+    throw new AppError('sync.busy');
   if (
     original.revision !== current.revision ||
     (original.connectionRevision || 0) !== (current.connectionRevision || 0) ||

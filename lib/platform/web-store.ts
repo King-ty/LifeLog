@@ -718,8 +718,8 @@ export async function rebuildEntryIndex() {
   broadcastWorkspace();
 }
 export const webStore = {
-  syncStatus: async (change: (s: LocalState) => void) =>
-    (await import('./web-bulk.ts')).webSyncStatus(change),
+  syncStatus: async (change: (s: LocalState) => void, mode?: 'connect') =>
+    (await import('./web-bulk.ts')).webSyncStatus(change, mode),
   bulk: async () => (await import('./web-bulk.ts')).webTransfer(),
   reviewUpgrade: reviewWebUpgrade,
   async saveUploadProgress(

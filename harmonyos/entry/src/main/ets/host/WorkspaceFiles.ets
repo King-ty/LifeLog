@@ -273,8 +273,32 @@ export class WorkspaceFiles {
         return result;
       }
       if (header.version !== step.expected || !header.meta) return null;
-      if (step.op === 'status') {
+      if (step.op === 'firstUpload' || step.op === 'confirmFirst') {
+        if (header.meta['baseline'] || header.meta['flight'] || !header.meta['syncOwner']) throw new Error('mobile.corrupt');
+        const confirm = step.op === 'confirmFirst';
+        const meta = without<Object>(header.meta, confirm ? ['pendingEntries','initialUpload'] : ['initialUpload']);
+        if (confirm) {
+          const receipt = header.meta['initialUpload'] as Record<string, Object>;
+          const baseline = step.meta['baseline'] as Record<string, Object>;
+          if (!receipt || !receipt['publishing'] || !baseline || receipt['checksum'] !== baseline['checksum'] ||
+            receipt['remoteKey'] !== step.meta['linkedRemoteKey'] || receipt['workspaceId'] !== step.meta['linkedWorkspaceId'] ||
+            !step.meta['baselineHead']) throw new Error('mobile.corrupt');
+          const fields: string[] = ['linkedRemote','linkedRemoteKey','linkedWorkspaceId','baseline','baselineHead','revision','lastSyncedAt','dirty','autoBlocked','autoBlockedError','autoFailures','nextAutoAttemptAt'];
+          fields.forEach((key: string) => { meta[key] = step.meta[key]; });
+        } else if (step.status['initialUpload']) meta['initialUpload'] = step.status['initialUpload'];
+        header.meta = meta;
+        header.version = util.generateRandomUUID(true);
+        this.atomic(this.file, JSON.stringify(header));
+        return header.version;
+      }
+      if (step.op === 'status' || step.op === 'connect') {
         const fields: string[] = ['syncOwner','autoBlocked','autoBlockedError','autoFailures','nextAutoAttemptAt','approvedTarget'];
+        if (step.op === 'connect') {
+          const current = header.meta;
+          if (current['baseline'] || current['flight'] || current['initialUpload'] || current['syncOwner'] ||
+            current['remote'] || current['historyProgress'] || !step.status['remote']) throw new Error('mobile.corrupt');
+          fields.push('remote','revision','connectionRevision','baselineHead','lastSyncedAt');
+        }
         const meta = without<Object>(header.meta, fields);
         fields.forEach((key: string) => {
           if (step.status[key] !== undefined) meta[key] = step.status[key];

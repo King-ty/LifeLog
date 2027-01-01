@@ -16,6 +16,17 @@ export type Flight = {
   sent: Workspace;
   upload?: import('./github-upload.ts').UploadProgress;
 };
+// Only an upload into a repository with no workspace can use this journal.
+// The accepted immutable commit supplies its own common base on recovery.
+export type InitialUpload = Pick<
+  Flight,
+  'batchId' | 'expectedHead' | 'upload'
+> & {
+  remoteKey: string;
+  workspaceId: string;
+  checksum: string;
+  publishing: boolean;
+};
 export type DownloadProgress = {
   key: string;
   head: string;
@@ -48,6 +59,7 @@ export type LocalState = {
   conflicts: Conflict[];
   lastSyncedAt: string | null;
   flight: Flight | null;
+  initialUpload?: InitialUpload;
   autoSync?: boolean;
   approvedTarget?: import('./workspace-review.ts').UploadApproval;
   localRevision?: number;

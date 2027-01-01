@@ -1,5 +1,26 @@
 # 记录性能基准
 
+## 首次上传和日常增量
+
+在项目根目录运行。脚本只使用合成数据、临时目录、空凭据容器与本地 Git。每步是独立 CLI 进程，导入、连接、首传、添加、单条同步和无变化检查分别计时。需要单测独立包时，将 `LIFELOG_TEST_CLI` 设为该程序的绝对路径。
+
+```sh
+cargo build --locked --release --manifest-path native/cli-host/Cargo.toml
+node --experimental-strip-types scripts/benchmark-first-upload.mjs 10000
+node --experimental-strip-types scripts/benchmark-first-upload.mjs 100000
+node --experimental-strip-types scripts/benchmark-first-upload.mjs 330000
+```
+
+每天 30 条，含删除标记。核对所有日文件的 Git 对象 ID、记录 ID、开始时间、正文和删除状态，确认首次上传产生一次提交，新增一条只更新一个 UTC 日，无变化不提交。连接、首传和上述增量路径的整库读写调用都应为零。允许按批遍历首传数据。POSIX 上按约 100 毫秒采样父子进程 RSS 合计，共享页可能重复计入，短暂峰值也可能漏采。Windows 的此项为 `null`。
+
+Apple Silicon 上的源码 CLI 与 release 模式原生宿主联测结果如下。原始联测使用同样的合成数据、约 75 毫秒采样和独立的 Git 对象校验。每个规模单次运行，不能作为跨设备性能保证。网络另测。
+
+| 记录 | 日文件 | 首传 | 首传采样峰值 | 新增一条后同步 | 无变更同步 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 334 | 1.95 秒 | 205 MiB | 394 毫秒 | 228 毫秒 |
+| 100,000 | 3,334 | 13.90 秒 | 366 MiB | 359 毫秒 | 211 毫秒 |
+| 330,000 | 11,000 | 52.86 秒 | 457 MiB | 550 毫秒 | 267 毫秒 |
+
 ## Agent CLI 日常读写
 
 在项目根目录执行以下命令。所有脚本只使用临时合成数据。第二项使用桌面应用的 Rust 存储实现、两个 CLI 客户端和本机临时 Git 仓库。构建要求与下方月索引测试相同。

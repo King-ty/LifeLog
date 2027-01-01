@@ -159,7 +159,7 @@ export function joinRemoteState(
   head: string,
   explicit = false,
 ) {
-  if (s.flight || s.conflicts.length)
+  if (s.flight || s.initialUpload?.publishing || s.conflicts.length)
     throw new Error('请先处理待确认提交或冲突，再连接工作区');
   if (!explicit && (s.linkedWorkspaceId || s.baseline))
     throw new Error(
@@ -179,6 +179,7 @@ export function joinRemoteState(
 export const workspaceDirty = (s: LocalState) =>
   !!s.historyRemaining ||
   !!s.flight ||
+  !!s.initialUpload ||
   (typeof s.dirty === 'boolean'
     ? s.dirty
     : !s.baseline || !sameWorkspaceContent(s.workspace, s.baseline));
@@ -190,6 +191,7 @@ export function restoreBackupState(s: LocalState, value: unknown) {
     recovery = parsed.recovery;
   finishHistory(s);
   s.workspace = clone(parsed.workspace);
+  delete s.initialUpload;
   s.entryUndo = null;
   Object.assign(s, restoredProgress(s.workspace, recovery));
   s.dirty = true;

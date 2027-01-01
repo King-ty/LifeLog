@@ -1254,3 +1254,148 @@ void test('a corrupted resume row is a cache miss and an interrupted first sync 
   assert.deepEqual(toFiles((await readState()).workspace), toFiles(w));
   assert.equal(api.commits, 0);
 });
+
+void test('a paged first publish resumes immutable trees and recovers its receipt with later edits intact', async () => {
+  const w = createWorkspace();
+  for (let i = 0; i < 1105; i++) daily(w, 'row ' + i);
+  w.entries[3].deletedAt = new Date().toISOString();
+  const api = server(null);
+  await reset(w);
+  let first = 0;
+  api.beforeStage = ({ tree }) => {
+    assert.ok(tree.length <= 100);
+    assert.ok(Buffer.byteLength(JSON.stringify(tree)) < 530000);
+    if (api.stages === 0) first++;
+    if (api.stages === 1) throw new TypeError('interrupted before tree');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  assert.equal(api.publications, 0);
+  assert.deepEqual(api.files(), {});
+  let saved = await readState();
+  assert.equal(saved.initialUpload.upload.next, 100);
+  assert.equal(saved.initialUpload.publishing, false);
+  assert.equal(saved.baseline, null);
+  const batch = saved.initialUpload.batchId;
+  api.beforeStage = ({ tree }) => {
+    assert.ok(tree.every((c) => c.path.startsWith('entries/')));
+    if (tree.some((c) => c.path === 'manifest.json')) first++;
+  };
+  api.afterCommit = async () => {
+    api.afterCommit = null;
+    await mutateWorkspace((local) => {
+      entry(local, 'added during publish');
+    });
+    throw new TypeError('accepted but response lost');
+  };
+  await assert.rejects(syncGithub('test-token'));
+  assert.equal(api.publications, 1);
+  assert.equal(first, 1);
+  assert.equal(api.current().entries.length, 1105);
+  assert.deepEqual(api.files(), toFiles(w));
+  saved = await readState();
+  assert.equal(saved.initialUpload.batchId, batch);
+  assert.equal(saved.initialUpload.publishing, true);
+  assert.equal(saved.baseline, null);
+  assert.equal(saved.workspace.entries.length, 1106);
+  await syncGithub('test-token');
+  saved = await readState();
+  assert.equal(api.publications, 1);
+  assert.equal(saved.initialUpload, undefined);
+  assert.equal(saved.baselineHead, api.head());
+  assert.equal(saved.workspace.entries.length, 1106);
+  assert.equal(workspaceDirty(saved), true);
+  assert.deepEqual(toFiles(saved.baseline), api.files());
+  await syncGithub('test-token');
+  assert.equal(api.commits, 2);
+  assert.equal(api.current().entries.length, 1106);
+  assert.equal(workspaceDirty(await readState()), false);
+});
+
+void test('editing a local row during first staging invalidates the candidate before the branch update', async () => {
+  const w = createWorkspace();
+  for (let i = 0; i < 1050; i++) daily(w, 'local ' + i);
+  const api = server(null);
+  await reset(w);
+  api.afterStage = async () => {
+    api.afterStage = null;
+    await mutateWorkspace((local) => {
+      local.entries[1].description = 'changed while preparing';
+    });
+  };
+  await assert.rejects(syncGithub('test-token'));
+  assert.equal(api.publications, 0);
+  assert.deepEqual(api.files(), {});
+  assert.equal((await readState()).baselineHead, null);
+  await syncGithub('test-token');
+  assert.equal(api.publications, 1);
+  assert.ok(
+    api
+      .current()
+      .entries.some((e) => e.description === 'changed while preparing'),
+  );
+  assert.equal(workspaceDirty(await readState()), false);
+});
+
+void test('a branch race during paged first upload preserves the peer and requires a new merge decision', async () => {
+  const local = createWorkspace();
+  for (let i = 0; i < 1050; i++) daily(local, 'local ' + i);
+  const peer = createWorkspace();
+  entry(peer, 'other workspace');
+  const api = server(null);
+  await reset(local);
+  let merge = 0;
+  api.beforePublish = async () => {
+    api.beforePublish = null;
+    api.advance(peer);
+  };
+  await assert.rejects(
+    syncGithub('test-token', {
+      review: async (prompt) => {
+        if (prompt.kind === 'merge') {
+          merge++;
+          throw new Error('cancelled join');
+        }
+      },
+    }),
+  );
+  assert.equal(merge, 1);
+  assert.deepEqual(api.files(), toFiles(peer));
+  assert.equal(api.publications, 0);
+  const state = await readState();
+  assert.deepEqual(toFiles(state.workspace), toFiles(local));
+  assert.equal(state.initialUpload, undefined);
+  assert.equal(state.baseline, null);
+});
+
+void test('confirmed first publication leaves a local edit made during the branch update pending', async () => {
+  const local = createWorkspace();
+  for (let i = 0; i < 1040; i++) daily(local, 'before ' + i);
+  const api = server(null);
+  await reset(local);
+  const id = local.entries[1].id;
+  api.afterCommit = async () => {
+    api.afterCommit = null;
+    await mutateWorkspace((w) => {
+      w.entries.find((e) => e.id === id).description = 'after capture';
+    });
+  };
+  await syncGithub('test-token');
+  const state = await readState();
+  assert.equal(state.initialUpload, undefined);
+  assert.equal(state.baselineHead, api.head());
+  assert.deepEqual(toFiles(state.baseline), api.files());
+  assert.equal(workspaceDirty(state), true);
+  assert.equal(
+    state.workspace.entries.find((e) => e.id === id).description,
+    'after capture',
+  );
+  assert.equal(
+    api.current().entries.find((e) => e.id === id).description,
+    'before 1',
+  );
+  await syncGithub('test-token');
+  assert.equal(
+    api.current().entries.find((e) => e.id === id).description,
+    'after capture',
+  );
+});

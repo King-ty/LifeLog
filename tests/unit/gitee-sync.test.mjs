@@ -317,10 +317,16 @@ void test('Gitee oversized writes stop before persisting a flight; reads never u
   globalThis.fetch = api.fetch;
   const received = await readRemote(remote, 'synthetic-gitee-only');
   assert.equal(received.workspace.entries.length, 1002);
-  globalThis.fetch = server(null).fetch;
-  await reset(w);
-  await assert.rejects(syncGithub('synthetic-gitee-only'), /Gitee/);
-  assert.equal((await readState()).flight, null);
+  const empty = server(null);
+  globalThis.fetch = empty.fetch;
+  for (const target of [1002, 1050]) {
+    while (w.entries.length < target) makeEntry(w, 'more');
+    await reset(w);
+    await assert.rejects(syncGithub('synthetic-gitee-only'), /Gitee/);
+    assert.equal((await readState()).flight, null);
+    assert.equal((await readState()).initialUpload, undefined);
+    assert.equal(empty.posts, 0);
+  }
 });
 
 void test('Gitee preflight limits the actual UTF-8 request including file guards and branch metadata', () => {
