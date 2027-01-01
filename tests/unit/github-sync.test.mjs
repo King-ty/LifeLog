@@ -971,6 +971,32 @@ void test('unavailable persistent cache does not prevent a complete sync', async
   }
 });
 
+void test('a confirmed empty Git tree supports staged API publication without a tree lookup', async () => {
+  const workspace = createWorkspace();
+  for (let i = 0; i < 120; i++) daily(workspace, 'first ' + i);
+  const api = server(null);
+  api.emptyRoot = api.missingTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  const bases = [];
+  api.beforeStage = (input) => bases.push(input.base_tree);
+  await reset(workspace);
+  await syncGithub('test-token');
+  assert.equal(api.publications, 1);
+  assert.ok(bases.length > 1);
+  assert.equal(bases[0], undefined);
+  assert.ok(bases.slice(1).every(Boolean));
+  assert.equal(api.current().entries.length, 120);
+});
+
+void test('a missing nonempty tree still blocks publication', async () => {
+  const api = server(null);
+  api.advanceFiles({ 'README.md': 'keep' });
+  api.missingTree = api.head();
+  await reset();
+  await assert.rejects(syncGithub('test-token'), { code: 'sync.notFound' });
+  assert.equal(api.publications, 0);
+  assert.deepEqual(api.files(), { 'README.md': 'keep' });
+});
+
 void test('first publication to an initialized repository supports a large workspace and soft deletions', async () => {
   const w = createWorkspace();
   for (let i = 0; i < 120; i++) daily(w, `first publish ${i}`);

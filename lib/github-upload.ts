@@ -12,6 +12,7 @@ import {
 } from './sync-batches.ts';
 import type { Flight, RemoteConfig } from './local-state.ts';
 import { requireHostedRemote } from './remote-target.ts';
+import { EMPTY_GIT_TREE } from './git-tree.ts';
 import {
   digest,
   repoRoot,
@@ -206,7 +207,11 @@ export async function uploadPages(
       repoRoot(config) + '/git/trees',
       {
         method: 'POST',
-        body: JSON.stringify({ base_tree: progress.tree, tree: chunk }),
+        body: JSON.stringify({
+          base_tree:
+            progress.tree === EMPTY_GIT_TREE ? undefined : progress.tree,
+          tree: chunk,
+        }),
       },
     );
     if (!tree.sha) throw new SyncError('sync.invalidSnapshot', 'blocked');
