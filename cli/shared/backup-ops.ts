@@ -296,7 +296,7 @@ export async function previewDiffPage(
   limit = 50,
 ) {
   const p = item.preview;
-  if (!p.paged)
+  if (!p.paged || (offset === 0 && !filter && limit <= 50))
     return p.changes
       .filter((c) => !filter || restoreKind(c) === filter)
       .slice(offset, offset + limit)
@@ -305,24 +305,16 @@ export async function previewDiffPage(
   return rows.slice(0, limit).map(formatDiff);
 }
 
-/** Ordered diff keys (bounded batches of 50) from the preview. */
-async function* diffKeys(preview: RestorePreview): AsyncGenerator<string> {
+/** Stream the exact r2 key sequence without fetching a page of bodies per 50 keys. */
+function* diffKeys(preview: RestorePreview) {
   const { changes, paged } = preview;
   if (!paged) {
     for (const c of changes)
       yield `${c.collection}\t${c.entityId}\t${restoreKind(c)}\n`;
     return;
   }
-  // Pages follow a single global offset (entry diffs then the other collections).
-  let offset = 0;
-  while (true) {
-    const rows = await paged.page(offset);
-    if (!rows.length) break;
-    for (const c of rows)
-      yield `${c.collection}\t${c.entityId}\t${restoreKind(c)}\n`;
-    offset += rows.length;
-    if (rows.length < 50) break;
-  }
+  for (const { collection, entityId, kind } of paged.summaries())
+    yield `${collection}\t${entityId}\t${kind}\n`;
 }
 
 /** Batched restore confirmation code (r2-…): binds source bytes, workspace
@@ -355,7 +347,16 @@ export async function computeRestoreSummaryCode(
         (p.parsed as { exportedAt?: string | null }).exportedAt ?? null,
     }) + '\n',
   );
-  for await (const key of diffKeys(p)) hash.update(key);
+  // Bound each native call and keep UTF-16 pairs together at key boundaries.
+  let batch = '';
+  for (const key of diffKeys(p)) {
+    batch += key;
+    if (batch.length >= 16 * 1024) {
+      hash.update(batch);
+      batch = '';
+    }
+  }
+  if (batch) hash.update(batch);
   return REVIEW_PREFIX + hash.digest('hex').slice(0, 40);
 }
 

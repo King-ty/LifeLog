@@ -28,6 +28,12 @@ export type ProtectBackup = (
 export type RestorePreview = Awaited<ReturnType<typeof previewRestore>> & {
   paged?: {
     count: number;
+    /** Same order as unfiltered detail pages, without loading either body. */
+    summaries: () => Iterable<{
+      collection: import('./core.ts').Conflict['collection'];
+      entityId: string;
+      kind: import('./restore-review.ts').RestoreKind;
+    }>;
     page: (
       offset: number,
       filter?: import('./restore-review.ts').RestoreKind,
