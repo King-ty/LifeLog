@@ -353,8 +353,11 @@ console.log(
     () => verifyRestoreCode('a'.repeat(64), code),
     (e) => e.code === 'backup.confirmRequired',
   );
+  // The confirmation digest can legitimately end in zero. Flip the last
+  // digit so this negative test never submits the correct review by chance.
+  const wrong = code.slice(0, -1) + (code.endsWith('0') ? '1' : '0');
   await assert.rejects(
-    applyRestorePreview(item, code.slice(0, -1) + '0'),
+    applyRestorePreview(item, wrong),
     (e) =>
       e.code === 'sync.branchStateChanged' ||
       e.code === 'backup.staleReview' ||
