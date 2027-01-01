@@ -1,3 +1,4 @@
+import { calendarEngine } from './calendar-engine.ts';
 import type { Entry, Habit, HabitGoal, Workspace } from './core.ts';
 
 /** Compile once for a whole window. Rules are versioned; recheck the effective
@@ -70,6 +71,14 @@ export function goalResult(
 ): 'below' | 'within' | 'over' {
   const epsilon = 1e-8;
   const ceiling = goal.bound === 'max' ? goal.target : goal.upper;
+  const level = calendarEngine()?.goal(
+    value,
+    goal.target,
+    ceiling ?? Infinity,
+    goal.bound === 'max',
+  );
+  if (level !== undefined)
+    return level === 0 ? 'within' : level < 0 ? 'below' : 'over';
   if (ceiling !== undefined && value > ceiling + epsilon) return 'over';
   if (goal.bound !== 'max' && value + epsilon < goal.target) return 'below';
   return 'within';

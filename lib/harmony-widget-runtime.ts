@@ -2,6 +2,7 @@ import {
   prepareBackgroundWidget,
   backgroundWidgetView,
 } from './widget-background.ts';
+import type { Exchange } from './action-engine.ts';
 import { AppError } from './errors.ts';
 import { configure } from './harmony-widget-shims.ts';
 import { provideEnglishCatalog } from './i18n/index.ts';
@@ -19,15 +20,22 @@ export function initialize(
 ) {
   configure(uuid, parseUrl);
 }
-export function prepare(snapshot: string, request: string): string {
+export function prepare(
+  snapshot: string,
+  request: string,
+  plan?: Exchange,
+): string {
   try {
     return JSON.stringify(
       prepareBackgroundWidget(
         JSON.parse(snapshot) as DesktopSnapshot,
         JSON.parse(request) as WidgetRequest,
+        plan,
       ),
     );
   } catch (error) {
+    if (error instanceof AppError && error.code === 'storage.busy')
+      throw new Error('storage.busy');
     if (
       error instanceof AppError &&
       (error.code === 'timer.short' || error.code === 'timer.reversed')

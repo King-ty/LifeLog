@@ -34,6 +34,71 @@ type Selection = {
   duration: boolean;
 };
 type Operations = {
+  breakdown: [
+    {
+      days: [number, number][];
+      parents: number[];
+      rows: [number, number, number, number[], number][];
+    },
+    {
+      categories: Record<number, number>;
+      tags: Record<number, number>;
+      tasks: Record<number, number>;
+      daily: [number, number, number][];
+      unassigned: number;
+    },
+  ];
+  effort: [
+    {
+      from: number;
+      to: number;
+      now: number;
+      rows: [number, number, number | null][];
+    },
+    Record<
+      number,
+      {
+        actualMs: number;
+        runningMs: number;
+        totalActualMs: number;
+        totalRunningMs: number;
+        entryCount: number;
+      }
+    >,
+  ];
+  recurrence: [
+    {
+      frequency: 'daily' | 'weekdays' | 'weekly' | 'monthly';
+      anchor: number;
+      from: number;
+      to: number;
+    },
+    number[],
+  ];
+  habitLog: [
+    {
+      habit: string;
+      day: string;
+      check: boolean;
+      skipped: boolean;
+      total: boolean;
+      amount: number;
+    },
+    { id: string | null; resume: string | null; amount: number },
+  ];
+  habitTotal: [
+    { check: boolean; amount: number; recorded: number },
+    { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
+  ];
+  projectBudget: [
+    {
+      project: string;
+      week: string;
+      minutes: number | null;
+      previous?: number;
+    },
+    { id: string; minutes: number; deleted: boolean } | null,
+  ];
   arrange: [
     {
       mode: 'merge' | 'split' | 'bulk';
@@ -77,7 +142,9 @@ type Operations = {
 };
 
 export type Exchange = (input: string) => string | null;
+const frameBytes = 1024 * 1024;
 let current: Exchange | undefined;
+export const hasActionEngine = () => !!current;
 export function setActionEngine(exchange?: Exchange) {
   const previous = current;
   current = exchange;
@@ -88,9 +155,32 @@ export function actionRule<K extends keyof Operations>(
   args: Operations[K][0],
 ): Operations[K][1] | undefined {
   if (!current) return;
-  const raw = current(JSON.stringify({ op, ...args }));
+  const frame = JSON.stringify({ op, ...args });
+  // The transport budget is not a data limit. Use the reference calculation
+  // for oversized inputs before submitting anything to a native bridge.
+  if (
+    frame.length > frameBytes ||
+    (frame.length * 3 > frameBytes &&
+      (typeof TextEncoder === 'undefined' ||
+        new TextEncoder().encode(frame).length > frameBytes))
+  )
+    return;
+  const raw = current(frame);
   // A transport failure is not a successful action or a reason to retry a
   // write. All callers finish planning before entering the commit path.
   if (!raw) throw new AppError('storage.journal');
-  return JSON.parse(raw);
+  try {
+    const result = JSON.parse(raw);
+    if (
+      op === 'habitLog' &&
+      (!result ||
+        !Number.isFinite(result.amount) ||
+        !(result.id === null || typeof result.id === 'string') ||
+        !(result.resume === null || typeof result.resume === 'string'))
+    )
+      throw new Error();
+    return result;
+  } catch {
+    throw new AppError('storage.journal');
+  }
 }

@@ -49,6 +49,7 @@ void (async () => {
     const view = await runBackgroundWidget(
       input.request,
       {
+        plan: (message) => storage<string>('rule', { message }),
         read: async () => storage('read'),
         commit: async (expected, next) =>
           storage('commit', { expected, ...next }),

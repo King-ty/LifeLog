@@ -133,10 +133,14 @@ enum IOSWidgetRuntime {
                 guard token == previous["workspaceToken"] as? String, request["workspaceId"] as? String == workspace,
                       (request["kind"] as? String)?.hasPrefix("habit-") == true else { throw failure(copy("卡片已过期，请刷新后再操作", "This card is outdated. Refresh it first")) }
                 try requireAvailable(request, in: root, workspace: workspace)
+                let plan: @convention(block) (String) -> String = { message in
+                    (try? storage(root, ["operation": "rule", "message": message]) as? String) ?? ""
+                }
+                context.setObject(plan, forKeyedSubscript: "nativeRule" as NSString)
                 for _ in 0..<8 {
                     let snapshot = try storage(root, ["operation": "read"])
                     guard let current = snapshot as? [String: Any], let version = current["version"] as? String else { throw failure("Workspace unavailable") }
-                    let prepared = try call(context, "prepare", [json(snapshot), json(request)])
+                    let prepared = try call(context, "prepare", [json(snapshot), json(request), context.objectForKeyedSubscript("nativeRule")!])
                     guard var commit = try JSONSerialization.jsonObject(with: Data(prepared.utf8)) as? [String: Any] else { throw failure("Workspace unavailable") }
                     if commit["review"] as? Bool == true {
                         try IOSWidgetFiles.enqueueReview(request, in: root)

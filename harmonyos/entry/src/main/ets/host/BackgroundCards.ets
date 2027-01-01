@@ -73,7 +73,8 @@ export class BackgroundCards {
           phase = 'read';
           const previous = this.store.read();
           phase = 'prepare';
-          const input = JSON.parse(runtime.prepare(JSON.stringify(previous), JSON.stringify(request))) as HabitCommit;
+          const input = JSON.parse(runtime.prepare(JSON.stringify(previous), JSON.stringify(request),
+            (message: string): string => core.decide(message))) as HabitCommit;
           if (input.review) {
             phase = 'review';
             this.cards.review(request.id);

@@ -1,3 +1,4 @@
+import { sumReportPages } from './report-pages.ts';
 import { actionRule } from './action-engine.ts';
 import {
   calendarEngine,
@@ -1428,54 +1429,79 @@ export function report(
   const roots = new Map<string, string>();
   let uncategorizedMs = 0;
   const taskTotals = new Map<string, number>();
-  for (const e of entries) {
-    const ms =
-      Math.min(bounds.end, Date.parse(e.endedAt!)) -
-      Math.max(bounds.start, Date.parse(e.startedAt));
-    if (e.taskId)
-      taskTotals.set(e.taskId, (taskTotals.get(e.taskId) || 0) + ms);
-    const entryStart = Math.max(bounds.start, Date.parse(e.startedAt));
-    const entryEnd = Math.min(bounds.end, Date.parse(e.endedAt!));
-    let root = roots.get(e.categoryId || 'none');
-    if (!root) {
-      let ancestor = categoriesById.get(e.categoryId || '');
-      const visited = new Set<string>();
-      root = 'none';
-      while (ancestor && !visited.has(ancestor.id)) {
-        visited.add(ancestor.id);
-        root = ancestor.id;
-        ancestor = categoriesById.get(ancestor.parentId || '');
+  const sum = sumReportPages(
+    entries,
+    bounds,
+    dayBounds,
+    categories,
+    tags,
+    daily,
+    taskTotals,
+  );
+  if (sum !== undefined) uncategorizedMs = sum;
+  else {
+    // A projected page can still be too large if it contains many tags.
+    // Discard partial counters before using the reference pass.
+    for (const c of categories) c.totalMs = 0;
+    for (const t of tags) t.totalMs = 0;
+    for (const d of daily) {
+      d.totalMs = 0;
+      d.categoryTotals = {};
+    }
+    taskTotals.clear();
+    for (const e of entries) {
+      const ms =
+        Math.min(bounds.end, Date.parse(e.endedAt!)) -
+        Math.max(bounds.start, Date.parse(e.startedAt));
+      if (e.taskId)
+        taskTotals.set(e.taskId, (taskTotals.get(e.taskId) || 0) + ms);
+      const entryStart = Math.max(bounds.start, Date.parse(e.startedAt));
+      const entryEnd = Math.min(bounds.end, Date.parse(e.endedAt!));
+      let root = roots.get(e.categoryId || 'none');
+      if (!root) {
+        let ancestor = categoriesById.get(e.categoryId || '');
+        const visited = new Set<string>();
+        root = 'none';
+        while (ancestor && !visited.has(ancestor.id)) {
+          visited.add(ancestor.id);
+          root = ancestor.id;
+          ancestor = categoriesById.get(ancestor.parentId || '');
+        }
+        roots.set(e.categoryId || 'none', root);
       }
-      roots.set(e.categoryId || 'none', root);
-    }
-    let low = 0,
-      high = dayBounds.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (dayBounds[mid].end <= entryStart) low = mid + 1;
-      else high = mid;
-    }
-    for (let i = low; i < daily.length && dayBounds[i].start < entryEnd; i++) {
-      const portion = Math.max(
-        0,
-        Math.min(dayBounds[i].end, entryEnd) -
-          Math.max(dayBounds[i].start, entryStart),
-      );
-      daily[i].totalMs += portion;
-      daily[i].categoryTotals[root] =
-        (daily[i].categoryTotals[root] || 0) + portion;
-    }
-    let c = categoriesById.get(e.categoryId || '');
-    if (!c) uncategorizedMs += ms;
-    const seen = new Set<string>();
-    while (c && !seen.has(c.id)) {
-      seen.add(c.id);
-      c.totalMs += ms;
-      c = categoriesById.get(c.parentId || '');
-    }
-    for (const id of e.tagIds) {
-      const t = tagsById.get(id);
-      if (t) t.totalMs += ms;
+      let low = 0,
+        high = dayBounds.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (dayBounds[mid].end <= entryStart) low = mid + 1;
+        else high = mid;
+      }
+      for (
+        let i = low;
+        i < daily.length && dayBounds[i].start < entryEnd;
+        i++
+      ) {
+        const portion = Math.max(
+          0,
+          Math.min(dayBounds[i].end, entryEnd) -
+            Math.max(dayBounds[i].start, entryStart),
+        );
+        daily[i].totalMs += portion;
+        daily[i].categoryTotals[root] =
+          (daily[i].categoryTotals[root] || 0) + portion;
+      }
+      let c = categoriesById.get(e.categoryId || '');
+      if (!c) uncategorizedMs += ms;
+      const seen = new Set<string>();
+      while (c && !seen.has(c.id)) {
+        seen.add(c.id);
+        c.totalMs += ms;
+        c = categoriesById.get(c.parentId || '');
+      }
+      for (const id of e.tagIds) {
+        const t = tagsById.get(id);
+        if (t) t.totalMs += ms;
+      }
     }
   }
   return {

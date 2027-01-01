@@ -1,3 +1,4 @@
+import { actionRule } from './action-engine.ts';
 import {
   addEntry,
   canonical,
@@ -218,8 +219,20 @@ export function addHabitLog(
     throw new Error('不能提前打卡');
   const at = new Date().toISOString(),
     status = input.status || 'progress';
-  const id =
-    h.kind === 'check'
+  const inputAmount = input.amount ?? h.step;
+  const plan = Number.isFinite(inputAmount)
+    ? actionRule('habitLog', {
+        habit: h.id,
+        day: input.date,
+        check: h.kind === 'check',
+        skipped: status === 'skipped',
+        total: !!input.total,
+        amount: inputAmount,
+      })
+    : undefined;
+  const id = plan
+    ? (plan.id ?? uid())
+    : h.kind === 'check'
       ? `${h.id}-day-${input.date}`
       : status === 'skipped'
         ? `${h.id}-skip-${input.date}`
@@ -235,11 +248,8 @@ export function addHabitLog(
     timeZone: input.timeZone,
     status,
     amount:
-      status === 'skipped'
-        ? 0
-        : h.kind === 'check'
-          ? 1
-          : (input.amount ?? h.step),
+      plan?.amount ??
+      (status === 'skipped' ? 0 : h.kind === 'check' ? 1 : inputAmount),
     note: input.note ?? previous?.note ?? '',
     deletedAt: null,
     createdAt: previous?.createdAt || at,
@@ -251,9 +261,8 @@ export function addHabitLog(
   // A new progress entry explicitly resumes a skipped day. Existing progress is
   // retained when marking skip, so partial effort never disappears from history.
   if (status === 'progress') {
-    const skip = w.habitLogs.find(
-      (l) => l.id === `${h.id}-skip-${input.date}` && !l.deletedAt,
-    );
+    const resume = plan?.resume ?? h.id + '-skip-' + input.date;
+    const skip = w.habitLogs.find((l) => l.id === resume && !l.deletedAt);
     if (skip && skip.id !== id) {
       const after = { ...skip, deletedAt: at, updatedAt: at };
       changes.push({ before: clone(skip), after });
@@ -315,10 +324,23 @@ export function setHabitTotal(
     throw new Error('打卡已在其他位置修改，请重新打开');
   const index = habitIndex(w, date, date),
     day = habitDay(h, date, index);
-  if (!Number.isFinite(amount) || amount < day.recorded || amount > 1e9)
+  const decision = Number.isFinite(amount)
+    ? actionRule('habitTotal', {
+        amount,
+        recorded: day.recorded,
+        check: h.kind === 'check',
+      })
+    : undefined;
+  if (decision && 'error' in decision) {
+    if (decision.error === 'check') throw new Error('请输入有效数量');
     throw new Error('总量不能小于关联时间记录的投入');
-  if (h.kind === 'check' && amount !== 0 && amount !== 1)
-    throw new Error('请输入有效数量');
+  }
+  if (!decision) {
+    if (!Number.isFinite(amount) || amount < day.recorded || amount > 1e9)
+      throw new Error('总量不能小于关联时间记录的投入');
+    if (h.kind === 'check' && amount !== 0 && amount !== 1)
+      throw new Error('请输入有效数量');
+  }
   const preservedNote = [
     ...new Set(day.logs.map((l) => l.note).filter(Boolean)),
   ].join('\n');
@@ -333,8 +355,8 @@ export function setHabitTotal(
   for (const log of w.habitLogs)
     if (log.habitId === habitId && log.date === date && !log.deletedAt)
       changes.push(...removeHabitLog(w, log.id));
-  const manual = amount - day.recorded;
-  if (manual > 0 || h.kind !== 'check')
+  const manual = decision?.manual ?? amount - day.recorded;
+  if (decision?.create ?? (manual > 0 || h.kind !== 'check'))
     changes.push(
       ...addHabitLog(
         w,

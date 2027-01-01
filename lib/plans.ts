@@ -1,3 +1,4 @@
+import { weekday } from './agenda-dates.ts';
 import {
   expandedPlans,
   getPlan,
@@ -188,7 +189,7 @@ export function setPlanOutcome(
 }
 
 export function weekStart(date: string) {
-  return shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
+  return shiftDate(date, 1 - weekday(date));
 }
 export function calendarDates(date: string, view: 'day' | 'week' | 'month') {
   if (!validDate(date)) throw new Error('请选择有效日期');

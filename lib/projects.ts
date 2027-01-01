@@ -1,3 +1,5 @@
+import { actionRule, hasActionEngine } from './action-engine.ts';
+import { weekday } from './agenda-dates.ts';
 import {
   clone,
   rangeBounds,
@@ -78,7 +80,7 @@ export function updateProject(
 
 export function projectWeekStart(date: string) {
   if (!validDate(date)) throw new Error('预算日期无效');
-  return shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
+  return shiftDate(date, 1 - weekday(date));
 }
 
 /** One portable entity per project/week. Clearing leaves a tombstone. Zero is a budget. */
@@ -95,15 +97,24 @@ export function setProjectBudget(
     id = `${projectId}-week-${weekStart}`;
   w.projectBudgets ??= [];
   const previous = w.projectBudgets.find((b) => b.id === id);
-  if (!previous && minutes === null) return null;
+  const plan =
+    minutes === null || Number.isFinite(minutes)
+      ? actionRule('projectBudget', {
+          project: projectId,
+          week: weekStart,
+          minutes,
+          previous: previous?.minutes,
+        })
+      : undefined;
+  if (plan === null || (!previous && minutes === null)) return null;
   const at = new Date().toISOString();
   const budget: ProjectBudget = {
     schemaVersion: 1,
-    id,
+    id: plan?.id ?? id,
     projectId,
     weekStart,
-    minutes: minutes ?? previous!.minutes,
-    deletedAt: minutes === null ? at : null,
+    minutes: plan?.minutes ?? minutes ?? previous!.minutes,
+    deletedAt: (plan?.deleted ?? minutes === null) ? at : null,
     createdAt: previous?.createdAt || at,
     updatedAt: at,
     createdOnDeviceId: previous?.createdOnDeviceId || deviceId,
@@ -197,10 +208,41 @@ export function projectReport(
   const clipped = (start: number, end: number) =>
     Math.max(0, Math.min(bounds.end, end) - Math.max(bounds.start, start));
   let excludedEntries = 0;
+  const projectIndex = hasActionEngine()
+    ? new Map(rows.map((r, i) => [r.project?.id || '', i]))
+    : undefined;
+  const page: [number, number, number | null][] = [];
+  const flush = () => {
+    if (!page.length) return;
+    const totals = actionRule('effort', {
+      rows: page,
+      from: bounds.start,
+      to: bounds.end,
+      now,
+    })!;
+    for (const [index, delta] of Object.entries(totals)) {
+      const row = rows[Number(index)];
+      row.actualMs += delta.actualMs;
+      row.runningMs += delta.runningMs;
+      row.totalActualMs += delta.totalActualMs;
+      row.totalRunningMs += delta.totalRunningMs;
+      row.entryCount += delta.entryCount;
+    }
+    page.length = 0;
+  };
   for (const entry of w.entries) {
     if (entry.deletedAt) continue;
     if (locked.has('entries:' + entry.id)) {
       excludedEntries++;
+      continue;
+    }
+    if (projectIndex) {
+      page.push([
+        projectIndex.get(entry.projectId || '') ?? rows.length - 1,
+        Date.parse(entry.startedAt),
+        entry.endedAt ? Date.parse(entry.endedAt) : null,
+      ]);
+      if (page.length === 256) flush();
       continue;
     }
     const row = rowFor(entry.projectId),
@@ -217,6 +259,7 @@ export function projectReport(
       row.runningMs += periodMs;
     }
   }
+  flush();
   for (const plan of expandedPlans(w, from, to, zone)) {
     if (
       plan.deletedAt ||

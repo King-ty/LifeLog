@@ -1,3 +1,4 @@
+import { weekday } from './agenda-dates.ts';
 import {
   dateKey,
   rangeBounds,
@@ -9,19 +10,14 @@ import {
 } from './core.ts';
 import { goalResult, timeGoalLookup } from './time-goals.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
-export const habitWeek = (date: string) =>
-  shiftDate(date, -((new Date(date + 'T12:00Z').getUTCDay() + 6) % 7));
+export const habitWeek = (date: string) => shiftDate(date, 1 - weekday(date));
 export const habitGoal = (h: Habit, date: string) =>
   h.goals.findLast((g) => g.effectiveFrom <= date);
 export const habitPaused = (h: Habit, date: string) =>
   h.pauses.some((p) => p.from <= date && (!p.to || p.to >= date));
 export function habitDue(h: Habit, date: string) {
   const g = habitGoal(h, date);
-  return (
-    !!g &&
-    !habitPaused(h, date) &&
-    g.weekdays.includes(new Date(date + 'T12:00Z').getUTCDay() || 7)
-  );
+  return !!g && !habitPaused(h, date) && g.weekdays.includes(weekday(date));
 }
 type DayValue = {
   manual: number;

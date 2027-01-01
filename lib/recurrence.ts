@@ -1,3 +1,5 @@
+import { calendarEngine, calendarNumber } from './calendar-engine.ts';
+import { frequencies, recurrenceDates } from './agenda-dates.ts';
 import {
   clone,
   dateKey,
@@ -91,6 +93,13 @@ export function matchesRule(s: PlanSeries, date: string) {
     (s.recurrence.until && date > s.recurrence.until)
   )
     return false;
+  const engine = calendarEngine();
+  if (engine)
+    return engine.repeats(
+      frequencies[s.recurrence.frequency],
+      calendarNumber(first),
+      calendarNumber(date),
+    );
   const delta = daysBetween(first, date);
   switch (s.recurrence.frequency) {
     case 'daily':
@@ -194,12 +203,19 @@ export function expandedPlans(
         : daysBetween(s.schedule.startDate, s.schedule.endDate);
     // ±2 days cover conversion between opposite sides of the date line.
     const beginning = shiftDate(from, -Math.min(span, 3660) - 2);
-    for (
-      let d = beginning > anchorDate(s) ? beginning : anchorDate(s),
-        end = shiftDate(to, 2);
-      d <= end;
-      d = shiftDate(d, 1)
-    ) {
+    const anchor = anchorDate(s);
+    const start = beginning > anchor ? beginning : anchor;
+    const end = shiftDate(to, 2);
+    const dates = recurrenceDates(s.recurrence, anchor, start, end);
+    if (dates) {
+      for (const date of dates) {
+        if (overrides.has(s.id + ':' + date)) continue;
+        const p = occurrence(s, date);
+        if (p) result.push(p);
+      }
+      continue;
+    }
+    for (let d = start; d <= end; d = shiftDate(d, 1)) {
       if (s.recurrence.until && d > s.recurrence.until) break;
       if (overrides.has(`${s.id}:${d}`)) continue;
       const p = occurrence(s, d);

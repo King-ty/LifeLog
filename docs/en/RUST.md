@@ -36,6 +36,14 @@ Run the [recording comparison](../../scripts/verify-recording.mjs) through `npm 
 
 On macOS, run `node --experimental-strip-types scripts/check-ios-widget-runtime.mjs` with Xcode and the widget store dependencies installed. It passes synthetic actions through Swift, JavaScriptCore and the native store. It exercises the widget’s allowed operations, including the read-only `rule` request. A simulator build alone cannot check this call.
 
+## Agenda, habits and reports
+
+[Agenda rules](../../native/core/src/agenda.rs) choose recurrence dates and task views using calendar dates. Monthly repeats skip a month that has no matching day. The platform resolves local times and daylight saving transitions. [Goal rules](../../native/core/src/goals.rs) handle habit totals, resuming a skipped day, progress thresholds and weekly budget deletion. Clearing a budget records a tombstone. A budget of zero stays active.
+
+[Reports](../../native/core/src/analytics.rs) receive up to 256 rows per call. The adapter sends time bounds and category, tag and task positions. It keeps names, notes and the order of displayed rows. Category ancestors receive their own totals. Daily charts count each duration once under its top category. Project totals distinguish running time from finished entries. The page size limits work per call and places no limit on entries per day.
+
+The [comparison](../../scripts/verify-productivity.mjs) fixes IDs and the clock, exercises six task views and compares 4,096 entries in four time zones. Habit widgets bind the same rules for the synchronous planning step. On a concurrent change they read again and recompute. Failed planning leaves the action available to retry.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

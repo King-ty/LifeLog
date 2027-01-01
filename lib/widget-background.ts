@@ -1,3 +1,5 @@
+import { withWidgetRules } from './widget-rules.ts';
+import type { Exchange } from './action-engine.ts';
 import { AppError } from './errors.ts';
 import { clone, validateWorkspace } from './core.ts';
 import { sameContent } from './content-equal.ts';
@@ -18,6 +20,7 @@ import type { Locale } from './i18n/locale.ts';
 export async function runBackgroundWidget(
   request: WidgetRequest,
   port: {
+    plan?: Exchange;
     read(): Promise<DesktopSnapshot>;
     commit(
       expected: string,
@@ -29,7 +32,7 @@ export async function runBackgroundWidget(
 ) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const previous = await port.read();
-    const next = prepareBackgroundWidget(previous, request);
+    const next = prepareBackgroundWidget(previous, request, port.plan);
     const saved = await port.commit(previous.version, next);
     if (!saved) continue;
     return backgroundWidgetView(saved, locale, systemZone);
@@ -41,6 +44,7 @@ export async function runBackgroundWidget(
 export function prepareBackgroundWidget(
   previous: DesktopSnapshot,
   request: WidgetRequest,
+  plan?: Exchange,
 ) {
   if (
     ![
@@ -59,9 +63,11 @@ export function prepareBackgroundWidget(
     throw new Error('本机工作区清单缺失，未覆盖现有记录');
   const state = decodeDesktopState(previous, initialState);
   const before = clone(state.workspace);
-  if (request.kind.startsWith('habit-'))
-    applyHabitWidgetRequest(state, request);
-  else applyWidgetRequest(state, request);
+  withWidgetRules(plan, () => {
+    if (request.kind.startsWith('habit-'))
+      applyHabitWidgetRequest(state, request);
+    else applyWidgetRequest(state, request);
+  });
   for (const c of state.conflicts) {
     if (c.collection === 'preferences') continue;
     if (
