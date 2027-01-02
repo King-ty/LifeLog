@@ -78,10 +78,38 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
   );
 });
 
-test('浏览器禁止 Wasm 时仍可记录并统计投入', async ({ page }) => {
+test('核心未就绪时拒绝打开工作区，重试加载后可正常记录', async ({ page }) => {
   await page.addInitScript(() => {
+    if (sessionStorage.getItem('core-disabled')) return;
+    sessionStorage.setItem('core-disabled', 'once');
     Object.defineProperty(window, 'WebAssembly', { value: undefined });
+    IDBFactory.prototype.open = () => {
+      sessionStorage.setItem('opened-before-core', 'yes');
+      throw new Error('unexpected_storage_access');
+    };
   });
-  await openApp(page);
+  await page.clock.install({ time: new Date('2026-09-21T10:00:00+08:00') });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('无法加载 LifeLog 核心');
+  await expect(page.locator('.timer-clock')).toHaveCount(0);
+  expect(
+    await page.evaluate(() => sessionStorage.getItem('opened-before-core')),
+  ).toBeNull();
+  await button(page, '重试').click();
+  await expect(page.locator('.timer-clock').first()).toBeVisible();
   await recordAndCheckShare(page);
+});
+
+test('不完整的 Wasm 不会启动业务功能', async ({ page }) => {
+  await page.route('**/*.wasm', (route) =>
+    route.fulfill({
+      contentType: 'application/wasm',
+      // Valid empty module. Fetch and compilation succeed, ABI checks fail.
+      body: Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]),
+    }),
+  );
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('无法加载 LifeLog 核心');
+  await expect(button(page, '重试')).toBeEnabled();
+  await expect(page.locator('.timer-clock')).toHaveCount(0);
 });

@@ -14,7 +14,7 @@ This guide follows the development branch. The **v0.5.0 comparison baseline** al
 | [Web](../../web/main.tsx)                                                                              | The browser loads the Rust core as WebAssembly.                                                                   | [IndexedDB](../../lib/platform/web-store.ts) at the current origin. A service worker caches application assets.        |
 | [Desktop](../../desktop/main.tsx), [Android, iOS and HarmonyOS](../../mobile/main.tsx)                 | The WebView loads the same Wasm. Native code also checks values at the storage boundary.                          | The [platform adapter](../../lib/platform/index.ts) selects the Tauri or HarmonyOS host.                               |
 | [Widgets](WIDGETS.md)                                                                                  | The widget host uses a synchronous rule bridge. It does not wait for a WebView.                                   | The host checks the snapshot version and performs the transaction.                                                     |
-| [Source CLI](../../cli/lifelog.mjs) and a view awaiting Wasm                                           | TypeScript provides a reference implementation for comparison and a startup or offline fallback for views.        | Each invocation has one writer. The packaged CLI never forwards a failed command to Node.js.                           |
+| [Source CLI](../../cli/lifelog.mjs)                                                                    | TypeScript is available for development comparisons.                                                              | Each invocation has one writer. The packaged CLI never forwards a failed command to Node.js.                           |
 
 ## Trace a change
 
@@ -29,9 +29,9 @@ For the data format, monthly index and recovery journal, see [Architecture](ARCH
 
 ## Starting and replacing the WebAssembly module
 
-The browser and application WebViews load one optional asset in the background. [The installer](../../lib/core-wasm.ts) checks the ABI and exercises coverage, action, calendar and replica operations before switching any of them. The calendar checks include a leap-day month mask and a pair of touching intervals. A missing export, incompatible return value or load failure leaves all previously active rules in place. On a cold start this keeps the TypeScript calculations available. No probe reads or writes the workspace.
+The browser and application WebViews load the required core alongside localization. [Startup](../../lib/platform/start-calculations.ts) waits for [ABI checks and probes](../../lib/core-wasm.ts) of the calendar, coverage, action and replica adapters. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
 
-Run `npm run core:check` to reject incomplete modules on both first load and replacement. `npm run test:core` starts each unit-test process with the built Wasm module and the production adapters. It fails if that module cannot load. Run `npm test` separately for the fallback. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
+Run `npm run core:check` to reject incomplete modules on both first load and replacement. `npm run test:core` starts each unit-test process with the built Wasm module and the production adapters. It fails if that module cannot load. Run `npm test` separately for the reference implementation. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
 
 ## Shared calculations
 
@@ -274,12 +274,12 @@ Run `npm run verify` and `npm run test:e2e:all` before switching an implementati
 
 For data changes, compare isolated copies of the same synthetic inputs. Check records, deletion markers, UTC files, index scope, conflict choices and receipts. Measure process startup, end-to-end latency and peak memory separately from calculation time. Compare against the latest accepted implementation using the same data and environment. Keep raw traces and historical timings outside source control.
 
-In the [browser test](../../tests/e2e/portable-core.spec.ts), discard startup probes, add a six-hour record, and check that the time, action and coverage functions actually ran. The resulting share is 25% with or without Wasm. Test native builds, widgets, device lifecycle, secure storage and real provider connections separately. The [performance procedure in Chinese](../testing/PERFORMANCE.md) separates file size, local command costs and synchronization.
+In the [browser test](../../tests/e2e/portable-core.spec.ts), discard startup probes, add a six-hour record, and check that the time, action and coverage functions actually ran. The share should be 25%. Disable Wasm and verify that startup reports an error without opening IndexedDB. Retry with a working module and check that recording succeeds. A valid but incomplete module must also block startup. Test native builds, widgets, device lifecycle, secure storage and real provider connections separately. The [performance procedure in Chinese](../testing/PERFORMANCE.md) separates file size, local command costs and synchronization.
 
 ### When to remove a reference path
 
-Remove a reference implementation only when every supported caller has an equivalent path. Compare valid results and rejected inputs, test restarts after partial I/O, run both directions of receipt replay and check memory on a large workspace. The CLI can run without an interpreter. Views still need calculations while Wasm is loading or unavailable. Keep these cases in the regression suite until another tested startup and offline path covers them.
+Keep the reference sources for comparison until the Rust release has proven stable. Check successful and rejected operations, recovery after partial writes and memory on a large workspace before retiring each reference.
 
 ## Recovery
 
-A missing module leaves the existing pure calculation in place. A write has only one owner. If a response is lost after a possible commit, reconcile the local transaction and remote head before retrying. Never run the other implementation to repeat the write. Roll back a module independently and retain the last verified workspace and pending changes.
+If an update lacks a required asset, the previous complete offline copy stays active. If a write may have committed, check the local transaction and the remote head before retrying. Never replay a write through another implementation.

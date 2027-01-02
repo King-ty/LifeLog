@@ -5152,3 +5152,18 @@ textarea:focus-visible {
   min-height: 36px;
   padding-block: 4px;
 }
+
+.startup-failure {
+  margin: 15vh auto;
+  max-width: 30rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.startup-failure button {
+  margin-top: 1rem;
+  padding: 0.65rem 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}

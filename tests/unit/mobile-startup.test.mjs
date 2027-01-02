@@ -20,7 +20,13 @@ const entry = ts.transpileModule(
   },
 ).outputText;
 
-async function start(t, failure, rebuilding = false, deferred = false) {
+async function start(
+  t,
+  failure,
+  rebuilding = false,
+  deferred = false,
+  ready = true,
+) {
   const platform = getPlatform();
   const steps = [];
   t.mock.method(platform.workspace, 'read', async () => {
@@ -40,9 +46,9 @@ async function start(t, failure, rebuilding = false, deferred = false) {
         progress({ done: 2, total: 12 });
         assert.deepEqual(bar, { hidden: false, value: 2, max: 12 });
         assert.match(status.textContent, /正在检查本机记录/);
-        assert.deepEqual(steps, ['format', 'today', 'temporary']);
+        assert.deepEqual(steps, ['core', 'format', 'today', 'temporary']);
         progress({ done: 3, total: 12 });
-        assert.deepEqual(steps, ['format', 'today', 'temporary']);
+        assert.deepEqual(steps, ['core', 'format', 'today', 'temporary']);
       }
       if (failure) throw new AppError(failure);
     },
@@ -51,6 +57,12 @@ async function start(t, failure, rebuilding = false, deferred = false) {
     steps.push('credentials');
   });
   const modules = {
+    '../lib/platform/start-calculations': {
+      async requireCore() {
+        steps.push('core');
+        return ready;
+      },
+    },
     '../components/workspace-upgrade': {
       async checkStartupUpgrade() {
         steps.push('format');
@@ -98,6 +110,7 @@ async function start(t, failure, rebuilding = false, deferred = false) {
 
 void test('mobile startup checks the first recording window before credentials and rendering', async (t) => {
   assert.deepEqual((await start(t)).steps, [
+    'core',
     'format',
     'today',
     'credentials',
@@ -107,13 +120,14 @@ void test('mobile startup checks the first recording window before credentials a
 
 void test('mobile startup keeps write controls closed on a failed window read without a full retry', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt'), {
-    steps: ['format', 'today'],
+    steps: ['core', 'format', 'today'],
     status: 'mobile.corrupt',
   });
 });
 
 void test('recovery only mounts the temporary control once before handing off to the main view', async (t) => {
   assert.deepEqual((await start(t, undefined, true)).steps, [
+    'core',
     'format',
     'today',
     'temporary',
@@ -125,11 +139,20 @@ void test('recovery only mounts the temporary control once before handing off to
 
 void test('mobile recovery reports progress before credentials and clears it on failure', async (t) => {
   assert.deepEqual(await start(t, 'mobile.corrupt', true), {
-    steps: ['format', 'today', 'temporary'],
+    steps: ['core', 'format', 'today', 'temporary'],
     status: 'mobile.corrupt',
   });
 });
 
 void test('pending upgrade blocks the mobile recording window, credentials and write controls', async (t) => {
-  assert.deepEqual((await start(t, undefined, false, true)).steps, ['format']);
+  assert.deepEqual((await start(t, undefined, false, true)).steps, [
+    'core',
+    'format',
+  ]);
+});
+
+void test('a rejected core blocks upgrade, recovery, credentials and all timer controls', async (t) => {
+  assert.deepEqual((await start(t, undefined, true, false, false)).steps, [
+    'core',
+  ]);
 });
