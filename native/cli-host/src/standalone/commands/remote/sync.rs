@@ -168,11 +168,21 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     Ok(result)
 }
 
-fn direct(session: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
+pub(super) fn direct(session: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
     let store = session.store;
     let before = &h.meta;
     if before["remote"] != session.target.stored {
         return Err("sync.connectionChanged".into());
+    }
+    if before["linkedRemoteKey"]
+        .as_str()
+        .is_some_and(|key| !super::reconnect::same_target(session, key))
+        && !args.has("merge-workspace")
+    {
+        return Err("cli.mergeWorkspaceRequired".into());
+    }
+    if before["recoveryPending"] == true {
+        return super::reconnect::verify(session, h, args).map(Some);
     }
     if before["conflicts"]
         .as_array()
