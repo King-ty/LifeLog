@@ -1,12 +1,16 @@
 import { mergedRow } from './replica-merge.ts';
 import { sumReportPages } from './report-pages.ts';
-import { actionRule } from './action-engine.ts';
+export {
+  addEntry,
+  updateEntry,
+  addEntryProgram,
+  updateEntryProgram,
+} from './entry-commands.ts';
 import {
   calendarEngine,
   calendarText,
   calendarNumber,
 } from './calendar-engine.ts';
-import { clearEditedStop } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import { DAY_FEATURE, entryDays, readEntryDay } from './entry-path.ts';
@@ -513,82 +517,6 @@ export function ensureTags(w: Workspace, names: string[]) {
       return tag.id;
     })
     .sort();
-}
-export function addEntry(w: Workspace, input: EntryInput, deviceId: string) {
-  const now = new Date().toISOString();
-  const linkedPlan = w.plans.find((p) => p.id === input.planId);
-  const startedAt = input.startedAt;
-  const taskProject =
-    input.projectId === undefined && linkedPlan?.projectId === undefined
-      ? w.tasks.find((t) => t.id === input.taskId)?.projectId
-      : undefined;
-  const duration = !!(
-    input.habitId === undefined &&
-    linkedPlan?.habitId &&
-    w.habits?.some((h) => h.id === linkedPlan.habitId && h.kind === 'duration')
-  );
-  const links = actionRule('links', {
-    selection: {
-      projectId: input.projectId,
-      planProject: linkedPlan?.projectId,
-      taskProject,
-      habitId: input.habitId,
-      planHabit: linkedPlan?.habitId,
-      duration,
-    },
-  }) ?? {
-    projectId:
-      input.projectId !== undefined
-        ? input.projectId
-        : linkedPlan?.projectId !== undefined
-          ? linkedPlan.projectId
-          : (taskProject ?? null),
-    ...(input.habitId !== undefined
-      ? { habitId: input.habitId }
-      : duration
-        ? { habitId: linkedPlan!.habitId }
-        : {}),
-  };
-  const e: Entry = {
-    schemaVersion: 1,
-    id: uid(),
-    createdAt: now,
-    updatedAt: now,
-    startedAt,
-    endedAt: input.endedAt,
-    startTimeZone: input.timeZone,
-    endTimeZone: input.endedAt ? input.timeZone : null,
-    description: (input.description || '').trim(),
-    categoryId: input.categoryId || null,
-    tagIds: ensureTags(w, input.tags || []),
-    taskId: input.taskId || null,
-    planId: input.planId || null,
-    projectId: links.projectId,
-    ...(links.habitId !== undefined ? { habitId: links.habitId } : {}),
-    source: input.source || 'manual',
-    createdOnDeviceId: deviceId,
-    deletedAt: null,
-    extensions: input.extensions ? { ...input.extensions } : {},
-  };
-  validateEntry(e, w);
-  w.entries.push(e);
-  return e;
-}
-export function updateEntry(w: Workspace, id: string, patch: Partial<Entry>) {
-  const index = w.entries.findIndex((e) => e.id === id);
-  if (index < 0) throw new Error('记录不存在');
-  const prev = w.entries[index];
-  const next = {
-    ...prev,
-    ...patch,
-    id: prev.id,
-    createdAt: prev.createdAt,
-    updatedAt: new Date().toISOString(),
-  };
-  clearEditedStop(prev, next);
-  validateEntry(next, w);
-  w.entries[index] = next;
-  return next;
 }
 // A validation pass owns its index. Never cache against mutable workspace objects:
 // a following edit/import must recheck references against the current collections.

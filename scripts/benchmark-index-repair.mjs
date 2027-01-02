@@ -1,3 +1,4 @@
+import './test-core.mjs';
 // Synthetic entries only. The native example owns a new temporary directory
 // and deletes it when the pipe closes. No user-selected path or remote.
 import { tmpdir } from 'node:os';
