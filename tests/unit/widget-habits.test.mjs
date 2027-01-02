@@ -15,7 +15,10 @@ import {
   habitDay,
   habitIndex,
 } from '../../lib/habits.ts';
-import { applyHabitWidgetRequest, widgetHabits } from '../../lib/widget-habits.ts';
+import {
+  applyHabitWidgetRequest,
+  widgetHabits,
+} from '../../lib/widget-habits.ts';
 import {
   encodeDesktopState,
   decodeDesktopState,
@@ -220,7 +223,7 @@ void test('native handler drains rejected edits and acknowledges successful save
     blocked: true,
     flush: async () => {},
     save: async (apply) => {
-      apply(s);
+      await apply(s);
       return s;
     },
     zone,

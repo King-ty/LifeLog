@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useState } from 'react';
 import {
   Check,
@@ -22,8 +23,8 @@ import { CategoryIcon, Field, Picker } from './timeflow-controls';
 import { ColorPicker } from './color-picker';
 import { ProjectPicker } from './project-picker';
 import {
-  addHabit,
-  updateHabit,
+  addHabitProgram,
+  updateHabitProgram,
   assertHabitEditable,
   ALL_WEEKDAYS,
 } from '@/lib/habits';
@@ -37,7 +38,7 @@ import {
 import type { LocalState } from '@/lib/local-state';
 
 export type HabitChange = (
-  fn: (w: Workspace, s: LocalState) => void,
+  fn: (w: Workspace, s: LocalState) => void | Promise<void>,
   message?: string,
 ) => Promise<unknown>;
 export function useHabitLabels() {
@@ -158,7 +159,7 @@ export function HabitEditor({
       )
         throw new Error(tr('上限必须大于下限'));
       await change(
-        (ws, s) => {
+        async (ws, s) => {
           const source = form.kind === 'duration' ? form.source : 'direct';
           const ruleId =
             source === 'tag'
@@ -215,12 +216,16 @@ export function HabitEditor({
             const current = assertHabitEditable(ws, habit.id, s.conflicts);
             if (canonical(current) !== canonical(habit))
               throw new Error(tr('习惯已在其他位置修改，请重新打开'));
-            updateHabit(ws, habit.id, input, goal, today);
+            await runOperation(
+              updateHabitProgram(ws, habit.id, input, goal, today),
+            );
           } else
-            addHabit(
-              ws,
-              { ...input, startDate: form.startDate, goal },
-              s.deviceId,
+            await runOperation(
+              addHabitProgram(
+                ws,
+                { ...input, startDate: form.startDate, goal },
+                s.deviceId,
+              ),
             );
         },
         form.kind === 'duration' ? tr('时间目标已保存') : tr('习惯已保存'),

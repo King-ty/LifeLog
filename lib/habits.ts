@@ -1,10 +1,11 @@
-import { actionRule } from './action-engine.ts';
+import { request, runInline, type Operation } from './operation.ts';
+import { createSubject, editSubject } from './catalog-commands.ts';
+import { AppError } from './errors.ts';
 import {
   addEntry,
   canonical,
   clone,
   dateKey,
-  shiftDate,
   uid,
   validDate,
   type Conflict,
@@ -30,12 +31,7 @@ export {
   habitStatistics,
   habitsCsv,
 } from './habit-progress.ts';
-import {
-  habitWeek,
-  habitGoal,
-  habitIndex,
-  habitDay,
-} from './habit-progress.ts';
+import { habitGoal, habitIndex, habitDay } from './habit-progress.ts';
 export type HabitInput = Pick<Habit, 'name' | 'kind'> &
   Partial<
     Pick<
@@ -56,50 +52,44 @@ export type HabitInput = Pick<Habit, 'name' | 'kind'> &
     startDate: string;
     goal: Omit<HabitGoal, 'effectiveFrom'>;
   };
-export function addHabit(w: Workspace, input: HabitInput, deviceId: string) {
+export function* addHabitProgram(
+  w: Workspace,
+  input: HabitInput,
+  deviceId: string,
+) {
   const at = new Date().toISOString();
-  const habit: Habit = {
-    schemaVersion: 1,
-    id: uid(),
-    name: input.name.trim(),
-    notes: input.notes || '',
-    kind: input.kind,
-    unit:
-      input.kind === 'duration'
-        ? 'minutes'
-        : input.kind === 'check'
-          ? 'times'
-          : input.unit || 'times',
-    step: input.step ?? 1,
-    color: input.color || '#5865ec',
-    icon: input.icon || 'target',
-    categoryId: input.categoryId || null,
-    projectId: input.projectId || null,
-    tagIds: input.tagIds || [],
-    timeOfDay: input.timeOfDay || 'any',
-    order: (w.habits || []).length,
-    startDate: input.startDate,
-    goals: [{ ...clone(input.goal), effectiveFrom: input.startDate }],
-    pauses: [],
-    ...(input.progressReminder !== undefined
-      ? { progressReminder: input.progressReminder }
-      : {}),
-    reminder: input.reminder || null,
-    archivedAt: null,
-    deletedAt: null,
-    createdAt: at,
-    updatedAt: at,
-    createdOnDeviceId: deviceId,
-  };
-  validateHabit(habit, w);
+  const { goal, ...settings } = input;
+  validateHabitGoal({ ...goal, effectiveFrom: input.startDate }, input.kind);
+  const { row: habit, feature } = yield* createSubject(
+    {
+      collection: 'habits',
+      at,
+      id: uid(),
+      device: deviceId,
+      order: w.habits?.length || 0,
+      fields: {
+        ...settings,
+        goals: [goal],
+        notes: input.notes || '',
+        step: input.step ?? 1,
+        unit: input.unit || undefined,
+        color: input.color || undefined,
+        icon: input.icon || undefined,
+        timeOfDay: input.timeOfDay || undefined,
+        categoryId: input.categoryId || null,
+        projectId: input.projectId || null,
+      },
+    },
+    (row) => validateHabit(row, w),
+  );
   (w.habits ??= []).push(habit);
   w.habitLogs ??= [];
-  if (!w.manifest.requiredFeatures.includes('habits-v1'))
-    w.manifest.requiredFeatures.push('habits-v1');
+  if (!w.manifest.requiredFeatures.includes(feature))
+    w.manifest.requiredFeatures.push(feature);
   declareTimeGoals(w, habit);
   return habit;
 }
-export function updateHabit(
+export function* updateHabitProgram(
   w: Workspace,
   id: string,
   patch: Partial<
@@ -127,40 +117,31 @@ export function updateHabit(
 ) {
   const index = w.habits.findIndex((h) => h.id === id);
   if (index < 0) throw new Error('习惯不存在');
-  const h = {
-    ...w.habits[index],
-    ...clone(patch),
-    updatedAt: new Date().toISOString(),
-  };
-  // Type, unit and identity remain stable so old progress cannot change meaning.
-  h.kind = w.habits[index].kind;
-  h.unit = w.habits[index].unit;
-  h.id = id;
-  h.startDate = w.habits[index].startDate;
-  h.name = h.name.trim();
+  const original = w.habits[index];
+  const changes: Partial<Habit> = { ...patch };
   if (goal) {
     if (!today || !validDate(today)) throw new Error('习惯日期无效');
-    const current = habitGoal(h, today) || h.goals[0];
-    const effectiveFrom =
-      today < h.startDate
-        ? h.startDate
-        : current.period === 'week'
-          ? shiftDate(habitWeek(today), 7)
-          : shiftDate(today, 1);
-    validateHabitGoal({ ...goal, effectiveFrom }, h.kind);
-    const fields = ({ effectiveFrom: _date, ...rest }: HabitGoal) => rest;
-    if (canonical(fields(h.goals.at(-1)!)) !== canonical(goal))
-      h.goals = [
-        ...h.goals.filter((g) => g.effectiveFrom < effectiveFrom),
-        { ...clone(goal), effectiveFrom },
-      ];
+    validateHabitGoal({ ...goal, effectiveFrom: today }, original.kind);
+    changes.goals = yield* request('habitGoal', {
+      start: original.startDate,
+      today,
+      goals: original.goals,
+      next: goal,
+    });
+    if (!Array.isArray(changes.goals) || !changes.goals.length)
+      throw new AppError('core.command');
   }
-  validateHabit(h, w);
+  const h = yield* editSubject(
+    original,
+    changes,
+    new Date().toISOString(),
+    (row) => validateHabit(row, w),
+  );
   declareTimeGoals(w, h);
   w.habits[index] = h;
   return h;
 }
-export function pauseHabit(
+export function* pauseHabitProgram(
   w: Workspace,
   id: string,
   today: string,
@@ -168,14 +149,13 @@ export function pauseHabit(
 ) {
   const h = w.habits.find((x) => x.id === id);
   if (!h || !validDate(today)) throw new Error('习惯日期无效');
-  let pauses = clone(h.pauses);
-  const current = pauses.find((p) => p.to === null);
-  if (pause && !current) pauses.push({ from: today, to: null });
-  if (!pause && current) {
-    if (today <= current.from) pauses = pauses.filter((p) => p !== current);
-    else current.to = shiftDate(today, -1);
-  }
-  return updateHabit(w, id, { pauses });
+  const pauses = yield* request('habitPause', {
+    day: today,
+    enabled: pause,
+    pauses: h.pauses,
+  });
+  if (!Array.isArray(pauses)) throw new AppError('core.command');
+  return yield* updateHabitProgram(w, id, { pauses });
 }
 export function assertHabitEditable(
   w: Workspace,
@@ -198,7 +178,7 @@ export function assertHabitEditable(
   return h;
 }
 export type HabitUndo = { before: HabitLog | null; after: HabitLog }[];
-export function addHabitLog(
+export function* addHabitLogProgram(
   w: Workspace,
   habitId: string,
   input: {
@@ -210,7 +190,8 @@ export function addHabitLog(
     total?: boolean;
   },
   deviceId: string,
-): HabitUndo {
+  requestId?: string,
+): Operation<HabitUndo> {
   const h = assertHabitEditable(w, habitId);
   if (
     !validDate(input.date) ||
@@ -220,49 +201,49 @@ export function addHabitLog(
   const at = new Date().toISOString(),
     status = input.status || 'progress';
   const inputAmount = input.amount ?? h.step;
-  const plan = Number.isFinite(inputAmount)
-    ? actionRule('habitLog', {
-        habit: h.id,
-        day: input.date,
-        check: h.kind === 'check',
-        skipped: status === 'skipped',
-        total: !!input.total,
-        amount: inputAmount,
-      })
-    : undefined;
-  const id = plan
-    ? (plan.id ?? uid())
-    : h.kind === 'check'
-      ? `${h.id}-day-${input.date}`
-      : status === 'skipped'
-        ? `${h.id}-skip-${input.date}`
-        : input.total
-          ? `${h.id}-total-${input.date}`
-          : uid();
+  if (!Number.isFinite(inputAmount)) throw new Error('习惯打卡记录无效');
+  const plan = yield* request('habitLog', {
+    habit: h.id,
+    day: input.date,
+    check: h.kind === 'check',
+    skipped: status === 'skipped',
+    total: !!input.total,
+    amount: inputAmount,
+    device: deviceId,
+    timeZone: input.timeZone,
+    at,
+    requestId,
+  });
+  const row = plan?.row;
+  if (
+    !row ||
+    row.habitId !== habitId ||
+    row.date !== input.date ||
+    row.updatedAt !== at ||
+    row.status !== status ||
+    row.timeZone !== input.timeZone ||
+    row.createdOnDeviceId !== deviceId ||
+    (requestId && row.id !== requestId)
+  )
+    throw new AppError('core.command');
+  const id = row.id ?? uid();
   const previous = w.habitLogs.find((l) => l.id === id);
   const next: HabitLog = {
-    schemaVersion: 1,
+    ...row,
     id,
-    habitId,
-    date: input.date,
-    timeZone: input.timeZone,
-    status,
-    amount:
-      plan?.amount ??
-      (status === 'skipped' ? 0 : h.kind === 'check' ? 1 : inputAmount),
     note: input.note ?? previous?.note ?? '',
-    deletedAt: null,
-    createdAt: previous?.createdAt || at,
-    updatedAt: at,
-    createdOnDeviceId: previous?.createdOnDeviceId || deviceId,
+    createdAt: previous?.createdAt ?? row.createdAt,
+    createdOnDeviceId: previous?.createdOnDeviceId ?? row.createdOnDeviceId,
   };
   validateHabitLog(next, h);
   const changes: HabitUndo = [];
   // A new progress entry explicitly resumes a skipped day. Existing progress is
   // retained when marking skip, so partial effort never disappears from history.
-  if (status === 'progress') {
-    const resume = plan?.resume ?? h.id + '-skip-' + input.date;
+  if (plan.resume !== null) {
+    const resume = plan.resume;
     const skip = w.habitLogs.find((l) => l.id === resume && !l.deletedAt);
+    if (skip && (skip.habitId !== habitId || skip.date !== input.date))
+      throw new AppError('core.command');
     if (skip && skip.id !== id) {
       const after = { ...skip, deletedAt: at, updatedAt: at };
       changes.push({ before: clone(skip), after });
@@ -284,20 +265,34 @@ export function removeHabitLog(w: Workspace, id: string): HabitUndo {
   w.habitLogs[w.habitLogs.indexOf(log)] = after;
   return [{ before: clone(log), after: clone(after) }];
 }
-export function undoHabitLogs(w: Workspace, changes: HabitUndo) {
-  if (
-    changes.some(
-      (c) =>
-        canonical(w.habitLogs.find((l) => l.id === c.after.id)) !==
+export function* undoHabitLogsProgram(w: Workspace, changes: HabitUndo) {
+  if (!changes.length) return;
+  const before = changes.flatMap((change) =>
+    change.before ? [change.before] : [],
+  );
+  const sources = yield* request('undoEntries', {
+    before: before.map((log) => log.id),
+    after: changes.map((c) => [
+      c.after.id,
+      canonical(w.habitLogs.find((l) => l.id === c.after.id)) ===
         canonical(c.after),
-    )
-  )
-    throw new Error('打卡已在其他位置修改，无法撤销');
+      false,
+    ]),
+  });
+  if (sources === null) throw new Error('打卡已在其他位置修改，无法撤销');
+  if (!Array.isArray(sources) || sources.length !== changes.length)
+    throw new AppError('core.command');
   const at = new Date().toISOString();
-  for (const c of changes)
-    w.habitLogs[w.habitLogs.findIndex((l) => l.id === c.after.id)] = c.before
-      ? { ...clone(c.before), updatedAt: at }
-      : { ...c.after, deletedAt: at, updatedAt: at };
+  const updates = changes.map(({ after }, i) => {
+    const index = sources[i];
+    if (index === null)
+      return { ...clone(after), deletedAt: at, updatedAt: at };
+    if (!Number.isInteger(index) || before[index]?.id !== after.id)
+      throw new AppError('core.command');
+    return { ...clone(before[index]), updatedAt: at };
+  });
+  for (const row of updates)
+    w.habitLogs[w.habitLogs.findIndex((l) => l.id === row.id)] = row;
 }
 export function habitDayVersion(w: Workspace, id: string, date: string) {
   return canonical([
@@ -309,7 +304,7 @@ export function habitDayVersion(w: Workspace, id: string, date: string) {
     ].sort((a, b) => a.id.localeCompare(b.id)),
   ]);
 }
-export function setHabitTotal(
+export function* setHabitTotalProgram(
   w: Workspace,
   habitId: string,
   date: string,
@@ -324,23 +319,21 @@ export function setHabitTotal(
     throw new Error('打卡已在其他位置修改，请重新打开');
   const index = habitIndex(w, date, date),
     day = habitDay(h, date, index);
-  const decision = Number.isFinite(amount)
-    ? actionRule('habitTotal', {
-        amount,
-        recorded: day.recorded,
-        check: h.kind === 'check',
-      })
-    : undefined;
-  if (decision && 'error' in decision) {
+  if (!Number.isFinite(amount))
+    throw new Error('总量不能小于关联时间记录的投入');
+  const decision = yield* request('habitTotal', {
+    amount,
+    recorded: day.recorded,
+    check: h.kind === 'check',
+  });
+  if (!decision || typeof decision !== 'object')
+    throw new AppError('core.command');
+  if ('error' in decision) {
     if (decision.error === 'check') throw new Error('请输入有效数量');
     throw new Error('总量不能小于关联时间记录的投入');
   }
-  if (!decision) {
-    if (!Number.isFinite(amount) || amount < day.recorded || amount > 1e9)
-      throw new Error('总量不能小于关联时间记录的投入');
-    if (h.kind === 'check' && amount !== 0 && amount !== 1)
-      throw new Error('请输入有效数量');
-  }
+  if (!Number.isFinite(decision.manual) || typeof decision.create !== 'boolean')
+    throw new AppError('core.command');
   const preservedNote = [
     ...new Set(day.logs.map((l) => l.note).filter(Boolean)),
   ].join('\n');
@@ -352,25 +345,27 @@ export function setHabitTotal(
     date < h.startDate
   )
     throw new Error('习惯日期无效');
+  // Wait for the replacement plan before publishing any of the deletions.
+  const draft = { ...w, habitLogs: [...w.habitLogs] };
   for (const log of w.habitLogs)
     if (log.habitId === habitId && log.date === date && !log.deletedAt)
-      changes.push(...removeHabitLog(w, log.id));
-  const manual = decision?.manual ?? amount - day.recorded;
-  if (decision?.create ?? (manual > 0 || h.kind !== 'check'))
+      changes.push(...removeHabitLog(draft, log.id));
+  if (decision.create)
     changes.push(
-      ...addHabitLog(
-        w,
+      ...(yield* addHabitLogProgram(
+        draft,
         habitId,
         {
           date,
           timeZone,
-          amount: manual,
+          amount: decision.manual,
           total: true,
           note: note ?? preservedNote,
         },
         deviceId,
-      ),
+      )),
     );
+  w.habitLogs = draft.habitLogs;
   const combined = new Map<string, HabitUndo[number]>();
   for (const c of changes) {
     const prior = combined.get(c.after.id);
@@ -415,4 +410,32 @@ export function habitTimerInput(
       .map((id) => w.tags.find((t) => t.id === id)?.name || '')
       .filter(Boolean),
   };
+}
+
+export function addHabit(...args: Parameters<typeof addHabitProgram>) {
+  return runInline(addHabitProgram(...args));
+}
+
+export function updateHabit(...args: Parameters<typeof updateHabitProgram>) {
+  return runInline(updateHabitProgram(...args));
+}
+
+export function pauseHabit(...args: Parameters<typeof pauseHabitProgram>) {
+  return runInline(pauseHabitProgram(...args));
+}
+
+export function addHabitLog(...args: Parameters<typeof addHabitLogProgram>) {
+  return runInline(addHabitLogProgram(...args));
+}
+
+export function setHabitTotal(
+  ...args: Parameters<typeof setHabitTotalProgram>
+) {
+  return runInline(setHabitTotalProgram(...args));
+}
+
+export function undoHabitLogs(
+  ...args: Parameters<typeof undoHabitLogsProgram>
+) {
+  return runInline(undoHabitLogsProgram(...args));
 }

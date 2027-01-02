@@ -15,7 +15,7 @@ import {
 import { addPlan, planOverlaps, recordPlan } from '../../lib/plans.ts';
 import { getPlan } from '../../lib/recurrence.ts';
 import { addTask, completeTask, recordTask } from '../../lib/tasks.ts';
-import { addHabit, addHabitLog, ALL_WEEKDAYS } from '../../lib/habits.ts';
+import { addHabit, addHabitLog, ALL_WEEKDAYS } from '../lib/habits.ts';
 import { addNote } from '../../lib/notes.ts';
 import { addProject } from '../lib/projects.ts';
 import {

@@ -407,3 +407,30 @@ void test('setting a total to zero still conflicts with a concurrent replacement
   const result = mergeWorkspaces(w, a, b);
   assert.equal(result.conflicts.length, 1);
 });
+
+void test('a failed Rust replacement leaves the visible daily total and source logs intact', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const { w, h } = setup();
+  addHabitLog(w, h.id, { date: today, timeZone: 'UTC', amount: 4 }, 'a');
+  const original = clone(w);
+  const expected = habitDayVersion(w, h.id, today);
+  let attempted = false;
+  const previous = setActionEngine((raw) => {
+    if (JSON.parse(raw).op === 'habitLog') {
+      attempted = true;
+      return null;
+    }
+    return exchange(raw);
+  });
+  try {
+    assert.throws(
+      () => setHabitTotal(w, h.id, today, 'UTC', 9, 'a', expected),
+      { code: 'storage.journal' },
+    );
+    assert.equal(attempted, true);
+    assert.deepEqual(w, original);
+  } finally {
+    setActionEngine(previous);
+  }
+});

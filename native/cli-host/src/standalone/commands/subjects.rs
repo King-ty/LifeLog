@@ -1,7 +1,7 @@
 //! Turn validated fields into portable catalog entities. Shared by the
 //! human CLI and agent adapter. IDs and time come from the current request.
 use super::store::View;
-use lifelog_core::goals::Log;
+use lifelog_core::goals::WriteLog;
 use serde_json::{json, Value};
 
 pub fn enable(view: &mut View, feature: &str) -> Option<()> {
@@ -49,13 +49,13 @@ pub fn habit_log(view: &mut View, h: &Value, fields: &Value, id: &str, at: &str)
     let day = fields["date"].as_str()?;
     let skipped = fields["status"] == "skipped";
     let amount = fields.get("amount").unwrap_or(&h["step"]);
-    let action: Log = serde_json::from_value(json!({
+    let action: WriteLog = serde_json::from_value(json!({
         "habit":h["id"],"day":day,"check":h["kind"]=="check","skipped":skipped,
-        "total":fields["total"]==true,"amount":amount
+        "total":fields["total"]==true,"amount":amount,"device":view.meta["deviceId"],"at":at,"timeZone":fields["timeZone"],"requestId":id
     }))
     .ok()?;
-    let plan = action.plan();
-    let key = plan["id"].as_str().unwrap_or(id);
+    let plan = action.apply();
+    let key = plan["row"]["id"].as_str()?;
     if let Some(resume) = plan["resume"].as_str().filter(|v| *v != key) {
         if let Some(log) = view.files.get_mut(&format!("habit-logs/{resume}.json")) {
             if log["deletedAt"].is_null() {
@@ -64,9 +64,8 @@ pub fn habit_log(view: &mut View, h: &Value, fields: &Value, id: &str, at: &str)
             }
         }
     }
-    let mut result = json!({"schemaVersion":1,"id":key,"habitId":h["id"],"date":day,"timeZone":fields["timeZone"],
-        "status":if skipped{"skipped"}else{"progress"},"amount":plan["amount"],"note":"","deletedAt":null,
-        "updatedAt":at,"createdAt":at,"createdOnDeviceId":view.meta["deviceId"]});
+    let mut result = plan["row"].clone();
+    result["note"] = json!("");
     if let Some(old) = view.files.get(&format!("habit-logs/{key}.json")) {
         for key in ["createdAt", "createdOnDeviceId", "note"] {
             result[key] = old[key].clone();

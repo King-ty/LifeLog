@@ -1,9 +1,10 @@
+import { run, runInline } from './operation.ts';
 import { clone, canonical, dateKey, shiftDate, validZone } from './core.ts';
 import {
-  addHabitLog,
+  addHabitLogProgram,
   habitTimerInput,
   assertHabitEditable,
-  undoHabitLogs,
+  undoHabitLogsProgram,
   type HabitUndo,
 } from './habits.ts';
 import {
@@ -14,7 +15,7 @@ import {
   habitPeriod,
   habitWeek,
 } from './habit-progress.ts';
-import { applyQuickAction } from './quick-actions.ts';
+import { quickActionProgram } from './quick-actions.ts';
 import { displayPrefix } from './display-text.ts';
 import type { LocalState } from './local-state.ts';
 import type { WidgetRequest } from './widget-actions.ts';
@@ -192,7 +193,7 @@ export function widgetHabits(
 
 /** Latest-state transaction. Receipts and edits commit together, before the
  * native queue acknowledges; replay must not re-add progress after an undo. */
-export function applyHabitWidgetRequest(
+function* habitWidgetProgram(
   state: LocalState,
   r: WidgetRequest,
   now = Date.now(),
@@ -232,7 +233,7 @@ export function applyHabitWidgetRequest(
     );
     if (!target?.changes?.length || target.undone)
       throw new Error('打卡已在其他位置修改，无法撤销');
-    undoHabitLogs(next, target.changes);
+    yield* undoHabitLogsProgram(next, target.changes);
     // Do not mutate state receipts until workspace validation/commit succeeds.
     const index = receipts.indexOf(target);
     receipts[index] = { ...target, undone: true };
@@ -242,7 +243,7 @@ export function applyHabitWidgetRequest(
     );
     if (!e || e.createdOnDeviceId !== state.deviceId || e.deletedAt)
       throw new Error('当前计时已变化，请重新选择');
-    applyQuickAction(next, state, {
+    yield* quickActionProgram(next, state, {
       id: r.id,
       workspaceId: r.workspaceId!,
       kind: 'stop',
@@ -264,7 +265,7 @@ export function applyHabitWidgetRequest(
             e.createdOnDeviceId === state.deviceId,
         )
       )
-        applyQuickAction(next, state, {
+        yield* quickActionProgram(next, state, {
           id: r.id,
           workspaceId: r.workspaceId!,
           kind: 'start',
@@ -278,22 +279,30 @@ export function applyHabitWidgetRequest(
         h.kind === 'check' &&
         habitDay(h, date, habitIndex(next, date, date)).complete;
       if (!already) {
-        receipt.changes = addHabitLog(
+        const requestId = h.kind === 'quantity' ? r.id : undefined;
+        if (requestId && w.habitLogs.some((log) => log.id === requestId))
+          return;
+        receipt.changes = yield* addHabitLogProgram(
           next,
           h.id,
           { date, timeZone: r.timeZone, amount: h.step },
           state.deviceId,
+          requestId,
         );
-        // Quantity operations retain identity even if the local receipt is later pruned.
-        if (h.kind === 'quantity') {
-          const change = receipt.changes.at(-1)!;
-          if (w.habitLogs.some((l) => l.id === r.id)) return;
-          next.habitLogs.find((l) => l.id === change.after.id)!.id = r.id;
-          change.after.id = r.id;
-        }
       }
     } else throw new Error('小组件操作无效');
   }
   Object.assign(w, next);
   state.habitWidgetReceipts = [...receipts, receipt];
+}
+
+export function applyHabitWidgetRequest(
+  ...args: Parameters<typeof habitWidgetProgram>
+) {
+  return runInline(habitWidgetProgram(...args));
+}
+export function runHabitWidgetRequest(
+  ...args: Parameters<typeof habitWidgetProgram>
+) {
+  return run(habitWidgetProgram(...args));
 }

@@ -25,7 +25,7 @@ import {
   removeHabitLog,
   assertHabitEditable,
   habitIndex,
-} from '../../../lib/habits.ts';
+} from '../../lib/habits.ts';
 import {
   addProject,
   updateProject,

@@ -1,4 +1,4 @@
-import { addHabit, addHabitLog, ALL_WEEKDAYS } from './habits.ts';
+import { addHabitProgram, addHabitLogProgram, ALL_WEEKDAYS } from './habits.ts';
 import { createWorkspace, addEntry, uid, type Workspace } from './core.ts';
 import { run, runInline, type Operation } from './operation.ts';
 import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
@@ -293,7 +293,7 @@ function* demoProgram(): Operation<Workspace> {
       device,
     );
   }
-  const readingHabit = addHabit(
+  const readingHabit = yield* addHabitProgram(
     w,
     {
       name: '每日阅读',
@@ -315,7 +315,7 @@ function* demoProgram(): Operation<Workspace> {
   );
   for (const entry of w.entries)
     if (entry.description === activities[0][0]) entry.habitId = readingHabit.id;
-  const exerciseHabit = addHabit(
+  const exerciseHabit = yield* addHabitProgram(
     w,
     {
       name: '每周运动',
@@ -333,7 +333,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  const waterHabit = addHabit(
+  const waterHabit = yield* addHabitProgram(
     w,
     {
       name: '喝水',
@@ -355,9 +355,14 @@ function* demoProgram(): Operation<Workspace> {
   for (let offset = 20; offset >= 0; offset--) {
     const date = shiftDate(today, -offset);
     if (offset % 3 === 1)
-      addHabitLog(w, exerciseHabit.id, { date, timeZone: zone }, device);
+      yield* addHabitLogProgram(
+        w,
+        exerciseHabit.id,
+        { date, timeZone: zone },
+        device,
+      );
     if (offset % 5 !== 0)
-      addHabitLog(
+      yield* addHabitLogProgram(
         w,
         waterHabit.id,
         { date, timeZone: zone, amount: offset ? 3 + (offset % 5) : 2 },
