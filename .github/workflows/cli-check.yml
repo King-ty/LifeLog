@@ -139,6 +139,10 @@ jobs:
           node --experimental-strip-types scripts/verify-cli-upgrade.mjs "$binary"
           node --experimental-strip-types scripts/verify-cli-pending-archive.mjs "$binary"
           node --experimental-strip-types scripts/verify-cli-diagnostics.mjs "$binary"
+          LIFELOG_TEST_CLI="$binary" node --experimental-strip-types scripts/benchmark-cli-query.mjs 1000 1
+          LIFELOG_TEST_CLI="$binary" node --experimental-strip-types scripts/benchmark-cli-recording.mjs 1000 1
+          absolute="$(node -p 'require("node:path").resolve(process.argv[1])' "$binary")"
+          LIFELOG_TEST_CLI="$absolute" cargo test --locked --manifest-path native/store/Cargo.toml --lib recording_interop_cli_native -- --ignored
           LIFELOG_TEST_CLI="$binary" LIFELOG_HOST_EPHEMERAL_VAULT=1 node --experimental-strip-types --test tests/unit/{cli-agent-skill,cli-habit-total,cli-legacy-export,cli-incremental-sync,cli-search,cli-storage-safety}.test.mjs
       - name: Smoke standalone CLI installer (POSIX, isolated HOME)
         if: runner.os != 'Windows'

@@ -4,6 +4,11 @@ import 'fake-indexeddb/auto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import {
+  cliArgs,
+  cliMode,
+  cliProgram,
+} from '../tests/fixtures/cli-command.mjs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { mixedWorkspace } from './fixtures/mixed-workspace.mjs';
@@ -236,16 +241,15 @@ async function measure(count) {
     assert.deepEqual(toFiles(check.baseline), git.files);
     assert.deepEqual(toFiles(check.workspace), git.files);
     // The Rust driver always supplies its private temporary directory. Verify
-    // the standalone CLI can reopen this same state after the receipt.
+    // the selected CLI can reopen this same state after the receipt.
     assert.ok(scratch);
     const last = check.workspace.entries.find((e) => e.id === lastId);
     assert.ok(last?.endedAt);
     const listed = JSON.parse(
       execFileSync(
-        process.execPath,
+        cliProgram,
         [
-          '--experimental-strip-types',
-          'cli/lifelog.mjs',
+          ...cliArgs,
           '--json',
           '--timezone',
           'UTC',
@@ -255,7 +259,11 @@ async function measure(count) {
           '--date',
           last.startedAt.slice(0, 10),
         ],
-        { encoding: 'utf8' },
+        {
+          env: { ...process.env, LIFELOG_HOST_EPHEMERAL_VAULT: '1' },
+          encoding: 'utf8',
+          timeout: 60000,
+        },
       ),
     );
     assert.equal(
@@ -268,6 +276,7 @@ async function measure(count) {
         count,
         pairs,
         samples,
+        cli: cliMode,
         reopened: check.workspace.entries.length,
       }),
     );

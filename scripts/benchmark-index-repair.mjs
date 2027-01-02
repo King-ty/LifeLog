@@ -8,6 +8,11 @@ import { createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import {
+  cliArgs,
+  cliMode,
+  cliProgram,
+} from '../tests/fixtures/cli-command.mjs';
 import { initialState } from '../lib/local-state.ts';
 import { createNativeStore } from '../lib/platform/native-store.ts';
 import { addEntry, toFiles, updateEntry, encodeDataFile } from '../lib/core.ts';
@@ -283,10 +288,9 @@ try {
   const cli = (...command) =>
     JSON.parse(
       execFileSync(
-        process.execPath,
+        cliProgram,
         [
-          '--experimental-strip-types',
-          'cli/lifelog.mjs',
+          ...cliArgs,
           '--json',
           '--path',
           root,
@@ -294,7 +298,11 @@ try {
           'UTC',
           ...command,
         ],
-        { encoding: 'utf8', timeout: 60000 },
+        {
+          env: { ...process.env, LIFELOG_HOST_EPHEMERAL_VAULT: '1' },
+          encoding: 'utf8',
+          timeout: 60000,
+        },
       ),
     );
   const fromCLI = cli('list', '--date', '2019-04-01');
@@ -421,6 +429,7 @@ try {
   console.log(
     JSON.stringify({
       ...summary,
+      cli: cliMode,
       allOriginalFilesVerifiedBeforeMove: true,
       unchangedMetadataBeforeMove: true,
       peakHeapMiB: Math.round(peak / 1048576),

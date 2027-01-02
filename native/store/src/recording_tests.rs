@@ -360,20 +360,29 @@ fn index_pages_follow_byte_budget_and_allow_one_large_entry() {
 }
 
 #[test]
-#[ignore = "uses the repository CLI and Node with type stripping"]
+#[ignore = "requires a packaged CLI or the source CLI with Node type stripping"]
 fn recording_interop_cli_native() {
     let root = TestRoot::new();
     let store = root.store();
+    let binary = std::env::var_os("LIFELOG_TEST_CLI").filter(|path| !path.is_empty());
+    if let Some(path) = &binary {
+        assert!(
+            std::path::Path::new(path).is_absolute(),
+            "LIFELOG_TEST_CLI must be absolute since Cargo runs in the crate directory"
+        );
+    }
     let cli = |args: &[&str]| -> Value {
-        let output = std::process::Command::new("node")
-            .args([
-                "--experimental-strip-types",
-                "../../cli/lifelog.mjs",
-                "--json",
-                "--timezone",
-                "UTC",
-                "--path",
-            ])
+        let mut command = match &binary {
+            Some(path) => std::process::Command::new(path),
+            None => {
+                let mut node = std::process::Command::new("node");
+                node.args(["--experimental-strip-types", "../../cli/lifelog.mjs"]);
+                node
+            }
+        };
+        let output = command
+            .env("LIFELOG_HOST_EPHEMERAL_VAULT", "1")
+            .args(["--json", "--timezone", "UTC", "--path"])
             .arg(&root.0)
             .args(args)
             .output()
