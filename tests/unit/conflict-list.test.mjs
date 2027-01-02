@@ -8,7 +8,10 @@ import {
   conflictTitle,
   conflictDifferences,
 } from '../../lib/conflict-list.ts';
-import { conflictSnapshot, resolveConflict } from '../../lib/conflict-review.ts';
+import {
+  conflictSnapshot,
+  resolveConflict,
+} from '../../lib/conflict-review.ts';
 import { conflictListFixture } from '../fixtures/conflict-list.mjs';
 
 void test('deferred conflicts survive backup/reopen, and choosing one leaves the others intact', () => {
@@ -78,4 +81,30 @@ void test('deletion conflicts expose deletion in their summary without hiding th
   conflict.local.deletedAt = '2026-09-21T04:00:00Z';
   assert.deepEqual(conflictDifferences(conflict), ['text', 'deletedAt']);
   assert.equal(conflictTitle(conflict), '周末安排');
+});
+
+void test('note summaries keep content before deletion across serializer key orders', () => {
+  for (const keys of [
+    ['deletedAt', 'text', 'date'],
+    ['date', 'text', 'deletedAt'],
+    ['text', 'deletedAt', 'date'],
+  ]) {
+    const conflict = conflictListFixture().conflicts[0];
+    conflict.local.deletedAt = '2026-09-21T04:00:00Z';
+    conflict.local.date = '2026-09-20';
+    for (const name of ['base', 'local', 'remote']) {
+      const value = conflict[name];
+      conflict[name] = {
+        ...Object.fromEntries(keys.map((k) => [k, value[k]])),
+        ...value,
+      };
+    }
+    const before = JSON.stringify(conflict);
+    assert.deepEqual(conflictDifferences(conflict), [
+      'date',
+      'text',
+      'deletedAt',
+    ]);
+    assert.equal(JSON.stringify(conflict), before);
+  }
 });
