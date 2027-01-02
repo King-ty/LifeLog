@@ -8,7 +8,7 @@ import {
 import { run, runInline, type Operation } from './operation.ts';
 import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
 import { addTask, updateTask } from './tasks.ts';
-import { addNote } from './notes.ts';
+import { addNoteProgram } from './notes.ts';
 import { createSeries, occurrence, materializePlan } from './recurrence.ts';
 import { addPlan } from './plans.ts';
 import {
@@ -122,20 +122,20 @@ function* demoProgram(): Operation<Workspace> {
   w.entries.filter((e) => e.description === activities[2][0]).at(-1)!.taskId =
     walk.id;
   updateTask(w, walk.id, { completedAt: new Date(now).toISOString() });
-  addNote(
+  yield* addNoteProgram(
     w,
     today,
     '今天想到：先把小事记下来，晚点再决定要不要变成任务。',
     device,
   );
-  addNote(
+  yield* addNoteProgram(
     w,
     today,
     `周末想找一本关于时间管理的书。
 也可以顺便整理这一周的阅读摘记。`,
     device,
   );
-  addNote(
+  yield* addNoteProgram(
     w,
     shiftDate(today, -2),
     '一边散步一边想到的界面细节：常用操作尽量放在第一屏。',
@@ -291,7 +291,7 @@ function* demoProgram(): Operation<Workspace> {
       },
       device,
     );
-    addNote(
+    yield* addNoteProgram(
       w,
       day,
       '给未来的自己：留一点时间阅读，也记下今天的小发现。',
