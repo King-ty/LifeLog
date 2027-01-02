@@ -15,6 +15,10 @@ on:
       - '.github/workflows/cli-check.yml'
       - 'cli/**'
       - 'native/cli-host/**'
+      - 'native/ios-widget-store/**'
+      - 'native/ios-widgets/**'
+      - 'native/ios/Sources/WidgetHost.swift'
+      - 'scripts/*ios-widget*.mjs'
       - 'native/git-cache/**'
       - 'native/core/**'
       - 'native/store/**'
@@ -37,6 +41,10 @@ on:
       - '.github/workflows/cli-check.yml'
       - 'cli/**'
       - 'native/cli-host/**'
+      - 'native/ios-widget-store/**'
+      - 'native/ios-widgets/**'
+      - 'native/ios/Sources/WidgetHost.swift'
+      - 'scripts/*ios-widget*.mjs'
       - 'native/git-cache/**'
       - 'native/core/**'
       - 'native/store/**'
@@ -107,6 +115,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           npm run core:build
+      - name: Exercise widget writes and redraws through Swift, JavaScriptCore and Rust
+        if: runner.os == 'macOS'
+        run: |
+          cargo fetch --locked --manifest-path native/ios-widget-store/Cargo.toml
+          node --experimental-strip-types scripts/check-ios-widget-runtime.mjs
       - name: Build and execute the native CLI on its target OS
         shell: bash
         run: |

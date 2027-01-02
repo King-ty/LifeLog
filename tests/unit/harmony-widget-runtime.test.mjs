@@ -90,6 +90,10 @@ void test('Harmony native bundle shares mutations without WebView globals and pr
     () => worker.prepare(JSON.stringify(snapshot), JSON.stringify(request)),
     /storage.busy/,
   );
+  assert.throws(
+    () => worker.view(JSON.stringify(snapshot), 'en', 'Asia/Shanghai'),
+    /storage.busy/,
+  );
   const apply = (r) => {
     snapshot = {
       ...snapshot,

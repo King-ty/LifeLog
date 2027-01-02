@@ -51,6 +51,7 @@ export function view(
   zone: string,
   plan: Exchange,
 ): string {
+  if (typeof plan !== 'function') throw new Error('storage.busy');
   return JSON.stringify(
     backgroundWidgetView(
       JSON.parse(snapshot) as DesktopSnapshot,
