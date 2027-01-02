@@ -4,6 +4,7 @@ pub mod agenda;
 pub mod agent;
 pub mod analytics;
 pub mod calendar;
+pub mod catalog;
 pub mod changes;
 pub mod content;
 pub mod coverage;

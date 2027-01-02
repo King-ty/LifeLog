@@ -24,46 +24,25 @@ pub fn put(view: &mut View, collection: &str, row: Value) -> Option<Value> {
     Some(row)
 }
 pub fn new(view: &mut View, collection: &str, fields: Value, id: &str, at: &str) -> Option<Value> {
-    let (feature, mut base) = match collection {
-        "tasks" => (
-            "tasks-v1",
-            json!({"notes":"","categoryId":null,"tagIds":[],"projectId":null,"plannedDate":null,
-            "deadlineDate":null,"estimateMinutes":null,"completedAt":null,"extensions":{}}),
-        ),
-        "plans" => (
-            "plans-v1",
-            json!({"notes":"","categoryId":null,"tagIds":[],"projectId":null,"taskId":null,"extensions":{}}),
-        ),
-        "projects" => (
-            "projects-v1",
-            json!({"notes":"","defaultWeeklyBudgetMinutes":null,"color":"#5865ec","totalBudgetMinutes":null,
-            "completedAt":null,"archivedAt":null,"extensions":{}}),
-        ),
-        "notes" => ("daily-notes-v1", json!({})),
-        "habits" => (
-            "habits-v1",
-            json!({"notes":"","kind":"check","unit":"times","step":1,"color":"#5865ec","icon":"target",
-            "categoryId":null,"projectId":null,"tagIds":[],"timeOfDay":"any",
-            "order":view.files.keys().filter(|p|p.starts_with("habits/")).count(),
-            "goals":[{"period":"day","target":1,"weekdays":[1,2,3,4,5,6,7],"daysPerWeek":null,"effectiveFrom":fields["startDate"]}],
-            "pauses":[],"reminder":null,"archivedAt":null}),
-        ),
-        _ => return None,
+    let order = if collection == "habits" {
+        view.files
+            .keys()
+            .filter(|p| p.starts_with("habits/"))
+            .count()
+    } else {
+        0
     };
-    base.as_object_mut()?.extend(fields.as_object()?.clone());
-    for key in ["name", "title"] {
-        if let Some(text) = base.get(key) {
-            base[key] = json!(text.as_str()?.trim());
-        }
+    let entity = lifelog_core::catalog::Create {
+        collection: collection.into(),
+        fields,
+        id: id.into(),
+        device: view.meta["deviceId"].as_str()?.into(),
+        at: at.into(),
+        order,
     }
-    base["id"] = json!(id);
-    base["schemaVersion"] = json!(1);
-    base["createdOnDeviceId"] = view.meta["deviceId"].clone();
-    base["createdAt"] = json!(at);
-    base["updatedAt"] = json!(at);
-    base["deletedAt"] = Value::Null;
-    enable(view, feature)?;
-    put(view, collection, base)
+    .apply()?;
+    enable(view, entity.feature)?;
+    put(view, collection, entity.row)
 }
 
 pub fn habit_log(view: &mut View, h: &Value, fields: &Value, id: &str, at: &str) -> Option<Value> {

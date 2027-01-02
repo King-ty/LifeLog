@@ -1,6 +1,6 @@
 //! Only transient command buffers are retained between calls.
-use std::cell::RefCell;
 use crate::calendar;
+use std::cell::RefCell;
 thread_local! {
     static TIMESTAMP: RefCell<[u8; 64]> = const { RefCell::new([0; 64]) };
     static OBSERVATIONS: RefCell<[f64; 14]> = const { RefCell::new([0.; 14]) };
