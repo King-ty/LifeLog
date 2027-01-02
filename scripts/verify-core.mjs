@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { wasmCoverage } from '../lib/coverage-wasm.ts';
-import { setCoverageEngine } from '../lib/coverage-engine.ts';
+import { hasActionEngine, setActionEngine } from '../lib/action-engine.ts';
+import { calendarEngine } from '../lib/calendar-engine.ts';
+import { replicaEngine } from '../lib/replica-engine.ts';
+import { installCore } from '../lib/core-wasm.ts';
+import { coverageEngine, setCoverageEngine } from '../lib/coverage-engine.ts';
 import { intervalCoverage } from '../lib/time-coverage.ts';
 
 const source = new URL(
@@ -110,6 +114,11 @@ for (const count of [pages - 1, pages, pages + 1, 2 * pages + 15, 330000]) {
 }
 assert.equal(core.memory.buffer.byteLength, bytes);
 const before = intervalCoverage([[1, 12]], 10, 18);
+assert.equal(calendarEngine(), undefined);
+assert.equal(replicaEngine(), undefined);
+assert.equal(coverageEngine(), undefined);
+assert.equal(hasActionEngine(), false);
+checkRejectedModules();
 let calls = 0;
 setCoverageEngine((...args) => {
   calls++;
@@ -118,3 +127,48 @@ setCoverageEngine((...args) => {
 assert.deepEqual(intervalCoverage([[1, 12]], 10, 18), before);
 assert.equal(calls, 1);
 console.log('Coverage agrees on 4,114 cases with fixed WebAssembly memory.');
+
+// A broken module must not leave some calculations on a new ABI and others
+// on their original version. Test both cold startup and an already active set.
+function checkRejectedModules() {
+  function activeActions() {
+    const previous = setActionEngine();
+    setActionEngine(previous);
+    return previous;
+  }
+  const before = [
+    calendarEngine(),
+    replicaEngine(),
+    coverageEngine(),
+    activeActions(),
+  ];
+  function refuse(exports) {
+    assert.throws(() => installCore({ exports }));
+    assert.equal(calendarEngine(), before[0]);
+    assert.equal(replicaEngine(), before[1]);
+    assert.equal(coverageEngine(), before[2]);
+    assert.equal(activeActions(), before[3]);
+  }
+  for (const key of Object.keys(core)) {
+    const incomplete = { ...core };
+    delete incomplete[key];
+    refuse(incomplete);
+  }
+  for (const key of [
+    'lifelog_abi',
+    'clock_month',
+    'clock_overlaps',
+    'replica_review',
+  ]) {
+    refuse({ ...core, [key]: () => 0 });
+  }
+}
+installCore(instance);
+assert.ok(
+  calendarEngine() && replicaEngine() && coverageEngine() && hasActionEngine(),
+);
+checkRejectedModules();
+assert.deepEqual(intervalCoverage([[1, 12]], 10, 18), before);
+console.log(
+  'The complete module activates together. Rejected exports leave all previous rules intact.',
+);

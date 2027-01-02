@@ -27,7 +27,7 @@ export function wasmCalendar(instance: WebAssembly.Instance): CalendarEngine {
   const text = core.clock_text();
   const offsets = core.clock_offsets();
   let buffer = new Uint8Array(core.memory.buffer, text, 64);
-  return {
+  const engine: CalendarEngine = {
     weekday: core.clock_weekday,
     repeats: (...args) => !!core.clock_repeats(...args),
     taskVisible: (...args) => !!core.task_visible(...args),
@@ -59,4 +59,24 @@ export function wasmCalendar(instance: WebAssembly.Instance): CalendarEngine {
     floor: core.clock_floor,
     ahead: (ms, now) => !!core.clock_ahead(ms, now),
   };
+  if (
+    engine.shift(20000228, 1) !== 20000229 ||
+    engine.utc(engine.parse('2024-03-01T00:00:00+05:45')) !== 20240229 ||
+    engine.resolve(0, [3600000, 3600000]) !== -3600000 ||
+    engine.minutes(30000) !== 1 ||
+    engine.floor(-1) !== -60000 ||
+    engine.weekday(20240229) !== 4 ||
+    !engine.repeats(2, 20240229, 20240307) ||
+    engine.goal(1, 1, 1, true) !== 0 ||
+    !engine.taskVisible(0, false, false, 20240101, 0, 20240201) ||
+    engine.month(202402, 20240228, 20240229) !== 3 << 27 ||
+    !engine.overlaps(0, 2, false, 1, 3) ||
+    engine.overlaps(0, 2, false, 2, 3) ||
+    engine.span(60000) !== 2 ||
+    engine.index(0, Infinity, false) !== 2 ||
+    engine.choose(-60000, false) !== -1 ||
+    engine.ahead(60000, 0)
+  )
+    throw new Error('lifelog_calendar');
+  return engine;
 }
