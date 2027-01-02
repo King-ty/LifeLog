@@ -119,7 +119,7 @@ import type { Plan } from '@/lib/core';
 import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
-import { completeReminderTask } from '@/lib/reminder-actions';
+import { runReminderTask } from '@/lib/reminder-actions';
 import { runQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
@@ -1864,8 +1864,8 @@ export default function TimeFlowApp() {
               onPendingChange={setPendingReminders}
               completeReminder={async (request) => {
                 let completed = false;
-                await change((_, local) => {
-                  completed = completeReminderTask(local, request, zone);
+                await change(async (_, local) => {
+                  completed = await runReminderTask(local, request, zone);
                 });
                 if (!completed)
                   notify(tr('待办或提醒已变化，请在应用内确认'), true);

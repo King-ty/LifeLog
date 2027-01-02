@@ -183,6 +183,11 @@ void test('native habit planning replays a stale read and restores the previous 
         read: f.port.read,
         plan(input) {
           const message = JSON.parse(input);
+          if (message.op === 'habitProgress') {
+            assert.equal(message.series.length, 1);
+            assert.equal(message.series[0].days.length, 7);
+            return exchange(input);
+          }
           if (['coverage', 'breakdown'].includes(message.op)) {
             assert.equal(committed, 2);
             return exchange(input);

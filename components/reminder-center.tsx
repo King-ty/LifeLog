@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useI18n } from '@/components/i18n-provider';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -49,7 +50,7 @@ import {
 import {
   groupPendingReminders,
   pendingReminders,
-  reminderItems,
+  loadReminderItems,
   type ReminderLedger,
   type ReminderItem,
 } from '@/lib/reminders';
@@ -200,9 +201,9 @@ export function ReminderCenter({
   const checkTick = Math.floor(now / 15000);
   const includeReview =
     !state.historyRemaining && channelEnabled(ledger.channels, 'review');
-  const baseItems = useMemo(
-    () =>
-      reminderItems(
+  const readItems = useMemo(
+    () => () =>
+      loadReminderItems(
         state.workspace,
         minuteTick,
         zone,
@@ -212,10 +213,15 @@ export function ReminderCenter({
       ),
     [state.workspace, minuteTick, zone, state.conflicts, includeReview],
   );
+  const query = useApplicationQuery(readItems);
+  const baseItems = query?.value;
+  const displayError = error || query?.error || backgroundError;
+  const failure = displayError ? localizeMessage(displayError) : '';
   const overtimeKey = channelEnabled(ledger.channels, 'overtime')
     ? JSON.stringify(ledger.overtime || defaultOvertime)
     : '';
   const items = useMemo(() => {
+    if (!baseItems) return [];
     if (!overtimeKey) return baseItems;
     const alerts = overtimeItems(
       state.workspace,
@@ -235,10 +241,13 @@ export function ReminderCenter({
     minuteTick,
     tr,
   ]);
-  const current = useRef({ items, demo, key });
+  // Reconciliation of an empty schedule cancels existing notifications. A
+  // pending or failed read must therefore never be submitted as an empty list.
+  const loaded = !!baseItems;
+  const current = useRef({ items, demo, key, loaded });
   useEffect(() => {
-    current.current = { items, demo, key };
-  }, [items, demo, key]);
+    current.current = { items, demo, key, loaded };
+  }, [items, demo, key, loaded]);
   const transact = useCallback(
     async <T,>(fn: (l: ReminderLedger) => T) => {
       if (demo) {
@@ -291,6 +300,7 @@ export function ReminderCenter({
       serial.current(async () => {
         const active = () =>
           ready &&
+          current.current.loaded &&
           !demo &&
           current.current.key === key &&
           !current.current.demo;
@@ -358,6 +368,7 @@ export function ReminderCenter({
     [],
   );
   useEffect(() => {
+    if (!loaded) return;
     let alive = true;
     void deliver()
       .then((sent) => {
@@ -371,17 +382,17 @@ export function ReminderCenter({
     return () => {
       alive = false;
     };
-  }, [items, checkTick, deliver, revision]);
+  }, [items, checkTick, deliver, revision, loaded]);
   useEffect(
     () => () => {
-      current.current = { items: [], demo: true, key: '' };
+      current.current = { items: [], demo: true, key: '', loaded: false };
     },
     [],
   );
   const pending = pendingReminders(items, ledger, now);
   useEffect(() => {
-    onPendingChange?.(pending.length);
-  }, [pending.length, onPendingChange]);
+    if (loaded) onPendingChange?.(pending.length);
+  }, [pending.length, onPendingChange, loaded]);
   const upcoming = upcomingReminders(items, ledger, now);
   const visibleGroups =
     tab === 'pending'
@@ -460,9 +471,7 @@ export function ReminderCenter({
         <Bell size={15} />
         {tr('提醒')}
         {pending.length > 0 && <b>{pending.length}</b>}
-        {(error || backgroundError) && (
-          <span title={localizeMessage(error || backgroundError)}>!</span>
-        )}
+        {failure && <span title={failure}>!</span>}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -508,9 +517,9 @@ export function ReminderCenter({
               </Button>
             )}
           </div>
-          {(error || backgroundError) && (
+          {failure && (
             <div className="reminder-alert" role="alert">
-              <p>{localizeMessage(error || backgroundError)}</p>
+              <p>{failure}</p>
               {!settings && (
                 <Button
                   variant="ghost"

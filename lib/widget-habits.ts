@@ -1,4 +1,4 @@
-import { run, runInline } from './operation.ts';
+import { run, runInline, type Operation } from './operation.ts';
 import { clone, canonical, dateKey, shiftDate, validZone } from './core.ts';
 import {
   addHabitLogProgram,
@@ -9,7 +9,7 @@ import {
 } from './habits.ts';
 import {
   habitDay,
-  habitDue,
+  progressProgram,
   habitGoal,
   habitIndex,
   habitPeriod,
@@ -64,119 +64,119 @@ export type WidgetHabits = {
   };
 };
 
-export function widgetHabits(
+export function* widgetHabitsProgram(
   state: LocalState,
   zone: string,
   now: number,
   tr: ReturnType<typeof createI18n>['tr'],
-): WidgetHabits {
+): Operation<WidgetHabits> {
   const w = state.workspace,
     date = dateKey(now, zone);
-  const index = habitIndex(
+  const raw = habitIndex(
     w,
     habitWeek(date),
     shiftDate(habitWeek(date), 6),
     state.conflicts,
     now,
   );
-  const rows = (w.habits || [])
+  const visible = (w.habits || [])
     .filter((h) => !h.deletedAt && !h.archivedAt)
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-    .slice(0, 64)
-    .map((h) => {
-      const day = habitDay(h, date, index),
-        period = habitPeriod(h, date, index),
-        goal = habitGoal(h, date);
-      const running = w.entries.find(
-        (e) =>
-          e.habitId === h.id &&
-          !e.deletedAt &&
-          !e.endedAt &&
-          e.createdOnDeviceId === state.deviceId,
+    .slice(0, 64);
+  const index = yield* progressProgram(raw, visible, date, date);
+  const rows = visible.map((h) => {
+    const day = habitDay(h, date, index),
+      period = habitPeriod(h, date, index),
+      goal = habitGoal(h, date);
+    const running = w.entries.find(
+      (e) =>
+        e.habitId === h.id &&
+        !e.deletedAt &&
+        !e.endedAt &&
+        e.createdOnDeviceId === state.deviceId,
+    );
+    const blocked = index.blocked.has(h.id) || (!running && !day.due);
+    const quantityUnit =
+      h.unit === 'times' ? tr('次') : displayPrefix(h.unit, 20);
+    const unit = goal?.daysPerWeek
+      ? tr('天')
+      : h.kind === 'duration'
+        ? tr('分钟')
+        : quantityUnit;
+    const number = (n: number) => String(Math.round(n * 100) / 100);
+    const action: WidgetRequest['kind'] = running
+      ? 'habit-stop'
+      : h.kind === 'duration'
+        ? 'habit-start'
+        : h.kind === 'check'
+          ? 'habit-check'
+          : 'habit-increment';
+    const undo = [...(state.habitWidgetReceipts || [])]
+      .reverse()
+      .find(
+        (r) =>
+          r.workspaceId === w.manifest.workspaceId &&
+          r.habitId === h.id &&
+          !r.undone &&
+          r.changes?.length &&
+          r.changes.every(
+            (c) =>
+              c.after.date === date &&
+              canonical(w.habitLogs.find((l) => l.id === c.after.id)) ===
+                canonical(c.after),
+          ),
       );
-      const blocked =
-        index.blocked.has(h.id) || (!running && !habitDue(h, date));
-      const quantityUnit =
-        h.unit === 'times' ? tr('次') : displayPrefix(h.unit, 20);
-      const unit = goal?.daysPerWeek
-        ? tr('天')
-        : h.kind === 'duration'
-          ? tr('分钟')
-          : quantityUnit;
-      const number = (n: number) => String(Math.round(n * 100) / 100);
-      const action: WidgetRequest['kind'] = running
-        ? 'habit-stop'
-        : h.kind === 'duration'
-          ? 'habit-start'
-          : h.kind === 'check'
-            ? 'habit-check'
-            : 'habit-increment';
-      const undo = [...(state.habitWidgetReceipts || [])]
-        .reverse()
-        .find(
-          (r) =>
-            r.workspaceId === w.manifest.workspaceId &&
-            r.habitId === h.id &&
-            !r.undone &&
-            r.changes?.length &&
-            r.changes.every(
-              (c) =>
-                c.after.date === date &&
-                canonical(w.habitLogs.find((l) => l.id === c.after.id)) ===
-                  canonical(c.after),
-            ),
-        );
-      const status = index.blocked.has(h.id)
-        ? tr('待解决冲突')
-        : day.paused
-          ? tr('已暂停')
-          : !day.due
-            ? tr('休息日')
-            : day.skipped
-              ? tr('已跳过')
-              : period.complete
-                ? tr('已达标')
-                : '';
-      return {
-        id: h.id,
-        name: displayPrefix(h.name, 80),
-        kind: h.kind,
-        color: h.color,
-        icon: h.icon,
-        updatedAt: h.updatedAt,
-        period: goal?.period || 'day',
-        value: period.value,
-        target: period.target,
-        progress:
-          number(period.value) +
-          ' / ' +
-          (goal?.daysPerWeek ? '' : goal?.bound === 'max' ? '≤ ' : '') +
-          number(period.target) +
-          (goal?.bound === 'range' && !goal.daysPerWeek
-            ? '–' + number(goal.upper!)
-            : '') +
-          ' ' +
-          unit,
+    const status = index.blocked.has(h.id)
+      ? tr('待解决冲突')
+      : day.paused
+        ? tr('已暂停')
+        : !day.due
+          ? tr('休息日')
+          : day.skipped
+            ? tr('已跳过')
+            : period.complete
+              ? tr('已达标')
+              : '';
+    return {
+      id: h.id,
+      name: displayPrefix(h.name, 80),
+      kind: h.kind,
+      color: h.color,
+      icon: h.icon,
+      updatedAt: h.updatedAt,
+      period: goal?.period || 'day',
+      value: period.value,
+      target: period.target,
+      progress:
+        number(period.value) +
+        ' / ' +
+        (goal?.daysPerWeek ? '' : goal?.bound === 'max' ? '≤ ' : '') +
+        number(period.target) +
+        (goal?.bound === 'range' && !goal.daysPerWeek
+          ? '–' + number(goal.upper!)
+          : '') +
+        ' ' +
         unit,
-        action,
-        actionLabel: running
-          ? tr('结束')
-          : h.kind === 'duration'
-            ? tr('计时')
-            : h.kind === 'check'
-              ? day.complete
-                ? tr('已打卡')
-                : tr('打卡')
-              : `+${number(h.step)} ${quantityUnit}`,
-        entryId: running?.id || null,
-        expectedStart: running?.startedAt,
-        blocked: blocked || (h.kind === 'check' && day.complete),
-        complete: period.complete,
-        status,
-        undoId: undo?.id || null,
-        undoAt: undo?.at || null,
-      };
-    });
+      unit,
+      action,
+      actionLabel: running
+        ? tr('结束')
+        : h.kind === 'duration'
+          ? tr('计时')
+          : h.kind === 'check'
+            ? day.complete
+              ? tr('已打卡')
+              : tr('打卡')
+            : `+${number(h.step)} ${quantityUnit}`,
+      entryId: running?.id || null,
+      expectedStart: running?.startedAt,
+      blocked: blocked || (h.kind === 'check' && day.complete),
+      complete: period.complete,
+      status,
+      undoId: undo?.id || null,
+      undoAt: undo?.at || null,
+    };
+  });
   return {
     date,
     timeZone: zone,
@@ -193,6 +193,10 @@ export function widgetHabits(
 
 /** Latest-state transaction. Receipts and edits commit together, before the
  * native queue acknowledges; replay must not re-add progress after an undo. */
+export function widgetHabits(...args: Parameters<typeof widgetHabitsProgram>) {
+  return runInline(widgetHabitsProgram(...args));
+}
+
 function* habitWidgetProgram(
   state: LocalState,
   r: WidgetRequest,
@@ -254,7 +258,14 @@ function* habitWidgetProgram(
       timeZone: r.timeZone,
     });
   } else {
-    if (!habitDue(h, date)) throw new Error('这个习惯当前不需要打卡');
+    const index = yield* progressProgram(
+      habitIndex(next, date, date),
+      [h],
+      date,
+      date,
+    );
+    const day = habitDay(h, date, index);
+    if (!day.due) throw new Error('这个习惯当前不需要打卡');
     if (r.kind === 'habit-start' && h.kind === 'duration') {
       if (
         !next.entries.some(
@@ -275,9 +286,7 @@ function* habitWidgetProgram(
       (r.kind === 'habit-check' && h.kind === 'check') ||
       (r.kind === 'habit-increment' && h.kind === 'quantity')
     ) {
-      const already =
-        h.kind === 'check' &&
-        habitDay(h, date, habitIndex(next, date, date)).complete;
+      const already = h.kind === 'check' && day.complete;
       if (!already) {
         const requestId = h.kind === 'quantity' ? r.id : undefined;
         if (requestId && w.habitLogs.some((log) => log.id === requestId))

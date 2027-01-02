@@ -1,3 +1,4 @@
+import { runInline, type Operation } from './operation.ts';
 import {
   dateKey,
   rangeBounds,
@@ -7,6 +8,7 @@ import {
 } from './core.ts';
 import {
   habitDay,
+  progressProgram,
   habitIndex,
   habitPeriod,
   habitWeek,
@@ -32,12 +34,12 @@ function crossing(points: Point[], threshold: number) {
   }
   return undefined;
 }
-export function goalReminders(
+export function* goalRemindersProgram(
   w: Workspace,
   now: number,
   zone: string,
   conflicts: Conflict[] = [],
-): ReminderItem[] {
+): Operation<ReminderItem[]> {
   const targets = (w.habits || []).filter(
     (h) =>
       h.kind === 'duration' &&
@@ -47,7 +49,12 @@ export function goalReminders(
   );
   if (!targets.length) return [];
   const today = dateKey(now, zone);
-  const index = habitIndex(w, habitWeek(today), today, conflicts, now + 1);
+  const index = yield* progressProgram(
+    habitIndex(w, habitWeek(today), today, conflicts, now + 1),
+    targets,
+    today,
+    today,
+  );
   const result: ReminderItem[] = [];
   const calendar = new Map<string, ReturnType<typeof rangeBounds>>();
   function bounds(date: string, tz: string) {
@@ -118,3 +125,7 @@ export function goalReminders(
   }
   return result;
 }
+
+export const goalReminders = (
+  ...args: Parameters<typeof goalRemindersProgram>
+) => runInline(goalRemindersProgram(...args));

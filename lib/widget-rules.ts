@@ -19,7 +19,10 @@ export function withWidgetRules<T>(
   try {
     return apply();
   } catch (error) {
-    if (error instanceof AppError && error.code === 'storage.journal')
+    if (
+      error instanceof AppError &&
+      (error.code === 'storage.journal' || error.code === 'core.command')
+    )
       throw new AppError('storage.busy');
     throw error;
   } finally {
