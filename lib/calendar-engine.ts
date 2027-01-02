@@ -1,22 +1,6 @@
 // Inputs are UTC millisecond instants or YYYYMMDD calendar values. IANA rules
 // stay with the platform. No credentials, user content or workspace crosses.
 export type CalendarEngine = {
-  weekday: (day: number) => number;
-  repeats: (frequency: number, anchor: number, date: number) => boolean;
-  taskVisible: (
-    view: number,
-    deleted: boolean,
-    complete: boolean,
-    planned: number,
-    deadline: number,
-    today: number,
-  ) => boolean;
-  goal: (
-    value: number,
-    target: number,
-    ceiling: number,
-    maximum: boolean,
-  ) => number;
   month: (month: number, first: number, last: number) => number;
   overlaps: (
     start: number,

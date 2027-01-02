@@ -1,38 +1,19 @@
 import type { RecurrenceRule } from './core.ts';
-import { actionRule } from './action-engine.ts';
-import {
-  calendarEngine,
-  calendarNumber,
-  calendarText,
-} from './calendar-engine.ts';
+import { shiftDate } from './core.ts';
+import { recurs } from './agenda-policy.ts';
+export { weekday } from './agenda-policy.ts';
 
-export const frequencies = {
-  daily: 0,
-  weekdays: 1,
-  weekly: 2,
-  monthly: 3,
-} as const;
-export function weekday(date: string) {
-  return (
-    calendarEngine()?.weekday(calendarNumber(date)) ??
-    (new Date(date + 'T12:00Z').getUTCDay() || 7)
-  );
-}
-
-// Only civil dates cross this boundary. Local wall times and their daylight
-// saving disambiguation stay in the platform's time-zone implementation.
-export function recurrenceDates(
+// Iterate a bounded civil range on demand. A task can stop after the first
+// valid instant. The kernel provides the predicate for every frequency.
+export function* recurrenceDates(
   rule: RecurrenceRule,
   anchor: string,
   from: string,
   to: string,
 ) {
   const last = rule.until && rule.until < to ? rule.until : to;
-  if (last < from) return [];
-  return actionRule('recurrence', {
-    frequency: rule.frequency,
-    anchor: calendarNumber(anchor),
-    from: calendarNumber(from),
-    to: calendarNumber(last),
-  })?.map((code) => calendarText(code, '-'));
+  for (let date = from; date <= last; date = shiftDate(date, 1)) {
+    if (recurs(rule.frequency, anchor, date)) yield date;
+    if (date === last) break;
+  }
 }
