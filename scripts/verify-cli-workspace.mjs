@@ -1,5 +1,6 @@
 // Exercise the packaged workspace lifecycle without opening the user's
 // workspace, credential store or a remote endpoint.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {

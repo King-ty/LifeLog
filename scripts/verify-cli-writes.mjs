@@ -1,5 +1,6 @@
 // Compare the native writer with the source file codec, index reader and
 // recovery rules. The two readers share only a disposable synthetic path.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
