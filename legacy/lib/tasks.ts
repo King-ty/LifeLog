@@ -1,5 +1,5 @@
+import { addEntry } from './entry-commands.ts';
 import {
-  addEntry,
   clone,
   ensureTags,
   uid,

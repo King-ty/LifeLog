@@ -1,3 +1,4 @@
+import { addEntry as referenceAdd } from '../legacy/lib/entry-commands.ts';
 // Compare the same user actions with the original engine and a real Wasm
 // instance. No user workspace, system clock or randomly issued ID is needed.
 import assert from 'node:assert/strict';
@@ -55,6 +56,7 @@ for (const action of ['start', 'stop', 'switch']) {
 
 const instant = Date.parse('2025-01-31T23:59:59.500Z');
 async function example(
+  addEntry,
   applyQuickAction,
   { entryEditPreview, organizeEntries, undoEntryEdit },
 ) {
@@ -260,11 +262,14 @@ function background() {
 
 mock.timers.enable({ apis: ['Date'], now: instant + 86400000 });
 try {
-  const expected = await example(original, oldOrganizer);
+  const expected = await example(referenceAdd, original, oldOrganizer);
   await initializeApplication(exchange, 'wasm');
   setCalendarEngine(clock);
   setActionEngine(exchange);
-  assert.deepEqual(await example(applyQuickAction, organizer), expected);
+  assert.deepEqual(
+    await example(addEntry, applyQuickAction, organizer),
+    expected,
+  );
   background();
   for (const [input, effect] of effectCases)
     assert.equal(actionRule('transition', input), effect);

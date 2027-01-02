@@ -1,11 +1,10 @@
+import { addEntry, updateEntry } from './entry-commands.ts';
 import type { Effect, Transition } from '../../lib/action-engine.ts';
 import {
   stoppedExtensions,
   switchedExtensions,
 } from '../../lib/timer-origin.ts';
 import {
-  addEntry,
-  updateEntry,
   clone,
   type Entry,
   type Workspace,
