@@ -6,6 +6,11 @@ import { mkdtempSync, rmSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir, devNull } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import {
+  cliProgram,
+  cliArgs,
+  cliMode,
+} from '../tests/fixtures/cli-command.mjs';
 import { createNativeStore } from '../lib/platform/native-store.ts';
 import { dateKey, shiftDate, updateEntry, report } from '../lib/core.ts';
 
@@ -25,10 +30,12 @@ const reader = createInterface({ input: proc.stdout, crlfDelay: Infinity })[
 globalThis.window = new EventTarget();
 const env = {
   ...process.env,
+  LIFELOG_HOST_EPHEMERAL_VAULT: '1',
   GIT_CONFIG_GLOBAL: devNull,
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0',
 };
+delete env.LIFELOG_SYNC_TOKEN;
 const git = (...args) =>
   execFileSync('git', args, {
     env,
@@ -46,10 +53,9 @@ async function invoke(command, args = {}) {
 }
 function cli(root, args, input, status = 0) {
   const result = spawnSync(
-    process.execPath,
+    cliProgram,
     [
-      '--experimental-strip-types',
-      'cli/lifelog.mjs',
+      ...cliArgs,
       ...args,
       '--json',
       '--path',
@@ -65,6 +71,7 @@ function cli(root, args, input, status = 0) {
   return result.stdout.trim() ? JSON.parse(result.stdout) : null;
 }
 try {
+  console.log('CLI mode:', cliMode);
   const blank = await invoke('workspace_read');
   const a = blank.path,
     b = join(scratch, 'second'),

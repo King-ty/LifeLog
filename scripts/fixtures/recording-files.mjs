@@ -7,15 +7,19 @@ import {
   rm,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
 import { mixedWorkspace } from './mixed-workspace.mjs';
 import { encodeDesktopState } from '../../lib/desktop-state.ts';
 import { initialState } from '../../lib/local-state.ts';
+import {
+  cliProgram,
+  cliArgs,
+  cliMode,
+} from '../../tests/fixtures/cli-command.mjs';
 
-const cli = resolve('cli/lifelog.mjs');
 const round = (x) => Number(x.toFixed(1));
 const percentile = (values, p) =>
   [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
@@ -64,18 +68,13 @@ export async function measureRecordingFiles(count, samples, measure) {
     function run(args) {
       const start = performance.now();
       const result = spawnSync(
-        process.execPath,
-        [
-          '--experimental-strip-types',
-          cli,
-          '--path',
-          root,
-          '--json',
-          '--timezone',
-          'UTC',
-          ...args,
-        ],
-        { encoding: 'utf8', timeout: 240000 },
+        cliProgram,
+        [...cliArgs, '--path', root, '--json', '--timezone', 'UTC', ...args],
+        {
+          env: { ...process.env, LIFELOG_HOST_EPHEMERAL_VAULT: '1' },
+          encoding: 'utf8',
+          timeout: 240000,
+        },
       );
       const ms = round(performance.now() - start);
       assert.equal(result.status, 0, result.stderr);
@@ -124,6 +123,7 @@ export async function measureRecordingFiles(count, samples, measure) {
       count,
       samples,
       unit: 'ms',
+      cli: cliMode,
       coldWithIndex: cold.ms,
       ...(refreshMs !== undefined ? { refreshMs } : {}),
       start,

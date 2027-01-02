@@ -165,6 +165,24 @@ node --experimental-strip-types --test tests/unit/{git-tree,cli-incremental-sync
 
 在同一台 Apple Silicon 上用 33 万条合成数据。新 CLI 进程对比两次提交，从根到月份只读 8 个目录对象，两个方向的单次接收为 815 和 577 毫秒，进程树采样峰值均约 135 MiB。原先缺目录清单时同类操作读 401 个目录对象，耗时 3.09 秒。该测量只覆盖本地 Git，受磁盘缓存及并行任务影响。跨设备传输另记网络时间。
 
+## 复测源码和独立程序
+
+以下命令只使用临时合成工作区。先构建原生宿主，保留默认环境运行一次。再把 `LIFELOG_TEST_CLI` 设为待测程序的绝对路径并重复运行。输出用 `source` 和 `packaged` 标明入口，不打印程序路径。两个命令分别验证单日查询的 ID 集合、计时起止写入的实际 UTC 文件和相邻记录。比较耗时前核对入口、造数规模、采样次数和冷启动条件。
+
+```sh
+cargo build --locked --manifest-path native/cli-host/Cargo.toml
+node --experimental-strip-types scripts/benchmark-cli-query.mjs 10000 5
+node --experimental-strip-types scripts/benchmark-cli-recording.mjs 1000,10000 5
+```
+
+查询命令已有的第三个位置参数用于指定 JavaScript 入口，显式传入时优先，输出 `custom-source`。请勿将原生程序作为这个参数。录入脚本使用与小组件基准相同的合成文件，检查原有日文件不变和普通计时没有产生备份。
+
+原生存储交叉测试也读取 `LIFELOG_TEST_CLI`。Cargo 在包目录中启动测试，请使用绝对路径。运行下式，核对双方交替编辑、过期写入被拒和跨月移动后的索引。下文的 `benchmark-native-sync.mjs` 和 `benchmark-index-repair.mjs` 仅在用 CLI 重新打开或编辑时切换入口。它们对图形应用同步和原生索引的计时不等同于 CLI 用时。
+
+```sh
+cargo test --locked --manifest-path native/store/Cargo.toml --lib recording_interop_cli_native -- --ignored
+```
+
 ## Agent CLI 日常读写
 
 在项目根目录执行以下命令。所有脚本只使用临时合成数据。第二项使用桌面应用的 Rust 存储实现、两个 CLI 客户端和本机临时 Git 仓库。构建要求与下方月索引测试相同。
@@ -175,9 +193,9 @@ cargo build --manifest-path native/ios-widget-store/Cargo.toml --locked --releas
 node --experimental-strip-types scripts/check-agent-interop.mjs
 ```
 
-对照 1 天 30 条和 30 年 328,710 条。首次无索引的 `cold` 单列。其余阶段分别启动 Node 进程 7 次，计入进程启动、加锁、输入输出和文件持久化。预览与提交各执行一次，耗时分开报告。输出读取正文的调用次数、不同日文件数、字节数、月份索引读取次数和日文件写入次数。只统计成功读取的正文，未计目录元数据和操作系统块缓存。核对范围选择以及实际结果，避免将某台机器的耗时用作性能门槛。
+`benchmark-cli-agent.mjs` 专门检查源码的文件读取次数。它在 Node.js 进程内观察文件操作，不随 `LIFELOG_TEST_CLI` 切换。对照 1 天 30 条和 30 年 328,710 条。首次无索引的 `cold` 单列。其余阶段分别启动 Node 进程 7 次，计入进程启动、加锁、输入输出和文件持久化。预览与提交各执行一次，耗时分开报告。输出读取正文的调用次数、不同日文件数、字节数、月份索引读取次数和日文件写入次数。只统计成功读取的正文，未计目录元数据和操作系统块缓存。核对范围选择以及实际结果，避免将某台机器的耗时用作性能门槛。
 
-`check-agent-interop.mjs` 验证本机原生存储与 CLI 交替编辑、回执重放、同一日不同 ID 的双端合并和同字段冲突。它不测窗口、真实远端或模型行为。跨午夜补记、授权及多设备人工复测见[设备验收计划](ACCEPTANCE.md)。
+`check-agent-interop.mjs` 支持用 `LIFELOG_TEST_CLI` 选择独立程序，默认使用源码。它验证本机原生存储与 CLI 交替编辑、回执重放、同一日不同 ID 的双端合并和同字段冲突。它不测窗口、真实远端或模型行为。跨午夜补记、授权及多设备人工复测见[设备验收计划](ACCEPTANCE.md)。
 
 ## Web 计时与查询
 
