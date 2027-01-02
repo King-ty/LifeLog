@@ -18,6 +18,9 @@ execFileSync(
   ],
   {
     cwd: fileURLToPath(new URL('../native/core/', import.meta.url)),
+    // Optimize the portable module as a whole, including dependencies.
+    // Installed clients use their own native release profiles.
+    env: { ...process.env, CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z' },
     stdio: 'inherit',
   },
 );
