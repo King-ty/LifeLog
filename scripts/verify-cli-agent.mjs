@@ -1,5 +1,6 @@
 // A synthetic protocol client with no saved credentials or user workspace.
 // Each preview is reviewed by the other implementation before confirmation.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';

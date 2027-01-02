@@ -1,8 +1,8 @@
+import { report } from '../lib/report.ts';
 import {
   categoryIncludes,
   dateKey,
   rangeBounds,
-  report,
   validDate,
 } from '../../lib/core.ts';
 import { unrecordedIntervals } from '../../lib/entry-intervals.ts';
