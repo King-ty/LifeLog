@@ -30,7 +30,7 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
         const observed = { ...raw };
         let pointer = 0,
           length = 0;
-        for (const name of ['rule_prepare', 'clock_parse', 'rule_run']) {
+        for (const name of ['rule_prepare', 'rule_run']) {
           const run = raw[name];
           if (typeof run !== 'function') continue;
           observed[name] = (...args: unknown[]) => {
@@ -78,18 +78,13 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
     );
   await expect.poll(observed).toContain('replicaPolicy');
   await expect.poll(observed).toContain('agendaPolicy');
+  await expect.poll(observed).toContain('clockPolicy');
   await page.evaluate(() =>
     (Reflect.get(window, 'observedCoreCalls') as Set<string>).clear(),
   );
   await recordAndCheckShare(page);
   expect(await observed()).toEqual(
-    expect.arrayContaining([
-      'rule_run',
-      'clock_parse',
-      'entryWrite',
-      'coverage',
-      'breakdown',
-    ]),
+    expect.arrayContaining(['rule_run', 'entryWrite', 'coverage', 'breakdown']),
   );
 });
 
