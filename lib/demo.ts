@@ -9,7 +9,11 @@ import { run, runInline, type Operation } from './operation.ts';
 import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
 import { addTaskProgram, updateTaskProgram } from './tasks.ts';
 import { addNoteProgram } from './notes.ts';
-import { createSeries, occurrence, materializePlan } from './recurrence.ts';
+import {
+  createSeriesProgram,
+  occurrence,
+  materializePlan,
+} from './recurrence.ts';
 import { addPlanProgram } from './plans.ts';
 import {
   dateKey,
@@ -221,7 +225,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  const series = createSeries(w, recurring, {
+  const series = yield* createSeriesProgram(w, recurring, {
     frequency: 'daily',
     until: null,
   });

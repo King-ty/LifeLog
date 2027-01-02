@@ -77,8 +77,8 @@ import {
   planStats,
 } from '@/lib/plans';
 import {
-  createSeries,
-  editOccurrence,
+  createSeriesProgram,
+  editOccurrenceProgram,
   expandedPlans,
   getPlan,
   recurrenceNames,
@@ -623,20 +623,24 @@ export function CalendarWorkspace({
         currentPlan(ws, editing);
         checkSeries(ws, editing, scope);
         const { tags: names, ...fields } = input;
-        const next = editOccurrence(
-          ws,
-          editing.id,
-          { ...fields, tagIds: ensureTags(ws, names) },
-          scope,
-          editing.occurrence && repeat !== 'none'
-            ? { frequency: repeat, until: until || null }
-            : undefined,
+        const next = await runOperation(
+          editOccurrenceProgram(
+            ws,
+            editing.id,
+            { ...fields, tagIds: ensureTags(ws, names) },
+            scope,
+            editing.occurrence && repeat !== 'none'
+              ? { frequency: repeat, until: until || null }
+              : undefined,
+          ),
         );
         if (!editing.occurrence && repeat !== 'none' && next) {
-          const series = createSeries(ws, next, {
-            frequency: repeat,
-            until: until || null,
-          });
+          const series = await runOperation(
+            createSeriesProgram(ws, next, {
+              frequency: repeat,
+              until: until || null,
+            }),
+          );
           next.occurrence = {
             seriesId: series.id,
             date:
@@ -652,7 +656,12 @@ export function CalendarWorkspace({
             )
           : await runOperation(addPlanProgram(ws, input, local.deviceId));
         if (repeat !== 'none') {
-          createSeries(ws, p, { frequency: repeat, until: until || null });
+          await runOperation(
+            createSeriesProgram(ws, p, {
+              frequency: repeat,
+              until: until || null,
+            }),
+          );
           ws.plans = ws.plans.filter((v) => v.id !== p.id);
         }
       }
@@ -662,14 +671,16 @@ export function CalendarWorkspace({
   }
   async function removeOrRestore(p: Plan, selectedScope: EditScope = scope) {
     await change(
-      (ws) => {
+      async (ws) => {
         currentPlan(ws, p);
         checkSeries(ws, p, selectedScope);
-        editOccurrence(
-          ws,
-          p.id,
-          { deletedAt: p.deletedAt ? null : new Date().toISOString() },
-          p.occurrence ? selectedScope : 'this',
+        await runOperation(
+          editOccurrenceProgram(
+            ws,
+            p.id,
+            { deletedAt: p.deletedAt ? null : new Date().toISOString() },
+            p.occurrence ? selectedScope : 'this',
+          ),
         );
       },
       p.deletedAt ? tr('日程已恢复') : tr('日程已取消，实际记录保留'),

@@ -224,6 +224,29 @@ export type Operations = {
     { check: boolean; amount: number; recorded: number },
     { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
   ];
+  seriesTemplate: [
+    {
+      slot: boolean;
+      first: number;
+      until: number | null;
+      duration: number | null;
+    },
+    'ok' | 'date' | 'slot' | 'span',
+  ];
+  seriesChange: [
+    {
+      frequency: import('./core.ts').RecurrenceRule['frequency'];
+      scope: 'future' | 'all';
+      action: 'edit' | 'delete' | 'restore';
+      first: number;
+      cut: number;
+      start: number;
+    },
+    (
+      | { kind: 'shorten' | 'cancel' | 'restore' | 'reject' }
+      | { kind: 'revise' | 'split'; days: number }
+    ),
+  ];
   planSlot: [
     {
       task: Pick<import('./core.ts').Task, 'id' | 'plannedAt' | 'reminder'>;

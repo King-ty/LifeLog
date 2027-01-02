@@ -471,3 +471,27 @@ void test('groupPendingReminders collapses overdue occurrences of one series ont
     [single.id],
   );
 });
+
+void test('a rejected exception edit leaves the parent series and the exception unchanged', async () => {
+  const { w, s } = fixture();
+  const plan = occurrence(s, '2026-09-16');
+  editOccurrence(w, plan.id, { title: 'Stored exception' });
+  const before = clone(w);
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  let edits = 0;
+  const previous = setActionEngine((raw) => {
+    if (JSON.parse(raw).op === 'catalogEdit' && ++edits === 2) return null;
+    return exchange(raw);
+  });
+  try {
+    assert.throws(
+      () => editOccurrence(w, plan.id, { title: 'Candidate change' }, 'all'),
+      { code: 'storage.journal' },
+    );
+    assert.equal(edits, 2);
+    assert.deepEqual(w, before);
+  } finally {
+    setActionEngine(previous);
+  }
+});

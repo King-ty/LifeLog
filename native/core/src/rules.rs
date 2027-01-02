@@ -16,6 +16,8 @@ enum Rule {
     CatalogCreate(crate::catalog::Create),
     CatalogEdit(crate::catalog::Edit),
     TaskCompletion(crate::agenda::task::Completion),
+    SeriesChange(crate::agenda::series::Change),
+    SeriesTemplate(crate::agenda::series::Template),
     PlanSlot {
         task: Value,
         schedule: Value,
@@ -92,6 +94,8 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::CatalogCreate(c) => json!(c.apply()?),
         Rule::CatalogEdit(c) => c.apply()?,
         Rule::TaskCompletion(c) => c.apply()?,
+        Rule::SeriesChange(s) => json!(s.apply()?),
+        Rule::SeriesTemplate(t) => json!(t.check()),
         Rule::PlanSlot {
             task,
             schedule,

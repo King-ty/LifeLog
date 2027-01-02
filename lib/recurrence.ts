@@ -1,3 +1,6 @@
+import { request, runInline, type Operation } from './operation.ts';
+import { editSubject } from './catalog-commands.ts';
+import { AppError } from './errors.ts';
 import { recurs } from './agenda-policy.ts';
 import { recurrenceDates } from './agenda-dates.ts';
 import {
@@ -200,25 +203,43 @@ export function expandedPlans(
   }
   return result;
 }
-export function createSeries(
+const civil = (date: string) =>
+  validDate(date) ? Number(date.replaceAll('-', '')) : 0;
+function* checkTemplate(
+  template: Plan,
+  recurrence: RecurrenceRule,
+): Operation<void> {
+  if (!Object.hasOwn(recurrenceNames, recurrence.frequency))
+    throw new Error('重复结束日期不能早于开始日期');
+  const status = yield* request('seriesTemplate', {
+    slot: !!template.extensions.taskSchedule,
+    first: civil(anchorDate(template)),
+    until: recurrence.until === null ? null : civil(recurrence.until),
+    duration:
+      template.schedule.kind === 'timed'
+        ? Date.parse(template.schedule.end) -
+          Date.parse(template.schedule.start)
+        : null,
+  });
+  switch (status) {
+    case 'ok':
+      return;
+    case 'slot':
+      throw new Error('关联时段请在待办中设置重复规则');
+    case 'date':
+      throw new Error('重复结束日期不能早于开始日期');
+    case 'span':
+      throw new Error('单次重复日程请控制在一年以内');
+    default:
+      throw new AppError('core.command');
+  }
+}
+export function* createSeriesProgram(
   w: Workspace,
   template: Plan,
   recurrence: RecurrenceRule,
-): PlanSeries {
-  if (template.extensions.taskSchedule)
-    throw new Error('关联时段请在待办中设置重复规则');
-  if (
-    !Object.hasOwn(recurrenceNames, recurrence.frequency) ||
-    (recurrence.until !== null &&
-      (!validDate(recurrence.until) || recurrence.until < anchorDate(template)))
-  )
-    throw new Error('重复结束日期不能早于开始日期');
-  if (
-    template.schedule.kind === 'timed' &&
-    Date.parse(template.schedule.end) - Date.parse(template.schedule.start) >
-      366 * 86400000
-  )
-    throw new Error('单次重复日程请控制在一年以内');
+): Operation<PlanSeries> {
+  yield* checkTemplate(template, recurrence);
   const { occurrence: _, outcome: _outcome, ...fields } = clone(template);
   const s: PlanSeries = { ...fields, id: uid(), recurrence: clone(recurrence) };
   validatePlan(s, w);
@@ -227,31 +248,26 @@ export function createSeries(
   enablePlanFeatures(w);
   return s;
 }
-export function editOccurrence(
+export function* editOccurrenceProgram(
   w: Workspace,
   id: string,
   patch: Partial<Plan>,
   scope: EditScope = 'this',
   rule?: RecurrenceRule,
-) {
+): Operation<Plan | undefined> {
   const p = getPlan(w, id);
   if (!p) throw new Error('日程不存在');
   if ('outcome' in patch && scope !== 'this')
     throw new Error('完成或跳过只适用于这一次');
   const at = new Date().toISOString();
-  const apply = (before: Plan): Plan => {
-    const next = {
-      ...before,
-      ...clone(patch),
-      id: before.id,
-      createdAt: before.createdAt,
-      createdOnDeviceId: before.createdOnDeviceId,
-      updatedAt: at,
-    };
+  function* apply(before: Plan): Operation<Plan> {
+    const next = yield* editSubject(before, patch, at, (row) =>
+      validatePlan(row, w),
+    );
     if (before.occurrence) next.occurrence = clone(before.occurrence);
     else delete next.occurrence;
     return next;
-  };
+  }
   if (
     rule &&
     (!Object.hasOwn(recurrenceNames, rule.frequency) ||
@@ -262,47 +278,64 @@ export function editOccurrence(
     const parent = w.planSeries.find((s) => s.id === p.occurrence?.seriesId);
     if (parent?.deletedAt && patch.deletedAt === null)
       throw new Error('整组日程已取消，请选择恢复整组');
+    const next = yield* apply(p);
     materializePlan(w, id);
-    const next = apply(p);
-    validatePlan(next, w);
     w.plans[w.plans.findIndex((v) => v.id === p.id)] = next;
     enablePlanFeatures(w);
     return next;
   }
   const s = w.planSeries.find((s) => s.id === p.occurrence!.seriesId)!;
-  if ('deletedAt' in patch) {
-    if (scope === 'all') {
-      s.deletedAt = patch.deletedAt!;
-      s.updatedAt = at;
-    } else {
-      if (!patch.deletedAt) throw new Error('请恢复整组日程，或仅恢复这一次');
-      const hasEarlier = Array.from({ length: 7 }, (_, i) =>
-        shiftDate(anchorDate(s), i),
-      ).some((date) => date < p.occurrence!.date && matchesRule(s, date));
-      if (!hasEarlier) {
-        s.deletedAt = at;
-        s.updatedAt = at;
-        return p;
-      }
-      s.recurrence.until = shiftDate(p.occurrence.date, -1);
-      s.updatedAt = at;
-      for (const item of w.plans.filter(
-        (v) =>
-          v.occurrence?.seriesId === s.id &&
-          v.occurrence.date >= p.occurrence!.date,
-      )) {
+  const action = !('deletedAt' in patch)
+    ? 'edit'
+    : patch.deletedAt
+      ? 'delete'
+      : 'restore';
+  const effect = yield* request('seriesChange', {
+    scope,
+    action,
+    frequency: s.recurrence.frequency,
+    first: civil(anchorDate(s)),
+    cut: civil(p.occurrence.date),
+    start: civil(anchorDate({ ...p, schedule: patch.schedule ?? p.schedule })),
+  });
+  if (!effect) throw new AppError('core.command');
+  if (effect.kind === 'reject')
+    throw new Error('请恢复整组日程，或仅恢复这一次');
+  if (effect.kind === 'cancel' || effect.kind === 'restore') {
+    s.deletedAt =
+      effect.kind === 'restore'
+        ? null
+        : scope === 'all'
+          ? patch.deletedAt!
+          : at;
+    s.updatedAt = at;
+    return scope === 'future' ? p : getPlan(w, id) || p;
+  }
+  if (effect.kind === 'shorten') {
+    s.recurrence.until = shiftDate(p.occurrence.date, -1);
+    s.updatedAt = at;
+    for (const item of w.plans) {
+      if (
+        item.occurrence?.seriesId === s.id &&
+        item.occurrence.date >= p.occurrence.date
+      ) {
         item.deletedAt = at;
         item.updatedAt = at;
       }
     }
     return getPlan(w, id) || p;
   }
-  if (scope === 'future') {
-    const next = apply(p);
-    const replacement = createSeries(w, next, rule || s.recurrence);
+  if (effect.kind === 'split') {
+    if (!Number.isSafeInteger(effect.days)) throw new AppError('core.command');
+    const next = yield* apply(p);
+    const replacement = yield* createSeriesProgram(
+      w,
+      next,
+      rule || s.recurrence,
+    );
     s.recurrence.until = shiftDate(p.occurrence.date, -1);
     s.updatedAt = at;
-    const delta = daysBetween(p.occurrence.date, anchorDate(next));
+    const delta = effect.days;
     for (const item of w.plans.filter(
       (v) =>
         v.occurrence?.seriesId === s.id &&
@@ -318,18 +351,14 @@ export function editOccurrence(
     }
     return occurrence(replacement, anchorDate(next));
   }
-  const changed = apply(s);
+  if (effect.kind !== 'revise' || !Number.isSafeInteger(effect.days))
+    throw new AppError('core.command');
+  const changed = yield* apply(s);
   // Editing a later occurrence changes the series clock without moving its anchor date.
   if (patch.schedule) {
     const translated = scheduleOn(
       patch.schedule,
-      shiftDate(
-        anchorDate(s),
-        daysBetween(
-          p.occurrence.date,
-          anchorDate({ ...p, schedule: patch.schedule }),
-        ),
-      ),
+      shiftDate(anchorDate(s), effect.days),
     );
     if (!translated)
       throw new Error('整组起始时间处于夏令时跳跃，请仅修改这一次或此后日程');
@@ -337,16 +366,22 @@ export function editOccurrence(
   }
   validatePlan(changed, w);
   const recurrence = clone(rule || s.recurrence);
-  if (recurrence.until && recurrence.until < anchorDate(changed))
-    throw new Error('重复结束日期不能早于开始日期');
+  yield* checkTemplate(changed, recurrence);
+  // Validate every pending write before modifying the series or exceptions.
+  const index = w.plans.findIndex((v) => v.id === p.id);
+  const exception = index >= 0 ? yield* apply(p) : undefined;
   Object.assign(s, changed, { recurrence });
   delete (s as Plan).occurrence;
-  // Recorded/edited exceptions retain their own schedule and actual entry IDs.
-  if (w.plans.some((v) => v.id === p.id)) {
-    const next = apply(p);
-    validatePlan(next, w);
-    w.plans[w.plans.findIndex((v) => v.id === p.id)] = next;
-  }
+  if (exception) w.plans[index] = exception;
   enablePlanFeatures(w);
   return getPlan(w, id);
+}
+
+export function createSeries(...args: Parameters<typeof createSeriesProgram>) {
+  return runInline(createSeriesProgram(...args));
+}
+export function editOccurrence(
+  ...args: Parameters<typeof editOccurrenceProgram>
+) {
+  return runInline(editOccurrenceProgram(...args));
 }

@@ -2,6 +2,7 @@
 //! exception shadows the corresponding civil date even if its own ID predates
 //! a split. Moving it to a new series never rewrites links in time entries.
 use super::*;
+use lifelog_core::agenda::series::{Change, Decision};
 use std::collections::BTreeSet;
 
 pub(super) fn each(
@@ -69,17 +70,23 @@ pub(super) fn each(
     Some(())
 }
 fn check_until(s: &Value, rule: &Value) -> Option<()> {
-    if let Some(raw) = rule["until"].as_str() {
-        if date(raw)? < occurrences::anchor(&s["schedule"])? {
-            return None;
-        }
-    }
-    Some(())
+    let schedule = &s["schedule"];
+    let bounds = lifelog_core::agenda::series::Template {
+        slot: s["extensions"]["taskSchedule"] == true,
+        first: occurrences::date_number(occurrences::anchor(schedule)?),
+        until: match rule["until"].as_str() {
+            Some(raw) => Some(occurrences::date_number(date(raw)?)),
+            None => None,
+        },
+        duration: if schedule["kind"] == "timed" {
+            Some(wire::instant(&schedule["end"])?.checked_sub(wire::instant(&schedule["start"])?)?)
+        } else {
+            None
+        },
+    };
+    (bounds.check() == "ok").then_some(())
 }
 pub(super) fn create(v: &mut View, mut template: Value, rule: Value) -> Option<Value> {
-    if template["extensions"]["taskSchedule"] == true {
-        return None;
-    }
     check_until(&template, &rule)?;
     let map = template.as_object_mut()?;
     map.remove("occurrence");
@@ -100,48 +107,27 @@ fn stop_series(
     p: Value,
     mut s: Value,
     c: &Input<'_>,
-    scope: &str,
+    effect: Decision,
     cut: Date,
 ) -> Option<Value> {
     let id = p["id"].as_str()?;
     s["updatedAt"] = json!(c.at);
-    if scope == "all" {
-        s["deletedAt"] = if c.op == "delete" {
-            json!(c.at)
-        } else {
-            Value::Null
-        };
-    } else {
-        if c.op != "delete" {
-            return None;
-        }
-        let first = occurrences::anchor(&s["schedule"])?;
-        let mut earlier = false;
-        for i in 0..7 {
-            let d = shift(first, i)?;
-            if d >= cut {
-                break;
-            }
-            if occurrences::matches(&s["recurrence"], first, d)? {
-                earlier = true;
-                break;
+    match effect {
+        Decision::Cancel => s["deletedAt"] = json!(c.at),
+        Decision::Restore => s["deletedAt"] = Value::Null,
+        Decision::Shorten => {
+            s["recurrence"]["until"] = json!(cut.yesterday().ok()?.to_string());
+            for (path, item) in &mut v.files {
+                if path.starts_with("plans/")
+                    && item["occurrence"]["seriesId"] == s["id"]
+                    && date(item["occurrence"]["date"].as_str()?)? >= cut
+                {
+                    item["updatedAt"] = json!(c.at);
+                    item["deletedAt"] = json!(c.at);
+                }
             }
         }
-        if !earlier {
-            s["deletedAt"] = json!(c.at);
-            subjects::put(v, "planSeries", s)?;
-            return Some(p);
-        }
-        s["recurrence"]["until"] = json!(cut.yesterday().ok()?.to_string());
-        for (path, item) in &mut v.files {
-            if path.starts_with("plans/")
-                && item["occurrence"]["seriesId"] == s["id"]
-                && date(item["occurrence"]["date"].as_str()?)? >= cut
-            {
-                item["updatedAt"] = json!(c.at);
-                item["deletedAt"] = json!(c.at);
-            }
-        }
+        _ => return None,
     }
     subjects::put(v, "planSeries", s)?;
     Some(occurrences::get(v, id).unwrap_or(p))
@@ -153,9 +139,9 @@ fn split(
     c: &Input<'_>,
     rule: Value,
     cut: Date,
+    delta: i64,
 ) -> Option<Value> {
     let start = occurrences::anchor(&next["schedule"])?;
-    let delta = diff(cut, start)?;
     let replacement = create(v, next.clone(), rule)?;
     old["recurrence"]["until"] = json!(cut.yesterday().ok()?.to_string());
     old["updatedAt"] = json!(c.at);
@@ -204,16 +190,23 @@ pub(super) fn change(
     } else {
         s["recurrence"].clone()
     };
-    if patch.get("deletedAt").is_some() {
-        return stop_series(v, p, s, c, scope, cut);
-    }
     let next = update(&p, &patch, c)?;
-    if scope == "future" {
-        return split(v, next, s, c, next_rule, cut);
-    }
-    let mut changed = update(&s, &patch, c)?;
     let start = occurrences::anchor(&s["schedule"])?;
-    let shift_days = diff(cut, occurrences::anchor(&next["schedule"])?)?;
+    let effect = Change {
+        action: c.op.to_owned(),
+        scope: scope.to_owned(),
+        first: occurrences::date_number(start),
+        cut: occurrences::date_number(cut),
+        start: occurrences::date_number(occurrences::anchor(&next["schedule"])?),
+        frequency: serde_json::from_value(s["recurrence"]["frequency"].clone()).ok()?,
+    }
+    .apply()?;
+    let shift_days = match effect {
+        Decision::Split { days } => return split(v, next, s, c, next_rule, cut, days),
+        Decision::Revise { days } => days,
+        other => return stop_series(v, p, s, c, other, cut),
+    };
+    let mut changed = update(&s, &patch, c)?;
     changed["schedule"] = occurrences::on_day(&next["schedule"], shift(start, shift_days)?)?;
     check_until(&changed, &next_rule)?;
     changed["recurrence"] = next_rule;
