@@ -129,6 +129,10 @@ export type Operations = {
       unassigned: number;
     },
   ];
+  projectReview: [
+    import('./project-review.ts').ReviewPage,
+    Record<number, import('./project-review.ts').Progress>,
+  ];
   effort: [
     {
       from: number;

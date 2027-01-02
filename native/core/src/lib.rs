@@ -18,6 +18,7 @@ pub mod index;
 pub mod join;
 pub mod json;
 pub mod organize;
+pub mod project;
 pub mod reconcile;
 pub mod recording;
 pub mod remote;

@@ -14,7 +14,7 @@ import {
   type Project,
   type Workspace,
 } from './core.ts';
-import { taskOverdue } from './task-time.ts';
+import { reviewProjects } from './project-review.ts';
 import { expandedPlans } from './recurrence.ts';
 
 export type ProjectInput = Pick<Project, 'name'> &
@@ -163,50 +163,26 @@ export function* projectReportProgram(
   const bounds = rangeBounds(from, to, zone);
   const isWeek = from === projectWeekStart(from) && to === shiftDate(from, 6);
   const locked = new Set(conflicts.map((c) => `${c.collection}:${c.entityId}`));
-  const budgets = new Map(
-    (w.projectBudgets || [])
-      .filter((b) => b.weekStart === from)
-      .map((b) => [b.projectId, b]),
-  );
   const rows: ProjectReportRow[] = [...(w.projects || []), null].map(
-    (project) => {
-      const budget = project && budgets.get(project.id);
-      const budgetConflict =
-        !!project &&
-        (locked.has('projects:' + project.id) ||
-          (isWeek && !!budget && locked.has('projectBudgets:' + budget.id)));
-      return {
-        project,
-        actualMs: 0,
-        runningMs: 0,
-        plannedMs: 0,
-        allDayPlans: 0,
-        entryCount: 0,
-        totalActualMs: 0,
-        totalRunningMs: 0,
-        taskCount: 0,
-        completedTasks: 0,
-        completedInPeriod: 0,
-        overdueTasks: 0,
-        taskEstimateMs: 0,
-        totalBudgetMinutes:
-          project && !locked.has('projects:' + project.id)
-            ? project.totalBudgetMinutes
-            : null,
-        weeklyBudgetMinutes:
-          isWeek && project && !budgetConflict
-            ? budget && !budget.deletedAt
-              ? budget.minutes
-              : project.defaultWeeklyBudgetMinutes
-            : null,
-        budgetConflict,
-      };
-    },
+    (project) => ({
+      project,
+      actualMs: 0,
+      runningMs: 0,
+      plannedMs: 0,
+      allDayPlans: 0,
+      entryCount: 0,
+      totalActualMs: 0,
+      totalRunningMs: 0,
+      taskCount: 0,
+      completedTasks: 0,
+      completedInPeriod: 0,
+      overdueTasks: 0,
+      taskEstimateMs: 0,
+      totalBudgetMinutes: null,
+      weeklyBudgetMinutes: null,
+      budgetConflict: false,
+    }),
   );
-  const byId = new Map(rows.map((row) => [row.project?.id || '', row]));
-  const rowFor = (id?: string | null) => byId.get(id || '') || byId.get('')!;
-  const clipped = (start: number, end: number) =>
-    Math.max(0, Math.min(bounds.end, end) - Math.max(bounds.start, start));
   let excludedEntries = 0;
   const projectIndex = new Map(rows.map((r, i) => [r.project?.id || '', i]));
   const page: [number, number, number | null][] = [];
@@ -242,35 +218,16 @@ export function* projectReportProgram(
     if (page.length === 256) yield* flush();
   }
   yield* flush();
-  for (const plan of expandedPlans(w, from, to, zone)) {
-    if (
-      plan.deletedAt ||
-      plan.outcome?.status === 'skipped' ||
-      locked.has('plans:' + plan.id) ||
-      (plan.occurrence && locked.has('planSeries:' + plan.occurrence.seriesId))
-    )
-      continue;
-    const row = rowFor(plan.projectId);
-    if (plan.schedule.kind === 'timed')
-      row.plannedMs += clipped(
-        Date.parse(plan.schedule.start),
-        Date.parse(plan.schedule.end),
-      );
-    else if (plan.schedule.startDate <= to && plan.schedule.endDate > from)
-      row.allDayPlans++;
-  }
-  const cutoff = Math.min(now, bounds.end - 1);
-  for (const task of w.tasks) {
-    if (task.deletedAt || locked.has('tasks:' + task.id)) continue;
-    const row = rowFor(task.projectId);
-    row.taskCount++;
-    row.taskEstimateMs += (task.estimateMinutes || 0) * 60000;
-    if (task.completedAt) {
-      row.completedTasks++;
-      const at = Date.parse(task.completedAt);
-      if (at >= bounds.start && at < bounds.end) row.completedInPeriod++;
-    } else if (taskOverdue(task, cutoff, zone)) row.overdueTasks++;
-  }
+  yield* reviewProjects(
+    w,
+    rows,
+    projectIndex,
+    locked,
+    expandedPlans(w, from, to, zone),
+    { from, to, ...bounds, weekly: isWeek },
+    now,
+    zone,
+  );
   rows.sort(
     (a, b) =>
       b.actualMs - a.actualMs ||

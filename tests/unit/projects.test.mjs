@@ -368,3 +368,59 @@ void test('weekly default repeats, explicit zero overrides it and clearing resto
   setProjectBudget(w, a.id, '2025-09-17', null, device);
   assert.equal(budgetFor('2025-09-15'), 480);
 });
+
+void test('project commands retain oversized private text and combine budget and task pages', async () => {
+  const { loadProjectReport } = await import('../../lib/projects.ts');
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const observed = [];
+  const prev = setActionEngine((raw) => {
+    assert.ok(!raw.includes('synthetic-private'));
+    observed.push(JSON.parse(raw).op);
+    return exchange(raw);
+  });
+  try {
+    const w = createWorkspace(),
+      device = uid();
+    const notes = 'synthetic-private'.repeat(80000);
+    const p = addProject(
+      w,
+      { name: '  P  ', notes, defaultWeeklyBudgetMinutes: 60 },
+      device,
+    );
+    assert.equal(p.notes, notes);
+    p.extensions.note = notes;
+    const changed = updateProject(w, p.id, {
+      name: '  Work  ',
+      id: 'wrong',
+      createdOnDeviceId: 'wrong',
+    });
+    assert.equal(changed.name, 'Work');
+    assert.equal(changed.id, p.id);
+    assert.equal(changed.createdOnDeviceId, device);
+    assert.equal(changed.extensions.note, notes);
+    setProjectBudget(w, p.id, '2025-09-15', 0, device);
+    const task = addTask(
+      w,
+      { title: 'T', projectId: p.id, estimateMinutes: 1 },
+      device,
+    );
+    w.tasks = Array.from({ length: 2049 }, () => ({ ...task, id: uid() }));
+    const args = [
+      w,
+      '2025-09-15',
+      '2025-09-21',
+      'UTC',
+      Date.parse('2025-09-18T09:00Z'),
+    ];
+    const report = projectReport(...args);
+    assert.equal(observed.filter((op) => op === 'projectReview').length, 3);
+    const row = report.rows.find((r) => r.project?.id === p.id);
+    assert.equal(row.taskCount, 2049);
+    assert.equal(row.taskEstimateMs, 2049 * 60000);
+    assert.equal(row.weeklyBudgetMinutes, 0);
+    assert.deepEqual(await loadProjectReport(...args), report);
+  } finally {
+    setActionEngine(prev);
+  }
+});
