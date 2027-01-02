@@ -37,7 +37,13 @@ import { Textarea } from './ui/textarea';
 import { CategoryIcon, Field, Picker } from './timeflow-controls';
 import { useDevicePreference } from '@/hooks/use-device-preference';
 import { useGoalProgress } from '@/hooks/use-goal-progress';
-import { goalResult } from '@/lib/time-goals';
+import {
+  periodLevel,
+  rawDay,
+  progressProgram,
+  loadHabitsCsv,
+} from '@/lib/habit-progress';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { oneOf } from '@/lib/device-layout';
 import { LiveDuration } from './live-duration';
 import {
@@ -58,7 +64,6 @@ import {
   habitPeriod,
   habitStatistics,
   habitWeek,
-  habitsCsv,
   pauseHabitProgram,
   removeHabitLog,
   setHabitTotalProgram,
@@ -102,15 +107,14 @@ function HabitLogEditor({
   );
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const day = useMemo(
-    () =>
-      habitDay(
-        habit,
-        date,
-        habitIndex(state.workspace, date, date, state.conflicts),
-      ),
-    [state, habit, date],
-  );
+  const day = useMemo(() => {
+    const raw = rawDay(
+      habit,
+      date,
+      habitIndex(state.workspace, date, date, state.conflicts),
+    );
+    return { recorded: raw.recorded, amount: raw.manual + raw.recorded };
+  }, [state, habit, date]);
   function selectMode(next: string) {
     setMode(next);
     setAmount(String(next === 'set' ? day.amount : habit.step));
@@ -346,22 +350,8 @@ export function HabitsWorkspace({
   const selectedDate = compact ? today : date;
   const recentStart = shiftDate(selectedDate, -6),
     reportStart = shiftDate(today, -(span - 1));
-  const indexFrom = selected
-    ? habitWeek(reportStart)
-    : habitWeek(shiftDate(selectedDate, -7));
-  const indexTo = shiftDate(habitWeek(selected ? today : selectedDate), 6);
-  const index = useMemo(
-    () => habitIndex(w, indexFrom, indexTo, state.conflicts),
-    [w, indexFrom, indexTo, state.conflicts],
-  );
-  const progress = useGoalProgress(
-    w,
-    state.conflicts,
-    index,
-    indexFrom,
-    indexTo,
-    now,
-  );
+  const indexFrom = habitWeek(shiftDate(selectedDate, -7));
+  const indexTo = shiftDate(habitWeek(selectedDate), 6);
   const visible = useMemo(
     () =>
       (w.habits || [])
@@ -378,13 +368,48 @@ export function HabitsWorkspace({
   const runningHabits = w.entries.filter(
     (e) => !e.deletedAt && !e.endedAt && e.habitId,
   );
-  const details = useMemo(
+  const {
+    index,
+    progress,
+    error: progressError,
+  } = useGoalProgress(w, state.conflicts, visible, indexFrom, indexTo, now);
+  const readDetails = useMemo(
     () =>
       selectedHabit
-        ? habitStatistics(selectedHabit, reportStart, today, index, today)
+        ? async () => {
+            const raw = habitIndex(
+              w,
+              habitWeek(reportStart),
+              shiftDate(habitWeek(today), 6),
+              state.conflicts,
+            );
+            const snapshot = await runOperation(
+              progressProgram(raw, [selectedHabit], reportStart, today, {
+                habit: selectedHabit,
+                range: { from: reportStart, to: today, today },
+              }),
+            );
+            return {
+              snapshot,
+              details: habitStatistics(
+                selectedHabit,
+                reportStart,
+                today,
+                snapshot,
+                today,
+              ),
+            };
+          }
         : null,
-    [selectedHabit, reportStart, today, index],
+    [selectedHabit, reportStart, today, w, state.conflicts],
   );
+  const detail = useApplicationQuery(readDetails);
+  const details = detail?.value?.details;
+  if (progressError || detail?.error)
+    return <p role="alert">{message(progressError ?? detail?.error)}</p>;
+  if (!index || !progress)
+    return <output className="sr-only">{tr('正在加载页面…')}</output>;
+  const finished = index;
   const displayAmount = (h: Habit, value: number) =>
     h.kind === 'duration'
       ? duration(value * 60000)
@@ -509,12 +534,16 @@ export function HabitsWorkspace({
       >
         {Array.from({ length: count }, (_, i) => shiftDate(from, i)).map(
           (day) => {
-            const d = habitDay(h, day, index),
+            const d = habitDay(
+                h,
+                day,
+                heatmap ? detail!.value!.snapshot : finished,
+              ),
               disabled =
                 busy ||
                 day > today ||
                 day < h.startDate ||
-                index.blocked.has(h.id);
+                finished.blocked.has(h.id);
             return (
               <button
                 type="button"
@@ -742,7 +771,7 @@ export function HabitsWorkspace({
           const range =
             d.goal?.bound && !d.goal.daysPerWeek ? d.goal : undefined;
           const scale = range?.upper ?? period.target;
-          const inRange = range && goalResult(range, period.value);
+          const inRange = range && periodLevel(h, selectedDate, progress);
           return (
             <article
               key={h.id}
@@ -1054,10 +1083,10 @@ export function HabitsWorkspace({
                   variant="ghost"
                   size="sm"
                   onClick={() =>
-                    void run(() =>
+                    void run(async () =>
                       getPlatform().exportFile(
                         `LifeLog-habits-${reportStart}-${today}.csv`,
-                        habitsCsv(
+                        await loadHabitsCsv(
                           { ...w, habits: [selectedHabit] },
                           reportStart,
                           today,
@@ -1159,7 +1188,8 @@ export function HabitsWorkspace({
                   onClick={() => void run(() => skip(selectedHabit, today))}
                 >
                   <SkipForward size={15} />
-                  {habitDay(selectedHabit, today, index).skipped
+                  {habitDay(selectedHabit, today, detail!.value!.snapshot)
+                    .skipped
                     ? tr('撤销跳过')
                     : tr('今天跳过')}
                 </Button>

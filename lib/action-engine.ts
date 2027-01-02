@@ -160,6 +160,20 @@ export type Operations = {
     },
     number[],
   ];
+  habitProgress: [
+    { series: import('./habit-progress.ts').ProgressSeries[] },
+    import('./habit-progress.ts').ProgressReview[],
+  ];
+  goalLevel: [
+    {
+      limit: Pick<
+        import('./habit-types.ts').HabitGoal,
+        'target' | 'upper' | 'bound'
+      >;
+      value: number;
+    },
+    'below' | 'within' | 'over',
+  ];
   habitGoal: [
     {
       start: string;

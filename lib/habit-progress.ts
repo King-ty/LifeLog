@@ -8,17 +8,15 @@ import {
   type Conflict,
   type Entry,
 } from './core.ts';
-import { goalResult, timeGoalLookup } from './time-goals.ts';
-import type { Habit, HabitLog } from './habit-types.ts';
+import { run, runInline, request, type Operation } from './operation.ts';
+import { AppError } from './errors.ts';
+import { timeGoalLookup } from './time-goals.ts';
+import type { Habit, HabitLog, HabitGoal } from './habit-types.ts';
 export const habitWeek = (date: string) => shiftDate(date, 1 - weekday(date));
 export const habitGoal = (h: Habit, date: string) =>
   h.goals.findLast((g) => g.effectiveFrom <= date);
 export const habitPaused = (h: Habit, date: string) =>
   h.pauses.some((p) => p.from <= date && (!p.to || p.to >= date));
-export function habitDue(h: Habit, date: string) {
-  const g = habitGoal(h, date);
-  return !!g && !habitPaused(h, date) && g.weekdays.includes(weekday(date));
-}
 type DayValue = {
   manual: number;
   recorded: number;
@@ -29,6 +27,7 @@ type DayValue = {
 export type HabitIndex = {
   days: Map<string, Map<string, DayValue>>;
   blocked: Set<string>;
+  prepared?: Map<Habit, ProgressView>;
 };
 /** One indexed pass for all visible habits. No per-card rescanning of the archive. */
 export function habitIndex(
@@ -127,90 +126,165 @@ export function habitIndex(
   }
   return { days, blocked };
 }
-export function habitDay(h: Habit, date: string, index: HabitIndex) {
-  const raw = index.days.get(h.id)?.get(date) || {
-    manual: 0,
-    recorded: 0,
-    logs: [],
-    entries: [],
-    skipped: false,
+
+export type ProgressRange = { from: string; to: string; today: string };
+type ProgressInput = Pick<DayValue, 'manual' | 'recorded' | 'skipped'> & {
+  paused: boolean;
+  goal?: Omit<HabitGoal, 'match'>;
+};
+export type ProgressSeries = {
+  monday: string;
+  days: ProgressInput[];
+  range?: ProgressRange;
+};
+type Outcome = {
+  day: {
+    amount: number;
+    due: boolean;
+    complete: boolean;
+    state: 'skipped' | 'rest' | 'complete' | 'partial' | 'empty';
   };
-  const goal = habitGoal(h, date),
-    due = habitDue(h, date),
-    amount = raw.manual + raw.recorded;
-  const complete =
-    !!goal && !raw.skipped && goalResult(goal, amount) === 'within';
-  return {
-    ...raw,
-    date,
-    amount,
-    goal,
-    due,
-    complete,
-    paused: habitPaused(h, date),
-    state: (raw.skipped
-      ? 'skipped'
-      : !due
-        ? 'rest'
-        : complete
-          ? 'complete'
-          : amount > 0
-            ? 'partial'
-            : 'empty') as 'skipped' | 'rest' | 'complete' | 'partial' | 'empty',
+  period: {
+    from: string;
+    to: string;
+    value: number;
+    target: number;
+    complete: boolean;
+    days: number;
+    eligible: number;
   };
+  level: 'below' | 'within' | 'over';
+};
+export type ProgressReview = {
+  rows: Outcome[];
+  stats: {
+    total: number;
+    completedDays: number;
+    skippedDays: number;
+    unrecordedDays: number;
+    periods: number;
+    completed: number;
+    rate: number | null;
+    streak: number;
+    longest: number;
+  } | null;
+};
+type ProgressView = {
+  days: Map<string, Outcome>;
+  stats: ProgressReview['stats'];
+  range?: ProgressRange;
+};
+
+export function rawDay(h: Habit, date: string, index: HabitIndex): DayValue {
+  return (
+    index.days.get(h.id)?.get(date) ?? {
+      manual: 0,
+      recorded: 0,
+      logs: [],
+      entries: [],
+      skipped: false,
+    }
+  );
 }
-export function habitPeriod(h: Habit, date: string, index: HabitIndex) {
+
+function observation(h: Habit, date: string, index: HabitIndex): ProgressInput {
+  const { manual, recorded, skipped } = rawDay(h, date, index);
   const goal = habitGoal(h, date);
-  if (!goal)
-    return {
-      from: date,
-      to: date,
-      value: 0,
-      target: 1,
-      complete: false,
-      days: 0,
-      eligible: 0,
+  const row: ProgressInput = {
+    manual,
+    recorded,
+    skipped,
+    paused: habitPaused(h, date),
+  };
+  if (goal) {
+    const {
+      effectiveFrom,
+      period,
+      weekdays,
+      daysPerWeek,
+      target,
+      bound,
+      upper,
+    } = goal;
+    row.goal = {
+      effectiveFrom,
+      period,
+      weekdays,
+      daysPerWeek,
+      target,
+      bound,
+      upper,
     };
-  const from = goal.period === 'week' ? habitWeek(date) : date,
-    to = goal.period === 'week' ? shiftDate(from, 6) : date;
-  let amount = 0,
-    days = 0,
-    eligible = 0;
-  for (let d = from; d <= to; d = shiftDate(d, 1)) {
-    const row = habitDay(h, d, index);
-    if (!row.goal || row.goal.effectiveFrom !== goal.effectiveFrom) continue;
-    amount += row.amount;
-    if (row.due) {
-      eligible++;
-      if (row.complete) days++;
+  }
+  return row;
+}
+
+// One bridge round trip per bounded page, never per calendar cell. The index
+// retains raw sources, so even multi-megabyte notes do not grow these frames.
+export function* progressProgram(
+  index: HabitIndex,
+  habits: Habit[],
+  from: string,
+  to: string,
+  summary?: { habit: Habit; range: ProgressRange },
+): Operation<HabitIndex> {
+  const prepared = new Map<Habit, ProgressView>();
+  if (!habits.length) return { ...index, prepared };
+  const monday = habitWeek(from);
+  const last = shiftDate(habitWeek(to), 6);
+  const dates: string[] = [];
+  for (let d = monday; d <= last; d = shiftDate(d, 1)) {
+    if (dates.length >= 399) throw new AppError('core.command');
+    dates.push(d);
+  }
+  if (!dates.length) throw new AppError('core.command');
+  const size = Math.floor(1024 / dates.length);
+  for (let offset = 0; offset < habits.length; offset += size) {
+    const page = habits.slice(offset, offset + size);
+    const series = page.map((h) => ({
+      monday,
+      days: dates.map((d) => observation(h, d, index)),
+      range: summary?.habit === h ? summary.range : undefined,
+    }));
+    const reviews = yield* request('habitProgress', { series });
+    if (!Array.isArray(reviews) || reviews.length !== page.length)
+      throw new AppError('core.command');
+    for (const [i, h] of page.entries()) {
+      const { rows, stats } = reviews[i];
+      if (rows?.length !== dates.length || (series[i].range && !stats))
+        throw new AppError('core.command');
+      prepared.set(h, {
+        days: new Map(dates.map((d, j) => [d, rows[j]])),
+        stats,
+        range: series[i].range,
+      });
     }
   }
-  const target = goal.daysPerWeek ?? goal.target,
-    value = goal.daysPerWeek !== null ? days : amount;
-  if (goal.period === 'day')
-    return {
-      from,
-      to,
-      value,
-      target,
-      complete: eligible > 0 && habitDay(h, date, index).complete,
-      days,
-      eligible,
-    };
+  return { ...index, prepared };
+}
+function outcome(h: Habit, date: string, index: HabitIndex) {
+  const view =
+    index.prepared ??
+    runInline(progressProgram(index, [h], date, date)).prepared;
+  const result = view?.get(h)?.days.get(date);
+  if (!result) throw new AppError('core.command');
+  return result;
+}
+
+export function habitDay(h: Habit, date: string, index: HabitIndex) {
   return {
-    from,
-    to,
-    value,
-    target,
-    complete:
-      eligible > 0 &&
-      (goal.daysPerWeek !== null
-        ? value >= target
-        : goalResult(goal, value) === 'within'),
-    days,
-    eligible,
+    ...rawDay(h, date, index),
+    date,
+    goal: habitGoal(h, date),
+    paused: habitPaused(h, date),
+    ...outcome(h, date, index).day,
   };
 }
+export const habitPeriod = (h: Habit, date: string, index: HabitIndex) =>
+  outcome(h, date, index).period;
+export const periodLevel = (h: Habit, date: string, index: HabitIndex) =>
+  outcome(h, date, index).level;
+
 export function habitStatistics(
   h: Habit,
   from: string,
@@ -218,57 +292,40 @@ export function habitStatistics(
   index: HabitIndex,
   today: string,
 ) {
-  const rows = [],
-    periods = new Map<string, ReturnType<typeof habitPeriod>>();
-  let total = 0,
-    completedDays = 0,
-    skippedDays = 0,
-    unrecordedDays = 0;
-  for (
-    let date = from;
-    date <= to && date <= today;
-    date = shiftDate(date, 1)
-  ) {
-    const day = habitDay(h, date, index);
-    rows.push(day);
-    total += day.amount;
-    if (day.due) {
-      if (day.complete) completedDays++;
-      if (day.skipped) skippedDays++;
-      if (!day.skipped && day.amount === 0 && date < today) unrecordedDays++;
-    }
-    const p = habitPeriod(h, date, index);
-    if (p.eligible && p.from >= from && p.to <= to && p.to < today)
-      periods.set(p.from, p);
-  }
-  let streak = 0,
-    longest = 0;
-  for (const p of periods.values()) {
-    streak = p.complete ? streak + 1 : 0;
-    longest = Math.max(longest, streak);
-  }
-  const values = [...periods.values()],
-    completed = values.filter((p) => p.complete).length;
-  return {
-    rows,
-    total,
-    completedDays,
-    skippedDays,
-    unrecordedDays,
-    periods: values.length,
-    completed,
-    rate: values.length ? completed / values.length : null,
-    streak,
-    longest,
-  };
+  const snapshot = index.prepared
+    ? index
+    : runInline(
+        progressProgram(index, [h], from, to, {
+          habit: h,
+          range: { from, to, today },
+        }),
+      );
+  const view = snapshot.prepared?.get(h);
+  if (
+    !view?.stats ||
+    view.range?.from !== from ||
+    view.range.to !== to ||
+    view.range.today !== today
+  )
+    throw new AppError('core.command');
+  const rows = [];
+  for (let date = from; date <= to && date <= today; date = shiftDate(date, 1))
+    rows.push(habitDay(h, date, snapshot));
+  return { rows, ...view.stats };
 }
-export function habitsCsv(
+
+export function* habitsCsvProgram(
   w: Workspace,
   from: string,
   to: string,
   conflicts: Conflict[] = [],
-) {
-  const index = habitIndex(w, from, to, conflicts);
+): Operation<string> {
+  const index = yield* progressProgram(
+    habitIndex(w, from, to, conflicts),
+    (w.habits || []).filter((h) => !h.deletedAt),
+    from,
+    to,
+  );
   const rows: (string | number)[][] = [
     [
       'habit_id',
@@ -330,6 +387,11 @@ export function habitsCsv(
     '\ufeff' + rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n'
   );
 }
+
+export const habitsCsv = (...args: Parameters<typeof habitsCsvProgram>) =>
+  runInline(habitsCsvProgram(...args));
+export const loadHabitsCsv = (...args: Parameters<typeof habitsCsvProgram>) =>
+  run(habitsCsvProgram(...args));
 
 /** Only merge the active intervals. Reports, exports and corrections keep
  * their shared immutable finished-only index. */

@@ -3,7 +3,7 @@ import { widgetTimers } from './widget-timers.ts';
 import { displayPrivacy } from './display-privacy.ts';
 import { widgetStatisticsProgram } from './widget-statistics.ts';
 import { widgetOverview } from './widget-overview.ts';
-import { widgetHabits } from './widget-habits.ts';
+import { widgetHabitsProgram } from './widget-habits.ts';
 import type { LocalState } from './local-state.ts';
 import type { WidgetView } from './platform/quick-entry.ts';
 import type { createI18n } from './i18n/index.ts';
@@ -82,7 +82,7 @@ export function* widgetSnapshotProgram(
     ...(statistics ? { statistics } : {}),
     ...overview,
     ...(includeHabits && full
-      ? { habits: widgetHabits(state, zone, minute, tr) }
+      ? { habits: yield* widgetHabitsProgram(state, zone, minute, tr) }
       : {}),
     revision: state.revision,
     workspaceId: w.manifest.workspaceId,

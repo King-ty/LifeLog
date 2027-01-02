@@ -14,7 +14,7 @@ import {
   validateHabitGoal,
   validateHabitLog,
 } from '../../lib/habit-validation.ts';
-import { declareTimeGoals } from '../../lib/time-goals.ts';
+import { declareTimeGoals } from './time-goals.ts';
 import type { Habit, HabitGoal, HabitLog } from '../../lib/habit-types.ts';
 
 export const ALL_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -28,13 +28,13 @@ export {
   habitPeriod,
   habitStatistics,
   habitsCsv,
-} from '../../lib/habit-progress.ts';
+} from './habit-progress.ts';
 import {
   habitWeek,
   habitGoal,
   habitIndex,
   habitDay,
-} from '../../lib/habit-progress.ts';
+} from './habit-progress.ts';
 export type HabitInput = Pick<Habit, 'name' | 'kind'> &
   Partial<
     Pick<

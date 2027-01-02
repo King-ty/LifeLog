@@ -1,6 +1,7 @@
+import { run, runInline, type Operation } from './operation.ts';
 import type { LocalState } from './local-state.ts';
 import type { ReminderItem, ReminderLedger } from './reminders.ts';
-import { reminderItems } from './reminders.ts';
+import { reminderItemsProgram } from './reminders.ts';
 import { completeTask } from './tasks.ts';
 
 export type NativeReminderAction = {
@@ -17,11 +18,11 @@ export type NativeReminderAction = {
 
 // Called inside the normal latest-workspace transaction. Never replace a
 // workspace with a notification snapshot or complete a moved/cancelled reminder.
-export function completeReminderTask(
+export function* completeReminderTaskProgram(
   state: LocalState,
   action: NativeReminderAction,
   zone: string,
-): boolean {
+): Operation<boolean> {
   if (
     action.kind !== 'complete' ||
     !action.taskId ||
@@ -34,17 +35,23 @@ export function completeReminderTask(
   if (!task) return false;
   if (task.completedAt) return true; // Retry after a committed save and lost ack.
   if (Date.parse(task.updatedAt) > action.at) return false;
-  const item = reminderItems(
+  const item = (yield* reminderItemsProgram(
     state.workspace,
     Date.now(),
     zone,
     state.conflicts,
-  ).find((r) => r.key === action.key && r.taskId === action.taskId);
+  )).find((r) => r.key === action.key && r.taskId === action.taskId);
   if (!item) return false;
   completeTask(state.workspace, task.id, new Date(action.at).toISOString());
   return true;
 }
 
+export const completeReminderTask = (
+  ...args: Parameters<typeof completeReminderTaskProgram>
+) => runInline(completeReminderTaskProgram(...args));
+export const runReminderTask = (
+  ...args: Parameters<typeof completeReminderTaskProgram>
+) => run(completeReminderTaskProgram(...args));
 export function applyReminderReceipt(
   ledger: ReminderLedger,
   action: NativeReminderAction,

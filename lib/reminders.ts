@@ -1,3 +1,4 @@
+import { run, runInline, type Operation } from './operation.ts';
 import {
   allowsNotification,
   type ReminderChannels,
@@ -5,10 +6,11 @@ import {
 import type { DisplayPrivacy } from './display-privacy.ts';
 import type { OvertimeSettings } from './overtime.ts';
 import { reviewReminders } from './review-reminders.ts';
-import { goalReminders } from './goal-reminders.ts';
+import { goalRemindersProgram } from './goal-reminders.ts';
 import {
   habitIndex,
   habitDay,
+  progressProgram,
   habitPeriod,
   habitWeek,
 } from './habit-progress.ts';
@@ -70,14 +72,14 @@ export type ReminderLedger = {
   enabled: boolean;
   receipts: Record<string, ReminderReceipt>;
 };
-export function reminderItems(
+export function* reminderItemsProgram(
   w: Workspace,
   now: number,
   zone: string,
   conflicts: Conflict[] = [],
   deviceZone = systemZone(),
   includeReview = false,
-): ReminderItem[] {
+): Operation<ReminderItem[]> {
   const today = dateKey(now, zone);
   // A reminder may precede its plan by up to seven days.
   // Keep saved exceptions (including reminders added to one occurrence), but
@@ -185,7 +187,12 @@ export function reminderItems(
   for (const habitZone of zones) {
     const day = dateKey(now, habitZone),
       end = shiftDate(day, 8);
-    const index = habitIndex(w, habitWeek(day), shiftDate(end, 6), conflicts);
+    const index = yield* progressProgram(
+      habitIndex(w, habitWeek(day), shiftDate(end, 6), conflicts),
+      activeHabits,
+      day,
+      end,
+    );
     for (const h of activeHabits) {
       if (
         (h.reminder!.mode === 'fixed' ? h.reminder!.timeZone : deviceZone) !==
@@ -223,10 +230,16 @@ export function reminderItems(
     ...planItems,
     ...taskItems,
     ...habitItems,
-    ...goalReminders(w, now, zone, conflicts),
+    ...(yield* goalRemindersProgram(w, now, zone, conflicts)),
     ...(includeReview ? reviewReminders(w, now, zone, conflicts) : []),
   ].sort((a, b) => a.due - b.due || a.key.localeCompare(b.key));
 }
+export const reminderItems = (
+  ...args: Parameters<typeof reminderItemsProgram>
+) => runInline(reminderItemsProgram(...args));
+export const loadReminderItems = (
+  ...args: Parameters<typeof reminderItemsProgram>
+) => run(reminderItemsProgram(...args));
 export function pendingReminders(
   items: ReminderItem[],
   ledger: ReminderLedger,

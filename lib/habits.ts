@@ -24,14 +24,13 @@ export {
   habitWeek,
   habitGoal,
   habitPaused,
-  habitDue,
   habitIndex,
   habitDay,
   habitPeriod,
   habitStatistics,
   habitsCsv,
 } from './habit-progress.ts';
-import { habitGoal, habitIndex, habitDay } from './habit-progress.ts';
+import { habitGoal, habitIndex, rawDay } from './habit-progress.ts';
 export type HabitInput = Pick<Habit, 'name' | 'kind'> &
   Partial<
     Pick<
@@ -318,7 +317,7 @@ export function* setHabitTotalProgram(
   if (habitDayVersion(w, habitId, date) !== expected)
     throw new Error('打卡已在其他位置修改，请重新打开');
   const index = habitIndex(w, date, date),
-    day = habitDay(h, date, index);
+    day = rawDay(h, date, index);
   if (!Number.isFinite(amount))
     throw new Error('总量不能小于关联时间记录的投入');
   const decision = yield* request('habitTotal', {
