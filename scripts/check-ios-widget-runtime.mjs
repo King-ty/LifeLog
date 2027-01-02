@@ -21,6 +21,9 @@ function run(command, args) {
 }
 const output = await mkdtemp(join(tmpdir(), 'lifelog-widget-runtime-'));
 const state = initialState();
+// Keep the habit action and rendered day aligned on hosts in other zones.
+state.workspace.preferences.timezoneMode = 'fixed';
+state.workspace.preferences.fixedTimeZone = 'Asia/Shanghai';
 addHabit(
   state.workspace,
   {
