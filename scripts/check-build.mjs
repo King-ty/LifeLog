@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 export async function checkBuild(directory, version, platform) {
   const root = resolve(directory);
+  // Public assets are copied outside the module graph and manifest.
+  const assets = await readdir(root, { recursive: true });
+  assert.ok(
+    !assets.some((path) =>
+      path.split(sep).some((part) => part.toLowerCase() === 'legacy'),
+    ),
+    'Unexpected legacy reference in package',
+  );
   const manifest = JSON.parse(
     await readFile(resolve(root, 'lifelog-build.json'), 'utf8'),
   );
