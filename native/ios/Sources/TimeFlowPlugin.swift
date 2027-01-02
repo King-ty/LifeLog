@@ -11,10 +11,12 @@ private struct OperationArgs: Decodable { let operation: String; let payload: St
 private enum HostFailure: Error { case invalid, keychain(OSStatus), file }
 
 // All document/notification delegates and WebView events run on the main queue.
-// Credential work and serialized scheduling run away from the UI thread.
+// Keep Keychain reads and writes in order. Notification scheduling can wait
+// for system callbacks, so give it a separate serial queue.
 final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotificationCenterDelegate {
     private weak var webview: WKWebView?
-    private let work = DispatchQueue(label: "app.timeflow.mobile.host")
+    private let credentialWork = DispatchQueue(label: "app.timeflow.mobile.credentials")
+    private let notificationWork = DispatchQueue(label: "app.timeflow.mobile.notifications")
     private let fileWork = DispatchQueue(label: "app.timeflow.mobile.files")
     private let monitor = NWPathMonitor()
     private var observers: [NSObjectProtocol] = []
@@ -85,7 +87,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
                 if let url = payload["url"] as? String, try widgets.open(url) { emit("timeflow-quick-entry") }
                 resolve(invoke)
             case "credentialRead", "credentialWrite":
-                work.async { [self] in
+                credentialWork.async { [self] in
                     do {
                         if args.operation == "credentialRead" { resolve(invoke, ["value": try readCredential()]) }
                         else {
@@ -112,7 +114,7 @@ final class TimeFlowPlugin: Plugin, UIDocumentPickerDelegate, UNUserNotification
                 center.add(UNNotificationRequest(identifier: "timeflow.test", content: content, trigger: nil)) { [self] error in
                     if error != nil { invoke.reject("notification.unavailable") } else { resolve(invoke) }
                 }
-            case "reconcile": work.async { [self] in reconcile(invoke, payload) }
+            case "reconcile": notificationWork.async { [self] in reconcile(invoke, payload) }
             case "exportFile", "importFile":
                 DispatchQueue.main.async { [self] in presentDocument(invoke, payload, saving: args.operation == "exportFile") }
             default: invoke.reject("mobile.operation")
