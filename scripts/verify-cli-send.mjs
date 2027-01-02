@@ -1,6 +1,5 @@
 // More than 100 IDs and 100 paths must still produce one Git publication.
 // No provider or real user credential is used.
-import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
