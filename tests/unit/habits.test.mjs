@@ -434,3 +434,50 @@ void test('a failed Rust replacement leaves the visible daily total and source l
     setActionEngine(previous);
   }
 });
+
+void test('progress pages retain source notes locally and reject incomplete replies', async () => {
+  const { progressProgram } = await import('../../lib/habit-progress.ts');
+  const { run, runInline } = await import('../../lib/operation.ts');
+  const { w, h } = setup();
+  const start = '2026-01-01',
+    end = '2026-12-31';
+  const subjects = Array.from({ length: 5 }, (_, i) => ({
+    ...h,
+    id: h.id + '-' + i,
+    notes: 'private'.repeat(180000),
+  }));
+  const index = habitIndex(w, start, end);
+  const query = progressProgram(index, subjects, start, end);
+  const first = query.next();
+  assert.equal(first.value.op, 'habitProgress');
+  assert.equal(first.value.args.series.length, 2);
+  assert.doesNotMatch(JSON.stringify(first.value.args), /private/);
+  assert.throws(() => query.next([]), { code: 'core.command' });
+  assert.equal(index.prepared, undefined);
+  const review = {
+    habit: subjects[0],
+    range: { from: start, to: end, today: '2027-01-01' },
+  };
+  const inline = runInline(
+    progressProgram(index, subjects, start, end, review),
+  );
+  const ipc = await run(progressProgram(index, subjects, start, end, review));
+  for (const habit of subjects) {
+    assert.deepEqual(
+      habitPeriod(habit, end, inline),
+      habitPeriod(habit, end, ipc),
+    );
+  }
+  const report = habitStatistics(
+    subjects[0],
+    start,
+    end,
+    ipc,
+    review.range.today,
+  );
+  assert.equal(report.rows.length, 365);
+  assert.equal(report.unrecordedDays, 365);
+  assert.throws(() => habitDay(subjects[0], '2025-01-01', ipc), {
+    code: 'core.command',
+  });
+});
