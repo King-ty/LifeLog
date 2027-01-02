@@ -1,13 +1,10 @@
 //! Compute a proposed change on a detached draft. Bind review to the exact
 //! proposal and existing dependencies, never to freshly allocated IDs.
-use super::super::entry::{ensure_tags, uid};
+use super::super::entry::{ensure_tags, stage_timer, timer_command, uid};
 use super::super::subjects;
 use super::{contract, digest, need, valid, wire, Answer, Code, Error, Storage, View};
 use jiff::{tz::TimeZone, Timestamp};
-use lifelog_core::{
-    entry,
-    recording::{stop, Stop},
-};
+use lifelog_core::{entry, recording::ShortChoice};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -161,7 +158,7 @@ impl<'a> Check<'a> {
         }
         Ok(fields)
     }
-    fn create(&mut self, mut fields: Value, id: &str, from: &str, to: Option<&str>) -> Answer {
+    fn creation_fields(&mut self, mut fields: Value, from: &str, to: Option<&str>) -> Answer {
         let plan = self.row("plans", &fields["planId"]);
         let task = self.row("tasks", &fields["taskId"]);
         if let Some(parent) = plan.or(task) {
@@ -213,13 +210,7 @@ impl<'a> Check<'a> {
         fields["startedAt"] = json!(from);
         fields["endedAt"] = json!(to);
         fields["source"] = json!(if to.is_some() { "manual" } else { "timer" });
-        entry::create(
-            &fields,
-            id,
-            self.source.meta["deviceId"].as_str().ok_or(Storage)?,
-            &self.saved,
-        )
-        .ok_or(Code("invalid_request"))
+        Ok(fields)
     }
     fn timer(&mut self, item: &Value, fields: Value) -> Answer {
         let op = item["op"].as_str().ok_or(Storage)?;
@@ -234,9 +225,7 @@ impl<'a> Check<'a> {
                 .cmp(&wire::instant(&a["startedAt"]))
                 .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
         });
-        let id = uid();
-        let mut previous = None;
-        if op != "start" {
+        let target = if op != "start" {
             let timer = if item.get("id").is_some() {
                 self.current("entries", item)?
             } else {
@@ -249,55 +238,63 @@ impl<'a> Check<'a> {
                 row
             };
             need(timer["endedAt"].is_null(), "stale")?;
-            let elapsed = calendar(self.at)? - time(&timer["startedAt"])?;
-            let choice = item["short"].as_str();
-            match stop(elapsed as f64) {
-                Stop::Reversed => return Err(Code("invalid_time")),
-                Stop::Empty | Stop::Short
-                    if choice.is_none() || (elapsed == 0 && choice == Some("keep")) =>
-                {
-                    let choices = if elapsed == 0 {
-                        json!(["discard", "continue"])
-                    } else {
-                        json!(["keep", "discard", "continue"])
-                    };
-                    return Err(Error::Details(
-                        "short_timer",
-                        json!({"id":timer["id"],"choices":choices}),
-                    ));
+            Some(timer)
+        } else {
+            None
+        };
+        if op != "stop" {
+            for row in &running {
+                self.depend("entries", row, false)?;
+            }
+        }
+        let fields = if op == "stop" {
+            None
+        } else {
+            Some(self.creation_fields(fields, self.at, None)?)
+        };
+        let mut command =
+            timer_command(self.source, target, fields, self.at, self.zone).ok_or(Storage)?;
+        command.saved_at.clone_from(&self.saved);
+        command.expected_idle = op == "start" && item["parallel"] != true;
+        command.running = !running.is_empty();
+        command.short_choice = match item["short"].as_str() {
+            Some("discard") => Some(ShortChoice::Discard),
+            Some("keep") => Some(ShortChoice::Keep),
+            _ => None,
+        };
+        let result = command.apply();
+        let edit = match result {
+            Ok(edit) => edit,
+            Err("timer.stale") if op == "start" => return Err(Code("running")),
+            Err("timer.short" | "timer.reversed") => {
+                let timer = target.ok_or(Storage)?;
+                let elapsed = calendar(self.at)? - time(&timer["startedAt"])?;
+                if elapsed < 0 {
+                    return Err(Code("invalid_time"));
                 }
-                Stop::Complete if choice == Some("discard") => return Err(Code("stale")),
-                _ => (),
+                let choices = if elapsed == 0 {
+                    json!(["discard", "continue"])
+                } else {
+                    json!(["keep", "discard", "continue"])
+                };
+                return Err(Error::Details(
+                    "short_timer",
+                    json!({"id":timer["id"],"choices":choices}),
+                ));
             }
-            let after = entry::stop_timer(timer, self.at, &id, self.zone, op == "switch", choice)
-                .ok_or(Code("invalid_time"))?;
-            *self
-                .draft
-                .entries
-                .iter_mut()
-                .find(|r| r["id"] == timer["id"])
-                .ok_or(Storage)? = after.clone();
-            if op == "stop" {
-                return Ok(after);
-            }
-            previous = Some((timer, after));
+            Err("invalid") => return Err(Code("invalid_request")),
+            Err(_) => return Err(Code("stale")),
+        };
+        // A preview authorizing a discard cannot silently confirm a save.
+        if item["short"] == "discard"
+            && edit
+                .stopped
+                .as_ref()
+                .is_some_and(|row| row["deletedAt"].is_null())
+        {
+            return Err(Code("stale"));
         }
-        need(
-            op != "start" || running.is_empty() || item["parallel"] == true,
-            "running",
-        )?;
-        for row in running {
-            self.depend("entries", row, false)?;
-        }
-        let mut row = self.create(fields, &id, self.at, None)?;
-        if let Some((before, stopped)) = previous {
-            let key = self.source.files.get("manifest.json").ok_or(Storage)?["workspaceId"]
-                .as_str()
-                .ok_or(Storage)?;
-            self.draft.meta["entryUndo"] = entry::switched(&mut row, before, &stopped, key);
-        }
-        self.draft.entries.push(row.clone());
-        Ok(row)
+        stage_timer(self.draft, edit).ok_or(Storage)
     }
     fn subject(&mut self, item: &Value, fields: Value, i: usize) -> Answer {
         let op = item["op"].as_str().ok_or(Storage)?;
@@ -390,12 +387,18 @@ impl<'a> Check<'a> {
         match item["op"].as_str().ok_or(Storage)? {
             "add" => {
                 self.inspect(i, time(&item["from"])?, time(&item["to"])?, None)?;
-                let row = self.create(
+                let values = self.creation_fields(
                     fields,
-                    &uid(),
                     item["from"].as_str().ok_or(Storage)?,
                     item["to"].as_str(),
                 )?;
+                let row = entry::create(
+                    &values,
+                    &uid(),
+                    self.source.meta["deviceId"].as_str().ok_or(Storage)?,
+                    &self.saved,
+                )
+                .ok_or(Code("invalid_request"))?;
                 self.draft.entries.push(row.clone());
                 Ok(row)
             }
