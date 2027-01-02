@@ -11,6 +11,8 @@ import { setCalendarEngine } from '../lib/calendar-engine.ts';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { setReplicaEngine } from '../lib/replica-engine.ts';
 import { wasmReplica } from '../lib/replica-wasm.ts';
+import * as old from '../legacy/lib/transfer.ts';
+import { initializeApplication, connect } from '../lib/application.ts';
 import { allowIncremental } from '../lib/transfer.ts';
 import { adjustedWindow } from '../lib/sync-batches.ts';
 import { fileChange, fileChanges, needsStaging } from '../lib/github-upload.ts';
@@ -85,7 +87,7 @@ left.entries.push({
 });
 right.entries.push({ ...clone(right.entries[2]), id: 'fixture-right' });
 const initial = JSON.stringify([base, left, right]);
-async function evaluate() {
+async function evaluate(permit, stage) {
   const output = mergeWorkspaces(clone(base), clone(left), clone(right));
   const reverse = mergeWorkspaces(clone(base), clone(right), clone(left));
   assert.ok(output.conflicts.some((c) => c.collection === 'tasks'));
@@ -96,9 +98,11 @@ async function evaluate() {
   assert.throws(() => mergeWorkspaces(base, left, broken), /移除/);
   const local = { ...clone(state), workspace: clone(left) };
   const incoming = { ...local, workspace: clone(output.workspace) };
-  const transfer = Array.from({ length: 1 << flags.length }, (_, mask) =>
-    allowIncremental(
-      Object.fromEntries(flags.map((key, i) => [key, !!(mask & (1 << i))])),
+  const transfer = await Promise.all(
+    Array.from({ length: 1 << flags.length }, (_, mask) =>
+      permit(
+        Object.fromEntries(flags.map((key, i) => [key, !!(mask & (1 << i))])),
+      ),
     ),
   );
   const windows = [];
@@ -120,16 +124,16 @@ async function evaluate() {
       restore.push(error.code);
     }
   }
-  const staging = [0, 1, 99, 100, 101, 1024].map((count) =>
-    needsStaging(
-      Array.from({ length: count }, (_, i) =>
-        fileChange('fixture/' + i, 'short'),
+  const staging = await Promise.all(
+    [0, 1, 99, 100, 101, 1024].map((count) =>
+      stage(
+        Array.from({ length: count }, (_, i) =>
+          fileChange('fixture/' + i, 'short'),
+        ),
       ),
     ),
   );
-  staging.push(
-    needsStaging([fileChange('fixture/large', '中'.repeat(180000))]),
-  );
+  staging.push(await stage([fileChange('fixture/large', '中'.repeat(180000))]));
   assert.deepEqual(staging, [false, false, false, false, true, true, true]);
   const chunks = [];
   const manifest = await writeArchive(
@@ -160,7 +164,7 @@ async function evaluate() {
     preview: restoreDifferences(left, restored.workspace),
   };
 }
-const reference = await evaluate();
+const reference = await evaluate(old.allowIncremental, old.needsStaging);
 const { instance } = await WebAssembly.instantiate(
   await readFile(
     new URL(
@@ -174,11 +178,13 @@ setCalendarEngine(wasmCalendar(instance));
 setReplicaEngine(engine);
 const exchange = wasmActions(instance);
 const observed = new Set();
-setActionEngine((message) => {
+const observedExchange = (message) => {
   observed.add(JSON.parse(message).op);
   return exchange(message);
-});
-const native = await evaluate();
+};
+setActionEngine(observedExchange);
+await initializeApplication(observedExchange, 'wasm');
+const native = await evaluate(allowIncremental, needsStaging);
 for (const [key, value] of Object.entries(reference))
   assert.deepEqual(native[key], value, key);
 for (const name of ['transfer', 'publication', 'mergeFields'])
@@ -211,14 +217,13 @@ for (const [exists, after, equal, decision] of [
   [true, true, false, 1],
 ])
   assert.equal(engine.blob(exists, after, equal), decision);
-assert.throws(
-  () => {
-    setActionEngine(() => '"false"');
-    needsStaging([]);
-  },
-  { code: 'storage.journal' },
+const malformed = await connect(
+  (raw) => (JSON.parse(raw).op === 'identify' ? exchange(raw) : '"false"'),
+  'wasm',
 );
-setActionEngine(exchange);
+await assert.rejects(malformed('publication', { paths: 0, bytes: 1 }), {
+  code: 'core.command',
+});
 const plan = entryPlan();
 plan.add('entries/2025/01/02.json', [base.entries[1]], [base.entries[1]]);
 assert.equal(plan.finish({}, base, {}, [], ''), null);
