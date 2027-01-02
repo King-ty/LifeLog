@@ -57,7 +57,7 @@ import {
   organizeEntries,
   undoEntryEdit,
   entryEditPreview,
-} from '../../../lib/entry-organizer.ts';
+} from '../../lib/entry-organizer.ts';
 import { clone, ensureTags } from '../../../lib/core.ts';
 import {
   boundedRangeView,

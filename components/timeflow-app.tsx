@@ -2173,7 +2173,7 @@ export default function TimeFlowApp() {
                                 '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
                               ),
                             );
-                          undoEntryEdit(ws, s);
+                          return undoEntryEdit(ws, s);
                         },
                         tr('已撤销保存'),
                         false,
@@ -2703,7 +2703,7 @@ export default function TimeFlowApp() {
                 (ws, s) => {
                   if (ws.manifest.workspaceId !== organizer.workspaceId)
                     throw new Error(tr('所选记录已变化，请重新打开整理窗口'));
-                  organizeEntries(ws, s, edit, expected);
+                  return organizeEntries(ws, s, edit, expected);
                 },
                 tr('整理已保存，可撤销上次整理'),
                 false,

@@ -116,7 +116,7 @@ void test('one-pass task totals equal interval-clipped sums across zones, filter
     );
   }
 });
-void test('10k upgrade, portable roundtrip and protected restore preserve running timers, undo, unknown metadata and deletions', () => {
+void test('10k upgrade, portable roundtrip and protected restore preserve running timers, undo, unknown metadata and deletions', async () => {
   const w = mixedWorkspace(10000),
     s = { ...initialState(), workspace: w, deviceId: 'bench-device-0001' };
   const before = workspaceFingerprint(w),
@@ -142,7 +142,7 @@ void test('10k upgrade, portable roundtrip and protected restore preserve runnin
   );
   assert.equal(workspaceFingerprint(fromFiles(toFiles(w))), before);
   const e = loaded.workspace.entries[1];
-  organizeEntries(loaded.workspace, loaded, {
+  await organizeEntries(loaded.workspace, loaded, {
     kind: 'split',
     ids: [e.id],
     at: new Date(
@@ -157,7 +157,7 @@ void test('10k upgrade, portable roundtrip and protected restore preserve runnin
     { ...upgraded, version: 'upgraded', path: '/synthetic' },
     initialState,
   );
-  undoEntryEdit(loaded.workspace, loaded);
+  await undoEntryEdit(loaded.workspace, loaded);
   assert.deepEqual(
     loaded.workspace.entries.find((e) => e.id === running.id),
     running,

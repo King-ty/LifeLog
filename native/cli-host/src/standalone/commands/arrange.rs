@@ -47,19 +47,24 @@ fn undo(store: &Store, args: &Args, now: i64, at: &str) -> Option<Reply> {
     if v.meta["entryUndo"] != *receipt || expected.is_empty() {
         return None;
     }
+    let conflicts = v.meta["conflicts"].as_array()?;
+    let id = |row: &Value| row["id"].as_str().map(str::to_owned);
+    let undo = organize::Undo {
+        before: originals.iter().map(id).collect::<Option<_>>()?,
+        after: expected
+            .iter()
+            .map(|row| {
+                let conflict = conflicts
+                    .iter()
+                    .any(|c| c["collection"] == "entries" && c["entityId"] == row["id"]);
+                Some((id(row)?, v.entries.contains(row), conflict))
+            })
+            .collect::<Option<_>>()?,
+    };
     let mut restored = Vec::new();
-    for entry in expected {
-        let id = &entry["id"];
-        if !v.entries.contains(entry)
-            || v.meta["conflicts"]
-                .as_array()?
-                .iter()
-                .any(|c| c["collection"] == "entries" && c["entityId"] == *id)
-        {
-            return None;
-        }
-        let mut row = if let Some(old) = originals.iter().find(|e| e["id"] == *id) {
-            old.clone()
+    for (entry, source) in expected.iter().zip(undo.sources()?) {
+        let mut row = if let Some(i) = source {
+            originals.get(i)?.clone()
         } else {
             let mut cleared = entry.clone();
             cleared["deletedAt"] = json!(at);
@@ -97,21 +102,8 @@ fn modify(view: &mut View, rows: &[Value], request: &Value, at: &str) -> Option<
     } else {
         serde_json::from_value(tag_ids(view, &names.join(","), at)?).ok()?
     };
-    let mut changed = false;
-    let mut next = rows.to_vec();
-    for row in &mut next {
-        let previous = row.clone();
-        if let Some(category) = request.get("categoryId") {
-            row["categoryId"] = category.clone();
-        }
-        if let Some(mode) = mode {
-            let current = serde_json::from_value(row["tagIds"].clone()).ok()?;
-            row["tagIds"] = organize::tags(mode, current, selected.clone())?;
-        }
-        changed |= previous != *row;
-        row["updatedAt"] = json!(at);
-    }
-    changed.then_some(next)
+    let patch = organize::bulk(rows, request, &selected, at)?;
+    patch.changed.then_some(patch.rows)
 }
 
 pub(super) fn organize(args: &Args) -> Option<Reply> {

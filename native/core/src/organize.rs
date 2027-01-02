@@ -102,6 +102,42 @@ pub fn tags(mode: &str, current: Vec<String>, selected: Vec<String>) -> Option<V
     Some(json!(result))
 }
 
+#[derive(serde::Serialize)]
+pub struct Bulk {
+    pub changed: bool,
+    pub rows: Vec<Value>,
+}
+
+/// The host resolves names to stable IDs before editing. The handler
+/// owns the patch and stamps the entire selection only if it changes.
+pub fn bulk(rows: &[Value], request: &Value, selected: &[String], at: &str) -> Option<Bulk> {
+    let mode = request["tags"]["mode"].as_str();
+    if !request["tags"].is_null() && mode.is_none() {
+        return None;
+    }
+    let mut changed = false;
+    let mut next = rows.to_vec();
+    for row in &mut next {
+        if !row.is_object() {
+            return None;
+        }
+        let previous = row.clone();
+        if let Some(category) = request.get("categoryId") {
+            row["categoryId"] = category.clone();
+        }
+        if let Some(mode) = mode {
+            let current = serde_json::from_value(row["tagIds"].clone()).ok()?;
+            row["tagIds"] = tags(mode, current, selected.to_vec())?;
+        }
+        changed |= previous != *row;
+        row["updatedAt"] = json!(at);
+    }
+    Some(Bulk {
+        changed,
+        rows: next,
+    })
+}
+
 /// Ignore the previous structural edit identifier when comparing rows for
 /// a merge. Never ignore arbitrary user extensions.
 pub fn attributes(row: &Value) -> Option<Value> {
@@ -180,6 +216,43 @@ pub fn replace(
             .insert("timeflow.entryEdit".into(), marker.clone());
     }
     Some(after)
+}
+
+/// Snapshot equality is evaluated against the host transaction before this
+/// call. Every affected ID must still be present and free of conflicts.
+/// A missing source means the operation created this row, so undo must
+/// leave a tombstone even when another device already saw the result.
+#[derive(Deserialize)]
+pub struct Undo {
+    pub before: Vec<String>,
+    pub after: Vec<(String, bool, bool)>,
+}
+
+impl Undo {
+    pub fn sources(&self) -> Option<Vec<Option<usize>>> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let sources = self
+            .before
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id, i))
+            .collect::<BTreeMap<_, _>>();
+        if self.after.is_empty() || sources.len() != self.before.len() {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut rows = Vec::with_capacity(self.after.len());
+        for (id, matches, conflict) in &self.after {
+            if !matches || *conflict || !seen.insert(id) {
+                return None;
+            }
+            rows.push(sources.get(id).copied());
+        }
+        self.before
+            .iter()
+            .all(|id| seen.contains(id))
+            .then_some(rows)
+    }
 }
 
 #[cfg(test)]
