@@ -154,6 +154,10 @@ A local folder or direct Git endpoint uses Git authentication. Only a hosted Git
 
 For a previously approved direct Git target with the same branch head, the standalone CLI can publish entry-only changes without a full workspace read. It locates pending IDs in windows, verifies each affected UTC month against the baseline and rechecks the pages under the write lock. A move updates both days. Private staging batches advance the branch once. A client that loses confirmation retains a local receipt for reconciliation. An unchanged retry only checks the remote head and local header.
 
+### Receiving daily changes
+
+For a clean workspace, compare the previous and fetched Git trees. Skip identical subtrees. Download only changed days, compare the old Git blob IDs to the local day contents and check every moved or removed ID. The recording journal installs the data, monthly indexes and acknowledgement together. Physical removal without a replacement or deletion marker cannot be accepted. Catalog changes and unavailable old trees still require a wider comparison.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

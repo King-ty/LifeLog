@@ -101,7 +101,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
     if !session.matches(&before) {
         return Ok(None);
     }
-    let Some((head, _tree)) = session.git.fetch()? else {
+    let Some((head, tree)) = session.git.fetch()? else {
         return Ok(None);
     };
     let current = Transfer::header(store)?.meta;
@@ -114,7 +114,7 @@ fn attempt(store: &Store, args: &Args) -> Result<Option<Value>> {
         return Ok(None);
     }
     if current["baselineHead"] != head {
-        return Ok(None);
+        return super::receive::receive(&session, &current, &head, &tree);
     }
     if current["dirty"] == false
         && current["pendingEntries"]
