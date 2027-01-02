@@ -86,7 +86,12 @@ await writeFile(
     },
   }),
 );
-run(process.execPath, ['scripts/build-ios-widget.mjs']);
+run(process.execPath, [
+  'scripts/build-ios-widget.mjs',
+  '--check-output',
+  output,
+]);
+const script = join(output, 'widget-runtime.js');
 run('cargo', [
   'build',
   '--manifest-path',
@@ -116,7 +121,7 @@ run('xcrun', [
 ]);
 run(join(output, 'check'), [
   join(output, 'data'),
-  join(root, 'src-tauri/gen/apple/WidgetSupport/widget-runtime.js'),
+  script,
   join(output, 'fixture.json'),
 ]);
 
@@ -124,10 +129,6 @@ run(join(output, 'check'), [
 if (process.argv.includes('--benchmark')) {
   const { measureRecordingFiles } =
     await import('./fixtures/recording-files.mjs');
-  const script = join(
-    root,
-    'src-tauri/gen/apple/WidgetSupport/widget-runtime.js',
-  );
   for (const count of [1000, 10000, 50000]) {
     const summary = await measureRecordingFiles(
       count,

@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { mkdir, copyFile } from 'node:fs/promises';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = root + 'src-tauri/gen/apple/WidgetSupport';
+// The standalone host check can run before Tauri has initialized an Xcode
+// project. Keep the synthetic bundle in its own temporary directory.
+const output =
+  process.argv[2] === '--check-output'
+    ? process.argv[3]
+    : root + 'src-tauri/gen/apple/WidgetSupport';
 await mkdir(output, { recursive: true });
 await build({
   entryPoints: [root + 'lib/harmony-widget-runtime.ts'],
