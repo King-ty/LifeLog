@@ -156,27 +156,6 @@ fn habits(v: &View, p: &Period, locked: &Blocked<'_>, out: &mut Vec<Value>) -> O
     }
     Some(())
 }
-struct Point {
-    at: i64,
-    rate: i64,
-    manual: f64,
-}
-fn crossing(events: &[Point], threshold: f64) -> Option<i64> {
-    let (mut previous, mut amount, mut rate) = (0, 0., 0i64);
-    for e in events {
-        let progress = rate as f64 * (e.at - previous) as f64;
-        if rate > 0 && amount + progress >= threshold {
-            return Some(previous + ((threshold - amount) / rate as f64).ceil() as i64);
-        }
-        amount += progress + e.manual;
-        if amount >= threshold {
-            return Some(e.at);
-        }
-        rate += e.rate;
-        previous = e.at;
-    }
-    None
-}
 fn goals(
     c: &Input<'_>,
     v: &View,
@@ -231,45 +210,29 @@ fn goals(
                 }
                 let (lo, hi) = wire::dates(&text, &text, &c.label)?;
                 let at = wire::instant(&log["createdAt"])?.min(hi - 1).max(lo);
-                events.push(Point {
-                    at,
-                    rate: 0,
-                    manual: log["amount"].as_f64()? * 60000.,
-                });
+                events.push((at, 0, log["amount"].as_f64()? * 60_000.));
             }
             for entry in &day.raw.entries {
                 let (lo, hi) = wire::dates(&text, &text, entry["startTimeZone"].as_str()?)?;
                 let left = lo.max(wire::instant(&entry["startedAt"])?);
                 let right = hi.min(wire::instant(&entry["endedAt"]).unwrap_or(end));
                 if left < right {
-                    events.push(Point {
-                        at: left,
-                        rate: 1,
-                        manual: 0.,
-                    });
-                    events.push(Point {
-                        at: right,
-                        rate: -1,
-                        manual: 0.,
-                    });
+                    events.push((left, 1, 0.));
+                    events.push((right, -1, 0.));
                 }
             }
         }
-        events.sort_by_key(|e| e.at);
-        let mut add = |kind: &str, minutes: f64| {
-            let extra = if kind == "limit" { 1. } else { 0. };
-            if let Some(due) =
-                crossing(&events, (minutes * 60000.).round() + extra).filter(|t| *t < end)
-            {
+        events.sort_by_key(|e| e.0);
+        let times = lifelog_core::habit::alerts::Cursor::default().advance(
+            &events,
+            g["bound"].as_str().unwrap_or("min"),
+            g["target"].as_f64()?,
+            g["upper"].as_f64(),
+        )?;
+        for (kind, when) in [("goal", times.goal), ("limit", times.limit)] {
+            if let Some(due) = when.filter(|t| *t < end) {
                 out.push(json!({"basis":kind,"habitId":id,"key":format!("{kind}:{id}:{first}"),"planId":"","title":h["name"],"due":due,"startsAt":due}));
             }
-        };
-        add(
-            if g["bound"] == "max" { "limit" } else { "goal" },
-            g["target"].as_f64()?,
-        );
-        if g["bound"] == "range" {
-            add("limit", g["upper"].as_f64()?);
         }
     }
     Some(())

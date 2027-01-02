@@ -58,6 +58,13 @@ enum Rule {
     },
     HabitLog(crate::goals::WriteLog),
     HabitGoal(crate::habit::Goal),
+    GoalAlerts {
+        points: Vec<crate::habit::alerts::Point>,
+        cursor: Option<crate::habit::alerts::Cursor>,
+        bound: String,
+        target: f64,
+        upper: Option<f64>,
+    },
     HabitPause(crate::habit::Pause),
     HabitTotal(crate::goals::Total),
     Arrange(crate::organize::Arrange),
@@ -91,6 +98,15 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         return None;
     }
     Some(match serde_json::from_slice(message).ok()? {
+        Rule::GoalAlerts {
+            points,
+            cursor,
+            bound,
+            target,
+            upper,
+        } => json!(cursor
+            .unwrap_or_default()
+            .advance(&points, &bound, target, upper)?),
         Rule::CatalogCreate(c) => json!(c.apply()?),
         Rule::CatalogEdit(c) => c.apply()?,
         Rule::TaskCompletion(c) => c.apply()?,
