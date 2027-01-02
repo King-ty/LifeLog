@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { webCore } from './web-core.mjs';
 import assert from 'node:assert/strict';
 import * as referenceClock from '../legacy/lib/clock.ts';
 import { entryPath, validDay, utcDay } from '../lib/entry-path.ts';
@@ -13,11 +14,7 @@ import {
 } from '../lib/core.ts';
 import { clockAhead, floorMinute } from '../lib/entry-time.ts';
 
-const source = new URL(
-  '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
-  import.meta.url,
-);
-const { instance } = await WebAssembly.instantiate(await readFile(source));
+const { instance } = await WebAssembly.instantiate(await readFile(webCore));
 const instants = [];
 for (let i = 0; i < 4096; i++) {
   const utc = Date.UTC(

@@ -1,4 +1,14 @@
 import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { webCore } from './web-core.mjs';
 import { fileURLToPath } from 'node:url';
 
 // The web package has its own target directory even when a native build
@@ -24,3 +34,39 @@ execFileSync(
     stdio: 'inherit',
   },
 );
+
+// Optimize a separate output. Only allow the portable features used by Rust.
+// A failed optimizer or invalid module fails the build before publication.
+const compilerOutput = fileURLToPath(
+  new URL(
+    '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
+    import.meta.url,
+  ),
+);
+const directory = dirname(fileURLToPath(webCore));
+mkdirSync(directory, { recursive: true });
+const temporary = mkdtempSync(join(directory, 'opt-'));
+try {
+  const output = join(temporary, 'lifelog_core.wasm');
+  execFileSync(
+    process.execPath,
+    [
+      createRequire(import.meta.url).resolve('binaryen/bin/wasm-opt'),
+      '--enable-bulk-memory',
+      '--enable-sign-ext',
+      '--enable-nontrapping-float-to-int',
+      '--enable-multivalue',
+      '--enable-reference-types',
+      '-Oz',
+      compilerOutput,
+      '-o',
+      output,
+    ],
+    { stdio: 'inherit' },
+  );
+  if (!WebAssembly.validate(readFileSync(output)))
+    throw new Error('Invalid WebAssembly output');
+  renameSync(output, webCore);
+} finally {
+  rmSync(temporary, { recursive: true, force: true });
+}
