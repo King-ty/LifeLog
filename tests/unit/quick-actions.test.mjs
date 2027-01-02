@@ -266,3 +266,24 @@ void test('an arriving remote timer invalidates an idle start, explicit parallel
   assert.equal(applyQuickAction(w, s, ordinary).changed, false);
   assert.equal(w.entries.filter((e) => !e.endedAt).length, 2);
 });
+
+void test('native commits wait for a local command and discard its draft on failure', async () => {
+  const state = initialState();
+  const snapshot = {
+    ...encodeDesktopState(state, null),
+    version: '0',
+    path: '/synthetic',
+  };
+  const operations = [];
+  const store = createNativeStore(async (name) => {
+    operations.push(name);
+    return clone(snapshot);
+  });
+  const edit = store.transact(async (draft) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    draft.revision++;
+    throw Error('rejected command');
+  });
+  await assert.rejects(edit, /rejected command/);
+  assert.deepEqual(operations, ['workspace_read']);
+});

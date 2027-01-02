@@ -1,3 +1,4 @@
+import type { StateEdit } from '../entry-transaction.ts';
 import { initialWindow, BATCH_BYTES } from '../sync-batches.ts';
 import { originalMark } from './web-base-version.ts';
 import { preserveBase } from './web-base.ts';
@@ -393,7 +394,7 @@ export async function* historyPages(
 export async function writeRecording(
   tx: IDBTransaction,
   prior: LocalState,
-  change: (state: LocalState) => void,
+  change: StateEdit,
   deferSync: boolean,
   scope: import('../entry-transaction.ts').EntryScope = { running: true },
   display: LocalState = prior,
@@ -442,7 +443,7 @@ export async function writeRecording(
     baseline: null,
     flight: null,
   };
-  change(next);
+  await change(next);
   const seen = new Set<string>();
   const updates = new Map<string, Entry>();
   for (const entry of working.entries) {

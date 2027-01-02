@@ -13,8 +13,16 @@ export type EntryScope = {
   protect?: boolean;
 };
 export type EntryWrite = boolean | EntryScope;
+// A projection edit may return a value (ignored) or finish through the local
+// Rust transport. Always await it before validating or committing. No network,
+// timers or other side effects are allowed inside a retriable edit.
+export type StateEdit = (state: LocalState) => unknown;
+export type WorkspaceEdit = (
+  workspace: Workspace,
+  state: LocalState,
+) => unknown;
 export type WorkspaceChange = (
-  apply: (workspace: Workspace, state: LocalState) => void,
+  apply: WorkspaceEdit,
   message?: string,
   forceBackup?: boolean,
   deferSync?: boolean,

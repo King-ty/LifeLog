@@ -104,7 +104,6 @@ import {
   rangeBounds,
   systemZone,
   COLORS,
-  type Workspace,
   type Entry,
 } from '@/lib/core';
 import { CategoryIcon } from '@/components/category-icon';
@@ -112,6 +111,7 @@ import {
   byEntryId,
   undoScope,
   type EntryWrite,
+  type WorkspaceEdit,
   type IndexProgress,
 } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
@@ -770,7 +770,7 @@ export default function TimeFlowApp() {
     clockKey: page,
   });
   async function change(
-    fn: (workspace: Workspace, state: LocalState) => void,
+    fn: WorkspaceEdit,
     message?: string,
     forceBackup = false,
     deferSync = false,
@@ -780,7 +780,7 @@ export default function TimeFlowApp() {
       let next: LocalState;
       if (demoRef.current) {
         next = clone(stateRef.current!);
-        fn(next.workspace, next);
+        await fn(next.workspace, next);
         validateWorkspace(next.workspace);
         next.revision++;
         setState(next);

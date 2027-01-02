@@ -1,3 +1,4 @@
+import type { StateEdit } from '../entry-transaction.ts';
 import {
   reviewWebUpgrade,
   workspaceDbName,
@@ -428,7 +429,7 @@ type Recording = {
   scope?: import('../entry-transaction.ts').EntryScope;
 };
 export async function transact(
-  change: (state: LocalState) => void,
+  change: StateEdit,
   options: { forceBackup?: boolean } & StoreReadOptions = {},
   recording?: Recording,
 ): Promise<LocalState> {
@@ -529,7 +530,7 @@ export async function transact(
                 clone(state.workspace.entries.find((e) => e.id === c.entityId)),
               ] as const,
           );
-        change(state);
+        await change(state);
         for (const [id, e] of guarded)
           if (
             !sameContent(
@@ -542,7 +543,7 @@ export async function transact(
         state.dirty = true;
         if (!recording.deferSync)
           state.localRevision = (state.localRevision || 0) + 1;
-      } else change(state);
+      } else await change(state);
       validateWorkspace(state.workspace);
       if (original) {
         const at = nextBackupTimestamp(items),
@@ -760,7 +761,7 @@ export const webStore = {
   range: entriesInRange,
   record: (
     prior: LocalState,
-    change: (state: LocalState) => void,
+    change: StateEdit,
     deferSync: boolean,
     scope?: Recording['scope'],
   ) =>
