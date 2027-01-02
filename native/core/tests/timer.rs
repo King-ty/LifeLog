@@ -95,3 +95,18 @@ fn parallel_start_is_explicit_and_switch_targets_cannot_be_substituted() {
     request["targetId"] = json!("another-timer");
     assert_eq!(run(&request), json!({"error":"timer.stale"}));
 }
+
+#[test]
+fn a_previous_confirmation_cannot_close_another_target() {
+    let mut request = switch();
+    request["expectedStart"] = json!("2026-05-01T00:00:00.000Z");
+    assert_eq!(run(&request), json!({"error":"timer.stale"}));
+    request["target"] = Value::Null;
+    assert_eq!(run(&request), json!({"error":"missing"}));
+    request["targetId"] = Value::Null;
+    assert_eq!(run(&request), json!({"error":"noTarget"}));
+    let mut request = switch();
+    request["at"] = json!("2026-04-30T21:00:00.000Z");
+    request["shortChoice"] = json!("discard");
+    assert_eq!(run(&request), json!({"error":"timer.reversed"}));
+}
