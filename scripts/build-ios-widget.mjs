@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { widgetBoundary } from './runtime-boundary.mjs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { mkdir, copyFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ await build({
   entryPoints: [root + 'lib/harmony-widget-runtime.ts'],
   outfile: output + '/widget-runtime.js',
   bundle: true,
+  plugins: [widgetBoundary],
   format: 'iife',
   globalName: 'LifeLogWidgetRuntime',
   platform: 'neutral',

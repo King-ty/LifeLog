@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { assertRuntimeModule } from './runtime-boundary.mjs';
 import type { Plugin } from 'vite';
 import { version } from '../package.json';
 
@@ -35,6 +36,7 @@ export function buildAssets(target: 'web' | 'desktop' | 'mobile'): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
+        for (const id of this.getModuleIds()) assertRuntimeModule(id);
         const files = Object.values(bundle)
           .filter(
             (output) =>
