@@ -75,9 +75,15 @@ test('首次下载先用近期数据，历史未齐时可计时并查看缺失�
     );
     await page.getByLabel('正在做什么').fill('下载中开始');
     await button(page, '开始计时').click();
-    await expect(button(page, '结束计时')).toBeVisible();
+    // The modal makes the timer controls inaccessible until the user decides.
+    const confirmation = page.getByRole('alertdialog', {
+      name: '确认上传目标？',
+    });
+    await expect(confirmation).toBeVisible();
     expect(remote.headSha()).toBe(original);
-    await button(page, '确认上传').click();
+    await confirmation.getByRole('button', { name: '确认上传' }).click();
+    await expect(confirmation).toBeHidden();
+    await expect(button(page, '结束计时')).toBeVisible();
     await expect.poll(() => remote.headSha()).not.toEqual(original);
     await expect(status).toContainText('2014-03');
     for (const [path, body] of Object.entries(files))
