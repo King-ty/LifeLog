@@ -23,9 +23,10 @@ export function initialize(
 export function prepare(
   snapshot: string,
   request: string,
-  plan?: Exchange,
+  plan: Exchange,
 ): string {
   try {
+    if (typeof plan !== 'function') throw new AppError('storage.busy');
     return JSON.stringify(
       prepareBackgroundWidget(
         JSON.parse(snapshot) as DesktopSnapshot,
