@@ -1,4 +1,6 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
+import type { Operation } from '@/lib/operation';
 import {
   useEffect,
   useEffectEvent,
@@ -12,10 +14,10 @@ import { uid, type Entry, type Workspace } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import { getPlatform } from '@/lib/platform';
 import { runQuickAction, type QuickAction } from '@/lib/quick-actions';
-import { recordTask } from '@/lib/tasks';
+import { recordTaskProgram } from '@/lib/tasks';
 import { savedSegment, type SavedSegment } from '@/lib/plan-completion';
-import { recordPlan } from '@/lib/plans';
-import { addEntry } from '@/lib/core';
+import { recordPlanProgram } from '@/lib/plans';
+import { addEntryProgram } from '@/lib/core';
 import {
   planTimerStop,
   runningTimers,
@@ -23,7 +25,7 @@ import {
 } from '@/lib/entry-time';
 import { readDeviceName } from '@/lib/device-settings';
 import {
-  applyRunningDraft,
+  applyRunningDraftProgram,
   createRunningDraft,
   reconcileRunningDraft,
   type RunningDraft,
@@ -42,7 +44,7 @@ export type TimerFactory = (
   local: LocalState,
   at: string,
   original: Workspace,
-) => Entry;
+) => Operation<Entry>;
 type TimerSelection = {
   entries: Entry[];
   mode: 'start' | 'stop';
@@ -156,8 +158,8 @@ export function useRunningTimer({
       const draft = draftRef.current;
       if (!draft) return;
       const write = change(
-        (ws) => {
-          applyRunningDraft(ws, draft);
+        async (ws) => {
+          await runOperation(applyRunningDraftProgram(ws, draft));
         },
         undefined,
         false,
@@ -278,8 +280,8 @@ export function useRunningTimer({
           s,
           command,
           create
-            ? (next, at) => {
-                const result = create(next, s, at, ws);
+            ? function* (next, at) {
+                const result = yield* create(next, s, at, ws);
                 const name = readDeviceName();
                 if (name)
                   result.extensions = {
@@ -359,7 +361,7 @@ export function useRunningTimer({
   const requestStart = () => begin();
   const startTask = (id: string) =>
     begin((ws, s, at) =>
-      recordTask(
+      recordTaskProgram(
         ws,
         id,
         { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
@@ -368,7 +370,7 @@ export function useRunningTimer({
     );
   const startCalendarPlan = (id: string) =>
     begin((ws, s, at) =>
-      recordPlan(
+      recordPlanProgram(
         ws,
         id,
         { startedAt: at, endedAt: null, timeZone: zone, source: 'timer' },
@@ -380,7 +382,7 @@ export function useRunningTimer({
       const project = ws.projects.find((p) => p.id === id);
       if (!project || project.deletedAt)
         throw new Error(tr('项目已删除或不存在'));
-      return addEntry(
+      return addEntryProgram(
         ws,
         {
           projectId: id,

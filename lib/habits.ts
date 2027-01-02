@@ -1,8 +1,9 @@
+import type { Entry } from './core.ts';
 import { request, runInline, type Operation } from './operation.ts';
 import { createSubject, editSubject } from './catalog-commands.ts';
 import { AppError } from './errors.ts';
 import {
-  addEntry,
+  addEntryProgram,
   canonical,
   clone,
   dateKey,
@@ -375,16 +376,16 @@ export function* setHabitTotalProgram(
   }
   return [...combined.values()];
 }
-export function startHabit(
+export function* startHabitProgram(
   w: Workspace,
   id: string,
   deviceId: string,
   zone: string,
   at = new Date().toISOString(),
-) {
+): Operation<Entry> {
   const h = assertHabitEditable(w, id);
   if (h.kind !== 'duration') throw new Error('只有时长型习惯可以计时');
-  return addEntry(w, habitTimerInput(w, h, zone, at), deviceId);
+  return yield* addEntryProgram(w, habitTimerInput(w, h, zone, at), deviceId);
 }
 
 export function habitTimerInput(
@@ -437,4 +438,8 @@ export function undoHabitLogs(
   ...args: Parameters<typeof undoHabitLogsProgram>
 ) {
   return runInline(undoHabitLogsProgram(...args));
+}
+
+export function startHabit(...args: Parameters<typeof startHabitProgram>) {
+  return runInline(startHabitProgram(...args));
 }

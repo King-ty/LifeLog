@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useI18n } from '@/components/i18n-provider';
 import { BrandMark } from '@/components/brand-mark';
 import {
@@ -95,7 +96,7 @@ import {
   workspaceDirty,
 } from '@/lib/browser-store';
 import {
-  updateEntry,
+  updateEntryProgram,
   ensureTags,
   clone,
   validateWorkspace,
@@ -1463,8 +1464,10 @@ export default function TimeFlowApp() {
             run: () =>
               void action(() =>
                 change(
-                  (ws) => {
-                    updateEntry(ws, e.id, { deletedAt: null });
+                  async (ws) => {
+                    await runOperation(
+                      updateEntryProgram(ws, e.id, { deletedAt: null }),
+                    );
                   },
                   tr('记录已恢复'),
                   false,
@@ -1483,7 +1486,7 @@ export default function TimeFlowApp() {
                   icon: Play,
                   run: () =>
                     void action(async () => {
-                      const { repeatEntry } =
+                      const { repeatEntryProgram } =
                         await import('@/lib/entry-organizer');
                       await timer.begin(
                         (ws, local, at, original) => {
@@ -1492,7 +1495,7 @@ export default function TimeFlowApp() {
                           );
                           if (!source || source.deletedAt || !source.endedAt)
                             throw new Error(tr('记录不存在'));
-                          return repeatEntry(
+                          return repeatEntryProgram(
                             { ...ws, entries: [source] },
                             e.id,
                             local.deviceId,
@@ -1535,10 +1538,12 @@ export default function TimeFlowApp() {
             run: () =>
               void action(() =>
                 change(
-                  (ws) => {
-                    updateEntry(ws, e.id, {
-                      deletedAt: new Date().toISOString(),
-                    });
+                  async (ws) => {
+                    await runOperation(
+                      updateEntryProgram(ws, e.id, {
+                        deletedAt: new Date().toISOString(),
+                      }),
+                    );
                   },
                   tr('已移到回收站，可在所有记录中恢复'),
                   false,

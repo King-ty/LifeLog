@@ -1,9 +1,10 @@
+import { run as runOperation } from './operation.ts';
 import {
   mutateWorkspace,
   readRecordingView,
   type LocalState,
 } from './browser-store.ts';
-import { addEntry, uid, systemZone, validZone } from './core.ts';
+import { addEntryProgram, uid, systemZone, validZone } from './core.ts';
 import { readDeviceName } from './device-settings.ts';
 import { clockAhead, planTimerStop } from './entry-time.ts';
 import { AppError } from './errors.ts';
@@ -131,7 +132,7 @@ export async function transferTemporaryTimers(workspaceId: string) {
       throw new AppError('timer.stale');
     try {
       await mutateWorkspace(
-        (w, state) => {
+        async (w, state) => {
           if (w.manifest.workspaceId !== workspaceId)
             throw new AppError('timer.stale');
           const known = new Set(w.entries.map((e) => e.id));
@@ -141,16 +142,18 @@ export async function transferTemporaryTimers(workspaceId: string) {
             fresh.some((t) => !t.endedAt) &&
             w.entries.some((e) => !e.deletedAt && !e.endedAt);
           for (const t of fresh) {
-            const entry = addEntry(
-              w,
-              {
-                startedAt: t.startedAt,
-                endedAt: t.endedAt,
-                timeZone: t.startTimeZone,
-                source: 'timer',
-                ...(deviceName && { extensions: { deviceName } }),
-              },
-              state.deviceId,
+            const entry = await runOperation(
+              addEntryProgram(
+                w,
+                {
+                  startedAt: t.startedAt,
+                  endedAt: t.endedAt,
+                  timeZone: t.startTimeZone,
+                  source: 'timer',
+                  ...(deviceName && { extensions: { deviceName } }),
+                },
+                state.deviceId,
+              ),
             );
             entry.id = t.id;
             entry.endTimeZone = t.endTimeZone;

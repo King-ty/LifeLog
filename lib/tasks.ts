@@ -1,7 +1,8 @@
+import { runInline, type Operation } from './operation.ts';
 import { taskInView } from './agenda-policy.ts';
 import { recurrenceDates } from './agenda-dates.ts';
 import {
-  addEntry,
+  addEntryProgram,
   clone,
   ensureTags,
   uid,
@@ -273,17 +274,17 @@ export function completeTask(
     ...(nextId ? { nextTaskId: nextId } : {}),
   });
 }
-export function recordTask(
+export function* recordTaskProgram(
   w: Workspace,
   taskId: string,
   input: Omit<EntryInput, 'taskId'>,
   deviceId: string,
-) {
+): Operation<Entry> {
   const task = w.tasks.find((t) => t.id === taskId && !t.deletedAt);
   if (!task) throw new Error('任务已删除或不存在');
   if (!input.endedAt && task.completedAt)
     throw new Error('请先重新打开已完成任务，再开始计时');
-  return addEntry(
+  return yield* addEntryProgram(
     w,
     {
       description: task.title,
@@ -397,4 +398,8 @@ export function completedToday(
     (t) =>
       !t.deletedAt && t.completedAt && dateKey(t.completedAt, zone) === today,
   );
+}
+
+export function recordTask(...args: Parameters<typeof recordTaskProgram>) {
+  return runInline(recordTaskProgram(...args));
 }

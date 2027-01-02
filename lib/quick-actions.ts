@@ -1,11 +1,11 @@
-import { request, runInline, run } from './operation.ts';
+import { request, runInline, run, type Operation } from './operation.ts';
 import {
   materializeTimer,
   type TimerCommand,
   type TimerResult,
 } from './timer-command.ts';
 import {
-  addEntry,
+  addEntryProgram,
   validateEntry,
   clone,
   type Entry,
@@ -32,17 +32,18 @@ export type QuickAction = Identity &
   );
 
 type TimerState = Pick<LocalState, 'deviceId' | 'conflicts' | 'entryUndo'>;
-type Create = (ws: Workspace, at: string) => Entry;
+type Create = (ws: Workspace, at: string) => Operation<Entry>;
 type QuickResult = { id: string; changed: boolean };
 
-function prepare(
+function* prepare(
   w: Workspace,
   state: TimerState,
   action: QuickAction,
   create?: Create,
-):
+): Operation<
   | QuickResult
-  | { command: TimerCommand; finish: (response: TimerResult) => QuickResult } {
+  | { command: TimerCommand; finish: (response: TimerResult) => QuickResult }
+> {
   if (w.manifest.workspaceId !== action.workspaceId)
     throw new Error('工作区已变化，请重新打开快捷记录');
   if (
@@ -85,8 +86,8 @@ function prepare(
   if (!replay && action.kind !== 'stop') {
     if (action.input.endedAt) throw new Error('快捷计时必须从进行中开始');
     draft = create
-      ? create(next, at)
-      : addEntry(
+      ? yield* create(next, at)
+      : yield* addEntryProgram(
           next,
           { ...action.input, startedAt: at, endedAt: null, source: 'timer' },
           state.deviceId,
@@ -162,7 +163,7 @@ export function* quickActionProgram(
   action: QuickAction,
   create?: Create,
 ) {
-  const pending = prepare(w, state, action, create);
+  const pending = yield* prepare(w, state, action, create);
   if (!('command' in pending)) return pending;
   const response = yield* request('timer', { command: pending.command });
   if (!response) throw new AppError('core.command');
