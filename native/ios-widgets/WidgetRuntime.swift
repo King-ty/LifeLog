@@ -54,10 +54,10 @@ enum IOSWidgetRuntime {
         }
         return text
     }
-    private static func publish(_ root: URL, _ snapshot: Any, _ previous: [String: Any], _ context: JSContext) throws {
+    private static func publish(_ root: URL, _ snapshot: Any, _ previous: [String: Any], _ context: JSContext, _ rule: JSValue) throws {
         let oldView = previous["view"] as? [String: Any] ?? [:]
         let locale = oldView["locale"] as? String ?? (zh ? "zh-CN" : "en")
-        let text = try call(context, "view", [json(snapshot), locale, TimeZone.current.identifier])
+        let text = try call(context, "view", [json(snapshot), locale, TimeZone.current.identifier, rule])
         guard let view = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw failure("Widget snapshot unavailable") }
         if IOSWidgetFiles.containsView(previous, view) { return }
         try IOSWidgetFiles.write(IOSWidgetFiles.snapshot(view, previous: previous), root.appendingPathComponent("lifelog-widget-snapshot.json"))
@@ -137,10 +137,13 @@ enum IOSWidgetRuntime {
                     (try? storage(root, ["operation": "rule", "message": message]) as? String) ?? ""
                 }
                 context.setObject(plan, forKeyedSubscript: "nativeRule" as NSString)
+                guard let rule = context.objectForKeyedSubscript("nativeRule"), !rule.isUndefined else {
+                    throw failure("Widget runtime unavailable")
+                }
                 for _ in 0..<8 {
                     let snapshot = try storage(root, ["operation": "read"])
                     guard let current = snapshot as? [String: Any], let version = current["version"] as? String else { throw failure("Workspace unavailable") }
-                    let prepared = try call(context, "prepare", [json(snapshot), json(request), context.objectForKeyedSubscript("nativeRule")!])
+                    let prepared = try call(context, "prepare", [json(snapshot), json(request), rule])
                     guard var commit = try JSONSerialization.jsonObject(with: Data(prepared.utf8)) as? [String: Any] else { throw failure("Workspace unavailable") }
                     if commit["review"] as? Bool == true {
                         try IOSWidgetFiles.enqueueReview(request, in: root)
@@ -149,7 +152,7 @@ enum IOSWidgetRuntime {
                     commit["operation"] = "commit"; commit["expected"] = version
                     let saved = try storage(root, commit)
                     if saved is NSNull { continue }
-                    try publish(root, saved, previous, context)
+                    try publish(root, saved, previous, context, rule)
                     return
                 }
                 throw failure(copy("记录正在更新，请稍后重试", "Records are changing. Try again shortly"))
