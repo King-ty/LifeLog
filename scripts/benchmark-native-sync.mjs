@@ -1,5 +1,6 @@
 // Synthetic Node client over a local JSON pipe to the actual Rust file store.
 // No GUI, device, credentials, repository, or external network is involved.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
