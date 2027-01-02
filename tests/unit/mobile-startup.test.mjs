@@ -56,9 +56,14 @@ async function start(
   t.mock.method(platform.credentials, 'bootstrap', async () => {
     steps.push('credentials');
   });
+  const nativeCommand = () => {
+    throw new Error('unexpected transport call');
+  };
   const modules = {
+    '../lib/platform/native-application': { nativeCommand },
     '../lib/platform/start-calculations': {
-      async requireCore() {
+      async requireCore(_tr, transport) {
+        assert.equal(transport, nativeCommand);
         steps.push('core');
         return ready;
       },

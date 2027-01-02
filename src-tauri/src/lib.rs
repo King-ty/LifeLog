@@ -834,3 +834,29 @@ pub fn run() {
 pub fn run() {
     mobile::run();
 }
+
+#[cfg(test)]
+mod core_command_tests {
+    use super::core_command;
+    use serde_json::json;
+
+    #[test]
+    fn webview_commands_reach_native_rules_without_opening_a_workspace() {
+        tauri::async_runtime::block_on(async {
+            let reply = core_command(json!({"op":"identify"}).to_string())
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&reply).unwrap(),
+                json!({"protocol":1,"target":"native"})
+            );
+            let reply =
+                core_command(json!({"op":"publication","paths":101,"bytes":1}).to_string()).await;
+            assert_eq!(reply, Ok("true".into()));
+            assert_eq!(
+                core_command("not-json".into()).await,
+                Err("storage.journal")
+            );
+        });
+    }
+}
