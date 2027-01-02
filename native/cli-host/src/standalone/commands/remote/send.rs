@@ -1,14 +1,16 @@
-//! Incremental Git pushes. Resolve pending IDs in bounded selections, then
+//! Incremental catalog and entry pushes. Resolve pending IDs in bounded selections, then
 //! verify the original and next complete contents of each affected UTC month.
 //! Every day belongs to one edit plan and every plan to one publication.
 use super::{
     super::{
+        archive::install,
         store::{validate_rows, Index, View},
-        transfer::{path_of, BASE},
+        transfer::{path_of, Base, BASE},
     },
+    review::{self, Action},
     sync::{now, receipt, Session, CHANGED},
     transport::Git,
-    Result,
+    Args, Result,
 };
 use lifelog_core::{
     file_version::{Edits, Update},
@@ -26,9 +28,13 @@ struct Month {
 fn folder(row: &Value) -> Result<String> {
     Ok(path_of(row).ok_or(BASE)?[8..15].to_string())
 }
-fn locate(s: &Session<'_>, index: &Index, m: &Value) -> Result<BTreeMap<String, Month>> {
+fn locate(
+    s: &Session<'_>,
+    index: &Index,
+    m: &Value,
+    pending: &Map<String, Value>,
+) -> Result<BTreeMap<String, Month>> {
     let mut months = BTreeMap::<String, Month>::new();
-    let pending = m["pendingEntries"].as_object().ok_or(BASE)?;
     let old = m["baseline"]["originals"].as_object().ok_or(BASE)?;
     let mut missing = BTreeSet::new();
     let revision = m["revision"].as_u64().ok_or(BASE)?;
@@ -91,13 +97,29 @@ fn plan(s: &Session<'_>, m: &Value, index: &Index) -> Result<Plan> {
     {
         return Err(CHANGED.into());
     }
+    let original = Base::expand(&view.files, base)?;
     let mut version =
-        Update::open(base["checksum"].as_str().ok_or(BASE)?, &view.files).ok_or(BASE)?;
+        Update::open(base["checksum"].as_str().ok_or(BASE)?, &original.files).ok_or(BASE)?;
     let mut pages = vec![];
-    let mut changes = Edits::new();
-    let mut sent = Map::new();
-    let pending = m["pendingEntries"].as_object().ok_or(BASE)?;
-    for (folder, mut month) in locate(s, index, m)? {
+    let mut changes = if original.files == view.files {
+        Edits::new()
+    } else {
+        version.catalog(&original.files, &view.files).ok_or(BASE)?
+    };
+    // A flight expands from the old base toward the transmitted values.
+    // Its sparse originals therefore point in the reverse direction.
+    let mut sent = install::catalog_edits(&original.files, &view.files)?;
+    let mut pending = match &m["pendingEntries"] {
+        Value::Null => Map::new(),
+        Value::Object(items) => items.clone(),
+        _ => return Err(BASE.into()),
+    };
+    for key in base["originals"].as_object().ok_or(BASE)?.keys() {
+        if let Some(id) = key.strip_prefix("entries/") {
+            pending.entry(id).or_insert_with(|| m["revision"].clone());
+        }
+    }
+    for (folder, mut month) in locate(s, index, m, &pending)? {
         let scope = Selection {
             folders: BTreeSet::from([folder.clone()]),
             ..Default::default()
@@ -120,7 +142,7 @@ fn plan(s: &Session<'_>, m: &Value, index: &Index) -> Result<Plan> {
         if !month.ids.is_empty() {
             return Err(BASE.into());
         }
-        validate_rows(&live.files, &month.before).ok_or(BASE)?;
+        validate_rows(&original.files, &month.before).ok_or(BASE)?;
         changes.extend(
             version
                 .replace(&folder, &month.before, &live.entries)
@@ -212,7 +234,14 @@ pub fn push(git: &Git<'_>, head: &str, batch: &str) -> Result<String> {
         _ => Err("sync.publishUncertain".into()),
     }
 }
-fn publish(s: &Session<'_>, index: &Index, m: &Value, head: &str, plan: Plan) -> Result<Value> {
+fn publish(
+    s: &Session<'_>,
+    index: &Index,
+    m: &Value,
+    head: &str,
+    plan: Plan,
+    approval: Value,
+) -> Result<Value> {
     let batch = Uuid::new_v4().to_string();
     let owner = Uuid::new_v4().to_string();
     let mut staging = Stage::new(&s.git, head, &batch, false);
@@ -223,6 +252,7 @@ fn publish(s: &Session<'_>, index: &Index, m: &Value, head: &str, plan: Plan) ->
     let mut common = json!({"action":"claim","expected":plan.expected,"batchId":batch,"owner":owner,
  "selection":Selection::default(),"pages":plan.pages});
     let mut claim = common.clone();
+    claim["approval"] = approval;
     claim["flight"] = json!({"batchId":batch,"expectedHead":head,"remoteKey":s.target.key,"sent":plan.sent,"captured":plan.captured});
     s.git.valid()?;
     let stamp = s.page(index, claim)?;
@@ -254,21 +284,29 @@ fn publish(s: &Session<'_>, index: &Index, m: &Value, head: &str, plan: Plan) ->
     }
     result
 }
-pub fn send(s: &Session<'_>, m: &Value, head: &str) -> Result<Option<Value>> {
-    let Some(pending) = m["pendingEntries"].as_object().filter(|v| !v.is_empty()) else {
-        return Ok(None);
-    };
-    if m["dirty"] != true
-        || m["baseline"]["originals"]
-            .as_object()
-            .is_none_or(|o| o.len() != pending.len())
-    {
+pub fn send(s: &Session<'_>, m: &Value, head: &str, args: &Args) -> Result<Option<Value>> {
+    if m["dirty"] != true {
         return Ok(None);
     }
     let index = s.store.index().ok_or(BASE)?;
     let plan = plan(s, m, &index)?;
     if plan.changes.is_empty() {
-        return Ok(None);
+        let settled=s.page(&index,json!({"action":"settle","expected":plan.expected,"selection":Selection::default(),"pages":plan.pages,
+            "checksum":plan.captured["checksum"],"head":head}))?;
+        if !settled.is_string() {
+            return Err(CHANGED.into());
+        }
+        return Ok(Some(receipt(m, &s.target)));
     }
-    publish(s, &index, m, head, plan).map(Some)
+    let approval = json!({"key":s.target.key,"visibility":"local"});
+    let note = if m["approvedTarget"] != approval {
+        Some(review::ask(s, args, Action::Upload)?)
+    } else {
+        None
+    };
+    let mut out = publish(s, &index, m, head, plan, approval)?;
+    if let Some(note) = note {
+        out["reviewed"] = json!([note]);
+    }
+    Ok(Some(out))
 }

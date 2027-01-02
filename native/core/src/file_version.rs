@@ -96,6 +96,32 @@ impl Update {
             seen: BTreeSet::new(),
         })
     }
+    /// Reuse all verified month summaries when catalog objects change.
+    /// Disappearing entity files are invalid. Deletion has an explicit row.
+    pub fn catalog(
+        &mut self,
+        before: &BTreeMap<String, Value>,
+        after: &BTreeMap<String, Value>,
+    ) -> Option<Edits> {
+        if self.summary.0.get("catalog") != FileVersion::new(before)?.0.get("catalog")
+            || before.keys().any(|k| !after.contains_key(k))
+        {
+            return None;
+        }
+        let mut edits = Edits::new();
+        let mut next = FileVersion::default();
+        for (path, value) in after {
+            let body = data_file(value)?;
+            next.add("catalog", path, &body, 0);
+            if before.get(path).is_none_or(|old| old != value) {
+                edits.insert(path.clone(), Some(body));
+            }
+        }
+        self.summary
+            .0
+            .insert("catalog".into(), next.0.remove("catalog")?);
+        Some(edits)
+    }
     pub fn replace(
         &mut self,
         folder: &str,
@@ -146,6 +172,25 @@ impl Update {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn changing_a_catalog_preserves_day_proofs() {
+        let files = BTreeMap::from([("manifest.json".to_owned(), serde_json::json!({"name":"a"}))]);
+        let mut version = FileVersion::new(&files).unwrap();
+        version.day("entries/2026/01/01.json", "[{}]", 1).unwrap();
+        let mut update = Update::open(&version.encode().unwrap(), &files).unwrap();
+        assert!(update.catalog(&files, &BTreeMap::new()).is_none());
+        let mut next = files.clone();
+        next.insert(
+            "notes/one.json".into(),
+            serde_json::json!({"id":"one","note":"早"}),
+        );
+        let edits = update.catalog(&files, &next).unwrap();
+        assert_eq!(edits.keys().next().unwrap(), "notes/one.json");
+        assert!(update.catalog(&files, &next).is_none());
+        let mut full = FileVersion::new(&next).unwrap();
+        full.day("entries/2026/01/01.json", "[{}]", 1).unwrap();
+        assert_eq!(update.finish(1), full.encode());
+    }
     #[test]
     fn summary_replaces_the_two_sides_of_a_move() {
         let files = BTreeMap::from([(

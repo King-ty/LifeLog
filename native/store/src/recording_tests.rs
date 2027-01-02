@@ -474,6 +474,26 @@ fn upload_fixture(root: &TestRoot) -> (Store, Value, Value, String) {
 }
 
 #[test]
+fn sync_checks_receipts_for_empty_plans_and_approved_destinations() {
+    let root = TestRoot::new();
+    let (store, mut claim, _, _) = upload_fixture(&root);
+    claim["manual"] = json!(true);
+    claim["approval"] = json!({"key":"wrong","visibility":"local"});
+    assert!(store.entry_sync(claim.clone()).unwrap().is_null());
+    let mut settle = json!({"action":"settle","selection":claim["selection"],"stamp":claim["stamp"],"head":"head-0","expected":claim["expected"],"checksum":"mismatch","manual":true});
+    assert!(store.entry_sync(settle.clone()).unwrap().is_null());
+    settle["checksum"] = json!("file-months-v2:before");
+    assert!(store.entry_sync(settle.clone()).unwrap().is_string());
+    assert!(store.entry_sync(settle).unwrap().is_null());
+    let m = store.read().unwrap().meta;
+    assert_eq!(m["dirty"], false);
+    assert_eq!(m["unknownField"], "keep");
+    assert!(
+        m["approvedTarget"].is_null() && m["pendingEntries"].is_null() && m["flight"].is_null()
+    );
+}
+
+#[test]
 fn entry_sync_preserves_unread_bodies_and_rebinds_a_verified_catalog() {
     let root = TestRoot::new();
     let (store, claim, mut receipt, path) = upload_fixture(&root);
