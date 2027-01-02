@@ -73,7 +73,10 @@ pub(super) fn context(args: &Args) -> Option<Reply> {
     let store = Store::open(args)?;
     // The agent uses the same lease as apply and receipt. Release the lease
     // even if an incomplete index requires the normal repair path.
-    let token = store.call("sync_acquire", Value::Null).ok()?;
+    let token = match store.agent_lease() {
+        Ok(token) => token,
+        Err(code) => return Reply::failure(args.locale(), code),
+    };
     let result = describe(args, &store);
     store.call("sync_release", json!({"token":token})).ok()?;
     result
@@ -131,23 +134,27 @@ pub(super) fn list(args: &Args) -> Option<Reply> {
             if !args.has(option) {
                 continue;
             }
-            let prefix = args.get(option)?;
-            let mut matches = catalog
-                .files
-                .iter()
-                .filter(|(path, _)| path.starts_with(folder))
-                .filter_map(|(_, v)| v["id"].as_str())
-                .filter(|id| id.starts_with(prefix));
-            let id = matches.next()?;
-            if matches.next().is_some() {
-                return None;
-            }
+            let Some(id) = args
+                .get(option)
+                .and_then(|prefix| super::entry::by_prefix(catalog, folder, prefix))
+                .and_then(|v| v["id"].as_str())
+            else {
+                return Reply::invalid(args.locale(), option);
+            };
             filters.push((field, id.to_owned()));
         }
     }
     if args.has("date") {
-        let day = args.get("date")?;
-        let (start, end) = wire::dates(day, day, &cli_zone(args)?)?;
+        let label = cli_zone(args)?;
+        if TimeZone::get(&label).is_err() {
+            return Reply::invalid(args.locale(), "zone");
+        }
+        let Some((start, end)) = args
+            .get("date")
+            .and_then(|day| wire::dates(day, day, &label))
+        else {
+            return Reply::invalid(args.locale(), "date");
+        };
         let scope = index.catalog.select(Some((start, end)), false)?;
         let view = store.view(&index, &scope)?;
         // Dated lists use the same completed-entry membership as reports.

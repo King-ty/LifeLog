@@ -226,6 +226,12 @@ A portable ZIP may contain the previous agreed snapshot, the proposed upload, th
 
 Run `node --experimental-strip-types scripts/verify-cli-pending-archive.mjs <binary>` to exercise both current and older receipt checksums, a missing acknowledgement, a rejected proof, a later edit and a never-published batch.
 
+### Rejected requests and competing agents
+
+The packaged CLI validates options before opening a workspace. Errors go to stderr as localized JSON. Agent requests keep the protocol v1 response on stdout, including the action to take on failure. Never include a token, a local path or a raw argument in a diagnostic.
+
+An agent may wait up to one minute for the shared sync lock. The wait happens before looking up a receipt or editing a draft. A duplicate request reads the first writer's receipt and returns its original IDs. Never retry the write after a missing acknowledgment. Run `node --experimental-strip-types scripts/verify-cli-diagnostics.mjs <binary>` to check both locales, lock contention and unchanged state after rejections.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

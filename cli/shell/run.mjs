@@ -218,7 +218,7 @@ export async function dispatch(args) {
         !['entry', 'task', 'plan', 'note', 'project', 'habit'].includes(kind)
       )
         throw new Error(
-          tr('搜索类型必须是 entry、task、plan、note 或 project'),
+          tr('搜索类型必须是 entry、task、plan、habit、note 或 project'),
         );
       const limit = flags.limit === undefined ? 50 : Number(flags.limit);
       const offset = flags.offset === undefined ? 0 : Number(flags.offset);

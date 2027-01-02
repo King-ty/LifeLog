@@ -75,7 +75,9 @@ fn totals(list: &[&Value], sums: Vec<i64>, tasks: bool) -> Vec<Value> {
 pub(super) fn report(args: &Args) -> Option<Reply> {
     let label = super::read::cli_zone(args)?;
     let zone = TimeZone::get(&label).ok()?;
-    let (first, last) = range(args, &zone)?;
+    let Some((first, last)) = range(args, &zone) else {
+        return Reply::invalid(args.locale(), "date");
+    };
     let mut days = Vec::new();
     let mut daily = Vec::new();
     let mut date = first;

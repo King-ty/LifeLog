@@ -497,3 +497,33 @@ void test('Active conflicts, malformed proposals and implicit changes of workspa
   other.apply(commit, 'wrong_workspace');
   assert.equal(other.legacy('list').length, 0);
 });
+
+void test('An agent can insert into a new UTC day in a nonempty month and move it without losing siblings', (t) => {
+  const f = fixture(t, 'Pacific/Kiritimati');
+  const first = f.save({
+    ...add,
+    from: '2024-01-02T06:00',
+    to: '2024-01-02T06:15',
+  });
+  const day = (n) => f.path('entries', '2024', '01', n + '.json');
+  const sibling = readFileSync(day('01'));
+  const { commit } = f.preview([
+    { ...add, from: '2024-01-03T06:00', to: '2024-01-03T06:30' },
+  ]);
+  assert(!existsSync(day('02')));
+  const {
+    results: [saved],
+  } = f.apply(commit);
+  assert.equal(JSON.parse(readFileSync(day('02'), 'utf8'))[0].id, saved.id);
+  assert.equal(f.apply(commit).replayed, true);
+  const original = f.query({ id: saved.id }).record;
+  const edited = f.save(
+    edit(original, { from: '2024-01-06T06:00', to: '2024-01-06T06:30' }),
+  );
+  assert.equal(edited.id, saved.id);
+  assert(!existsSync(day('02')));
+  assert.equal(JSON.parse(readFileSync(day('05'), 'utf8'))[0].id, saved.id);
+  assert.deepEqual(readFileSync(day('01')), sibling);
+  assert.equal(f.query({ id: first.id }).record.id, first.id);
+  assert.equal(f.legacy('doctor').entries, 2);
+});

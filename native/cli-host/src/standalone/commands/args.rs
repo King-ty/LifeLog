@@ -81,12 +81,13 @@ impl Args {
         }
     }
     pub fn valid_agent(&self) -> bool {
-        self.pos.len() <= 2
+        !self.duplicate
+            && self.pos.len() <= 2
             && self
                 .flags
                 .keys()
                 .all(|key| matches!(key.as_str(), "path" | "timezone" | "json" | "lang" | "help"))
-            && (!self.has("path") || self.get("path").is_some())
+            && self.valid_path()
             && (!self.has("lang") || matches!(self.get("lang"), Some("zh-CN" | "auto" | "en")))
     }
     pub fn only(&self, keys: &[&str]) -> bool {
@@ -99,18 +100,51 @@ impl Args {
                 ) || keys.contains(&f.as_str())
             })
     }
-    pub fn read_options(&self) -> bool {
+    fn valid_path(&self) -> bool {
+        !self.has("path") || self.get("path").is_some_and(|s| !s.trim().is_empty())
+    }
+    pub fn valid_locale(&self) -> bool {
+        matches!(self.requested().as_str(), "zh-CN" | "auto" | "en")
+    }
+    pub fn options(&self) -> Result<(), &'static str> {
+        let bad = "cli.invalidOption";
         let options = contract()["flags"].as_array().expect("compiled options");
-        !self.duplicate
-            && matches!(self.requested().as_str(), "zh-CN" | "auto" | "en")
-            && self.flags.keys().all(|key| {
-                options.iter().any(|f| f == key.as_str())
-                    && !matches!(
-                        key.as_str(),
-                        "preview" | "replace" | "details" | "expect-review"
-                    )
-            })
-            && (!self.has("output") || self.get("output").is_some_and(|s| !s.trim().is_empty()))
+        if self.duplicate
+            || !self.valid_path()
+            || self
+                .flags
+                .keys()
+                .any(|key| !options.iter().any(|f| f == key.as_str()))
+        {
+            return Err(bad);
+        }
+        let output = self.get("output").is_some_and(|s| !s.trim().is_empty());
+        if self.command() == "convert-backup" {
+            if !self.only(&["output"]) {
+                return Err(bad);
+            }
+            if self.pos.len() != 2 || !output {
+                return Err("file.compactUsage");
+            }
+            return Ok(());
+        }
+        if self.has("output") && !output {
+            return Err(bad);
+        }
+        if self.command() == "import" {
+            if self.pos.len() != 2
+                || !self.only(&["backup", "replace", "details", "preview", "expect-review"])
+            {
+                return Err(bad);
+            }
+        } else if !(self.command() == "backup" && self.subcommand() == "restore")
+            && ["replace", "details", "preview", "expect-review"]
+                .iter()
+                .any(|key| self.has(key))
+        {
+            return Err(bad);
+        }
+        Ok(())
     }
     pub fn root(&self) -> Option<PathBuf> {
         let value = if self.has("path") {
@@ -151,7 +185,7 @@ mod tests {
         assert_eq!(a.locale(), "en");
         assert!(a.valid_agent());
         let b = Args::parse(["list", "--path", "a", "--path", "b"].map(str::to_owned));
-        assert!(!b.read_options());
+        assert_eq!(b.options(), Err("cli.invalidOption"));
         assert_eq!(b.get("path"), Some("b"));
         assert!(!Args::parse(["agent", "context", "--path"].map(str::to_owned)).valid_agent());
     }

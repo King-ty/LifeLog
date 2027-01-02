@@ -94,7 +94,7 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
         return Reply::output(list, args.has("json"));
     }
     if args.subcommand() != "resolve" {
-        return Some(Reply::storage_error(locale, "cli.invalidOption"));
+        return Reply::invalid(locale, "unknown");
     }
     let Some(side @ ("local" | "remote")) = args.get("use") else {
         return Reply::invalid(locale, "conflictSide");

@@ -164,6 +164,9 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
     }
     let store = Store::open(args)?;
     if args.command() == "backup" && args.subcommand() == "export" {
+        if args.pos.get(2).is_none() || args.get("output").is_none() {
+            return Reply::invalid(args.locale(), "backupOut");
+        }
         return legacy::command(args, Some(&store));
     }
     let result = match (args.command(), args.subcommand()) {
@@ -193,6 +196,7 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
             }
         }
         ("backup", "compact") => Err("backup.legacyJsonImport".to_owned()),
+        ("backup", _) => return Reply::invalid(args.locale(), "backupUse"),
         ("export", _) => {
             let format = args.get("format").unwrap_or_else(|| {
                 if args.get("output").is_some_and(|v| v.ends_with(".csv")) {

@@ -36,7 +36,7 @@ fn schedule(c: &Input<'_>, v: &View, old: &Value) -> Option<Value> {
         let from = wire::input(a.get("from")?, &zone)?;
         let to = wire::input(a.get("to")?, &zone)?;
         if to <= from {
-            return None;
+            return c.reject("badPlan");
         }
         json!({"kind":"timed","start":wire::iso(from)?,"end":wire::iso(to)?,"timeZone":c.label})
     } else if a.has("through") || old["schedule"].is_null() {
@@ -64,7 +64,7 @@ fn schedule(c: &Input<'_>, v: &View, old: &Value) -> Option<Value> {
             },
         )?;
         if overlap {
-            return None;
+            return c.reject("overlap");
         }
     }
     Some(s)

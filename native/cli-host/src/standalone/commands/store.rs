@@ -10,6 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 pub struct Store {
@@ -63,7 +64,44 @@ impl Store {
         if self.trace {
             eprintln!("[lifelog-host] -> {operation}");
         }
-        self.host.call(operation, args)
+        self.host.call(operation, args).map_err(|e| {
+            // The shared native store has two older human-readable lock
+            // errors. Convert them at the host boundary, never in the UI.
+            if e.starts_with("另一个同步任务正在运行") {
+                "sync.nativeBusy".into()
+            } else if e.starts_with("工作区正在写入") {
+                "storage.locked".into()
+            } else {
+                e
+            }
+        })
+    }
+
+    /// A second agent may be delivering the same request. Wait only before
+    /// acquiring the lease, so we see the first writer's receipt. Never
+    /// retry a command or its write after obtaining the lease.
+    pub fn agent_lease(&self) -> Result<Value, &'static str> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut delay = Duration::from_millis(80);
+        loop {
+            match self.call("sync_acquire", Value::Null) {
+                Ok(token) if token.as_str().is_some_and(|s| !s.is_empty()) => return Ok(token),
+                Err(e)
+                    if matches!(
+                        e.as_str(),
+                        "sync.nativeBusy" | "sync.busy" | "storage.busy" | "storage.locked"
+                    ) =>
+                {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err("busy");
+                    }
+                    std::thread::sleep(delay.min(left));
+                    delay = delay.mul_f32(1.6).min(Duration::from_millis(400));
+                }
+                _ => return Err("storage"),
+            }
+        }
     }
     pub fn index(&self) -> Option<Index> {
         let mut rebuild = false;
