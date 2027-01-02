@@ -1,47 +1,43 @@
+import { createSubject, editSubject } from './catalog-commands.ts';
+import { runInline, type Operation } from './operation.ts';
 import { uid, validateNote, type DailyNote, type Workspace } from './core.ts';
 
-export function addNote(
+export function* addNoteProgram(
   w: Workspace,
   date: string,
   text: string,
   deviceId: string,
-) {
-  const at = new Date().toISOString();
-  const note: DailyNote = {
-    schemaVersion: 1,
-    id: uid(),
-    date,
-    text,
-    createdAt: at,
-    updatedAt: at,
-    createdOnDeviceId: deviceId,
-    deletedAt: null,
-  };
-  validateNote(note);
+  id: string = uid(),
+): Operation<DailyNote> {
+  const { row: note, feature } = yield* createSubject(
+    {
+      collection: 'notes',
+      fields: { date, text },
+      at: new Date().toISOString(),
+      device: deviceId,
+      id,
+    },
+    validateNote,
+  );
   w.notes ??= [];
   w.notes.push(note);
-  if (!w.manifest.requiredFeatures.includes('daily-notes-v1'))
-    w.manifest.requiredFeatures.push('daily-notes-v1');
+  if (!w.manifest.requiredFeatures.includes(feature))
+    w.manifest.requiredFeatures.push(feature);
   return note;
 }
-export function updateNote(
+export function* updateNoteProgram(
   w: Workspace,
   id: string,
   patch: Partial<Pick<DailyNote, 'date' | 'text' | 'deletedAt'>>,
-) {
+): Operation<DailyNote> {
   const index = w.notes.findIndex((n) => n.id === id);
   if (index < 0) throw new Error('随手记不存在');
-  const previous = w.notes[index];
-  const note = {
-    ...previous,
-    ...patch,
-    id: previous.id,
-    schemaVersion: previous.schemaVersion,
-    createdAt: previous.createdAt,
-    createdOnDeviceId: previous.createdOnDeviceId,
-    updatedAt: new Date().toISOString(),
-  };
-  validateNote(note);
+  const note = yield* editSubject(
+    w.notes[index],
+    patch,
+    new Date().toISOString(),
+    validateNote,
+  );
   w.notes[index] = note;
   return note;
 }
@@ -69,4 +65,11 @@ export function notesText(notes: DailyNote[]) {
     notes.map((n) => `${n.date}\n${n.text}`).join('\n\n--------\n\n') +
     (notes.length ? '\n' : '')
   );
+}
+
+export function addNote(...args: Parameters<typeof addNoteProgram>) {
+  return runInline(addNoteProgram(...args));
+}
+export function updateNote(...args: Parameters<typeof updateNoteProgram>) {
+  return runInline(updateNoteProgram(...args));
 }

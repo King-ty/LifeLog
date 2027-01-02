@@ -123,3 +123,41 @@ void test('demo contains scheduled, completed and inbox tasks with real linked e
   assert.notEqual(other.manifest.workspaceId, w.manifest.workspaceId);
   assert.deepEqual(createWorkspace().notes, []);
 });
+
+void test('daily note commands keep unrestricted body text off the bridge and commit only accepted metadata', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const w = createWorkspace(),
+    text = 'synthetic body'.repeat(90000),
+    device = uid();
+  let refuse = false;
+  const calls = [];
+  const previous = setActionEngine((raw) => {
+    assert.ok(raw.length < 1024);
+    const cmd = JSON.parse(raw);
+    calls.push(cmd.op);
+    assert.equal(raw.includes('synthetic body'), false);
+    return refuse ? null : exchange(raw);
+  });
+  try {
+    const row = addNote(w, '2026-06-30', text, device);
+    assert.equal(row.text, text);
+    const changed = updateNote(w, row.id, { date: '2026-07-01' });
+    assert.equal(changed.text, text);
+    assert.equal(changed.createdAt, row.createdAt);
+    assert.equal(changed.createdOnDeviceId, device);
+    assert.deepEqual(calls, ['catalogCreate', 'catalogEdit']);
+    const before = clone(w);
+    refuse = true;
+    assert.throws(
+      () => updateNote(w, row.id, { deletedAt: new Date().toISOString() }),
+      { code: 'storage.journal' },
+    );
+    assert.throws(() => addNote(w, '2026-07-01', 'synthetic body', device), {
+      code: 'storage.journal',
+    });
+    assert.deepEqual(w, before);
+  } finally {
+    setActionEngine(previous);
+  }
+});

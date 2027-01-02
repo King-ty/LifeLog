@@ -10,7 +10,7 @@ import {
   type Workspace,
   type EntryInput,
 } from '../../lib/core.ts';
-import { addNote } from '../../lib/notes.ts';
+import { addNote } from './notes.ts';
 import { MIN_ENTRY_MS, type ShortChoice } from './entry-time.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { LocalState } from '../../lib/local-state.ts';

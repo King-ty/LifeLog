@@ -12,7 +12,7 @@ import {
   type Workspace,
   type EntryInput,
 } from './core.ts';
-import { addNote } from './notes.ts';
+import { addNoteProgram } from './notes.ts';
 import { type ShortChoice } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import type { LocalState } from './local-state.ts';
@@ -55,8 +55,13 @@ function* prepare(
   if (action.kind === 'note') {
     if (w.notes.some((e) => e.id === action.id))
       return { id: action.id, changed: false };
-    const note = addNote(w, action.date, action.text, state.deviceId);
-    note.id = action.id;
+    const note = yield* addNoteProgram(
+      w,
+      action.date,
+      action.text,
+      state.deviceId,
+      action.id,
+    );
     return { id: note.id, changed: true };
   }
   const stopId =

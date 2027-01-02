@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { useI18n } from '@/components/i18n-provider';
@@ -22,7 +23,12 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Field } from '@/components/timeflow-controls';
-import { addNote, updateNote, listNotes, notesText } from '@/lib/notes';
+import {
+  addNoteProgram,
+  updateNoteProgram,
+  listNotes,
+  notesText,
+} from '@/lib/notes';
 import {
   canonical,
   clone,
@@ -38,7 +44,7 @@ type Props = {
   today: string;
   zone: string;
   change: (
-    fn: (w: Workspace, s: LocalState) => void,
+    fn: (w: Workspace, s: LocalState) => void | Promise<void>,
     message?: string,
   ) => Promise<unknown>;
   exportText: (name: string, text: string, type: string) => void;
@@ -124,8 +130,8 @@ export function DailyNotes({
   }
   async function save() {
     const date = draftDate || today;
-    await change((w, s) => {
-      addNote(w, date, text, s.deviceId);
+    await change(async (w, s) => {
+      await runOperation(addNoteProgram(w, date, text, s.deviceId));
     }, tr('随手记已保存到本机，自动同步沿用工作区设置'));
     setText('');
     setSearch('');
@@ -137,14 +143,14 @@ export function DailyNotes({
     value: Partial<Pick<DailyNote, 'text' | 'date' | 'deletedAt'>>,
     message: string,
   ) {
-    await change((w) => {
+    await change(async (w) => {
       if (canonical(w.notes.find((n) => n.id === note.id)) !== canonical(note))
         throw new Error(
           tr(
             '这条随手记已在其他位置修改，你的输入尚未覆盖新版本。请复制当前文字后重新打开。',
           ),
         );
-      updateNote(w, note.id, value);
+      await runOperation(updateNoteProgram(w, note.id, value));
     }, message);
   }
   return (
