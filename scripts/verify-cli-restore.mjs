@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { archiveBlob, readArchive } from '../lib/archive-backup.ts';
-import { computeRestoreSummaryCode } from '../cli/shared/backup-ops.ts';
+import { computeRestoreSummaryCode } from '../legacy/cli/shared/backup-ops.ts';
 import { restoreDifferences, restoreKind } from '../lib/restore-review.ts';
 import { nativeWorkspace } from './fixtures/native-workspace.mjs';
 const { root, path, call, run, portable, state, close } =

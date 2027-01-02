@@ -20,5 +20,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
-  "exclude": ["node_modules", "harmonyos", "work", "outputs"]
+  "exclude": ["node_modules", "harmonyos", "legacy", "work", "outputs"]
 }

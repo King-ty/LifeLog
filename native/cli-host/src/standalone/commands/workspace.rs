@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn initialize(args: &Args) -> Option<Reply> {
-    let store = Store::at(args.root()?)?;
+    let store = Store::for_command(args, args.root()?)?;
     if !store.call("workspace_manifest", json!({})).ok()?.is_null() {
         return Reply::invalid(args.locale(), "occupied");
     }

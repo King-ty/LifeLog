@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFileSyncCache } from '../../cli/shared/sync-cache-file.ts';
+import { createFileSyncCache } from '../../legacy/cli/shared/sync-cache-file.ts';
 
 void test('file sync cache dedups checkpoints, resumes across instances, tolerates torn tails and clears bodies', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'lifelog-cache-test-'));

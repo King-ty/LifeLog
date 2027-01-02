@@ -1,11 +1,11 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readFile as readTextRaw } from 'node:fs/promises';
-import { systemZone } from '../../lib/core.ts';
-import { AppError } from '../../lib/errors.ts';
-import { resolveLocale, languagePreference } from '../../lib/i18n/locale.ts';
-import { createI18n, provideEnglishCatalog } from '../../lib/i18n/index.ts';
-import { en as englishCatalog } from '../../locales/en.ts';
+import { systemZone } from '../../../lib/core.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { resolveLocale, languagePreference } from '../../../lib/i18n/locale.ts';
+import { createI18n, provideEnglishCatalog } from '../../../lib/i18n/index.ts';
+import { en as englishCatalog } from '../../../locales/en.ts';
 import { agentCommand } from '../agent.mjs';
 import { checkOptions } from './options.mjs';
 import { createDomain } from './domain.mjs';
@@ -18,7 +18,7 @@ import {
   workspaceDirPresent,
   requireWorkspace,
 } from './ops.mjs';
-import { HELP_EN_NEW, HELP_ZH } from './help.mjs';
+import { HELP_EN_NEW, HELP_ZH } from '../../../cli/shell/help.mjs';
 
 const readText = (p) => readTextRaw(resolve(p), 'utf8');
 

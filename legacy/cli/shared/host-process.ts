@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { NativeInvoke } from '../../lib/platform/native-store.ts';
+import type { NativeInvoke } from '../../../lib/platform/native-store.ts';
 
 export type HostOptions = {
   binary: string;

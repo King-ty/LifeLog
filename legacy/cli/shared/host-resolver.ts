@@ -39,7 +39,7 @@ export function hostBinaryCandidates({
   execPath = process.execPath,
   execDir = dirname(execPath),
   resourcesDir,
-  repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url))),
+  repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url))),
   platform = process.platform,
   arch = process.arch,
   realpath = (path: string) => realpathSync(path),

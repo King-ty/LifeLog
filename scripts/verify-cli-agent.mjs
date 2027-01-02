@@ -6,9 +6,9 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fromFiles } from '../lib/core.ts';
-import { prepare, simulate } from '../cli/agent-changes.mjs';
-import { queryResult, queryScope } from '../cli/agent-read.mjs';
-import { digest } from '../cli/agent-protocol.mjs';
+import { prepare, simulate } from '../legacy/cli/agent-changes.mjs';
+import { queryResult, queryScope } from '../legacy/cli/agent-read.mjs';
+import { digest } from '../legacy/cli/agent-protocol.mjs';
 import { actions } from '../cli/agent-spec.mjs';
 
 if (!process.argv[2]) throw Error('Expected a packaged CLI executable');

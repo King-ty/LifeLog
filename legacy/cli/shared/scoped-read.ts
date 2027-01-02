@@ -3,16 +3,16 @@ import {
   selectFiles,
   type FileCatalog,
   type FileSelection,
-} from '../../lib/file-entries.ts';
-import { readFileIndex, type CatalogRead } from '../../lib/monthly-index.ts';
-import type { EntryScope } from '../../lib/entry-transaction.ts';
-import { initialState, type LocalState } from '../../lib/local-state.ts';
+} from '../../../lib/file-entries.ts';
+import { readFileIndex, type CatalogRead } from '../../../lib/monthly-index.ts';
+import type { EntryScope } from '../../../lib/entry-transaction.ts';
+import { initialState, type LocalState } from '../../../lib/local-state.ts';
 import {
   decodeDesktopState,
   type DesktopSnapshot,
-} from '../../lib/desktop-state.ts';
-import { AppError } from '../../lib/errors.ts';
-import type { NativeInvoke } from '../../lib/platform/native-store.ts';
+} from '../../../lib/desktop-state.ts';
+import { AppError } from '../../../lib/errors.ts';
+import type { NativeInvoke } from '../../../lib/platform/native-store.ts';
 
 const stale = () => new AppError('entryEdit.changed');
 

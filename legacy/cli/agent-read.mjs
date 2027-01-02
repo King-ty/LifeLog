@@ -4,15 +4,15 @@ import {
   rangeBounds,
   report,
   validDate,
-} from '../lib/core.ts';
-import { unrecordedIntervals } from '../lib/entry-intervals.ts';
-import { runningTimers } from '../lib/entry-time.ts';
-import { dayPortion } from '../lib/time-coverage.ts';
-import { planList } from '../lib/plans.ts';
+} from '../../lib/core.ts';
+import { unrecordedIntervals } from '../../lib/entry-intervals.ts';
+import { runningTimers } from '../../lib/entry-time.ts';
+import { dayPortion } from '../../lib/time-coverage.ts';
+import { planList } from '../../lib/plans.ts';
 import { digest, fail, fields, instant, text } from './agent-protocol.mjs';
 
-import { collections } from './agent-spec.mjs';
-export { collections } from './agent-spec.mjs';
+import { collections } from '../../cli/agent-spec.mjs';
+export { collections } from '../../cli/agent-spec.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
 const interval = ({ start, end }) => ({

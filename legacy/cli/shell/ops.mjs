@@ -8,14 +8,14 @@ import {
   createWorkspace,
   csv,
   rangeBounds,
-} from '../../lib/core.ts';
-import { AppError } from '../../lib/errors.ts';
+} from '../../../lib/core.ts';
+import { AppError } from '../../../lib/errors.ts';
 import {
   transact as sharedTransact,
   workspaceDirty,
-} from '../../lib/browser-store.ts';
-import { buildSearchIndex } from '../../lib/workspace-search.ts';
-import { sameContent } from '../../lib/content-equal.ts';
+} from '../../../lib/browser-store.ts';
+import { buildSearchIndex } from '../../../lib/workspace-search.ts';
+import { sameContent } from '../../../lib/content-equal.ts';
 import { openCliSession } from '../shared/session.ts';
 import { exportWorkspaceZip } from '../shared/backup-ops.ts';
 

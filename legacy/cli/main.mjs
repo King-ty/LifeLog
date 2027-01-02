@@ -1,5 +1,5 @@
-import { createI18n, provideEnglishCatalog } from '../lib/i18n/index.ts';
-import { en as englishCatalog } from '../locales/en.ts';
+import { createI18n, provideEnglishCatalog } from '../../lib/i18n/index.ts';
+import { en as englishCatalog } from '../../locales/en.ts';
 import { dispatch, resolveCliLocale } from './shell/run.mjs';
 
 export async function main() {

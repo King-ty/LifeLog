@@ -1,5 +1,5 @@
-import { clone } from '../../lib/core.ts';
-import { sameContent } from '../../lib/content-equal.ts';
+import { clone } from '../../../lib/core.ts';
+import { sameContent } from '../../../lib/content-equal.ts';
 import { workspaceDirPresent } from './ops.mjs';
 
 function mergeEntries(...lists) {

@@ -7,7 +7,7 @@ import {
   hostBinaryCandidates,
   resolveHostBinary,
   hostBinaryName,
-} from '../../cli/shared/host-resolver.ts';
+} from '../../legacy/cli/shared/host-resolver.ts';
 
 void test('host binary candidates honour explicit/env, adjacent installs and repo builds in order', () => {
   for (const [arch, target] of [

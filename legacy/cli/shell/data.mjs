@@ -8,17 +8,17 @@ import {
   effectiveZone,
   mergeWorkspaces,
   validateWorkspace,
-} from '../../lib/core.ts';
-import { workspaceDirty } from '../../lib/browser-store.ts';
-import { sameContent } from '../../lib/content-equal.ts';
-import { AppError } from '../../lib/errors.ts';
-import { readArchive } from '../../lib/archive-backup.ts';
-import { isBackupId } from '../../lib/local-backup.ts';
-import { conflictDifferences } from '../../lib/conflict-list.ts';
-import { restoreKind } from '../../lib/restore-review.ts';
-import { searchSnippet } from '../../lib/workspace-search.ts';
-import { clearSyncCaches, syncCacheBytes } from '../../lib/github-snapshot.ts';
-import { getPlatform } from '../../lib/platform/index.ts';
+} from '../../../lib/core.ts';
+import { workspaceDirty } from '../../../lib/browser-store.ts';
+import { sameContent } from '../../../lib/content-equal.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { readArchive } from '../../../lib/archive-backup.ts';
+import { isBackupId } from '../../../lib/local-backup.ts';
+import { conflictDifferences } from '../../../lib/conflict-list.ts';
+import { restoreKind } from '../../../lib/restore-review.ts';
+import { searchSnippet } from '../../../lib/workspace-search.ts';
+import { clearSyncCaches, syncCacheBytes } from '../../../lib/github-snapshot.ts';
+import { getPlatform } from '../../../lib/platform/index.ts';
 import {
   applyRestorePreview,
   computeRestoreSummaryCode,

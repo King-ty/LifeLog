@@ -5,15 +5,15 @@ import {
   uid,
   updateEntry,
   validDate,
-} from '../lib/core.ts';
-import { applyQuickAction } from '../lib/quick-actions.ts';
-import { planTimerStop, runningTimers, clockAhead } from '../lib/entry-time.ts';
-import { addPlan, planOverlaps, recordPlan } from '../lib/plans.ts';
-import { getPlan } from '../lib/recurrence.ts';
-import { addTask, completeTask, recordTask } from '../lib/tasks.ts';
-import { addHabit, addHabitLog, ALL_WEEKDAYS } from '../lib/habits.ts';
-import { addNote } from '../lib/notes.ts';
-import { addProject } from '../lib/projects.ts';
+} from '../../lib/core.ts';
+import { applyQuickAction } from '../../lib/quick-actions.ts';
+import { planTimerStop, runningTimers, clockAhead } from '../../lib/entry-time.ts';
+import { addPlan, planOverlaps, recordPlan } from '../../lib/plans.ts';
+import { getPlan } from '../../lib/recurrence.ts';
+import { addTask, completeTask, recordTask } from '../../lib/tasks.ts';
+import { addHabit, addHabitLog, ALL_WEEKDAYS } from '../../lib/habits.ts';
+import { addNote } from '../../lib/notes.ts';
+import { addProject } from '../../lib/projects.ts';
 import {
   RequestError,
   digest,
@@ -23,8 +23,8 @@ import {
   text,
 } from './agent-protocol.mjs';
 
-import { actions, details, links, operations } from './agent-spec.mjs';
-export { actions } from './agent-spec.mjs';
+import { actions, details, links, operations } from '../../cli/agent-spec.mjs';
+export { actions } from '../../cli/agent-spec.mjs';
 
 function period(from, to) {
   const start = Date.parse(from),
