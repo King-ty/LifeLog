@@ -59,7 +59,7 @@ export class EntryPages {
       }
       const text = JSON.stringify(page);
       this.marks.push(mark(text));
-      this.limit = adjustedWindow(
+      this.limit = await adjustedWindow(
         this.limit,
         page.length,
         performance.now() - started,

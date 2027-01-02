@@ -1,4 +1,5 @@
 // Synthetic long-term backup rehearsal. Nothing is read from a user's store.
+import './test-core.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

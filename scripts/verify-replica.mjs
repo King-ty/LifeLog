@@ -9,19 +9,23 @@ import { setActionEngine } from '../lib/action-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
 import { setCalendarEngine } from '../lib/calendar-engine.ts';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
-import { setReplicaEngine } from '../lib/replica-engine.ts';
-import { wasmReplica } from '../lib/replica-wasm.ts';
 import * as old from '../legacy/lib/transfer.ts';
 import * as priorMerge from '../legacy/lib/merge.ts';
 import * as priorReview from '../legacy/lib/restore-review.ts';
 import { initializeApplication, connect } from '../lib/application.ts';
 import { allowIncremental } from '../lib/transfer.ts';
+import { referencePages } from '../legacy/lib/archive-pages.ts';
+import { archivePages } from '../lib/archive-backup.ts';
 import { adjustedWindow } from '../lib/sync-batches.ts';
 import { fileChange, fileChanges, needsStaging } from '../lib/github-upload.ts';
 import { guardRestore, restoreDifferences } from '../lib/restore-review.ts';
 import { writeArchive, readArchive } from '../lib/archive-backup.ts';
 import { entryPlan } from '../lib/entry-upload.ts';
-import { rowSide, installReplicaPolicy } from '../lib/replica-policy.ts';
+import {
+  blobChange,
+  rowSide,
+  installReplicaPolicy,
+} from '../lib/replica-policy.ts';
 import { mergedRow } from '../lib/replica-merge.ts';
 
 const base = mixedWorkspace(1024);
@@ -93,7 +97,7 @@ const initial = JSON.stringify([base, left, right]);
 async function evaluate(
   permit,
   stage,
-  { mergeWorkspaces, guardRestore, restoreDifferences },
+  { mergeWorkspaces, guardRestore, restoreDifferences, adjust },
 ) {
   const output = mergeWorkspaces(clone(base), clone(left), clone(right));
   const reverse = mergeWorkspaces(clone(base), clone(right), clone(left));
@@ -116,7 +120,7 @@ async function evaluate(
   for (const size of [8, 9, 64, 99, 100, 101, 1023, 1024])
     for (const n of [0, 1, size - 1, size, size + 2])
       for (const ms of [-1, 0, 3.99, 4, 8, 12, 12.01, NaN, Infinity])
-        windows.push(adjustedWindow(size, n, ms));
+        windows.push(await adjust(size, n, ms));
   const restore = [];
   for (let flags = 0; flags < 8; flags++) {
     try {
@@ -174,10 +178,6 @@ async function evaluate(
 assert.throws(() => mergedRow('notes', 'unavailable', null, {}, {}), {
   code: 'core.command',
 });
-const reference = await evaluate(old.allowIncremental, old.needsStaging, {
-  ...priorMerge,
-  ...priorReview,
-});
 const { instance } = await WebAssembly.instantiate(
   await readFile(
     new URL(
@@ -186,9 +186,7 @@ const { instance } = await WebAssembly.instantiate(
     ),
   ),
 );
-const engine = wasmReplica(instance);
 setCalendarEngine(wasmCalendar(instance));
-setReplicaEngine(engine);
 const exchange = wasmActions(instance);
 const observed = new Set();
 const observedExchange = (message) => {
@@ -207,6 +205,7 @@ assert.throws(
   () => installReplicaPolicy({ ...policy, review: Array(8).fill(false) }),
   { code: 'core.command' },
 );
+let rowIndex = 0;
 for (const base of [false, true])
   for (let l = 0; l < 3; l++)
     for (let r = 0; r < 3; r++)
@@ -221,16 +220,40 @@ for (const base of [false, true])
             !!(mask & 1),
             log,
           ];
-          assert.equal(rowSide(...args), engine.choose(...args));
+          assert.equal(rowSide(...args), policy.rows[rowIndex++]);
         }
+const reference = await evaluate(old.allowIncremental, old.needsStaging, {
+  ...priorMerge,
+  ...priorReview,
+  adjust: old.adjustedWindow,
+});
+const pages = Array.from({ length: 2130 }, (_, i) =>
+  i % 37 === 0 ? '中'.repeat(31000) : 'row',
+);
+pages[1401] = 'z'.repeat(600000);
+const actual = [];
+for await (const page of archivePages(
+  'fixture',
+  pages.map((_, i) => i),
+  pages,
+))
+  actual.push(page);
+assert.deepEqual(actual, [...referencePages('fixture', pages)]);
 const native = await evaluate(allowIncremental, needsStaging, {
+  adjust: adjustedWindow,
   mergeWorkspaces,
   guardRestore,
   restoreDifferences,
 });
 for (const [key, value] of Object.entries(reference))
   assert.deepEqual(native[key], value, key);
-for (const name of ['transfer', 'publication', 'replicaPolicy'])
+for (const name of [
+  'transfer',
+  'publication',
+  'replicaPolicy',
+  'window',
+  'archiveBatch',
+])
   assert.ok(observed.has(name));
 // Payloads exceeding the old frame limit stay local. No entry contents or
 // tag arrays need a call to Rust after the finite policy has been installed.
@@ -282,7 +305,7 @@ for (const [exists, after, equal, decision] of [
   [false, true, false, 1],
   [true, true, false, 1],
 ])
-  assert.equal(engine.blob(exists, after, equal), decision);
+  assert.equal(blobChange(exists, after, equal), decision);
 const malformed = await connect(
   (raw) => (JSON.parse(raw).op === 'identify' ? exchange(raw) : '"false"'),
   'wasm',

@@ -1,5 +1,6 @@
 // The Rust example only accepts an isolated temporary workspace. It never
 // resolves the user's application data directory or the user's Git remote.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';

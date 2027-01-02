@@ -20,12 +20,12 @@ globalThis.BroadcastChannel = undefined;
 void test('grow only on fast full local batches, shrink on long turns, ignore time between turns', async () => {
   assert.equal(initialWindow(0), 64);
   assert.equal(initialWindow(NaN), 64);
-  assert.equal(adjustedWindow(16, 16, 1), 18);
-  assert.equal(adjustedWindow(16, 15, 1), 16);
-  assert.equal(adjustedWindow(16, 16, 6), 16);
-  assert.equal(adjustedWindow(16, 16, 13), 8);
-  assert.equal(adjustedWindow(8, 8, 20), 8);
-  assert.equal(adjustedWindow(1024, 1024, 1), 1024);
+  assert.equal(await adjustedWindow(16, 16, 1), 18);
+  assert.equal(await adjustedWindow(16, 15, 1), 16);
+  assert.equal(await adjustedWindow(16, 16, 6), 16);
+  assert.equal(await adjustedWindow(16, 16, 13), 8);
+  assert.equal(await adjustedWindow(8, 8, 20), 8);
+  assert.equal(await adjustedWindow(1024, 1024, 1), 1024);
   async function example(wait) {
     let clock = 0,
       pauses = 0;

@@ -1,4 +1,5 @@
-import { replicaEngine } from './replica-engine.ts';
+import { execute } from './application.ts';
+import { AppError } from './errors.ts';
 import { readWindow, saveWindow } from './platform/sync-window.ts';
 export const BATCH_BYTES = 512 * 1024;
 // Preserve the previous ability to read an unusually large single JSON blob.
@@ -14,23 +15,16 @@ export function initialWindow(value = readWindow()) {
 
 // Measure only synchronous work in the current turn. In particular never span
 // a fetch, an idle callback, an IPC round trip or an IndexedDB transaction.
-export function adjustedWindow(size: number, items: number, ms: number) {
-  const engine = replicaEngine();
-  if (
-    engine &&
-    Number.isInteger(size) &&
-    size >= minimum &&
-    size <= maximum &&
-    Number.isInteger(items) &&
-    items >= 0 &&
-    items <= 0xffffffff
-  )
-    return engine.window(size, items, ms);
-  if (!items || !Number.isFinite(ms) || ms < 0) return size;
-  if (ms > 12) return Math.max(minimum, Math.floor(size / 2));
-  if (ms < 4 && items >= size)
-    return Math.min(maximum, size + Math.max(1, Math.floor(size / 8)));
-  return size;
+export async function adjustedWindow(size: number, items: number, ms: number) {
+  const next = await execute('window', {
+    size,
+    rows: items,
+    elapsed: Number.isFinite(ms) ? ms : null,
+  });
+  // A byte-limited page can start smaller than the normal window.
+  if (!Number.isSafeInteger(next) || next < 1 || next > maximum)
+    throw new AppError('core.command');
+  return next;
 }
 
 function relinquish() {
@@ -80,7 +74,7 @@ export async function runLocal<T>(
       bytes += step.value;
     }
     const local = now() - begin;
-    size = adjustedWindow(size, count, local);
+    size = await adjustedWindow(size, count, local);
     elapsed += local;
     if (elapsed >= 8 || bytes >= BATCH_BYTES) {
       await pause();

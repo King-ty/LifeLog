@@ -1,4 +1,5 @@
 // Opt-in local Git + production CLI protocol. No personal records or network.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';

@@ -1,4 +1,5 @@
 // Synthetic only. Run with: node --experimental-strip-types scripts/benchmark-merge-export.mjs [count] [samples]
+import './test-core.mjs';
 import { performance } from 'node:perf_hooks';
 import { createHash } from 'node:crypto';
 import { mixedWorkspace } from './fixtures/mixed-workspace.mjs';

@@ -236,7 +236,7 @@ export async function webBulk(): Promise<BulkSession> {
       const size = JSON.stringify(page).length * 3;
       after = rows[rows.length - 1].day;
       window = Math.min(
-        adjustedWindow(
+        await adjustedWindow(
           window,
           filled ? window : rows.length,
           performance.now() - begin,

@@ -34,3 +34,13 @@ export function needsStaging(changes: Change[]) {
 const encoder = new TextEncoder();
 const encodedSize = (change: Change) =>
   encoder.encode(JSON.stringify(change)).length;
+
+const minimum = 8,
+  maximum = 1024;
+export function adjustedWindow(size: number, items: number, ms: number) {
+  if (!items || !Number.isFinite(ms) || ms < 0) return size;
+  if (ms > 12) return Math.max(minimum, Math.floor(size / 2));
+  if (ms < 4 && items >= size)
+    return Math.min(maximum, size + Math.max(1, Math.floor(size / 8)));
+  return size;
+}

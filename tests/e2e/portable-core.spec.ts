@@ -28,8 +28,10 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
         const raw = descriptor.get.call(this) as WebAssembly.Exports;
         if (!raw.lifelog_abi) return raw;
         const observed = { ...raw };
+        let pointer = 0,
+          length = 0;
         for (const name of [
-          'replica_archive_page',
+          'rule_prepare',
           'clock_parse',
           'rule_run',
           'coverage_begin',
@@ -37,7 +39,18 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
           const run = raw[name];
           if (typeof run !== 'function') continue;
           observed[name] = (...args: unknown[]) => {
+            if (name === 'rule_run' && pointer && length) {
+              const memory = raw.memory as WebAssembly.Memory;
+              const text = new TextDecoder().decode(
+                new Uint8Array(memory.buffer, pointer, length),
+              );
+              calls.add(JSON.parse(text).op);
+            }
             const result = Reflect.apply(run, undefined, args);
+            if (name === 'rule_prepare') {
+              pointer = Number(result);
+              length = Number(args[0]);
+            }
             calls.add(name);
             return result;
           };
@@ -68,7 +81,7 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
     page.evaluate(() =>
       Array.from(Reflect.get(window, 'observedCoreCalls') as Set<string>),
     );
-  await expect.poll(observed).toContain('replica_archive_page');
+  await expect.poll(observed).toContain('replicaPolicy');
   await page.evaluate(() =>
     (Reflect.get(window, 'observedCoreCalls') as Set<string>).clear(),
   );
