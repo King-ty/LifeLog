@@ -103,6 +103,10 @@ jobs:
           LIFELOG_TEST_TRANSPORT_TRACE: '1'
         run: cargo test --locked --lib --manifest-path native/git-cache/Cargo.toml -- --skip bridge --nocapture
       - run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Prepare the Web reference used in cross-client fixtures
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npm run core:build
       - name: Build and execute the native CLI on its target OS
         shell: bash
         run: |
