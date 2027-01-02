@@ -378,3 +378,42 @@ void test('concurrent alarms are rescheduled when a timer ends, independent of d
   a.endedAt = day + 'T10:12:00Z';
   assert.equal(goalReminders(w, now + 120000, 'UTC').length, 0);
 });
+
+void test('goal alarms span bridge pages and retain the first crossing at equal instants', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const { goalReminders: reference } =
+    await import('../../legacy/lib/goal-reminders.ts');
+  const w = createWorkspace();
+  const h = goal(w, { bound: 'range', upper: 60 });
+  updateHabit(w, h.id, { progressReminder: true });
+  const entry = record(w, { habitId: h.id });
+  const start = Date.parse(entry.startedAt);
+  // Both the simultaneous starts and their ends span several frames.
+  w.entries = Array.from({ length: 5100 }, (_, i) => ({
+    ...entry,
+    id: 'synthetic-' + i,
+  }));
+  const now = start + 1800001;
+  const expected = reference(w, now, 'UTC');
+  const pages = [];
+  const previous = setActionEngine((raw) => {
+    const command = JSON.parse(raw);
+    if (command.op === 'goalAlerts') {
+      pages.push(command.points.length);
+      assert.ok(raw.length < 1024 * 1024);
+    }
+    return exchange(raw);
+  });
+  try {
+    const actual = goalReminders(w, now, 'UTC');
+    assert.deepEqual(pages, [4096, 4096, 2008]);
+    assert.deepEqual(actual, expected);
+    assert.deepEqual(
+      actual.map((x) => x.due - start),
+      [Math.ceil(1800000 / 5100), Math.ceil(3600001 / 5100)],
+    );
+  } finally {
+    setActionEngine(previous);
+  }
+});

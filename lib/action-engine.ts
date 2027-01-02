@@ -224,6 +224,10 @@ export type Operations = {
     { check: boolean; amount: number; recorded: number },
     { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
   ];
+  goalAlerts: [
+    import('./goal-reminders.ts').AlertPage,
+    import('./goal-reminders.ts').AlertCursor,
+  ];
   seriesTemplate: [
     {
       slot: boolean;
