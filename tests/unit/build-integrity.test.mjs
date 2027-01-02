@@ -32,6 +32,14 @@ void test('candidate gate rejects stale versions, missing lazy chunks, damaged b
   try {
     await writeFile(join(dir, 'entry.js'), code);
     await write(asset(code));
+    // Even a copied public asset outside the Vite graph would ship to users.
+    const accidental = join(dir, 'unused.wasm');
+    await writeFile(accidental, new Uint8Array([0, 97, 115, 109]));
+    await assert.rejects(
+      checkBuild(dir, 'candidate'),
+      /native frontend.*WebAssembly/i,
+    );
+    await rm(accidental);
     assert.equal((await checkBuild(dir, 'candidate')).chunks, 1);
     await assert.rejects(checkBuild(dir, 'new-version'), /version must match/);
     await write({ ...asset(code), dynamicImports: ['missing.js'] });

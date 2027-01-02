@@ -1,81 +1,6 @@
 //! Only transient command buffers are retained between calls.
-use crate::calendar;
+use crate::rules;
 use std::cell::RefCell;
-thread_local! {
-    static TIMESTAMP: RefCell<[u8; 64]> = const { RefCell::new([0; 64]) };
-    static OBSERVATIONS: RefCell<[f64; 14]> = const { RefCell::new([0.; 14]) };
-}
-
-#[no_mangle]
-pub extern "C" fn clock_text() -> *mut u8 {
-    TIMESTAMP.with(|buf| buf.borrow_mut().as_mut_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn clock_parse(len: usize) -> f64 {
-    TIMESTAMP.with(|buf| {
-        buf.borrow()
-            .get(..len)
-            .and_then(calendar::parse_instant)
-            .map_or(f64::NAN, |v| v as f64)
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn clock_utc(ms: f64) -> u32 {
-    calendar::utc_date(ms)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_shift(date: u32, days: i32) -> u32 {
-    calendar::shift_date(date, days)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_offsets() -> *mut f64 {
-    OBSERVATIONS.with(|buf| buf.borrow_mut().as_mut_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn clock_resolve(nominal: f64, size: usize) -> f64 {
-    OBSERVATIONS.with(|buf| {
-        buf.borrow()
-            .get(..size)
-            .map_or(f64::NAN, |v| calendar::wall_result(nominal, v))
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn clock_minutes(ms: f64) -> f64 {
-    calendar::rounded_minutes(ms)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_ahead(ms: f64, now: f64) -> bool {
-    calendar::is_future(ms, now)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_floor(ms: f64) -> f64 {
-    calendar::floor_minute(ms)
-}
-
-use crate::{recording, rules};
-
-#[no_mangle]
-pub extern "C" fn clock_span(elapsed: f64) -> i32 {
-    recording::stop(elapsed) as i32
-}
-
-#[no_mangle]
-pub extern "C" fn clock_index(start: f64, end: f64, deleted: bool) -> u32 {
-    recording::index_kind(start, end, deleted)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_choose(delta: f64, left_first: bool) -> i32 {
-    recording::choose_stop(delta, left_first)
-}
 
 // The caller receives a fresh pointer after evaluating a message. Growing a
 // Vec may invalidate both the old pointer and the JavaScript memory view.
@@ -114,20 +39,4 @@ pub extern "C" fn rule_run() -> usize {
 #[no_mangle]
 pub extern "C" fn rule_result() -> *const u8 {
     MESSAGE.with(|buffer| buffer.borrow().as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn clock_month(month: u32, first: u32, last: u32) -> i32 {
-    recording::month_window(month, first, last)
-}
-
-#[no_mangle]
-pub extern "C" fn clock_overlaps(
-    start: f64,
-    end: f64,
-    active: bool,
-    from: f64,
-    until: f64,
-) -> bool {
-    recording::overlaps(start, end, active, from, until)
 }

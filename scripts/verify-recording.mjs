@@ -6,8 +6,6 @@ import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { setActionEngine, actionRule } from '../lib/action-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
-import { setCalendarEngine } from '../lib/calendar-engine.ts';
-import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { encodeDesktopState } from '../lib/desktop-state.ts';
 import { timerBridge } from '../lib/widget-recording.ts';
 import { initialState } from '../lib/local-state.ts';
@@ -32,7 +30,6 @@ const source = new URL(
 );
 const { instance } = await WebAssembly.instantiate(await readFile(source));
 const exchange = wasmActions(instance);
-const clock = wasmCalendar(instance);
 const effectCases = [];
 for (const action of ['start', 'stop', 'switch']) {
   for (let flags = 0; flags < 256; flags++) {
@@ -275,7 +272,6 @@ try {
     previousStop,
   );
   await initializeApplication(exchange, 'wasm');
-  setCalendarEngine(clock);
   setActionEngine(exchange);
   assert.deepEqual(
     await example(addEntry, applyQuickAction, organizer, files, planTimerStop),
@@ -286,7 +282,7 @@ try {
     assert.equal(actionRule('transition', input), effect);
   assert.equal(exchange('{"op":"unexpected"}'), null);
   assert.equal(exchange('x'.repeat(1024 * 1024 + 1)), null);
-  // Force Wasm memory growth, then use the cached timestamp adapter again.
+  // Force Wasm memory growth, then issue another command on the same instance.
   const tags = Array.from({ length: 4096 }, (_, i) =>
     String(i).padStart(36, '0'),
   );
@@ -294,7 +290,7 @@ try {
     actionRule('tags', { mode: 'add', current: tags, selected: tags }),
     tags,
   );
-  assert.equal(clock.parse('2025-01-31T23:59:59.500Z'), instant);
+  assert.deepEqual(actionRule('links', { selection: {} }), { projectId: null });
   assert.equal(monthWindow(202401, 20240131, 20240201), 1 << 30);
   assert.equal(monthWindow(202402, 20240131, 20240301), -1);
   assert.equal(monthWindow(202403, 20240131, 20240301), 1);

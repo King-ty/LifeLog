@@ -1,7 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { wasmCalendar } from '../lib/calendar-wasm.ts';
-import { setCalendarEngine } from '../lib/calendar-engine.ts';
 import * as referenceClock from '../legacy/lib/clock.ts';
 import { entryPath, validDay, utcDay } from '../lib/entry-path.ts';
 import { initializeApplication } from '../lib/application.ts';
@@ -20,7 +18,6 @@ const source = new URL(
   import.meta.url,
 );
 const { instance } = await WebAssembly.instantiate(await readFile(source));
-const core = wasmCalendar(instance);
 const instants = [];
 for (let i = 0; i < 4096; i++) {
   const utc = Date.UTC(
@@ -41,7 +38,7 @@ for (let i = 0; i < 4096; i++) {
     String(abs % 60).padStart(2, '0');
   const startedAt =
     new Date(utc + offset * 60000).toISOString().slice(0, -1) + zone;
-  assert.equal(core.parse(startedAt), utc);
+  assert.equal(Date.parse(startedAt), utc);
   instants.push({ id: 'sample-' + i.toString().padStart(4, '0'), startedAt });
 }
 const wall = [
@@ -118,7 +115,6 @@ function sample({
 }
 const reference = sample(referenceClock);
 await initializeApplication(wasmActions(instance), 'wasm');
-setCalendarEngine(core);
 const actual = sample({
   entryPath,
   validDay,
@@ -141,21 +137,6 @@ assert.equal(
   3600000,
 );
 for (const i of [0, 1, 4, 5, 6, 8]) assert.ok(actual.wall[i].error);
-assert.equal(core.parse('2024-02-29T24:00:00Z'), Date.UTC(2024, 2, 1));
-assert.equal(
-  core.parse('2024-02-29t10:20:30.123456z'),
-  Date.UTC(2024, 1, 29, 10, 20, 30, 123),
-);
-for (const value of [
-  '2026-02-29T10:20:30Z',
-  '2016-12-31T23:59:60Z',
-  '2026-01-01T12:30+08',
-  '2026-01-01T12:30',
-  '2026-01-01T12:30+00:60',
-  '2026-01-01T12:30Ł',
-  'x'.repeat(80),
-])
-  assert.ok(Number.isNaN(core.parse(value)));
 console.log(
   'Calendar agrees on 4,096 offset instants, date boundaries, DST gaps, folds, minute tolerance and rounding.',
 );

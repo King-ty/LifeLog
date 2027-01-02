@@ -7,9 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { mixedWorkspace, BENCH_NOW } from './fixtures/mixed-workspace.mjs';
 import { setActionEngine } from '../lib/action-engine.ts';
-import { setCalendarEngine } from '../lib/calendar-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
-import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { report as referenceReport } from '../legacy/lib/report.ts';
 import { clone, report as currentReport, shiftDate } from '../lib/core.ts';
 import * as oldRecurrence from '../legacy/lib/recurrence.ts';
@@ -223,7 +221,6 @@ try {
     oldRecurrence,
     oldTasks,
   );
-  setCalendarEngine(wasmCalendar(instance));
   const exchange = wasmActions(instance);
   setActionEngine(exchange);
   await initializeApplication(exchange, 'wasm');

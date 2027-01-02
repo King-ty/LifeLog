@@ -7,8 +7,6 @@ import { clone, mergeWorkspaces, toFiles } from '../lib/core.ts';
 import { initialState } from '../lib/local-state.ts';
 import { setActionEngine } from '../lib/action-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
-import { setCalendarEngine } from '../lib/calendar-engine.ts';
-import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import * as old from '../legacy/lib/transfer.ts';
 import * as priorMerge from '../legacy/lib/merge.ts';
 import * as priorReview from '../legacy/lib/restore-review.ts';
@@ -186,7 +184,6 @@ const { instance } = await WebAssembly.instantiate(
     ),
   ),
 );
-setCalendarEngine(wasmCalendar(instance));
 const exchange = wasmActions(instance);
 const observed = new Set();
 const observedExchange = (message) => {

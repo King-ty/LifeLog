@@ -294,18 +294,17 @@ export function setActionEngine(exchange?: Exchange) {
 export function actionRule<K extends keyof Operations>(
   op: K,
   args: Operations[K][0],
-): Operations[K][1] | undefined {
-  if (!current) return;
+): Operations[K][1] {
+  if (!current) throw new AppError('core.command');
   const frame = JSON.stringify({ op, ...args });
-  // The transport budget is not a data limit. Use the reference calculation
-  // for oversized inputs before submitting anything to a native bridge.
+  // Large inputs must be paged by the caller before the first write.
   if (
     frame.length > frameBytes ||
     (frame.length * 3 > frameBytes &&
       (typeof TextEncoder === 'undefined' ||
         new TextEncoder().encode(frame).length > frameBytes))
   )
-    return;
+    throw new AppError('core.command');
   const raw = current(frame);
   // A transport failure is not a successful action or a reason to retry a
   // write. All callers finish planning before entering the commit path.

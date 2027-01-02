@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -20,6 +20,22 @@ export async function checkBuild(directory, version, platform) {
     manifest.files?.length && manifest.files.some((file) => file.entry),
     'Missing entry graph',
   );
+  const binaries = (await readdir(root, { recursive: true })).filter((path) =>
+    path.toLowerCase().endsWith('.wasm'),
+  );
+  if (manifest.target === 'web') {
+    assert.equal(
+      binaries.length,
+      1,
+      'Web must ship exactly one WebAssembly core',
+    );
+  } else {
+    assert.equal(
+      binaries.length,
+      0,
+      'A native frontend cannot ship a WebAssembly core',
+    );
+  }
   const files = new Map(manifest.files.map((file) => [file.path, file]));
   assert.equal(files.size, manifest.files.length, 'Duplicate asset paths');
   for (const file of manifest.files) {

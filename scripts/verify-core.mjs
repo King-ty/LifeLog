@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { intervalCoverage as referenceCoverage } from '../legacy/lib/time-coverage.ts';
 import { hasActionEngine, setActionEngine } from '../lib/action-engine.ts';
-import { calendarEngine } from '../lib/calendar-engine.ts';
 import { connect } from '../lib/application.ts';
-import { installCore } from '../lib/core-wasm.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
 import { intervalCoverage } from '../lib/time-coverage.ts';
 
@@ -14,6 +12,11 @@ const source = new URL(
 );
 const compiled = await WebAssembly.compile(await readFile(source));
 assert.deepEqual(WebAssembly.Module.imports(compiled), []);
+const functions = WebAssembly.Module.exports(compiled)
+  .filter(({ kind }) => kind === 'function')
+  .map(({ name }) => name)
+  .sort();
+assert.deepEqual(functions, ['rule_prepare', 'rule_result', 'rule_run']);
 const instance = await WebAssembly.instantiate(compiled);
 const core = instance.exports;
 const pages = 8192;
@@ -130,27 +133,27 @@ function checkRejectedModules() {
     setActionEngine(previous);
     return previous;
   }
-  const before = [calendarEngine(), activeActions()];
+  const before = activeActions();
   function refuse(exports) {
-    assert.throws(() => installCore({ exports }));
-    assert.equal(calendarEngine(), before[0]);
-    assert.equal(activeActions(), before[1]);
+    assert.throws(() => wasmActions({ exports }));
+    assert.equal(activeActions(), before);
   }
-  for (const key of Object.keys(core)) {
+  for (const key of ['memory', ...functions]) {
     const incomplete = { ...core };
     delete incomplete[key];
     refuse(incomplete);
   }
-  for (const key of ['clock_month', 'clock_overlaps']) {
+  for (const key of ['rule_prepare', 'rule_run']) {
     refuse({ ...core, [key]: () => 0 });
   }
 }
-const exchange = installCore(instance);
+const exchange = wasmActions(instance);
+setActionEngine(exchange);
 await assert.rejects(connect(exchange, 'native'));
 const application = await connect(exchange, 'wasm');
 assert.equal(await application('publication', { paths: 1, bytes: 1 }), false);
 assert.equal(await application('publication', { paths: 101, bytes: 1 }), true);
-assert.ok(calendarEngine() && hasActionEngine());
+assert.ok(hasActionEngine());
 checkRejectedModules();
 assert.deepEqual(intervalCoverage([[1, 12]], 10, 18), before);
 console.log(

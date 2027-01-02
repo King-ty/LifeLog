@@ -12,7 +12,7 @@ This guide follows the development branch. The **v0.5.0 comparison baseline** al
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Windows, Linux and macOS [CLI](../../native/cli-host/src/standalone/main.rs), including Agent requests | Rust linked into the executable. Node.js generates static help, translations and protocol metadata at build time. | The [local store](../../native/store/src/lib.rs) coordinates with desktop processes through the same lock and journal. |
 | [Web](../../web/main.tsx)                                                                              | The browser loads the Rust core as WebAssembly.                                                                   | [IndexedDB](../../lib/platform/web-store.ts) at the current origin. A service worker caches application assets.        |
-| [Desktop](../../desktop/main.tsx), [Android, iOS and HarmonyOS](../../mobile/main.tsx)                 | The WebView loads the same Wasm. Native code also checks values at the storage boundary.                          | The [platform adapter](../../lib/platform/index.ts) selects the Tauri or HarmonyOS host.                               |
+| [Desktop](../../desktop/main.tsx), [Android, iOS and HarmonyOS](../../mobile/main.tsx)                 | The WebView calls native Rust. Installed clients ship no Wasm assets.                          | The [platform adapter](../../lib/platform/index.ts) selects the Tauri or HarmonyOS host.                               |
 | [Widgets](WIDGETS.md)                                                                                  | The widget host uses a synchronous rule bridge. It does not wait for a WebView.                                   | The host checks the snapshot version and performs the transaction.                                                     |
 | [Source CLI](../../cli/lifelog.mjs)                                                                    | The checkout launcher runs the native Rust CLI. TypeScript stays under `legacy/` for tests.                                                              | Each invocation has one writer. The packaged CLI never forwards a failed command to Node.js.                           |
 
@@ -20,7 +20,7 @@ This guide follows the development branch. The **v0.5.0 comparison baseline** al
 
 The [application client](../../lib/application.ts) identifies the expected Rust target and protocol before accepting commands. The Web build calls Wasm. Packaged clients send the same JSON through a [native transport](../../lib/platform/native-application.ts) to Tauri or ArkWeb. A failed command stops at that boundary. Raw host errors stay out of the interface.
 
-The [Rust dispatcher](../../native/core/src/rules.rs) only sees the supplied input. It cannot open a workspace or commit a change. Check native dispatch with `npm run desktop:test` and the browser adapter with `npm run core:check`. The earlier synchronous display helpers still use Wasm during migration.
+The [Rust dispatcher](../../native/core/src/rules.rs) only sees the supplied input. It cannot open a workspace or commit a change. Check native dispatch with `npm run desktop:test` and the browser adapter with `npm run core:check`. Startup loads finite decision tables for calendar, agenda and replica views from this same dispatcher.
 
 ## Trace a change
 
@@ -35,18 +35,18 @@ For the data format, monthly index and recovery journal, see [Architecture](ARCH
 
 ## Starting and replacing the WebAssembly module
 
-The browser and application WebViews load the required core alongside localization. [Startup](../../lib/platform/start-calculations.ts) waits for [ABI checks and probes](../../lib/core-wasm.ts) of the calendar and command adapters. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
+Only the browser loads a same-origin WebAssembly asset. [Startup](../../lib/platform/start-calculations.ts) waits for the [command probe](../../lib/action-wasm.ts) and the expected target and policy tables. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
 
-Run `npm run core:check` to reject incomplete modules on both first load and replacement. `npm run test:core` starts each unit-test process with the built Wasm module and the production adapters. It fails if that module cannot load. Run `npm test` separately for the reference implementation. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
+Run `npm run core:check` to test rejection of incomplete modules and compare the Rust commands with isolated references. Both `npm test` and `npm run test:core` load the real module in each unit-test process. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
 
 ## Shared calculations
 
 ### Dates and time zones
 
-[Calendar rules](../../native/core/src/calendar.rs) handle UTC days, date shifts, minute rounding and clock tolerance. Graphical clients run Wasm compiled from the same Rust library inside their WebView or browser. The native file store links date validation directly, and the packaged CLI binds the native calculations. Files, network requests and transactions remain with the host. Standalone background scripts and views awaiting initialization retain the TypeScript path during the transition.
+[Calendar rules](../../native/core/src/calendar.rs) define UTC dates and clock tolerance. The [clock policy](../../native/core/src/clock_policy.rs) supplies bounded decisions to views and widgets so rendering a list needs no per-row bridge calls. Hosts provide time zone observations, calendar formatting, local storage and transaction handling.
 
 - File a record by the UTC instant at its start. The portable form uses a four-digit year, an explicit Z or signed hour and minute offset, and optional seconds and fractions. Exact midnight written as hour 24 rolls over to the next day. A time zone change never renames a file.
-- Existing readers keep their historical fallback for nonportable values. Leap seconds, offsets without minutes and impossible dates remain outside the portable contract. The native reader and browser may still differ for these inputs. Never auto-correct, relocate or discard a row.
+- Leap seconds, offsets without minutes and impossible dates remain outside the portable contract. The native reader and browser may still differ for these inputs. Never auto-correct, relocate or discard a row.
 - For local input, the platform supplies nearby offsets and the result of converting each candidate back into the selected zone. Rust requires a unique instant. A gap requires another time and a fold needs an explicit offset. Reports use consecutive local midnights, allowing 23- and 25-hour days.
 - Display rounds to the nearest minute with ties up. Timer and record precision is retained. The one-minute clock tolerance is evaluated independently.
 
@@ -60,7 +60,7 @@ The [report adapter](../../lib/time-coverage.ts) sends up to 8,192 interval pair
 
 The [organizer](../../native/core/src/organize.rs) validates split and merge boundaries, orders selected rows and plans tag changes. The adapter allocates IDs and timestamps, preserves extension fields and builds the tombstones and undo receipt. A month uses 31 counters. The planner selects complete months or individual days and checks intervals that began outside the requested range. An end exactly at midnight belongs to the preceding day.
 
-The [action interface](../../native/core/src/rules.rs) receives the selected values only. A view calls Wasm, and the packaged CLI calls the library directly. Android and iOS widget hosts use their existing synchronous bridge. HarmonyOS cards load a separate native module without a Git dependency. The host keeps its transaction and retries a stale read with a fresh snapshot. A failed rule call cannot commit or silently choose a different action.
+The [action interface](../../native/core/src/rules.rs) receives the selected values only. A view uses the application client, and the packaged CLI calls the library directly. Android and iOS widget hosts use their existing synchronous bridge. HarmonyOS cards load a separate native module without a Git dependency. The host keeps its transaction and retries a stale read with a fresh snapshot. A failed rule call cannot commit or silently choose a different action.
 
 Run the [recording comparison](../../scripts/verify-recording.mjs) through `npm run core:check`. It fixes the clock and IDs, compares exact files, tests replay and injects a stale widget version. The host fixture exercises the protocol. Run the native package checks separately.
 
@@ -282,7 +282,7 @@ Run `npm run verify` and `npm run test:e2e:all` before switching an implementati
 
 For data changes, compare isolated copies of the same synthetic inputs. Check records, deletion markers, UTC files, index scope, conflict choices and receipts. Measure process startup, end-to-end latency and peak memory separately from calculation time. Compare against the latest accepted implementation using the same data and environment. Keep raw traces and historical timings outside source control.
 
-In the [browser test](../../tests/e2e/portable-core.spec.ts), discard startup probes, add a six-hour record, and check that the time, action and coverage functions actually ran. The share should be 25%. Disable Wasm and verify that startup reports an error without opening IndexedDB. Retry with a working module and check that recording succeeds. A valid but incomplete module must also block startup. Test native builds, widgets, device lifecycle, secure storage and real provider connections separately. The [performance procedure in Chinese](../testing/PERFORMANCE.md) separates file size, local command costs and synchronization.
+In the [browser test](../../tests/e2e/portable-core.spec.ts), verify startup loads all three policies, clear the probes, then add a six-hour record and check the write and coverage commands. The share should be 25%. Disable Wasm and verify that startup reports an error without opening IndexedDB. Retry with a working module and check that recording succeeds. A valid but incomplete module must also block startup. Test native builds, widgets, device lifecycle, secure storage and real provider connections separately. The [performance procedure in Chinese](../testing/PERFORMANCE.md) separates file size, local command costs and synchronization.
 
 ### When to remove a reference path
 
