@@ -109,7 +109,7 @@ impl Pages {
 /// can count canonical bytes without rewriting a single portable file.
 pub fn checkpoints(
     entries: &Rows,
-    mut visit: impl FnMut(&str, String) -> Result<()>,
+    mut visit: impl FnMut(&str, String, usize) -> Result<()>,
 ) -> Result<Value> {
     let mut catalog = Catalog::empty();
     let mut months = BTreeMap::new();
@@ -137,7 +137,7 @@ pub fn checkpoints(
         }
         active.add_day(&folder, day, &rows).ok_or(INVALID)?;
         let body = day_file(&rows).ok_or(INVALID)?;
-        visit(path, body)?;
+        visit(path, body, rows.len())?;
         Ok(())
     })?;
     flush(&folder, &active)?;
@@ -149,9 +149,19 @@ pub fn checkpoints(
         json!({"catalog":serde_json::to_string(&catalog).map_err(|_|INVALID)?,"monthCatalogs":months}),
     )
 }
-fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> Result<()> {
+fn staged(
+    source: &Transfer<'_>,
+    files: &Files,
+    entries: &Rows,
+    mut meta: Value,
+    mut version: Option<FileVersion>,
+    guard: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let mut pages = Pages::default();
-    let index = checkpoints(entries, |path, body| {
+    let index = checkpoints(entries, |path, body, count| {
+        if let Some(v) = &mut version {
+            v.day(path, &body, count).ok_or(INVALID)?;
+        }
         if pages.bytes.saturating_add(body.len()) > 512 * 1024 {
             pages.put(source)?;
         }
@@ -168,15 +178,36 @@ fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> 
         "entryIndex":index,
         "parts":pages.checks});
     step["files"] = Value::Object(encoded);
+    if let Some(v) = version {
+        meta["baseline"]["checksum"] = json!(v.encode().ok_or(INVALID)?);
+    }
     step["meta"] = meta;
+    guard()?;
     if source.step(step)? != true {
         return Err(STALE.into());
     }
     Ok(())
 }
 pub fn commit(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> Result<()> {
+    guarded(source, files, entries, meta, false, || Ok(()))
+}
+// When adopting the complete remote tree, calculate its file version from
+// the very same days used to build the journal and monthly checkpoints.
+pub fn guarded(
+    source: &Transfer<'_>,
+    files: &Files,
+    entries: &Rows,
+    meta: Value,
+    adopt: bool,
+    guard: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     transfer::check_files(files)?;
-    let result = staged(source, files, entries, meta);
+    let version = if adopt {
+        Some(FileVersion::new(files).ok_or(INVALID)?)
+    } else {
+        None
+    };
+    let result = staged(source, files, entries, meta, version, guard);
     // The store recovers any active transaction before cleaning its scratch
     // pages. Never remove journal-owned files directly from this adapter.
     if result.is_err() {

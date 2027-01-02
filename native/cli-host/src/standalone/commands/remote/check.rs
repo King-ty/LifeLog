@@ -110,7 +110,7 @@ fn verify(store: &Store, args: &Args) -> Result<Value> {
     for row in source.files.values() {
         bytes += data_file(row).ok_or(BASE)?.len();
     }
-    step["entryIndex"] = install::checkpoints(&entries, |_, body| {
+    step["entryIndex"] = install::checkpoints(&entries, |_, body, _| {
         count += 1;
         bytes += body.len();
         Ok(())

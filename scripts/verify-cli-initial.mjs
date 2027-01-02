@@ -68,6 +68,38 @@ for (const lang of ['en', 'zh-CN']) {
     assert.equal(local.initialUpload, undefined);
     assert.equal(local.syncOwner, null);
     assert.equal(local.dirty, false);
+    const peer = await nativeWorkspace();
+    try {
+      peer.call('init');
+      const prior = JSON.parse(await peer.state());
+      result(peer.run('remote', 'set', repo));
+      const received = result(peer.run('sync'));
+      assert.equal(received.head, start.head);
+      assert.equal(received.reviewed, undefined);
+      assert.deepEqual(await peer.portable(), await portable());
+      const saved = JSON.parse(await peer.state());
+      assert.equal(saved.deviceId, prior.deviceId);
+      assert.equal(saved.baseline.checksum, local.baseline.checksum);
+      assert.equal(saved.dirty, false);
+      assert.ok(!saved.approvedTarget, 'read access did not approve upload');
+      const again = peer.run('sync');
+      assert.equal(result(again).head, start.head);
+      assert.doesNotMatch(again.stderr, /workspace_index|workspace_entry_sync/);
+      const read = peer.run(
+        'list',
+        '--from',
+        '2026-01-31',
+        '--to',
+        '2026-02-02',
+      );
+      assert.equal(read.status, 0, read.stderr);
+      assert.doesNotMatch(
+        read.stderr,
+        /workspace_(?:index_page|read|commit)\b/,
+      );
+    } finally {
+      await peer.close();
+    }
     const repeat = result(run('sync'));
     assert.equal(repeat.head, start.head);
     assert.equal(repeat.reviewed, undefined);
