@@ -36,3 +36,30 @@ fn a_new_quantity_uses_the_widget_request_id_without_losing_the_skip() {
     assert_eq!(response["row"]["status"], "progress");
     assert_eq!(response["resume"], "drink-skip-2026-01-01");
 }
+
+#[test]
+fn fractional_goals_use_the_same_level_for_range_cards_and_streaks() {
+    let goal = json!({"target":30,"bound":"range","upper":60,"effectiveFrom":"2024-02-01",
+        "period":"day","daysPerWeek":null,"weekdays":[1,2,3,4,5,6,7]});
+    let values = [29.99, 29.999999999, 30., 45., 60., 60.000000001, 60.01];
+    let days = values.map(
+        |value| json!({"manual":0,"recorded":value,"skipped":false,"paused":false,"goal":goal}),
+    );
+    let result = check(
+        json!({"op":"habitProgress","series":[{"monday":"2024-02-26","days":days,
+        "range":{"from":"2024-02-26","to":"2024-03-03","today":"2024-03-04"}}]}),
+    );
+    let report = &result[0];
+    for (i, value) in values.iter().enumerate() {
+        let expected = check(json!({"op":"goalLevel","limit":goal,"value":value}));
+        assert_eq!(report["rows"][i]["level"], expected);
+        assert_eq!(
+            report["rows"][i]["period"]["complete"],
+            expected == "within"
+        );
+    }
+    assert_eq!(report["stats"]["periods"], 7);
+    assert_eq!(report["stats"]["completed"], 5);
+    assert_eq!(report["stats"]["longest"], 5);
+    assert_eq!(report["stats"]["streak"], 0);
+}
