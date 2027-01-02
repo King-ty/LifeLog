@@ -121,7 +121,7 @@ export async function upgradeRemote({
   if (!native) {
     if (target.provider !== 'github')
       throw new AppError('migration.gitRequired');
-    if (needsStaging(changes)) {
+    if (await needsStaging(changes)) {
       const oid = await uploadChanges(
         target,
         request,
