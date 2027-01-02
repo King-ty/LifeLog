@@ -33,6 +33,9 @@ impl<'a> Transaction<'a> {
         (&self.previous, &mut self.draft)
     }
     pub fn prepare(&self) -> Option<Value> {
+        self.prepare_review(None)
+    }
+    pub fn prepare_review(&self, resolve: Option<(&str, &str)>) -> Option<Value> {
         let previous = &self.previous;
         let next = &self.draft;
         if previous.files != next.files {
@@ -88,7 +91,20 @@ impl<'a> Transaction<'a> {
                 .files
                 .insert(path.clone(), lifelog_core::json::data_file(item)?);
         }
-        for conflict in previous.meta["conflicts"].as_array()? {
+        let conflicts = previous.meta["conflicts"].as_array()?;
+        let mut resolving = std::collections::BTreeSet::new();
+        if let Some((id, _)) = resolve {
+            for c in lifelog_core::resolution::selected(conflicts, id)? {
+                resolving.insert((c["collection"].as_str()?, c["entityId"].as_str()?));
+            }
+        }
+        for conflict in conflicts {
+            if resolving.contains(&(
+                conflict["collection"].as_str()?,
+                conflict["entityId"].as_str()?,
+            )) {
+                continue;
+            }
             let key = format!(
                 "{}/{}",
                 conflict["collection"].as_str()?,
@@ -106,6 +122,9 @@ impl<'a> Transaction<'a> {
             .checked_add(u64::from(modified))?;
         let mut meta = json!({"revision":revision,"localRevision":local,
             "dirty":modified||previous.meta["dirty"]!=false,"originals":patch.originals});
+        if let Some((id, side)) = resolve {
+            meta["resolve"] = json!({"id":id,"side":side});
+        }
         for k in ["entryUndo", "widgetSettings", "agentReceipts"] {
             if let Some(v) = next.meta.get(k) {
                 meta[k] = v.clone();

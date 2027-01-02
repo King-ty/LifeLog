@@ -19,6 +19,7 @@ pub mod reconcile;
 pub mod recording;
 pub mod remote;
 pub mod replica;
+pub mod resolution;
 pub mod rules;
 
 #[cfg(target_arch = "wasm32")]
