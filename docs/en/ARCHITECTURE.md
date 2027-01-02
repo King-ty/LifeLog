@@ -6,7 +6,7 @@
 
 ## Layers
 
-The React shell in `components/timeflow-app.tsx` assembles navigation and lazy-loaded `components/*-workspace.tsx` views. Hooks coordinate timers, edits, filters, analytics and repository connections. The `lib` modules implement time arithmetic, entities, reporting, transactions, merging and sync across Web, Tauri and HarmonyOS. UI code reaches native services through the platform layer.
+The [React shell](../../components/timeflow-app.tsx) loads workspaces on demand. Hooks coordinate timers, edits, filters, analytics and repository connections. The [Rust core](../../native/core/src/lib.rs) evaluates rules on supplied values. Graphical clients call compiled WebAssembly through TypeScript adapters. The packaged CLI links the same core directly. The [platform layer](../../lib/platform/index.ts) controls access to native services.
 
 Web uses IndexedDB at the site's origin. Desktop and CLI share file locks, compare-and-swap checks and a recovery journal. Mobile apps use platform sandboxes. See [widgets](WIDGETS.md) for separate extension processes.
 

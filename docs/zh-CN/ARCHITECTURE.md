@@ -6,7 +6,7 @@
 
 ## 分层
 
-React 界面位于 `components`、`hooks`：各页面拆为 `components/*-workspace.tsx` 按需加载，跨页状态与副作用集中在 `hooks/`（计时、记录编辑、记录筛选、仓库连接、分析等），`components/timeflow-app.tsx` 只负责导航外壳与组装。`lib` 包含实体、时间计算、统计、业务事务、合并与同步。Web、Tauri 桌面／手机和鸿蒙宿主通过 `lib/platform` 的能力边界接入存储、通知、文件选择、凭据和生命周期。CLI 直接复用核心逻辑。
+[React 应用外壳](../../components/timeflow-app.tsx)按需加载工作区。钩子协调计时、编辑、筛选、统计和仓库连接。[Rust 核心](../../native/core/src/lib.rs)根据传入的值计算规则。图形端通过 TypeScript 适配器调用编译出的 WebAssembly，独立 CLI 直接链接同一个核心。访问原生服务统一经过[平台层](../../lib/platform/index.ts)。
 
 Web 使用站点 IndexedDB；桌面和 CLI 使用本机文件事务、锁、CAS 与恢复日志，手机使用平台沙盒。平台层负责系统 API，界面不直接散落调用原生 SDK。系统小组件详见 [卡片机制](WIDGETS.md)。
 
