@@ -1,3 +1,4 @@
+import './test-core.mjs';
 // node --experimental-strip-types scripts/verify-lifelog-cli.mjs
 // End-to-end shared-backend lifelog CLI smoke over an isolated folder & vault.
 import assert from 'node:assert/strict';

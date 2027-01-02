@@ -7,22 +7,74 @@ use crate::{
 };
 use serde_json::{json, Value};
 
-pub fn valid_time(row: &Value, now: i64) -> Option<()> {
-    let start = parse_instant(row["startedAt"].as_str()?.as_bytes())?;
-    let last = match row.get("endedAt")? {
-        Value::Null => start,
-        v => {
-            let end = parse_instant(v.as_str()?.as_bytes())?;
-            if end <= start {
-                return None;
-            }
-            end
-        }
+use serde::Deserialize;
+
+fn check_time(row: &Value, now: i64) -> Result<(), &'static str> {
+    let instant = |value: &Value| parse_instant(value.as_str()?.as_bytes());
+    let start = instant(&row["startedAt"]).ok_or("start")?;
+    let (last, error) = match row.get("endedAt") {
+        Some(Value::Null) => (start, "futureStart"),
+        Some(value) => (
+            instant(value).filter(|end| *end > start).ok_or("order")?,
+            "futureEnd",
+        ),
+        None => return Err("order"),
     };
-    (!is_future(last as f64, now as f64)).then_some(())
+    if is_future(last as f64, now as f64) {
+        return Err(error);
+    }
+    Ok(())
+}
+pub fn valid_time(row: &Value, now: i64) -> Option<()> {
+    check_time(row, now).ok()
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Write {
+    Create {
+        fields: Value,
+        id: String,
+        device: String,
+        at: String,
+    },
+    Edit {
+        row: Value,
+        patch: Value,
+        at: String,
+    },
+}
+
+impl Write {
+    pub fn apply(self) -> Option<Value> {
+        let (row, at) = match self {
+            Self::Create {
+                fields,
+                id,
+                device,
+                at,
+            } => (new_row(&fields, &id, &device, &at)?, at),
+            Self::Edit { row, patch, at } => (edited_row(&row, &patch, &at)?, at),
+        };
+        Some(match check_time(&row, parse_instant(at.as_bytes())?) {
+            Ok(()) => json!({"row":row}),
+            Err(code) => json!({"error":code}),
+        })
+    }
 }
 
 pub fn create(fields: &Value, id: &str, device: &str, at: &str) -> Option<Value> {
+    let row = new_row(fields, id, device, at)?;
+    valid_time(&row, parse_instant(at.as_bytes())?)?;
+    Some(row)
+}
+pub fn update(row: &Value, patch: &Value, at: &str) -> Option<Value> {
+    let next = edited_row(row, patch, at)?;
+    valid_time(&next, parse_instant(at.as_bytes())?)?;
+    Some(next)
+}
+
+fn new_row(fields: &Value, id: &str, device: &str, at: &str) -> Option<Value> {
     if !valid_id(id) {
         return None;
     }
@@ -42,11 +94,11 @@ pub fn create(fields: &Value, id: &str, device: &str, at: &str) -> Option<Value>
     if let Some(habit) = assigned.get("habitId") {
         row["habitId"] = habit.clone();
     }
-    valid_time(&row, parse_instant(at.as_bytes())?)?;
     Some(row)
 }
 
-pub fn update(row: &Value, patch: &Value, at: &str) -> Option<Value> {
+fn edited_row(row: &Value, patch: &Value, at: &str) -> Option<Value> {
+    row.as_object()?;
     let mut next = row.clone();
     for (key, value) in patch.as_object()? {
         if !matches!(key.as_str(), "id" | "createdAt" | "updatedAt") {
@@ -63,7 +115,6 @@ pub fn update(row: &Value, patch: &Value, at: &str) -> Option<Value> {
             .as_object_mut()?
             .remove("lifelog.timerStop");
     }
-    valid_time(&next, parse_instant(at.as_bytes())?)?;
     Some(next)
 }
 

@@ -178,6 +178,10 @@ export type Operations = {
     },
     'below' | 'within' | 'over',
   ];
+  entryWrite: [
+    { command: import('./entry-commands.ts').EntryWrite },
+    import('./entry-commands.ts').WriteResult<Entry>,
+  ];
   habitGoal: [
     {
       start: string;

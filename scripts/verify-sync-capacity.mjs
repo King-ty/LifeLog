@@ -1,3 +1,4 @@
+import './test-core.mjs';
 // Opt-in capacity checks: node --expose-gc --experimental-strip-types scripts/verify-sync-capacity.mjs
 // Up to 60,001 synthetic paths or 64 MiB + 1 byte. No network, credentials or persistent user storage.
 import 'fake-indexeddb/auto';

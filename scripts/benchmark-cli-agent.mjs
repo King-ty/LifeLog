@@ -1,3 +1,4 @@
+import './test-core.mjs';
 // Only the benchmark's new temporary directory is used. No remotes or accounts.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

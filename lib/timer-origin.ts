@@ -42,19 +42,6 @@ export function switchedExtensions(entry: Entry, previous: Entry) {
 
 // Editing either boundary invalidates previous evidence, even if someone
 // subsequently edits it back. Description-only changes keep the receipt.
-export function clearEditedStop(before: Entry, after: Entry) {
-  if (!before.extensions?.[stopKey]) return;
-  if (
-    before.startedAt !== after.startedAt ||
-    before.endedAt !== after.endedAt ||
-    before.endTimeZone !== after.endTimeZone ||
-    before.deletedAt !== after.deletedAt
-  ) {
-    after.extensions = { ...after.extensions };
-    delete after.extensions[stopKey];
-  }
-}
-
 function explicitStop(base: Entry, entry: Entry) {
   const value = entry.extensions?.[stopKey] as Partial<Stop> | undefined;
   return (
