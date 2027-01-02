@@ -4,7 +4,7 @@
 
 [Downloads](https://github.com/King-ty/LifeLog/releases) · [CLI](#cli) · [Backups](#backups) · [Daily file migration](#daily-file-migration)
 
-**Check the version before opening existing data.** The [v0.4.1 release](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1) uses JSON backups and one file per entry. Its CLI does not support ZIP restore, `migrate-paths` or `agent`. This guide also covers features in `main` being prepared for v0.5.0. Check the release tag, source commit and CLI help when the displayed version alone is ambiguous.
+**Check every client before converting data.** [v0.4.1](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1) uses one file per entry and JSON backups. v0.5.0 introduces daily files, ZIP restore and the `migrate-paths` and `agent` commands. Older clients cannot read converted workspaces. If the web or app store version is still on v0.4.1, keep it disconnected from the converted repository. Check the release tag, source commit and CLI help when the displayed version is ambiguous.
 
 ## Before an upgrade
 
@@ -42,7 +42,7 @@ The disk image also bundles the `lifelog` CLI, which shares the default workspac
 
 Choose `LifeLog-<version>-android-arm64.apk` for Android 8+ on arm64. Use the system installer with permission only for your chosen installation source. USB debugging is unnecessary. A differently signed debug build cannot be upgraded in place. Keep the original installation until you have verified a restore elsewhere. Add widgets again and grant only the reminder permissions you need.
 
-The release may not include a separate certificate file. Use the Android SDK's `apksigner verify --print-certs FILE.apk` to compare the signer’s SHA-256 digest with this v0.4.1 release fingerprint.
+The release may not include a separate certificate file. Use the Android SDK's `apksigner verify --print-certs FILE.apk` to compare the signer’s SHA-256 digest with the fingerprint shared by the v0.4.1 and v0.5.0 releases.
 
 ```
 19601d017e13151fa90cddb95b94798ca6409698d24e0891d01d2fbfce2f455e

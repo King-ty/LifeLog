@@ -8,7 +8,7 @@ LifeLog（原名 TimeFlow）用来记录时间、安排计划、回顾生活。�
 
 **[试用网页版](https://king-ty.github.io/LifeLog/) · [下载安装包](https://github.com/King-ty/LifeLog/releases) · [华为应用市场](https://appgallery.huawei.com/app/C6917616652333600505)**
 
-> **当前为 `main` 开发版**。本文和截图展示面向 v0.5.0 的开发进度。[最新正式版](https://github.com/King-ty/LifeLog/releases/latest) · [v0.4.1 发布说明](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1)。v0.4.1 应用和同版网页使用 JSON 备份，日文件、ZIP 恢复和 Agent 协议需要新版。请先阅读[升级须知](docs/zh-CN/INSTALL.md)。
+> **本文跟随 `main` 更新。** [最新正式版](https://github.com/King-ty/LifeLog/releases/latest) · [变更记录](CHANGELOG.zh-CN.md)。从 v0.5.0 起，LifeLog 按天保存记录，使用 ZIP 备份恢复数据。若还在使用 v0.4.1，请先[备份数据并升级所有客户端](docs/zh-CN/INSTALL.md)，再转换共用仓库。网页和应用商店的版本请单独核对。
 
 <p align="center">
   <a href="docs/screenshots/time-dial.png"><img src="docs/screenshots/time-dial.png" width="32%" alt="记录页的 24 小时时间盘，正在计时的晚间阅读已持续 27 分钟"></a>
