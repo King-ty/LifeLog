@@ -175,7 +175,7 @@ export async function proveDays(delta: IncomingDays, workspace: Workspace) {
   return { rows, old, next };
 }
 
-export function currentBase(delta: IncomingDays, view: LocalState) {
+export async function currentBase(delta: IncomingDays, view: LocalState) {
   delta.check(view);
   return (
     view.linkedWorkspaceId === view.workspace.manifest.workspaceId &&

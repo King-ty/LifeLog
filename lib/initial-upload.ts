@@ -120,7 +120,8 @@ async function apiUpload(
   for await (const batch of pages()) {
     hashes.push(await digest(JSON.stringify(batch)));
     total += batch.length;
-    small = hashes.length === 1 && !needsStaging(batch) ? batch : undefined;
+    small =
+      hashes.length === 1 && !(await needsStaging(batch)) ? batch : undefined;
   }
   if (small) {
     await save(true);

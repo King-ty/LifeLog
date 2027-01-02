@@ -84,7 +84,7 @@ export function fileUploads(
         base.id !== w.manifest.workspaceId ||
         Object.keys(base.originals).length ||
         Object.keys(pending ?? {}).length ||
-        !currentBase(delta, current) ||
+        !(await currentBase(delta, current)) ||
         w.entries.some((e) =>
           split
             ? !delta.before.has(entryPath(e))
@@ -121,7 +121,7 @@ export function fileUploads(
           const local = decodeDesktopState(page.snapshot, initialState);
           const month = local.workspace;
           if (
-            !currentBase(delta, local) ||
+            !(await currentBase(delta, local)) ||
             local.revision !== current.revision ||
             !selectionAgrees(index.catalog, part, month)
           )
@@ -218,7 +218,7 @@ export function fileUploads(
         missing.size !== Object.keys(base.originals).length ||
         base.id !== w.manifest.workspaceId ||
         current.linkedWorkspaceId !== base.id ||
-        !allowIncremental({
+        !(await allowIncremental({
           matchingHead: current.baselineHead === claim.head,
           matchingRemote: current.linkedRemoteKey === claim.key,
           conflicts: !!current.conflicts.length,
@@ -233,7 +233,7 @@ export function fileUploads(
           enabled: current.autoSync !== false,
           sending: true,
           dirty: !!snapshot.meta?.dirty,
-        })
+        }))
       )
         return null;
       const update = fileMonthUpdate(base.checksum);

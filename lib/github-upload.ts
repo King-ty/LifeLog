@@ -1,4 +1,4 @@
-import { actionRule } from './action-engine.ts';
+import { execute } from './application.ts';
 import {
   encodeDataFile,
   workspaceFiles,
@@ -100,10 +100,7 @@ export function needsStaging(changes: Change[]) {
       if (bytes > BATCH_BYTES) break;
     }
   }
-  return (
-    actionRule('publication', { paths, bytes }) ??
-    (paths > 100 || bytes > BATCH_BYTES)
-  );
+  return execute('publication', { paths, bytes });
 }
 const encoder = new TextEncoder();
 const encodedSize = (change: Change) =>

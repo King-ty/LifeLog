@@ -695,7 +695,7 @@ async function pushPending(
   const request: GithubRequest = (path, init) =>
     providerRequest(path, auth, init, config.provider);
   if (config.provider !== 'gitee') {
-    if (!needsStaging(changes))
+    if (!(await needsStaging(changes)))
       return commitFiles(config, request, head, batchId, changes);
     // An API page is not a visible commit. Reuse the resumable tree builder
     // after ruling out a native publication, keeping one expected branch head.
@@ -1574,7 +1574,8 @@ async function syncUnlocked(
     const giteeUpload = native
       ? undefined
       : gitee?.prepareGiteeUpload(config, batchId, plan);
-    const staged = config.provider === 'github' && needsStaging(changes);
+    const staged =
+      config.provider === 'github' && (await needsStaging(changes));
     const flight: Flight = {
       batchId,
       expectedHead: head,
