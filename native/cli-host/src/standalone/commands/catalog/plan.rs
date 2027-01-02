@@ -103,10 +103,6 @@ pub(super) fn arrange(c: &Input<'_>, v: &mut View, mut t: Value) -> Option<Value
     if !t["completedAt"].is_null() || task::slot(v, &t).is_some() {
         return None;
     }
-    let id = format!("task-slot-{}", t["id"].as_str()?)
-        .chars()
-        .take(80)
-        .collect::<String>();
     let mut patch = input(
         c,
         v,
@@ -114,17 +110,11 @@ pub(super) fn arrange(c: &Input<'_>, v: &mut View, mut t: Value) -> Option<Value
         json!({"title":t["title"],"categoryId":t["categoryId"],"tagIds":t["tagIds"],"notes":t["notes"]}),
     )?;
     patch["taskId"] = t["id"].clone();
+    let day = occurrences::anchor(&patch["schedule"])?.to_string();
+    let changes = lifelog_core::agenda::plan::slot(&t, &patch["schedule"], &day)?;
+    let id = changes["id"].as_str()?;
     if !c.a.has("remind") {
-        patch["reminder"] = if t["reminder"]["basis"] == "planned" {
-            let label = if patch["schedule"]["kind"] == "timed" {
-                &patch["schedule"]["timeZone"]
-            } else {
-                &t["plannedAt"]["timeZone"]
-            };
-            json!({"timeZone":label,"minutesBefore":t["reminder"]["minutesBefore"]})
-        } else {
-            Value::Null
-        };
+        patch["reminder"] = changes["reminder"].clone();
     }
     let p = if let Some(mut p) = v.files.get(&format!("plans/{id}.json")).cloned() {
         if p["taskId"] != t["id"] || p["extensions"]["taskSchedule"] != true {
@@ -137,14 +127,9 @@ pub(super) fn arrange(c: &Input<'_>, v: &mut View, mut t: Value) -> Option<Value
         finish(v, "plans", p, &c.at)?
     } else {
         patch["extensions"] = json!({"taskSchedule":true});
-        create(c, v, patch, &id)?
+        create(c, v, patch, id)?
     };
-    t["plannedAt"] = Value::Null;
-    t["plannedDate"] = json!(occurrences::anchor(&p["schedule"])?.to_string());
-    t["scheduledPlanId"] = json!(id);
-    if t["reminder"]["basis"] == "planned" {
-        t["reminder"] = Value::Null;
-    }
+    merge(&mut t, changes["task"].clone())?;
     task::declare(v, &t)?;
     finish(v, "tasks", t, &c.at)?;
     Some(p)
