@@ -102,9 +102,15 @@ pub fn tags(mode: &str, current: Vec<String>, selected: Vec<String>) -> Option<V
     Some(json!(result))
 }
 
+#[derive(serde::Serialize)]
+pub struct Bulk {
+    pub changed: bool,
+    pub rows: Vec<Value>,
+}
+
 /// The host resolves names to stable IDs before editing. The handler
 /// owns the patch and stamps the entire selection only if it changes.
-pub fn bulk(rows: &[Value], request: &Value, selected: &[String], at: &str) -> Option<Vec<Value>> {
+pub fn bulk(rows: &[Value], request: &Value, selected: &[String], at: &str) -> Option<Bulk> {
     let mode = request["tags"]["mode"].as_str();
     if !request["tags"].is_null() && mode.is_none() {
         return None;
@@ -126,7 +132,10 @@ pub fn bulk(rows: &[Value], request: &Value, selected: &[String], at: &str) -> O
         changed |= previous != *row;
         row["updatedAt"] = json!(at);
     }
-    changed.then_some(next)
+    Some(Bulk {
+        changed,
+        rows: next,
+    })
 }
 
 /// Ignore the previous structural edit identifier when comparing rows for

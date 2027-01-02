@@ -1061,7 +1061,7 @@ void test('HTTP sync persists and resolves an entire concurrent split group with
     }),
   );
   const remote = clone(w);
-  organizeEntries(
+  await organizeEntries(
     remote,
     { deviceId: uid() },
     {

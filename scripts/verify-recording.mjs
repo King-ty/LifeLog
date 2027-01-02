@@ -18,11 +18,9 @@ import {
 import { applyQuickAction } from '../lib/quick-actions.ts';
 import { planTimerStop } from '../lib/entry-time.ts';
 import { buildFileCatalog, selectFiles } from '../lib/file-entries.ts';
-import {
-  entryEditPreview,
-  organizeEntries,
-  undoEntryEdit,
-} from '../lib/entry-organizer.ts';
+import * as oldOrganizer from '../legacy/lib/entry-organizer.ts';
+import * as organizer from '../lib/entry-organizer.ts';
+import { initializeApplication } from '../lib/application.ts';
 
 const source = new URL(
   '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
@@ -56,7 +54,10 @@ for (const action of ['start', 'stop', 'switch']) {
 }
 
 const instant = Date.parse('2025-01-31T23:59:59.500Z');
-function example(applyQuickAction) {
+async function example(
+  applyQuickAction,
+  { entryEditPreview, organizeEntries, undoEntryEdit },
+) {
   let issued = 0;
   const fake = mock.method(globalThis.crypto, 'randomUUID', () => {
     issued += 1;
@@ -106,9 +107,9 @@ function example(applyQuickAction) {
       }
     }
     const actual = [];
-    const preview = (request) => {
+    const preview = async (request) => {
       try {
-        return entryEditPreview(w, request);
+        return await entryEditPreview(w, request);
       } catch (error) {
         assert.ok(error.code);
         return error.code;
@@ -116,7 +117,7 @@ function example(applyQuickAction) {
     };
     for (const at of [early.startedAt, early.endedAt, iso(0), 'bad']) {
       actual.push(
-        preview({ kind: 'split', ids: [early.id], at, timeZone: 'UTC' }),
+        await preview({ kind: 'split', ids: [early.id], at, timeZone: 'UTC' }),
       );
     }
     for (const tags of [
@@ -124,9 +125,9 @@ function example(applyQuickAction) {
       { mode: 'add', names: [' '] },
       { mode: 'replace', names: [] },
     ]) {
-      actual.push(preview({ kind: 'bulk', ids: [early.id], tags }));
+      actual.push(await preview({ kind: 'bulk', ids: [early.id], tags }));
     }
-    const parts = organizeEntries(w, s, {
+    const parts = await organizeEntries(w, s, {
       kind: 'split',
       ids: [early.id],
       at: iso(0),
@@ -135,14 +136,14 @@ function example(applyQuickAction) {
     const ids = parts.map((e) => e.id).reverse();
     for (const mode of ['add', 'replace', 'remove']) {
       actual.push(
-        organizeEntries(w, s, {
+        await organizeEntries(w, s, {
           kind: 'bulk',
           ids,
           tags: { mode, names: ['c', 'b'] },
         }),
       );
     }
-    actual.push(organizeEntries(w, s, { kind: 'merge', ids }));
+    actual.push(await organizeEntries(w, s, { kind: 'merge', ids }));
     undoEntryEdit(w, s);
     const request = {
       kind: 'switch',
@@ -252,10 +253,11 @@ function background() {
 
 mock.timers.enable({ apis: ['Date'], now: instant + 86400000 });
 try {
-  const expected = example(original);
+  const expected = await example(original, oldOrganizer);
+  await initializeApplication(exchange, 'wasm');
   setCalendarEngine(clock);
   setActionEngine(exchange);
-  assert.deepEqual(example(applyQuickAction), expected);
+  assert.deepEqual(await example(applyQuickAction, organizer), expected);
   background();
   for (const [input, effect] of effectCases)
     assert.equal(actionRule('transition', input), effect);

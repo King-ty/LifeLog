@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useI18n } from './i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
 import {
@@ -53,43 +54,62 @@ export function EntryOrganizer({
     [tags, setTags] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  let edit: EntryEdit | null = null,
-    problem = '',
-    preview: ReturnType<typeof entryEditPreview> | null = null;
-  try {
-    const ids = request.entries.map((e) => e.id);
-    edit =
-      request.kind === 'split'
-        ? {
-            kind: 'split',
-            ids,
-            at: resolveEntryInput(splitAt, displayZone, middle),
-            timeZone: displayZone,
-          }
-        : request.kind === 'merge'
-          ? { kind: 'merge', ids }
-          : {
-              kind: 'bulk',
+  const read = useMemo(
+    () => async () => {
+      const ids = request.entries.map((e) => e.id);
+      const edit: EntryEdit =
+        request.kind === 'split'
+          ? {
+              kind: 'split',
               ids,
-              ...(category === 'keep'
-                ? {}
-                : { categoryId: category === 'none' ? null : category }),
-              ...(tagMode === 'keep'
-                ? {}
-                : {
-                    tags: {
-                      mode: tagMode as 'add' | 'remove' | 'replace',
-                      names: tags
-                        .split(/[,，]/)
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    },
-                  }),
-            };
-    preview = entryEditPreview(workspace, edit, conflicts, request.entries);
-  } catch (e) {
-    problem = message(e);
-  }
+              at: resolveEntryInput(splitAt, displayZone, middle),
+              timeZone: displayZone,
+            }
+          : request.kind === 'merge'
+            ? { kind: 'merge', ids }
+            : {
+                kind: 'bulk',
+                ids,
+                ...(category === 'keep'
+                  ? {}
+                  : { categoryId: category === 'none' ? null : category }),
+                ...(tagMode === 'keep'
+                  ? {}
+                  : {
+                      tags: {
+                        mode: tagMode as 'add' | 'remove' | 'replace',
+                        names: tags
+                          .split(/[,，]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      },
+                    }),
+              };
+      return {
+        edit,
+        preview: await entryEditPreview(
+          workspace,
+          edit,
+          conflicts,
+          request.entries,
+        ),
+      };
+    },
+    [
+      workspace,
+      conflicts,
+      request,
+      splitAt,
+      displayZone,
+      middle,
+      category,
+      tagMode,
+      tags,
+    ],
+  );
+  const result = useApplicationQuery(read);
+  const problem = result && 'error' in result ? message(result.error) : '';
+  const { edit, preview } = result?.value ?? {};
   const rows = preview?.rows || request.entries;
   const title =
     request.kind === 'split'
@@ -202,7 +222,7 @@ export function EntryOrganizer({
                 })}
               </p>
             )}
-            {request.kind === 'split' && !problem && (
+            {request.kind === 'split' && preview && (
               <p>
                 <span className="entry-edit-instant">
                   {localInput(rows[0].startedAt, displayZone, true).replace(
@@ -227,7 +247,7 @@ export function EntryOrganizer({
                 </span>
               </p>
             )}
-            {request.kind === 'merge' && !problem && (
+            {request.kind === 'merge' && preview && (
               <p>
                 <span className="entry-edit-instant">
                   {localInput(rows[0].startedAt, displayZone, true).replace(
@@ -319,7 +339,7 @@ export function EntryOrganizer({
             >
               {tr('取消')}
             </Button>
-            <Button type="submit" disabled={busy || !!problem}>
+            <Button type="submit" disabled={busy || !edit || !!problem}>
               {busy ? tr('正在保存…') : tr('确认整理')}
             </Button>
           </div>

@@ -50,7 +50,33 @@ export type Transfer = {
   sending: boolean;
   dirty: boolean;
 };
+type Entry = import('./core.ts').Entry;
+type EditTarget = Pick<
+  Entry,
+  'id' | 'startedAt' | 'endedAt' | 'startTimeZone' | 'endTimeZone' | 'deletedAt'
+>;
+type EditPatch = Pick<Entry, 'id' | 'categoryId' | 'tagIds'>;
 export type Operations = {
+  replaceEntries: [
+    {
+      rows: EditTarget[];
+      cut?: [string, string];
+      device: string;
+      at: string;
+      operation: string;
+      outputs: string[];
+    },
+    (EditTarget & Partial<Entry>)[] | null,
+  ];
+  bulkEdit: [
+    {
+      rows: EditPatch[];
+      patch: { categoryId?: string | null; tags?: { mode: string } };
+      selected: string[];
+      at: string;
+    },
+    { changed: boolean; rows: (EditPatch & { updatedAt: string })[] } | null,
+  ];
   archiveBatch: [
     { rows: number; used: number; sizes: number[] },
     number[] | null,

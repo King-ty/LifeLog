@@ -87,11 +87,11 @@ void test('repeat starts a fresh segment, skips past plans and unavailable links
   assert.equal(next.taskId, null);
   assert.equal(live(w).filter((e) => !e.endedAt).length, 3);
 });
-void test('split preserves endpoints, total duration, metadata and tombstones; native reopen can undo', () => {
+void test('split preserves endpoints, total duration, metadata and tombstones; native reopen can undo', async () => {
   const { s, w, e } = fixture();
   const before = clone(e);
   e.extensions.custom = { text: 'kept' };
-  const pieces = split(w, s, e.id);
+  const pieces = await split(w, s, e.id);
   assert.equal(pieces.length, 2);
   assert.equal(total(w), 7200000);
   assert.equal(pieces[0].endedAt, pieces[1].startedAt);
@@ -114,13 +114,13 @@ void test('split preserves endpoints, total duration, metadata and tombstones; n
   assert.equal(reopened.workspace.entries.length, 3);
   assert.equal(reopened.entryUndo, null);
 });
-void test('split rejects endpoints, running records, stale UI and conflicts without mutation', () => {
+void test('split rejects endpoints, running records, stale UI and conflicts without mutation', async () => {
   const { s, w, e } = fixture();
   const before = canonical(w);
   for (const at of [e.startedAt, e.endedAt, 'invalid'])
-    assert.throws(() => split(w, s, e.id, at));
+    await assert.rejects(() => split(w, s, e.id, at));
   assert.equal(canonical(w), before);
-  assert.throws(
+  await assert.rejects(
     () =>
       organizeEntries(
         w,
@@ -136,12 +136,12 @@ void test('split rejects endpoints, running records, stale UI and conflicts with
     /已变化/,
   );
   s.conflicts = [{ collection: 'entries', entityId: e.id }];
-  assert.throws(() => split(w, s, e.id), /冲突/);
+  await assert.rejects(() => split(w, s, e.id), /冲突/);
   s.conflicts = [];
   e.endedAt = null;
-  assert.throws(() => split(w, s, e.id), /已结束/);
+  await assert.rejects(() => split(w, s, e.id), /已结束/);
 });
-void test('DST split and merge use absolute instants and retain endpoint time zones', () => {
+void test('DST split and merge use absolute instants and retain endpoint time zones', async () => {
   const s = initialState(),
     w = s.workspace,
     e = addEntry(
@@ -153,13 +153,13 @@ void test('DST split and merge use absolute instants and retain endpoint time zo
       },
       s.deviceId,
     );
-  const parts = organizeEntries(w, s, {
+  const parts = await organizeEntries(w, s, {
     kind: 'split',
     ids: [e.id],
     at: '2025-03-09T07:00:00Z',
     timeZone: 'America/New_York',
   });
-  const merged = organizeEntries(w, s, {
+  const merged = await organizeEntries(w, s, {
     kind: 'merge',
     ids: parts.map((e) => e.id),
   });
@@ -171,9 +171,9 @@ void test('DST split and merge use absolute instants and retain endpoint time zo
   assert.equal(live(w).length, 2);
   assert.equal(total(w), 3600000);
 });
-void test('merge refuses gaps, overlaps and differing links or metadata without silently adding time', () => {
+void test('merge refuses gaps, overlaps and differing links or metadata without silently adding time', async () => {
   const { s, w, e } = fixture();
-  const parts = split(w, s, e.id);
+  const parts = await split(w, s, e.id);
   for (const patch of [
     { startedAt: '2025-01-02T00:01Z' },
     { startedAt: '2025-01-01T23:59Z' },
@@ -185,15 +185,15 @@ void test('merge refuses gaps, overlaps and differing links or metadata without 
       row = copy.entries.find((x) => x.id === parts[1].id);
     Object.assign(row, patch);
     const before = canonical(copy);
-    assert.throws(() =>
+    await assert.rejects(() =>
       organizeEntries(copy, s, { kind: 'merge', ids: parts.map((x) => x.id) }),
     );
     assert.equal(canonical(copy), before);
   }
 });
-void test('bulk category/tag add, remove, replace and undo never change times and guard later edits', () => {
+void test('bulk category/tag add, remove, replace and undo never change times and guard later edits', async () => {
   const { s, w, e } = fixture();
-  organizeEntries(w, s, {
+  await organizeEntries(w, s, {
     kind: 'bulk',
     ids: [e.id],
     categoryId: null,
@@ -209,13 +209,13 @@ void test('bulk category/tag add, remove, replace and undo never change times an
   undoEntryEdit(restored.workspace, restored);
   assert.equal(live(restored.workspace)[0].categoryId, e.categoryId);
   assert.equal(live(restored.workspace)[0].tagIds.length, 1);
-  organizeEntries(w, s, {
+  await organizeEntries(w, s, {
     kind: 'bulk',
     ids: [e.id],
     tags: { mode: 'remove', names: ['reading'] },
   });
   assert.equal(live(w)[0].tagIds.length, 1);
-  organizeEntries(w, s, {
+  await organizeEntries(w, s, {
     kind: 'bulk',
     ids: [e.id],
     tags: { mode: 'replace', names: [] },
@@ -225,7 +225,7 @@ void test('bulk category/tag add, remove, replace and undo never change times an
   assert.throws(() => undoEntryEdit(w, s), /已有修改/);
   assert.equal(live(w)[0].description, 'Changed after edit');
 });
-void test('selection limits and invalid bulk input do not leave partial tag changes', () => {
+void test('selection limits and invalid bulk input do not leave partial tag changes', async () => {
   const { s, w, e } = fixture();
   const before = canonical(w);
   for (const req of [
@@ -234,19 +234,21 @@ void test('selection limits and invalid bulk input do not leave partial tag chan
     { kind: 'bulk', ids: [e.id], tags: { mode: 'bad', names: ['new'] } },
     { kind: 'bulk', ids: [e.id], categoryId: 'missing' },
   ])
-    assert.throws(() => organizeEntries(w, s, req));
+    await assert.rejects(() => organizeEntries(w, s, req));
   assert.equal(canonical(w), before);
-  assert.throws(() => entryEditPreview(w, { kind: 'bulk', ids: [e.id] }));
+  await assert.rejects(() =>
+    entryEditPreview(w, { kind: 'bulk', ids: [e.id] }),
+  );
 });
-void test('concurrent splits form one persisted conflict group and either choice preserves exactly one timeline', () => {
+void test('concurrent splits form one persisted conflict group and either choice preserves exactly one timeline', async () => {
   for (const choice of ['local', 'remote']) {
     const { w: base, e } = fixture(),
       local = clone(base),
       remote = clone(base),
       ls = initialState(),
       rs = initialState();
-    split(local, ls, e.id, '2025-01-01T23:30Z');
-    split(remote, rs, e.id, '2025-01-02T00:30Z');
+    await split(local, ls, e.id, '2025-01-01T23:30Z');
+    await split(remote, rs, e.id, '2025-01-02T00:30Z');
     const merged = mergeWorkspaces(base, local, remote);
     assert.equal(merged.conflicts.length, 5);
     assert.equal(new Set(merged.conflicts.map((c) => c.groupId)).size, 1);
@@ -276,11 +278,11 @@ void test('concurrent splits form one persisted conflict group and either choice
     assert.equal(total(again.workspace), 7200000);
   }
 });
-void test('split versus ordinary edit resolves the whole source/output group', () => {
+void test('split versus ordinary edit resolves the whole source/output group', async () => {
   const { w: base, e } = fixture(),
     local = clone(base),
     remote = clone(base);
-  split(local, initialState(), e.id);
+  await split(local, initialState(), e.id);
   remote.entries[0].description = 'Remote correction';
   const merged = mergeWorkspaces(base, local, remote),
     s = {
@@ -294,9 +296,9 @@ void test('split versus ordinary edit resolves the whole source/output group', (
   assert.equal(live(s.workspace)[0].description, 'Remote correction');
   assert.equal(total(s.workspace), 7200000);
 });
-void test('undo versus editing a resulting piece is grouped, and changed candidates require another review', () => {
+void test('undo versus editing a resulting piece is grouped, and changed candidates require another review', async () => {
   const { s, w, e } = fixture();
-  split(w, s, e.id);
+  await split(w, s, e.id);
   const base = clone(w),
     remote = clone(w);
   live(remote)[0].description = 'New remote text';
@@ -314,7 +316,7 @@ void test('undo versus editing a resulting piece is grouped, and changed candida
   assert.equal(total(s.workspace), 7200000);
   assert.equal(live(s.workspace).length, 2);
 });
-void test('independent splits merge without conflicts; structural metadata requires the new capability', () => {
+void test('independent splits merge without conflicts; structural metadata requires the new capability', async () => {
   const { w: base, e } = fixture();
   const other = addEntry(
     base,
@@ -327,8 +329,8 @@ void test('independent splits merge without conflicts; structural metadata requi
   );
   const local = clone(base),
     remote = clone(base);
-  split(local, initialState(), e.id);
-  split(remote, initialState(), other.id, '2025-01-03T01:00Z');
+  await split(local, initialState(), e.id);
+  await split(remote, initialState(), other.id, '2025-01-03T01:00Z');
   const result = mergeWorkspaces(base, local, remote);
   assert.equal(result.conflicts.length, 0);
   assert.equal(total(result.workspace), 14400000);
@@ -338,4 +340,32 @@ void test('independent splits merge without conflicts; structural metadata requi
       (f) => f !== 'entry-organization-v1',
     );
   assert.throws(() => validateWorkspace(result.workspace), /能力声明/);
+});
+
+void test('bulk pages stamp unchanged siblings only if some page changes', async () => {
+  const { s, w, e } = fixture();
+  const tags = Array.from({ length: 330 }, (_, i) => ({
+    id: uid(),
+    name: 'tag' + i,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+  }));
+  w.tags.push(...tags);
+  e.tagIds = tags.map((t) => t.id).sort();
+  w.entries = Array.from({ length: 100 }, () => ({ ...clone(e), id: uid() }));
+  const ids = w.entries.map((row) => row.id);
+  const request = {
+    kind: 'bulk',
+    ids,
+    tags: { mode: 'add', names: [tags[0].name] },
+  };
+  const previous = clone(w.entries);
+  await assert.rejects(organizeEntries(w, s, request), {
+    code: 'entryEdit.noChange',
+  });
+  assert.deepEqual(w.entries, previous);
+  w.entries.at(-1).tagIds = [];
+  await organizeEntries(w, s, request);
+  assert.deepEqual(w.entries.at(-1).tagIds, [tags[0].id]);
+  assert.equal(new Set(w.entries.map((row) => row.updatedAt)).size, 1);
 });

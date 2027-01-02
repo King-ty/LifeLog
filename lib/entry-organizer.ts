@@ -1,4 +1,4 @@
-import { actionRule } from './action-engine.ts';
+import { execute } from './application.ts';
 import { startActivity } from './reusable-activity.ts';
 import {
   canonical,
@@ -91,7 +91,7 @@ function attributes(e: Entry) {
   });
 }
 /** Builds a reviewable result without changing the workspace or generating tag IDs. */
-export function entryEditPreview(
+export async function entryEditPreview(
   w: Workspace,
   request: EntryEdit,
   conflicts: Conflict[] = [],
@@ -109,7 +109,7 @@ export function entryEditPreview(
     !bulk?.categoryId ||
     w.categories.some((c) => c.id === bulk.categoryId && !c.archivedAt);
   const hasName = validNames && !!bulk?.tags?.names.some((n) => n.trim());
-  const result = actionRule('arrange', {
+  const result = await execute('arrange', {
     mode: request.kind,
     intervals: rows.map((e) => [
       Date.parse(e.startedAt),
@@ -123,56 +123,27 @@ export function entryEditPreview(
     validNames,
     hasName,
   });
-  if (result) {
-    if ('error' in result) throw new AppError(result.error);
-    return { rows: result.order.map((i) => rows[i]), totalMs: result.totalMs };
-  }
-  rows.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-  if (request.kind === 'split') {
-    if (
-      rows.length !== 1 ||
-      !Number.isFinite(Date.parse(request.at)) ||
-      Date.parse(request.at) <= Date.parse(rows[0].startedAt) ||
-      Date.parse(request.at) >= Date.parse(rows[0].endedAt!)
-    )
-      throw new AppError('entryEdit.splitTime');
-  } else if (request.kind === 'merge') {
-    if (rows.length < 2) throw new AppError('entryEdit.mergeCount');
-    if (!same) throw new AppError('entryEdit.attributes');
-    if (
-      rows.some(
-        (e, i) =>
-          i > 0 && Date.parse(rows[i - 1].endedAt!) !== Date.parse(e.startedAt),
-      )
-    )
-      throw new AppError('entryEdit.adjacent');
-  } else {
-    if (request.categoryId === undefined && !request.tags)
-      throw new AppError('entryEdit.empty');
-    if (!categoryValid) throw new AppError('entryEdit.category');
-    if (
-      request.tags &&
-      (!['add', 'remove', 'replace'].includes(request.tags.mode) ||
-        !validNames ||
-        (request.tags.mode !== 'replace' && !hasName))
-    )
-      throw new AppError('entryEdit.tags');
-  }
-  return {
-    rows,
-    totalMs: rows.reduce(
-      (n, e) => n + Date.parse(e.endedAt!) - Date.parse(e.startedAt),
-      0,
-    ),
-  };
+  if (!result || typeof result !== 'object') throw new AppError('core.command');
+  if ('error' in result) throw new AppError(result.error);
+  const { order, totalMs } = result;
+  if (
+    !Array.isArray(order) ||
+    order.length !== rows.length ||
+    new Set(order).size !== rows.length ||
+    order.some((i) => !Number.isInteger(i) || !rows[i]) ||
+    !Number.isFinite(totalMs)
+  )
+    throw new AppError('core.command');
+  return { rows: order.map((i) => rows[i]), totalMs };
 }
-export function organizeEntries(
+
+export async function organizeEntries(
   w: Workspace,
   state: EditState,
   request: EntryEdit,
   expected?: Entry[],
 ) {
-  const { rows: before } = entryEditPreview(
+  const { rows: before } = await entryEditPreview(
     w,
     request,
     state.conflicts,
@@ -188,77 +159,145 @@ export function organizeEntries(
       request.tags?.mode === 'remove'
         ? w.tags.filter((t) => names.includes(t.name)).map((t) => t.id)
         : ensureTags(tagsWorkspace, names);
-    after = before.map((e) => ({
-      ...clone(e),
-      updatedAt: at,
-      ...(request.categoryId !== undefined
-        ? { categoryId: request.categoryId }
-        : {}),
-      ...(request.tags
-        ? {
-            tagIds:
-              actionRule('tags', {
-                mode: request.tags.mode,
-                current: e.tagIds,
-                selected: tagIds,
-              }) ??
-              (request.tags.mode === 'replace'
-                ? tagIds
-                : request.tags.mode === 'remove'
-                  ? e.tagIds.filter((id) => !tagIds.includes(id))
-                  : [...new Set([...e.tagIds, ...tagIds])].sort()),
-          }
-        : {}),
+    // Names, descriptions and opaque extensions never cross the bridge.
+    // Bound repeated tag IDs on both sides of a page, even when adding
+    // a large common selection. Stage every page before updating the draft.
+    const projected = before.map(({ id, categoryId, tagIds }) => ({
+      id,
+      categoryId,
+      tagIds: request.tags ? tagIds : [],
     }));
-    if (
-      after.every(
-        (e, i) =>
-          canonical({ ...e, updatedAt: before[i].updatedAt }) ===
-          canonical(before[i]),
-      )
-    )
-      throw new AppError('entryEdit.noChange');
-  } else {
-    const make = (e: Entry): Entry => ({
-      ...clone(e),
-      id: uid(),
-      createdAt: at,
-      updatedAt: at,
-      createdOnDeviceId: state.deviceId,
-      source: 'manual',
-    });
-    const outputs =
-      request.kind === 'split'
-        ? [
-            {
-              ...make(before[0]),
-              endedAt: request.at,
-              endTimeZone: request.timeZone,
-            },
-            {
-              ...make(before[0]),
-              startedAt: request.at,
-              startTimeZone: request.timeZone,
-            },
-          ]
-        : [
-            {
-              ...make(before[0]),
-              endedAt: before.at(-1)!.endedAt,
-              endTimeZone: before.at(-1)!.endTimeZone,
-            },
-          ];
-    const marker = {
-      id: uid(),
-      members: [...before, ...outputs].map((e) => e.id).sort(),
+    const patch = {
+      categoryId: request.categoryId,
+      tags: request.tags && { mode: request.tags.mode },
     };
-    after = [
-      ...before.map((e) => ({ ...clone(e), deletedAt: at, updatedAt: at })),
-      ...outputs,
-    ].map((e) => ({
-      ...e,
-      extensions: { ...e.extensions, [ENTRY_EDIT_KEY]: marker },
-    }));
+    const selectedBytes = JSON.stringify(tagIds).length;
+    let changed = false;
+    after = [];
+    for (let start = 0; start < before.length;) {
+      let end = start,
+        size = 0;
+      do {
+        const rowSize =
+          JSON.stringify(projected[end]).length + selectedBytes + 80;
+        if (end > start && size + rowSize > 768 * 1024) break;
+        size += rowSize;
+        end++;
+      } while (end < before.length);
+      const rows = projected.slice(start, end);
+      const result = await execute('bulkEdit', {
+        rows,
+        patch,
+        selected: tagIds,
+        at,
+      });
+      if (
+        !result ||
+        typeof result.changed !== 'boolean' ||
+        !Array.isArray(result.rows) ||
+        result.rows.length !== rows.length
+      )
+        throw new AppError('core.command');
+      changed ||= result.changed;
+      for (const [index, row] of result.rows.entries()) {
+        const entry = before[start + index];
+        if (
+          row?.id !== entry.id ||
+          row.updatedAt !== at ||
+          !Array.isArray(row.tagIds) ||
+          row.tagIds.some((id) => typeof id !== 'string') ||
+          row.categoryId !==
+            (request.categoryId === undefined
+              ? entry.categoryId
+              : request.categoryId)
+        )
+          throw new AppError('core.command');
+        after.push({
+          ...clone(entry),
+          updatedAt: row.updatedAt,
+          categoryId: row.categoryId,
+          tagIds: request.tags ? row.tagIds : [...entry.tagIds],
+        });
+      }
+      start = end;
+    }
+    if (!changed) throw new AppError('entryEdit.noChange');
+  } else {
+    const outputs = Array.from(
+      { length: request.kind === 'split' ? 2 : 1 },
+      () => uid(),
+    );
+    const operation = uid();
+    const result = await execute('replaceEntries', {
+      rows: before.map(
+        ({
+          id,
+          startedAt,
+          endedAt,
+          startTimeZone,
+          endTimeZone,
+          deletedAt,
+        }) => ({
+          id,
+          startedAt,
+          endedAt,
+          startTimeZone,
+          endTimeZone,
+          deletedAt,
+        }),
+      ),
+      cut:
+        request.kind === 'split' ? [request.at, request.timeZone] : undefined,
+      device: state.deviceId,
+      at,
+      operation,
+      outputs,
+    });
+    if (
+      !Array.isArray(result) ||
+      result.length !== before.length + outputs.length
+    )
+      throw new AppError('core.command');
+    const members = [...before.map((e) => e.id), ...outputs];
+    const expectedMarker = canonical({
+      id: operation,
+      members: [...members].sort(),
+    });
+    after = result.map((delta, index) => {
+      const original = before[index] ?? before[0];
+      const marker = delta?.extensions?.[ENTRY_EDIT_KEY];
+      if (
+        delta?.id !== members[index] ||
+        delta.updatedAt !== at ||
+        (index < before.length
+          ? delta.deletedAt !== at
+          : delta.deletedAt !== null) ||
+        canonical(marker) !== expectedMarker ||
+        (index >= before.length &&
+          (delta.createdAt !== at ||
+            delta.createdOnDeviceId !== state.deviceId ||
+            delta.source !== 'manual'))
+      )
+        throw new AppError('core.command');
+      return {
+        ...clone(original),
+        id: delta.id,
+        startedAt: delta.startedAt,
+        endedAt: delta.endedAt,
+        startTimeZone: delta.startTimeZone,
+        endTimeZone: delta.endTimeZone,
+        updatedAt: at,
+        deletedAt: delta.deletedAt,
+        ...(index < before.length
+          ? {}
+          : {
+              createdAt: at,
+              createdOnDeviceId: state.deviceId,
+              source: 'manual' as const,
+            }),
+        extensions: { ...clone(original.extensions), [ENTRY_EDIT_KEY]: marker },
+      };
+    });
   }
   for (const e of after) validateEntry(e, tagsWorkspace);
   const replacements = new Map(after.map((e) => [e.id, e]));

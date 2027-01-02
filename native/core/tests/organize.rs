@@ -11,14 +11,14 @@ fn bulk_changes_are_atomic_and_unchanged_edits_are_detectable() {
       {"id":"item-001","tagIds":["z","x"],"categoryId":"old","extensions":{"external":true}},
       {"id":"item-002","tagIds":["y"],"categoryId":"new"}
     ],"patch":{"categoryId":"new","tags":{"mode":"add"}},"selected":["y"],"at":"now"});
-    let mut result = change(edit.clone());
+    let mut result = change(edit.clone())["rows"].take();
     assert_eq!(result[0]["tagIds"], json!(["x", "y", "z"]));
     assert_eq!(result[0]["extensions"]["external"], true);
     assert_eq!(result[1]["updatedAt"], "now");
     edit["rows"] = result.take();
-    assert!(change(edit.clone()).is_null());
+    assert_eq!(change(edit.clone())["changed"], false);
     edit["patch"]["categoryId"] = Value::Null;
-    assert_eq!(change(edit.clone())[0]["categoryId"], Value::Null);
+    assert_eq!(change(edit.clone())["rows"][0]["categoryId"], Value::Null);
     edit["patch"]["tags"]["mode"] = json!("invalid");
     assert!(change(edit).is_null());
 }

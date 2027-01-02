@@ -97,7 +97,8 @@ fn modify(view: &mut View, rows: &[Value], request: &Value, at: &str) -> Option<
     } else {
         serde_json::from_value(tag_ids(view, &names.join(","), at)?).ok()?
     };
-    organize::bulk(rows, request, &selected, at)
+    let patch = organize::bulk(rows, request, &selected, at)?;
+    patch.changed.then_some(patch.rows)
 }
 
 pub(super) fn organize(args: &Args) -> Option<Reply> {
