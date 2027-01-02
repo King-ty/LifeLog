@@ -47,3 +47,27 @@ fn a_custom_reminder_moves_with_the_task_and_never_inherits_a_slot_alert() {
     );
     assert!(next.get("scheduledPlanId").is_none());
 }
+
+#[test]
+fn only_planned_alerts_move_to_the_stable_calendar_slot() {
+    let key = "a".repeat(80);
+    let mut request = json!({"op":"planSlot","task":{"id":key,"plannedAt":{"timeZone":"UTC"},"reminder":{"basis":"planned","minutesBefore":0}},
+        "schedule":{"kind":"timed","timeZone":"Asia/Shanghai"},"day":"2026-03-01"});
+    let call = |v: &Value| rules::evaluate(&serde_json::to_vec(v).unwrap()).unwrap();
+    let slot = call(&request);
+    assert_eq!(slot["id"], format!("task-slot-{}", "a".repeat(70)));
+    assert_eq!(slot["task"]["scheduledPlanId"], slot["id"]);
+    assert_eq!(slot["task"]["plannedDate"], "2026-03-01");
+    assert_eq!(slot["task"].get("reminder"), Some(&Value::Null));
+    assert_eq!(
+        slot["reminder"],
+        json!({"timeZone":"Asia/Shanghai","minutesBefore":0})
+    );
+    request["schedule"] = json!({"kind":"all-day"});
+    assert_eq!(call(&request)["reminder"]["timeZone"], "UTC");
+    request["task"]["reminder"]["basis"] = json!("deadline");
+    let other = call(&request);
+    assert!(other["reminder"].is_null());
+    assert!(other["task"].get("reminder").is_none());
+    assert_eq!(other["id"], slot["id"]);
+}
