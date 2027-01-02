@@ -104,7 +104,6 @@ import {
   rangeBounds,
   systemZone,
   COLORS,
-  type Workspace,
   type Entry,
 } from '@/lib/core';
 import { CategoryIcon } from '@/components/category-icon';
@@ -112,6 +111,7 @@ import {
   byEntryId,
   undoScope,
   type EntryWrite,
+  type WorkspaceEdit,
   type IndexProgress,
 } from '@/lib/entry-transaction';
 import { flushRemindersBeforeQuit } from '@/lib/reminder-scheduler';
@@ -120,7 +120,7 @@ import type { CalendarNavigation } from '@/components/calendar-workspace';
 import type { TaskNavigation } from '@/components/tasks-workspace';
 import { useNativeQuickEntry } from '@/hooks/use-native-quick-entry';
 import { completeReminderTask } from '@/lib/reminder-actions';
-import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
+import { runQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { hasUnsavedChanges } from '@/lib/unsaved-warning';
 import { dismissOverlayOnBack } from '@/lib/ui-back';
 import type { TimeInterval } from '@/lib/entry-intervals';
@@ -770,7 +770,7 @@ export default function TimeFlowApp() {
     clockKey: page,
   });
   async function change(
-    fn: (workspace: Workspace, state: LocalState) => void,
+    fn: WorkspaceEdit,
     message?: string,
     forceBackup = false,
     deferSync = false,
@@ -780,7 +780,7 @@ export default function TimeFlowApp() {
       let next: LocalState;
       if (demoRef.current) {
         next = clone(stateRef.current!);
-        fn(next.workspace, next);
+        await fn(next.workspace, next);
         validateWorkspace(next.workspace);
         next.revision++;
         setState(next);
@@ -986,7 +986,7 @@ export default function TimeFlowApp() {
     if (!demoRef.current) await flushRunningDraft();
     return change(
       (ws, local) => {
-        applyQuickAction(ws, local, command);
+        return runQuickAction(ws, local, command);
       },
       tr('快捷记录已保存'),
       false,
@@ -1114,7 +1114,7 @@ export default function TimeFlowApp() {
         return true;
       }
       if (request.kind === 'start' || request.kind === 'stop') {
-        const { applyWidgetRequest } = await import('@/lib/widget-actions');
+        const { runWidgetRequest } = await import('@/lib/widget-actions');
         // A restored or newly joined workspace must never receive an old action.
         const latest = await readRecordingView();
         if (latest.workspace.manifest.workspaceId !== request.workspaceId) {
@@ -1126,8 +1126,8 @@ export default function TimeFlowApp() {
         try {
           let changed = false;
           await change(
-            (_, local) => {
-              changed = !!applyWidgetRequest(local, request)?.changed;
+            async (_, local) => {
+              changed = !!(await runWidgetRequest(local, request))?.changed;
             },
             undefined,
             false,

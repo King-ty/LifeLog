@@ -11,7 +11,11 @@ import { encodeDesktopState } from '../lib/desktop-state.ts';
 import { timerBridge } from '../lib/widget-recording.ts';
 import { initialState } from '../lib/local-state.ts';
 import { addEntry, toFiles, uid } from '../lib/core.ts';
-import { applyQuickAction, planTransition } from '../lib/quick-actions.ts';
+import {
+  applyQuickAction as original,
+  referenceTransition,
+} from '../legacy/lib/quick-actions.ts';
+import { applyQuickAction } from '../lib/quick-actions.ts';
 import { planTimerStop } from '../lib/entry-time.ts';
 import { buildFileCatalog, selectFiles } from '../lib/file-entries.ts';
 import {
@@ -45,14 +49,14 @@ for (const action of ['start', 'stop', 'switch']) {
           finished: !!(flags & 64),
           startChanged: !!(flags & 128),
         };
-        effectCases.push([input, planTransition(input)]);
+        effectCases.push([input, referenceTransition(input)]);
       }
     }
   }
 }
 
 const instant = Date.parse('2025-01-31T23:59:59.500Z');
-function example() {
+function example(applyQuickAction) {
   let issued = 0;
   const fake = mock.method(globalThis.crypto, 'randomUUID', () => {
     issued += 1;
@@ -221,7 +225,7 @@ function background() {
       });
     if (req.operation === 'rule') {
       planned++;
-      assert.equal(JSON.parse(req.message).op, 'transition');
+      assert.equal(JSON.parse(req.message).op, 'timer');
       assert.ok(!req.message.includes(target.description));
       assert.ok(!req.message.includes(target.id));
       if (fail) throw new Error('Should not be exposed by the adapter');
@@ -248,13 +252,13 @@ function background() {
 
 mock.timers.enable({ apis: ['Date'], now: instant + 86400000 });
 try {
-  const expected = example();
+  const expected = example(original);
   setCalendarEngine(clock);
   setActionEngine(exchange);
-  assert.deepEqual(example(), expected);
+  assert.deepEqual(example(applyQuickAction), expected);
   background();
   for (const [input, effect] of effectCases)
-    assert.equal(planTransition(input), effect);
+    assert.equal(actionRule('transition', input), effect);
   assert.equal(exchange('{"op":"unexpected"}'), null);
   assert.equal(exchange('x'.repeat(1024 * 1024 + 1)), null);
   // Force Wasm memory growth, then use the cached timestamp adapter again.

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { initializeApplication } from '../lib/application.ts';
 import { installCore } from '../lib/core-wasm.ts';
 
 // Use the same adapters as a WebView. A missing or incompatible module
@@ -8,4 +9,5 @@ const binary = new URL(
   import.meta.url,
 );
 const { instance } = await WebAssembly.instantiate(await readFile(binary));
-installCore(instance);
+export const exchange = installCore(instance);
+await initializeApplication(exchange, 'wasm');

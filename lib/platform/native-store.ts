@@ -1,3 +1,4 @@
+import type { StateEdit } from '../entry-transaction.ts';
 import { DAY_FEATURE } from '../entry-path.ts';
 import { createFileEntries } from './native-entries.ts';
 import { AppError } from '../errors.ts';
@@ -17,14 +18,14 @@ export function createNativeStore(
   transfers = false,
 ) {
   async function transact(
-    change: (state: LocalState) => void,
+    change: StateEdit,
     options: { forceBackup?: boolean } = {},
   ): Promise<LocalState> {
-    // The callback is deliberately synchronous and may be retried after a CLI write.
+    // A rejected version discards the entire edit before retrying on a fresh snapshot.
     for (let attempt = 0; attempt < 20; attempt++) {
       const previous = await invoke<DesktopSnapshot>('workspace_read');
       const state = decodeDesktopState(previous, initialState);
-      change(state);
+      await change(state);
       // Accumulate the index during the existing validated serialization.
       // A rejected version discards both the payload and this attempt's index.
       const catalog = fileEntries ? emptyCatalog() : undefined;

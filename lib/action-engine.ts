@@ -51,6 +51,10 @@ export type Transfer = {
   dirty: boolean;
 };
 export type Operations = {
+  timer: [
+    { command: import('./timer-command.ts').TimerCommand },
+    import('./timer-command.ts').TimerResult,
+  ];
   transfer: [Transfer, boolean];
   publication: [{ paths: number; bytes: number }, boolean];
   mergeFields: [

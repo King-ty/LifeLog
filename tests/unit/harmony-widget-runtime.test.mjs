@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { build } from 'esbuild';
 import { initialState } from '../../lib/local-state.ts';
 import { addHabit, ALL_WEEKDAYS } from '../../lib/habits.ts';
+import { exchange } from '../../scripts/test-core.mjs';
 import { dateKey, uid } from '../../lib/core.ts';
 import {
   encodeDesktopState,
@@ -85,11 +86,15 @@ void test('Harmony native bundle shares mutations without WebView globals and pr
     at: new Date().toISOString(),
     timeZone: 'Asia/Shanghai',
   };
+  assert.throws(
+    () => worker.prepare(JSON.stringify(snapshot), JSON.stringify(request)),
+    /storage.busy/,
+  );
   const apply = (r) => {
     snapshot = {
       ...snapshot,
       ...JSON.parse(
-        worker.prepare(JSON.stringify(snapshot), JSON.stringify(r)),
+        worker.prepare(JSON.stringify(snapshot), JSON.stringify(r), exchange),
       ),
     };
   };

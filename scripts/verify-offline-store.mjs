@@ -1,4 +1,5 @@
 // Synthetic only. No HTTP, browser profile or device data is used.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';

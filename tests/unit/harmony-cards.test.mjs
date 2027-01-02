@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { initialState } from '../../lib/local-state.ts';
 import { applyWidgetRequest } from '../../lib/widget-actions.ts';
-import { referenceTransition } from '../../lib/quick-actions.ts';
+import { exchange } from '../../scripts/test-core.mjs';
 import * as runtime from '../../lib/harmony-widget-runtime.ts';
 import {
   encodeDesktopState,
@@ -87,8 +87,8 @@ async function fixture(run) {
       core: {
         decide(raw) {
           const message = JSON.parse(raw);
-          assert.equal(message.op, 'transition');
-          return JSON.stringify(referenceTransition(message));
+          assert.equal(message.op, 'timer');
+          return exchange(raw);
         },
       },
       url: { URL },

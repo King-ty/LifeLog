@@ -1,3 +1,4 @@
+import type { StateEdit, WorkspaceEdit } from './entry-transaction.ts';
 import { AppError } from './errors.ts';
 import { remoteIdentityKey } from './remote-target.ts';
 import { localBackup } from './local-backup.ts';
@@ -32,7 +33,7 @@ export const readState = (options?: {
   withJoinBackups?: boolean;
 }): Promise<LocalState> => getPlatform().workspace.read(options);
 export const transact = (
-  change: (state: LocalState) => void,
+  change: StateEdit,
   options: StoreTransactOptions = {},
 ): Promise<LocalState> => getPlatform().workspace.transact(change, options);
 export function readRecordingView(
@@ -52,7 +53,7 @@ export async function createLocalBackup() {
   return getPlatform().workspace.backups.create();
 }
 export async function mutateWorkspace(
-  change: (w: Workspace, state: LocalState) => void,
+  change: WorkspaceEdit,
   options: {
     forceBackup?: boolean;
     deferSync?: boolean;
@@ -72,7 +73,7 @@ export async function mutateWorkspace(
     );
   }
   return transact(
-    (s) => {
+    async (s) => {
       const guarded: {
         collection: Exclude<Conflict['collection'], 'preferences'>;
         entityId: string;
@@ -91,7 +92,7 @@ export async function mutateWorkspace(
       // Running-timer drafts persist locally without requesting a sync per
       // keystroke pause; the next sync still sees them via workspaceDirty().
       const before = options.deferSync ? null : clone(s.workspace);
-      change(s.workspace, s);
+      await change(s.workspace, s);
       for (const g of guarded) {
         const next = s.workspace[g.collection].find((e) => e.id === g.entityId);
         if (!sameContent(g.previous, next))

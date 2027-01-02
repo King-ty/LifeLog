@@ -1,3 +1,4 @@
+import type { StateEdit } from '../entry-transaction.ts';
 import { desktopCliLink, type CliLinkPort } from './cli-link.ts';
 import { createNativeGit } from './native-git.ts';
 import {
@@ -78,13 +79,13 @@ export type WorkspaceStore = {
   ): Promise<import('../core.ts').Entry[]>;
   record?(
     prior: LocalState,
-    change: (state: LocalState) => void,
+    change: StateEdit,
     deferSync: boolean,
     scope?: import('../entry-transaction.ts').EntryScope,
   ): Promise<LocalState>;
   read(options?: StoreReadOptions): Promise<LocalState>;
   transact(
-    change: (state: LocalState) => void,
+    change: StateEdit,
     options?: { forceBackup?: boolean } & StoreReadOptions,
   ): Promise<LocalState>;
   backups: {
@@ -173,7 +174,8 @@ const web: Platform = {
       shouldAutoApply: () =>
         (
           performance.getEntriesByType?.('navigation')[0] as
-            PerformanceNavigationTiming | undefined
+            | PerformanceNavigationTiming
+            | undefined
         )?.type === 'reload',
       onChange: (ready) => {
         updateReady = ready;

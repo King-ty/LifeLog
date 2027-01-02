@@ -50,7 +50,7 @@ import { planReview, reviewCsv } from '../../../lib/plan-review.ts';
 import { reminderItems } from '../../../lib/reminders.ts';
 import { taskList, taskStats } from '../../../lib/tasks.ts';
 import { runningTimers } from '../../../lib/entry-time.ts';
-import { applyQuickAction } from '../../../lib/quick-actions.ts';
+import { applyQuickAction } from '../../lib/quick-actions.ts';
 import { resolveEntryGroup } from '../../../lib/entry-edit-conflicts.ts';
 import {
   repeatEntry,

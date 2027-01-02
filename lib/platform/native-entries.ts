@@ -1,3 +1,4 @@
+import type { StateEdit } from '../entry-transaction.ts';
 import { clone, type Entry } from '../core.ts';
 import { utcDay } from '../entry-path.ts';
 import { sameContent } from '../content-equal.ts';
@@ -124,7 +125,7 @@ export function createFileEntries(
 
   async function record(
     prior: LocalState,
-    change: (s: LocalState) => void,
+    change: StateEdit,
     deferSync: boolean,
     scope: EntryScope = { running: true },
   ) {
@@ -152,7 +153,7 @@ export function createFileEntries(
     )
       throw stale();
     state.workspace = clone(previous);
-    change(state);
+    await change(state);
     for (const c of state.conflicts) {
       if (c.collection === 'preferences') continue;
       if (
