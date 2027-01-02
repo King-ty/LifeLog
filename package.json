@@ -26,8 +26,6 @@
     "test:e2e": "playwright test --project=chromium",
     "test:e2e:all": "playwright test",
     "check": "tsc --noEmit",
-    "predesktop:web": "npm run core:build",
-    "predesktop:web:build": "npm run core:build",
     "desktop:web": "vite --config vite.desktop.config.ts",
     "desktop:web:build": "vite build --config vite.desktop.config.ts",
     "desktop:dev": "tauri dev",

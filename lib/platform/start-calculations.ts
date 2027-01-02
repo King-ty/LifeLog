@@ -1,27 +1,25 @@
-import { initializeApplication, type Transport } from '../application.ts';
+import {
+  initializeApplication,
+  type Target,
+  type Transport,
+} from '../application.ts';
 import type { MessageKey } from '../i18n/index.ts';
 
-// Start loading alongside localization. No workspace, credentials or pending
-// actions may be inspected before the core has passed all its self-checks.
-const ready = import('./load-core')
-  .then(({ loadCore }) => loadCore())
-  .catch(() => null);
-
+// A provider belongs to exactly one host. A failed handshake never attempts
+// another runtime or opens the workspace.
 export async function requireCore(
   tr: (key: MessageKey) => string,
-  runtime: Transport | 'wasm',
+  provider: Transport | Promise<Transport | null>,
+  target: Target = 'native',
 ) {
-  // During migration the existing synchronous view calculations still need
-  // their own adapter. They cannot service a failed native command.
-  const calculations = await ready;
-  if (calculations) {
-    try {
-      if (runtime === 'wasm') await initializeApplication(calculations, 'wasm');
-      else await initializeApplication(runtime, 'native');
+  try {
+    const transport = await provider;
+    if (transport) {
+      await initializeApplication(transport, target);
       return true;
-    } catch {
-      // Never open the workspace with an unknown or mismatched runtime.
     }
+  } catch {
+    // The raw transport error may include host paths or account details.
   }
   const failure = document.createElement('main');
   failure.setAttribute('role', 'alert');
