@@ -1,4 +1,5 @@
-import { runInline, type Operation } from './operation.ts';
+import { AppError } from './errors.ts';
+import { request, runInline, type Operation } from './operation.ts';
 import {
   dateKey,
   rangeBounds,
@@ -16,23 +17,52 @@ import {
 import type { ReminderItem } from './reminders.ts';
 
 type Point = { at: number; rate: number; manual: number };
-// Find the instant the raw accumulated milliseconds first reach a threshold.
-// Concurrent intervals advance at their combined rate. Stopping one causes the
-// next scheduling pass to replace the projected time under the same key.
-function crossing(points: Point[], threshold: number) {
-  let previous = 0,
-    amount = 0,
-    rate = 0;
-  for (const p of points) {
-    const progress = rate * (p.at - previous);
-    if (rate > 0 && amount + progress >= threshold)
-      return previous + Math.ceil((threshold - amount) / rate);
-    amount += progress + p.manual;
-    if (amount >= threshold) return p.at;
-    rate += p.rate;
-    previous = p.at;
+export type AlertCursor = {
+  at: number;
+  amount: number;
+  rate: number;
+  goal: number | null;
+  limit: number | null;
+};
+export type AlertPage = {
+  points: [number, number, number][];
+  cursor: AlertCursor | null;
+  bound: 'min' | 'max' | 'range';
+  target: number;
+  upper?: number;
+};
+
+function* scan(
+  points: Point[],
+  goal: import('./habit-types.ts').HabitGoal,
+): Operation<AlertCursor | null> {
+  let cursor: AlertCursor | null = null;
+  const rows = 4096;
+  points.sort((a, b) => a.at - b.at);
+  for (let i = 0; i < points.length; i += rows) {
+    const page = points.slice(i, i + rows);
+    const value: AlertCursor = yield* request('goalAlerts', {
+      cursor,
+      bound: goal.bound ?? 'min',
+      target: goal.target,
+      upper: goal.upper,
+      points: page.map((p) => [p.at, p.rate, p.manual]),
+    });
+    if (
+      !value ||
+      value.at !== page.at(-1)!.at ||
+      !Number.isFinite(value.amount) ||
+      value.amount < 0 ||
+      !Number.isSafeInteger(value.rate) ||
+      value.rate < 0 ||
+      ![value.goal, value.limit].every(
+        (t) => t === null || Number.isSafeInteger(t),
+      )
+    )
+      throw new AppError('core.command');
+    cursor = value;
   }
-  return undefined;
+  return cursor;
 }
 export function* goalRemindersProgram(
   w: Workspace,
@@ -102,13 +132,11 @@ export function* goalRemindersProgram(
         );
       }
     }
-    points.sort((a, b) => a.at - b.at);
-    function notify(kind: 'goal' | 'limit', minutes: number) {
-      const due = crossing(
-        points,
-        Math.round(minutes * 60000) + (kind === 'limit' ? 1 : 0),
-      );
-      if (due === undefined || due >= bounds(today, zone).end) return;
+    const times = yield* scan(points, goal);
+    if (!times) continue;
+    for (const kind of ['goal', 'limit'] as const) {
+      const due = times[kind];
+      if (due === null || due >= bounds(today, zone).end) continue;
       result.push({
         basis: kind,
         habitId: h.id,
@@ -119,9 +147,6 @@ export function* goalRemindersProgram(
         startsAt: due,
       });
     }
-    if (goal.bound !== 'max') notify('goal', goal.target);
-    if (goal.bound === 'max') notify('limit', goal.target);
-    if (goal.bound === 'range') notify('limit', goal.upper!);
   }
   return result;
 }
