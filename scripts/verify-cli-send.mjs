@@ -24,6 +24,7 @@ async function receive(expected) {
   );
   assert.match(r.stderr, /-> workspace_entry_sync\b/);
   assert.equal(JSON.parse(r.stdout).head, expected.head);
+  assert.doesNotMatch(r.stderr, /git_cache:(?:stage|push)\b/);
   const installed = await peer.portable();
   assert.deepEqual(installed, await portable());
   const remote = JSON.parse(await peer.state());
@@ -49,6 +50,9 @@ function update(dirty) {
     /credential_|workspace_(?:read|commit|index|record)\b/,
   );
   const count = (r.stderr.match(/-> workspace_entry_sync\b/g) ?? []).length;
+  const pushes = (r.stderr.match(/-> git_cache:push\b/g) ?? []).length;
+  assert.equal(pushes, dirty ? 1 : 0, r.stderr);
+  assert.equal(/-> git_cache:stage\b/.test(r.stderr), dirty, r.stderr);
   if (dirty) assert.ok(count >= 4);
   else assert.equal(count, 0);
   return JSON.parse(r.stdout);
