@@ -1,5 +1,7 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  'LifeLog 核心无法处理这次操作。请重新加载应用后重试。':
+    'LifeLog could not process this action. Reload the app and try again.',
   '无法加载 LifeLog 核心。请重试。':
     'LifeLog could not load its core. Please try again.',
   '该日期或时间不存在，请重新选择':

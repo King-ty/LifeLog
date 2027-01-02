@@ -1,6 +1,7 @@
 // Stable codes are for control flow/persistence; Chinese messages remain a
 // backwards-compatible fallback for CLI callers and older local metadata.
 export const ERROR_MESSAGES = {
+  'core.command': 'LifeLog 核心无法处理这次操作。请重新加载应用后重试。',
   'sync.mergeReview':
     '两边都有数据，请确认后运行 sync --merge-workspace，可加 --backup FILE.zip。',
   'backup.destination':
