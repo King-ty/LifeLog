@@ -13,6 +13,7 @@ pub mod file_version;
 pub mod goals;
 pub mod groups;
 pub mod index;
+pub mod join;
 pub mod json;
 pub mod organize;
 pub mod reconcile;

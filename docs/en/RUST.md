@@ -172,6 +172,12 @@ For a device with only its original defaults, the CLI verifies the chosen Git tr
 
 An acknowledged device can publish a note, task, category, or a combination with time records in one Git commit. The CLI verifies the previous catalog and recomputes only the affected monthly summaries. It stores first-upload approval with the guarded claim. If resolving a conflict leaves the data identical to the acknowledged version, the CLI clears the pending flag under the same checks without asking to publish or creating another commit.
 
+### Joining populated workspaces
+
+The CLI requires `sync --merge-workspace` and a separate confirmation when both the local and selected repositories contain user data and belong to different workspaces. If requested, the safety ZIP contains the original local data. An occupied output file blocks the merge.
+
+A matching stable ID keeps its own history. Otherwise a unique category or tag with matching attributes can supply the repository ID. Parent categories are resolved before children and references in records, tasks, plans, templates and habit goals follow the mapping. Ambiguous matches remain distinct. The client verifies the remote head and the local version again, commits the reviewed merge locally and only then publishes pending changes.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

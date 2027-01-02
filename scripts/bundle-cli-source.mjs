@@ -83,7 +83,7 @@ await build({
       }));
       export default Object.fromEntries(['en','zh-CN'].map(locale => {
         const { message } = createI18n(locale);
-        return [locale, Object.fromEntries(Object.keys(ERROR_MESSAGES).map(code => [code, message(new AppError(code))]))];
+        return [locale, Object.fromEntries(Object.keys(ERROR_MESSAGES).map(code => [code, message(new AppError(code, code === 'sync.conflicts' ? {count:'{count}'} : undefined))]))];
       }));
     `,
     resolveDir: process.cwd(),

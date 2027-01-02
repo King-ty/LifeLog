@@ -3,6 +3,7 @@
 mod check;
 mod download;
 mod initial;
+mod integrate;
 mod receive;
 mod review;
 mod send;
