@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateIosProject } from '../../scripts/ios-project.mjs';
+import { needsIosInit, updateIosProject } from '../../scripts/ios-project.mjs';
 
 const oldProject = `name: timeflow-desktop
 settingGroups:
@@ -144,4 +144,12 @@ void test('iOS widgets regenerate one signed App Group and extension without los
     (updated.match(/CFBundleShortVersionString: "0.4.0"/g) || []).length,
     2,
   );
+});
+
+void test('only an empty or widget-only Apple directory requires Tauri initialization', () => {
+  assert.equal(needsIosInit([]), true);
+  assert.equal(needsIosInit(['WidgetSupport', '.DS_Store']), true);
+  assert.equal(needsIosInit(['project.yml', 'WidgetSupport']), false);
+  assert.equal(needsIosInit(['LifeLog.xcodeproj']), false);
+  assert.equal(needsIosInit(['local.xcconfig']), false);
 });
