@@ -1,5 +1,6 @@
 //! Civil-day habit changes. A revision cannot change the meaning of a
 //! previous period. Clients supply the observation date in their selected zone.
+pub mod progress;
 use chrono::{Datelike, Days, NaiveDate};
 use serde::Deserialize;
 use serde_json::{json, Value};

@@ -36,6 +36,13 @@ enum Rule {
     Effort(crate::analytics::Effort),
     ProjectReview(crate::project::Review),
     Recurrence(crate::agenda::Recurrence),
+    HabitProgress {
+        series: Vec<crate::habit::progress::Series>,
+    },
+    GoalLevel {
+        limit: crate::habit::progress::Limit,
+        value: f64,
+    },
     HabitLog(crate::goals::WriteLog),
     HabitGoal(crate::habit::Goal),
     HabitPause(crate::habit::Pause),
@@ -104,6 +111,8 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::ProjectReview(page) => json!(page.collect()?),
         Rule::Effort(page) => page.sum()?,
         Rule::Recurrence(rule) => json!(rule.dates()?),
+        Rule::HabitProgress { series } => json!(crate::habit::progress::batch(series)?),
+        Rule::GoalLevel { limit, value } => json!(limit.level(value)),
         Rule::HabitLog(log) => log.apply(),
         Rule::HabitPause(p) => json!(p.apply()?),
         Rule::HabitGoal(g) => json!(g.apply()?),

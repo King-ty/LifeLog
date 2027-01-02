@@ -1,7 +1,7 @@
 //! Index linked effort once per window. An entry can count for more than
 //! one goal, and each civil day may have a different effective matching rule.
 use super::*;
-use lifelog_core::goals;
+use lifelog_core::habit::progress::{Observation, Range, Review, Series};
 
 #[derive(Default)]
 struct Lookup<'a> {
@@ -86,16 +86,7 @@ pub(super) struct Day<'a> {
     pub due: bool,
     pub complete: bool,
     paused: bool,
-}
-fn within(g: &Value, amount: f64) -> Option<bool> {
-    let target = g["target"].as_f64()?;
-    let maximum = g["bound"] == "max";
-    let limit = if maximum {
-        target
-    } else {
-        g["upper"].as_f64().unwrap_or(f64::INFINITY)
-    };
-    Some(goals::level(amount, target, limit, maximum) == 0)
+    state: &'static str,
 }
 impl Day<'_> {
     pub fn skipped(&self) -> bool {
@@ -104,23 +95,10 @@ impl Day<'_> {
     fn amount(&self) -> f64 {
         self.raw.manual + self.raw.recorded
     }
-    fn state(&self) -> &'static str {
-        if self.skipped() {
-            "skipped"
-        } else if !self.due {
-            "rest"
-        } else if self.complete {
-            "complete"
-        } else if self.amount() > 0. {
-            "partial"
-        } else {
-            "empty"
-        }
-    }
     fn value(&self, d: Date) -> Value {
         let mut value = json!({"manual":self.raw.manual,"recorded":self.raw.recorded,"logs":self.raw.logs,
      "entries":self.raw.entries,"skipped":self.skipped(),"date":d.to_string(),"amount":self.amount(),
-     "due":self.due,"complete":self.complete,"paused":self.paused,"state":self.state()});
+     "due":self.due,"complete":self.complete,"paused":self.paused,"state":self.state});
         if let Some(g) = self.goal {
             value["goal"] = g.clone();
         }
@@ -234,7 +212,11 @@ impl<'a> History<'a> {
         }
         Some(out)
     }
-    pub fn day<'b>(&'b self, h: &'b Value, d: Date) -> Option<Day<'b>> {
+    fn observation<'b>(
+        &'b self,
+        h: &'b Value,
+        d: Date,
+    ) -> Option<(&'b Raw<'a>, Option<&'b Value>, Observation)> {
         let raw = self
             .rows
             .get(h["id"].as_str()?)
@@ -248,113 +230,90 @@ impl<'a> History<'a> {
                 && p["to"].as_str().is_none_or(|end| end >= day.as_str())
         });
         let goal = habit::goal(h, &day);
-        let weekday = json!(d.weekday().to_monday_one_offset());
-        let due = !paused
-            && goal.is_some_and(|g| {
-                g["weekdays"]
-                    .as_array()
-                    .is_some_and(|days| days.contains(&weekday))
-            });
-        let complete = match goal {
-            Some(g) if !raw.skipped => within(g, raw.manual + raw.recorded)?,
-            _ => false,
-        };
+        Some((
+            raw,
+            goal,
+            Observation {
+                manual: raw.manual,
+                recorded: raw.recorded,
+                skipped: raw.skipped,
+                paused,
+                goal: goal
+                    .map(|g| serde_json::from_value(g.clone()))
+                    .transpose()
+                    .ok()?,
+            },
+        ))
+    }
+    pub fn day<'b>(&'b self, h: &'b Value, d: Date) -> Option<Day<'b>> {
+        let (raw, goal, observation) = self.observation(h, d)?;
+        let out = observation.resolve(d.weekday().to_monday_one_offset() as u8);
         Some(Day {
             raw,
             goal,
-            due,
-            complete,
-            paused,
+            due: out.due,
+            complete: out.complete,
+            paused: observation.paused,
+            state: out.state,
         })
     }
-    pub fn period(&self, h: &Value, d: Date) -> Option<Value> {
-        let Some(g) = habit::goal(h, &d.to_string()) else {
-            return Some(
-                json!({"from":d.to_string(),"to":d.to_string(),"value":0,"target":1,"complete":false,"days":0,"eligible":0}),
-            );
-        };
-        let weekly = g["period"] == "week";
-        let start = if weekly { week(d)? } else { d };
-        let n = if weekly { 6 } else { 0 };
-        let (mut amount, mut eligible, mut days) = (0., 0, 0);
-        for off in 0..=n {
-            let item = self.day(h, shift(start, off)?)?;
-            if item
-                .goal
-                .is_none_or(|inner| inner["effectiveFrom"] != g["effectiveFrom"])
-            {
-                continue;
-            }
-            amount += item.amount();
-            if item.due {
-                eligible += 1;
-                if item.complete {
-                    days += 1;
-                }
-            }
-        }
-        let (target, value, passed) = if let Some(goal) = g["daysPerWeek"].as_f64() {
-            (goal, f64::from(days), f64::from(days) >= goal)
-        } else {
-            (
-                g["target"].as_f64()?,
-                amount,
-                if weekly { within(g, amount)? } else { days > 0 },
-            )
-        };
-        Some(
-            json!({"from":start.to_string(),"to":shift(start,n)?.to_string(),"value":value,"target":target,"days":days,"eligible":eligible,"complete":eligible>0&&passed}),
-        )
-    }
-    fn stats(&self, h: &Value, p: &Period, today: Date) -> Option<Value> {
+    fn analyze(&self, h: &Value, from: Date, to: Date, range: Option<Range>) -> Option<Review> {
+        let monday = week(from)?;
+        let last = shift(week(to)?, 6)?;
         let mut days = Vec::new();
-        let mut periods = BTreeMap::new();
-        let (mut total, mut completed, mut skipped, mut missing) = (0., 0, 0, 0);
-        let mut d = p.from;
-        let first = p.from.to_string();
-        let last = p.to.to_string();
-        let now = today.to_string();
-        while d <= p.to && d <= today {
-            let item = self.day(h, d)?;
-            total += item.amount();
-            if item.due {
-                if item.complete {
-                    completed += 1;
-                }
-                if item.skipped() {
-                    skipped += 1;
-                } else if item.amount() == 0. && d < today {
-                    missing += 1;
-                }
-            }
-            days.push(item.value(d));
-            let r = self.period(h, d)?;
-            let key = r["from"].as_str()?;
-            let end = r["to"].as_str()?;
-            if r["eligible"].as_i64()? > 0
-                && key >= first.as_str()
-                && end <= last.as_str()
-                && end < now.as_str()
-            {
-                periods.insert(key.to_owned(), r["complete"] == true);
+        let mut d = monday;
+        loop {
+            days.push(self.observation(h, d)?.2);
+            if d == last {
+                break;
             }
             d = d.tomorrow().ok()?;
         }
-        let (mut count, mut streak, mut longest) = (0, 0, 0);
-        for ok in periods.values() {
-            if *ok {
-                streak += 1;
-                longest = longest.max(streak);
-                count += 1;
-            } else {
-                streak = 0;
-            }
+        Series {
+            monday: monday.to_string(),
+            days,
+            range,
         }
-        Some(
-            json!({"habit":h,"rows":days,"total":total,"completedDays":completed,"skippedDays":skipped,"unrecordedDays":missing,
-      "periods":periods.len(),"completed":count,"rate":(!periods.is_empty()).then(||f64::from(count)/periods.len() as f64),
-      "streak":streak,"longest":longest,"current":self.period(h,p.to)?,"conflict":self.blocked.contains(h["id"].as_str()?)}),
-        )
+        .analyze()
+    }
+    pub fn period(&self, h: &Value, d: Date) -> Option<Value> {
+        let r = self.analyze(h, d, d, None)?;
+        Some(json!(
+            r.rows
+                .get(d.weekday().to_monday_zero_offset() as usize)?
+                .period
+        ))
+    }
+    fn stats(&self, h: &Value, p: &Period, today: Date) -> Option<Value> {
+        let range = Range {
+            from: p.from.to_string(),
+            to: p.to.to_string(),
+            today: today.to_string(),
+        };
+        let report = self.analyze(h, p.from, p.to, Some(range))?;
+        let first = week(p.from)?;
+        let mut days = Vec::new();
+        let mut d = p.from;
+        while d <= p.to && d <= today {
+            let (raw, goal, observation) = self.observation(h, d)?;
+            let out = &report.rows.get(diff(first, d)? as usize)?.day;
+            let day = Day {
+                raw,
+                goal,
+                due: out.due,
+                complete: out.complete,
+                paused: observation.paused,
+                state: out.state,
+            };
+            days.push(day.value(d));
+            d = d.tomorrow().ok()?;
+        }
+        let mut result = json!(report.stats?);
+        result["habit"] = h.clone();
+        result["rows"] = Value::Array(days);
+        result["current"] = json!(report.rows.get(diff(first, p.to)? as usize)?.period);
+        result["conflict"] = json!(self.blocked.contains(h["id"].as_str()?));
+        Some(result)
     }
 }
 pub(super) fn run(
@@ -434,7 +393,7 @@ pub(super) fn run(
                     g["target"],
                     g["period"],
                     g["daysPerWeek"],
-                    item.state(),
+                    item.state,
                     notes,
                     g["bound"].as_str().unwrap_or("min"),
                     g["upper"],
