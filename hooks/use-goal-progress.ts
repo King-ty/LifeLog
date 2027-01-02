@@ -1,13 +1,20 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import type { Workspace, Conflict } from '@/lib/core';
-import { withRunningTime, type HabitIndex } from '@/lib/habit-progress';
+import type { Workspace, Conflict, Habit } from '@/lib/core';
+import { run } from '@/lib/operation';
+import { useApplicationQuery } from './use-application-query';
+import {
+  progressProgram,
+  habitIndex,
+  withRunningTime,
+  type HabitIndex,
+} from '@/lib/habit-progress';
 import { timeGoalLookup } from '@/lib/time-goals';
 
 export function useGoalProgress(
   w: Workspace,
   conflicts: Conflict[],
-  index: HabitIndex,
+  visible: Habit[],
   from: string,
   to: string,
   now: number,
@@ -33,9 +40,59 @@ export function useGoalProgress(
       document.removeEventListener('visibilitychange', update);
     };
   }, [running]);
-  return useMemo(
-    () =>
-      withRunningTime(index, active, from, to, conflicts, Math.max(tick, now)),
-    [index, active, from, to, conflicts, tick, now],
+  const read = useMemo(
+    () => () =>
+      run(
+        progressProgram(habitIndex(w, from, to, conflicts), visible, from, to),
+      ),
+    [w, from, to, conflicts, visible],
   );
+  const result = useApplicationQuery(read);
+  const index = result?.value;
+  const [live, setLive] = useState<{
+    source: HabitIndex;
+    index?: HabitIndex;
+    error?: unknown;
+  }>();
+  // Refresh only the selected week and only affected habits. While a tick is
+  // in flight the preceding tick is valid for this same immutable index.
+  useEffect(() => {
+    if (!index || !running) return;
+    let current = true;
+    const merged = withRunningTime(
+      index,
+      active,
+      from,
+      to,
+      conflicts,
+      Math.max(tick, now),
+    );
+    const affected = visible.filter(
+      (h) => merged.days.get(h.id) !== index.days.get(h.id),
+    );
+    void run(progressProgram(merged, affected, to, to)).then(
+      (next) => {
+        if (current)
+          setLive({
+            source: index,
+            index: {
+              ...next,
+              prepared: new Map([...index.prepared!, ...next.prepared!]),
+            },
+          });
+      },
+      (error) => {
+        if (current) setLive({ source: index, error });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [index, visible, running, active, from, to, conflicts, tick, now]);
+  const display = live?.source === index ? live : undefined;
+  return {
+    index,
+    progress: display?.index ?? index,
+    error: result?.error ?? display?.error,
+  };
 }
