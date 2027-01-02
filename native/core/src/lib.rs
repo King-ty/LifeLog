@@ -12,6 +12,7 @@ pub mod entry;
 pub mod file_version;
 pub mod goals;
 pub mod groups;
+pub mod held;
 pub mod index;
 pub mod join;
 pub mod json;

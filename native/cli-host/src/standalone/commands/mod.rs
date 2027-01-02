@@ -104,7 +104,9 @@ impl Reply {
         };
         Self {
             body: json!({"code":safe,"error":messages[safe]}).to_string(),
-            code: if matches!(safe, "storage.busy" | "sync.busy" | "sync.nativeBusy") {
+            code: if matches!(safe, "sync.conflictScope" | "sync.conflicts") {
+                6
+            } else if matches!(safe, "storage.busy" | "sync.busy" | "sync.nativeBusy") {
                 3
             } else {
                 2

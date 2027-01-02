@@ -80,7 +80,8 @@ fn settle(s: &Session<'_>, source: &Transfer<'_>, first: bool) -> Result<()> {
             && (m["linkedRemoteKey"] != s.target.key
                 || m["baselineHead"] != expected
                 || marker["captured"]["checksum"] != *checksum)
-        || !m["conflicts"].as_array().is_some_and(Vec::is_empty)
+        || (!m["conflicts"].as_array().is_some_and(Vec::is_empty)
+            && (first || marker["isolated"] != true))
         || m["recoveryPending"] == true
     {
         return Err(UNCERTAIN.into());
