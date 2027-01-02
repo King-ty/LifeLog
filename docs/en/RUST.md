@@ -150,6 +150,10 @@ A local folder or direct Git endpoint uses Git authentication. Only a hosted Git
 
 `check` visits every UTC day in bounded reads and rebuilds local checkpoints without rewriting the day files. It reports canonical portable bytes. A valid local baseline needs no fetch. If an external edit invalidated a sparse baseline, repair requires the exact previously acknowledged commit, matching workspace identity and checksum, and all its stable IDs. Missing files, outstanding uploads and incomplete downloads block unsafe repair. The check never pushes changes.
 
+### Sending daily changes
+
+For a previously approved direct Git target with the same branch head, the standalone CLI can publish entry-only changes without a full workspace read. It locates pending IDs in windows, verifies each affected UTC month against the baseline and rechecks the pages under the write lock. A move updates both days. Private staging batches advance the branch once. A client that loses confirmation retains a local receipt for reconciliation. An unchanged retry only checks the remote head and local header.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

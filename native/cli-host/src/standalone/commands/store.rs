@@ -178,7 +178,7 @@ pub(super) fn supported(manifest: &Value) -> Option<()> {
     Some(())
 }
 impl View {
-    fn decode(index: &Catalog, scope: &Selection, mut snapshot: Value) -> Option<Self> {
+    pub(super) fn decode(index: &Catalog, scope: &Selection, mut snapshot: Value) -> Option<Self> {
         let version = snapshot["version"].as_str()?.to_owned();
         let mut anchors = BTreeMap::new();
         let mut files = BTreeMap::new();
