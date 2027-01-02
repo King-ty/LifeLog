@@ -1,4 +1,4 @@
-import { replicaEngine } from './replica-engine.ts';
+import { execute } from './application.ts';
 import {
   BlobReader,
   Reader,
@@ -115,7 +115,76 @@ function tables(document: Document) {
 }
 
 // Keep original array positions even if entries are out of timestamp order.
-function* pages(table: string, items: unknown[], positionsInFile?: number[]) {
+// The host owns UTF-8 encoding and streaming. Send a bounded vector of
+// lengths to Rust, never the archive, row data or one request per item.
+export async function* archivePages(
+  folder: string,
+  positions: number[],
+  items: unknown[],
+  positionsInFile?: number[],
+) {
+  let rows: string[] = [];
+  let size = 1;
+  let cursor = 0;
+  while (cursor < positions.length) {
+    const batch: string[] = [];
+    const sizes: number[] = [];
+    let pending = 0;
+    while (
+      cursor < positions.length &&
+      batch.length < 512 &&
+      pending < pageBytes
+    ) {
+      const index = positions[cursor++];
+      const text = JSON.stringify([
+        positionsInFile?.[index] ?? index,
+        items[index],
+      ]);
+      const bytes = encoder.encode(text).length + 1;
+      if (bytes > maxPart) throw invalid();
+      pending += bytes;
+      batch.push(text);
+      sizes.push(bytes);
+    }
+    const breaks = await execute('archiveBatch', {
+      rows: rows.length,
+      used: size,
+      sizes,
+    });
+    if (breaks === null) throw invalid();
+    if (
+      !Array.isArray(breaks) ||
+      breaks.some(
+        (n, i) =>
+          !Number.isInteger(n) ||
+          n < 0 ||
+          n >= batch.length ||
+          (i > 0 && n <= breaks[i - 1]),
+      )
+    )
+      throw new AppError('core.command');
+    let next = 0;
+    for (let i = 0; i < batch.length; i++) {
+      if (i === breaks[next]) {
+        if (!rows.length) throw new AppError('core.command');
+        yield { folder, count: rows.length, text: '[' + rows.join(',') + ']' };
+        rows = [];
+        size = 1;
+        next++;
+      }
+      rows.push(batch[i]);
+      size += sizes[i];
+    }
+  }
+  if (rows.length)
+    yield { folder, count: rows.length, text: '[' + rows.join(',') + ']' };
+}
+
+async function* pages(
+  table: string,
+  items: unknown[],
+  positionsInFile?: number[],
+) {
   const groups = new Map<string, number[]>();
   for (let i = 0; i < items.length; i++) {
     const folder = group(table, items[i]);
@@ -124,34 +193,7 @@ function* pages(table: string, items: unknown[], positionsInFile?: number[]) {
     else groups.set(folder, [i]);
   }
   for (const [folder, positions] of groups) {
-    let rows: string[] = [];
-    let size = 1;
-    for (const index of positions) {
-      const json = JSON.stringify([
-        positionsInFile?.[index] ?? index,
-        items[index],
-      ]);
-      const bytes = encoder.encode(json).length + 1;
-      // Check before narrowing the byte length to a Wasm integer.
-      if (bytes > maxPart) throw invalid();
-      const action =
-        replicaEngine()?.archivePage(rows.length, size, bytes) ??
-        (bytes + 1 > maxPart
-          ? -1
-          : rows.length && (rows.length >= 512 || size + bytes > pageBytes)
-            ? 1
-            : 0);
-      if (action < 0) throw invalid();
-      if (action > 0) {
-        yield { folder, count: rows.length, text: '[' + rows.join(',') + ']' };
-        rows = [];
-        size = 1;
-      }
-      rows.push(json);
-      size += bytes;
-    }
-    if (rows.length)
-      yield { folder, count: rows.length, text: '[' + rows.join(',') + ']' };
+    yield* archivePages(folder, positions, items, positionsInFile);
   }
 }
 
@@ -207,7 +249,7 @@ export async function writeArchive(
     items: unknown[],
     positions?: number[],
   ) {
-    for (const page of pages(table, items, positions)) {
+    for await (const page of pages(table, items, positions)) {
       const name =
         page.folder +
         '/' +

@@ -1,4 +1,5 @@
 // Compare the executable with the application on identical archive bytes.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

@@ -1,5 +1,6 @@
 // Run outside the test suite. The fixture, provider and ZIP producer live
 // in Node, outside the measured Chromium renderer. No external requests.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';

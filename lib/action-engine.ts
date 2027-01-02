@@ -51,6 +51,11 @@ export type Transfer = {
   dirty: boolean;
 };
 export type Operations = {
+  archiveBatch: [
+    { rows: number; used: number; sizes: number[] },
+    number[] | null,
+  ];
+  window: [{ size: number; rows: number; elapsed: number | null }, number];
   replicaPolicy: [
     Record<string, never>,
     import('./replica-policy.ts').ReplicaPolicy,

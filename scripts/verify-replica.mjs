@@ -16,6 +16,8 @@ import * as priorMerge from '../legacy/lib/merge.ts';
 import * as priorReview from '../legacy/lib/restore-review.ts';
 import { initializeApplication, connect } from '../lib/application.ts';
 import { allowIncremental } from '../lib/transfer.ts';
+import { referencePages } from '../legacy/lib/archive-pages.ts';
+import { archivePages } from '../lib/archive-backup.ts';
 import { adjustedWindow } from '../lib/sync-batches.ts';
 import { fileChange, fileChanges, needsStaging } from '../lib/github-upload.ts';
 import { guardRestore, restoreDifferences } from '../lib/restore-review.ts';
@@ -93,7 +95,7 @@ const initial = JSON.stringify([base, left, right]);
 async function evaluate(
   permit,
   stage,
-  { mergeWorkspaces, guardRestore, restoreDifferences },
+  { mergeWorkspaces, guardRestore, restoreDifferences, adjust },
 ) {
   const output = mergeWorkspaces(clone(base), clone(left), clone(right));
   const reverse = mergeWorkspaces(clone(base), clone(right), clone(left));
@@ -116,7 +118,7 @@ async function evaluate(
   for (const size of [8, 9, 64, 99, 100, 101, 1023, 1024])
     for (const n of [0, 1, size - 1, size, size + 2])
       for (const ms of [-1, 0, 3.99, 4, 8, 12, 12.01, NaN, Infinity])
-        windows.push(adjustedWindow(size, n, ms));
+        windows.push(await adjust(size, n, ms));
   const restore = [];
   for (let flags = 0; flags < 8; flags++) {
     try {
@@ -174,10 +176,6 @@ async function evaluate(
 assert.throws(() => mergedRow('notes', 'unavailable', null, {}, {}), {
   code: 'core.command',
 });
-const reference = await evaluate(old.allowIncremental, old.needsStaging, {
-  ...priorMerge,
-  ...priorReview,
-});
 const { instance } = await WebAssembly.instantiate(
   await readFile(
     new URL(
@@ -223,14 +221,38 @@ for (const base of [false, true])
           ];
           assert.equal(rowSide(...args), engine.choose(...args));
         }
+const reference = await evaluate(old.allowIncremental, old.needsStaging, {
+  ...priorMerge,
+  ...priorReview,
+  adjust: old.adjustedWindow,
+});
+const pages = Array.from({ length: 2130 }, (_, i) =>
+  i % 37 === 0 ? '中'.repeat(31000) : 'row',
+);
+pages[1401] = 'z'.repeat(600000);
+const actual = [];
+for await (const page of archivePages(
+  'fixture',
+  pages.map((_, i) => i),
+  pages,
+))
+  actual.push(page);
+assert.deepEqual(actual, [...referencePages('fixture', pages)]);
 const native = await evaluate(allowIncremental, needsStaging, {
+  adjust: adjustedWindow,
   mergeWorkspaces,
   guardRestore,
   restoreDifferences,
 });
 for (const [key, value] of Object.entries(reference))
   assert.deepEqual(native[key], value, key);
-for (const name of ['transfer', 'publication', 'replicaPolicy'])
+for (const name of [
+  'transfer',
+  'publication',
+  'replicaPolicy',
+  'window',
+  'archiveBatch',
+])
   assert.ok(observed.has(name));
 // Payloads exceeding the old frame limit stay local. No entry contents or
 // tag arrays need a call to Rust after the finite policy has been installed.

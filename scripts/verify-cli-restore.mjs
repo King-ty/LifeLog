@@ -1,4 +1,5 @@
 // Cross-check native confirmations with the application and the stable r2 wire format.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
