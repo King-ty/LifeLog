@@ -77,10 +77,13 @@ for (const scenario of ['valid', 'duplicate', 'mixed', 'join']) {
       '-m',
       'fixture',
     );
-    git('clone', '--quiet', '--bare', work, repo);
+    // Transfer the fixture over local Git transport. Copying loose objects
+    // directly has intermittently failed before the upgrade could run.
+    git('clone', '--quiet', '--bare', '--no-local', work, repo);
     const read = (...args) => git('--git-dir', repo, ...args);
     const head = () => read('rev-parse', 'main');
     const old = head();
+    assert.equal(old, git('-C', work, 'rev-parse', 'main'));
     w.call('init');
     if (scenario === 'join') w.call('task', 'add', 'Local only');
     check(w.run('remote', 'set', repo));
