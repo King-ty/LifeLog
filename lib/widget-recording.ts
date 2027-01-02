@@ -127,7 +127,9 @@ export function recordWidgetTimer(
         ? s.workspace.preferences.fixedTimeZone
         : systemZone;
     return {
-      ...widgetSnapshot(s, zone, now, true, createI18n(locale), true),
+      ...withWidgetRules(rules, () =>
+        widgetSnapshot(s, zone, now, true, createI18n(locale), true),
+      ),
       locale,
     };
   }

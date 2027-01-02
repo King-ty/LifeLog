@@ -26,7 +26,7 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
       get() {
         if (!descriptor?.get) throw new Error('WebAssembly.Instance.exports');
         const raw = descriptor.get.call(this) as WebAssembly.Exports;
-        if (!raw.lifelog_abi) return raw;
+        if (!raw.rule_prepare) return raw;
         const observed = { ...raw };
         let pointer = 0,
           length = 0;

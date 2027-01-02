@@ -107,14 +107,16 @@ void test('Harmony native bundle shares mutations without WebView globals and pr
   assert.equal(saved.linkedRemoteKey, state.linkedRemoteKey);
   assert.deepEqual(snapshot.meta.unknownFutureField, { preserved: true });
   assert.equal(
-    JSON.parse(worker.view(JSON.stringify(snapshot), 'en', 'Asia/Shanghai'))
-      .habits.rows[0].value,
+    JSON.parse(
+      worker.view(JSON.stringify(snapshot), 'en', 'Asia/Shanghai', exchange),
+    ).habits.rows[0].value,
     250,
   );
   apply({ ...request, id: uid(), kind: 'habit-undo', undoId: request.id });
   assert.equal(
-    JSON.parse(worker.view(JSON.stringify(snapshot), 'zh-CN', 'Asia/Shanghai'))
-      .habits.rows[0].value,
+    JSON.parse(
+      worker.view(JSON.stringify(snapshot), 'zh-CN', 'Asia/Shanghai', exchange),
+    ).habits.rows[0].value,
     0,
   );
   apply({

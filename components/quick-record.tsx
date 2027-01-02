@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -17,7 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Picker, CategoryIcon } from '@/components/timeflow-controls';
 import { useUnsavedWarning } from '@/hooks/use-unsaved-warning';
 import { LiveClock } from '@/components/live-duration';
-import { dateKey, report, timeLabel, uid } from '@/lib/core';
+import { dateKey, loadReport, timeLabel, uid } from '@/lib/core';
 import { entryDeviceName } from '@/lib/device-settings';
 import { planTimerStop, runningTimers } from '@/lib/entry-time';
 import { ShortTimerDialog } from '@/components/short-timer-dialog';
@@ -107,18 +108,21 @@ export function QuickRecord({
   const active =
     running.length === 1 ? running[0] : running.find((e) => e.id === target);
   const today = dateKey(now, zone);
-  const todayReport = useMemo(
+  const readToday = useMemo(
     () =>
       visible
-        ? report(state.workspace, today, today, zone, {
-            excludedIds: state.conflicts
-              .filter((c) => c.collection === 'entries')
-              .map((c) => c.entityId),
-            endAt: now,
-          })
+        ? () =>
+            loadReport(state.workspace, today, today, zone, {
+              excludedIds: state.conflicts
+                .filter((c) => c.collection === 'entries')
+                .map((c) => c.entityId),
+              endAt: now,
+            })
         : null,
     [visible, state.workspace, state.conflicts, today, zone, now],
   );
+  const response = useApplicationQuery(readToday);
+  const todayReport = response?.value;
   const identity = () => ({
     id: uid(),
     workspaceId: state.workspace.manifest.workspaceId,
@@ -242,7 +246,10 @@ export function QuickRecord({
       </fieldset>
       <div className="quick-record-summary" hidden={view === 'statistics'}>
         <span>{tr('今日已记录')}</span>
-        <strong>{duration(todayReport?.totalMs || 0)}</strong>
+        <strong>{todayReport ? duration(todayReport.totalMs) : '…'}</strong>
+        {response && 'error' in response && (
+          <span role="alert">{message(response.error)}</span>
+        )}
       </div>
       {view === 'statistics' && todayReport && (
         <section className="quick-statistics">

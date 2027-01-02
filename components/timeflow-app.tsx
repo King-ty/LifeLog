@@ -99,7 +99,7 @@ import {
   ensureTags,
   clone,
   validateWorkspace,
-  report,
+  loadReport,
   dateKey,
   rangeBounds,
   systemZone,
@@ -1381,7 +1381,7 @@ export default function TimeFlowApp() {
             ws.preferences.timezoneMode === 'fixed'
               ? ws.preferences.fixedTimeZone
               : systemZone();
-          const r = report(ws, input.from, input.to, reportZone, {
+          const r = await loadReport(ws, input.from, input.to, reportZone, {
             excludedIds: snapshot.conflicts
               .filter((c) => c.collection === 'entries')
               .map((c) => c.entityId),

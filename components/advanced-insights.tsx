@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import type { LocalState } from '@/lib/local-state';
@@ -10,7 +11,7 @@ import { Picker } from '@/components/timeflow-controls';
 import {
   categoryBreakdown,
   dateKey,
-  report,
+  loadReport,
   rangeBounds,
   shiftDate,
   timeLabel,
@@ -468,7 +469,7 @@ export function AnnualInsights({
   openDay: (date: string) => void;
   exportFile: (name: string, contents: string) => void;
 }) {
-  const { tr, duration, number } = useI18n();
+  const { tr, duration, number, message } = useI18n();
   const thisYear = Number(dateKey(now, zone).slice(0, 4));
   const [year, setYear] = useState(thisYear),
     [quarter, setQuarter] = useState(
@@ -476,27 +477,38 @@ export function AnnualInsights({
     );
   const local = useLocalRange(source, year + '-01-01', year + '-12-31', zone);
   const workspace = local.workspace ?? current;
-  const data = useMemo(() => {
-    const from = `${year}-01-01`,
-      to = `${year}-12-31`;
-    const all = report(workspace, from, to, zone, { excludedIds, endAt: now });
-    const selected =
-      category === 'all' && tag === 'all'
-        ? all
-        : report(workspace, from, to, zone, {
-            excludedIds,
-            endAt: now,
-            categoryId: category === 'all' ? undefined : category,
-            tagId: tag === 'all' ? undefined : tag,
-          });
-    return {
-      report: selected,
-      summary: annualSummary(selected, all, workspace.notes),
-    };
-  }, [workspace, now, zone, category, tag, excludedIds, year]);
-  if (local.loading)
+  const read = useMemo(
+    () => async () => {
+      const from = `${year}-01-01`,
+        to = `${year}-12-31`;
+      const all = await loadReport(workspace, from, to, zone, {
+        excludedIds,
+        endAt: now,
+      });
+      const selected =
+        category === 'all' && tag === 'all'
+          ? all
+          : await loadReport(workspace, from, to, zone, {
+              excludedIds,
+              endAt: now,
+              categoryId: category === 'all' ? undefined : category,
+              tagId: tag === 'all' ? undefined : tag,
+            });
+      return {
+        report: selected,
+        summary: annualSummary(selected, all, workspace.notes),
+      };
+    },
+    [workspace, now, zone, category, tag, excludedIds, year],
+  );
+  const response = useApplicationQuery(
+    local.loading || local.error ? null : read,
+  );
+  if (local.loading || (!local.error && !response))
     return <p aria-live="polite">{tr('正在打开本机工作区…')}</p>;
   if (local.error) return <p role="alert">{local.error}</p>;
+  if (!response?.value) return <p role="alert">{message(response?.error)}</p>;
+  const data = response.value;
   const r = data.report,
     summary = data.summary;
   const max = Math.max(1, ...r.daily.map((d) => d.totalMs));

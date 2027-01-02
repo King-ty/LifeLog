@@ -1346,7 +1346,7 @@ export function categoryIncludes(
   }
   return false;
 }
-function* reportProgram(
+export function* reportProgram(
   w: Workspace,
   from: string,
   to: string,

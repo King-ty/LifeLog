@@ -87,7 +87,7 @@ async function fixture(run) {
       core: {
         decide(raw) {
           const message = JSON.parse(raw);
-          assert.equal(message.op, 'timer');
+          assert.ok(['coverage', 'breakdown', 'timer'].includes(message.op));
           return exchange(raw);
         },
       },

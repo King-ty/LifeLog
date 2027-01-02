@@ -61,8 +61,10 @@ export async function checkBuild(directory, version, platform) {
       'Unexpected host calls',
     );
     assert.ok(
-      WebAssembly.Module.exports(core).some(
-        (entry) => entry.kind === 'function' && entry.name === 'lifelog_abi',
+      ['rule_prepare', 'rule_run', 'rule_result'].every((name) =>
+        WebAssembly.Module.exports(core).some(
+          (entry) => entry.kind === 'function' && entry.name === name,
+        ),
       ),
       'Missing core ABI',
     );

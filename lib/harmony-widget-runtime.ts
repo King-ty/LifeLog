@@ -45,12 +45,18 @@ export function prepare(
     throw error;
   }
 }
-export function view(snapshot: string, locale: string, zone: string): string {
+export function view(
+  snapshot: string,
+  locale: string,
+  zone: string,
+  plan: Exchange,
+): string {
   return JSON.stringify(
     backgroundWidgetView(
       JSON.parse(snapshot) as DesktopSnapshot,
       locale === 'en' ? 'en' : 'zh-CN',
       zone,
+      plan,
     ),
   );
 }

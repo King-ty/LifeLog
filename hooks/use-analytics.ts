@@ -1,10 +1,11 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useMemo, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { useLocalRange } from '@/hooks/use-local-range';
 import type { LocalState } from '@/lib/local-state';
 import { previousPeriod } from '@/lib/insights';
-import { periodRange, report, type Conflict } from '@/lib/core';
+import { periodRange, loadReport, type Conflict } from '@/lib/core';
 
 export function useAnalytics({
   state,
@@ -81,37 +82,34 @@ export function useAnalytics({
     clock.key !== fullClockKey;
   if (resample) setClock({ workspace, minute, key: fullClockKey, value: now });
   const snapshotAt = resample ? now : clock.value;
-  const { analytics, error } = useMemo(() => {
-    try {
-      return {
-        analytics:
-          workspace && active && !local.loading && !local.error
-            ? report(workspace, range.from, range.to, zone, {
-                categoryId: category === 'all' ? undefined : category,
-                tagId: tag === 'all' ? undefined : tag,
-                excludedIds,
-                endAt: snapshotAt,
-              })
-            : null,
-        error: '',
-      };
-    } catch (e) {
-      return { analytics: null, error: message(e) };
-    }
-  }, [
-    workspace,
-    local.loading,
-    local.error,
-    active,
-    range.from,
-    range.to,
-    zone,
-    category,
-    tag,
-    snapshotAt,
-    excludedIds,
-    message,
-  ]);
+  const read = useMemo(
+    () =>
+      workspace && active && !local.loading && !local.error
+        ? () =>
+            loadReport(workspace, range.from, range.to, zone, {
+              categoryId: category === 'all' ? undefined : category,
+              tagId: tag === 'all' ? undefined : tag,
+              excludedIds,
+              endAt: snapshotAt,
+            })
+        : null,
+    [
+      workspace,
+      active,
+      local.loading,
+      local.error,
+      range.from,
+      range.to,
+      zone,
+      category,
+      tag,
+      snapshotAt,
+      excludedIds,
+    ],
+  );
+  const result = useApplicationQuery(read);
+  const analytics = result?.value ?? null;
+  const error = result && 'error' in result ? message(result.error) : '';
   function showMoreTasks() {
     setShownTasks({ key: taskKey, limit: taskLimit + 50 });
   }

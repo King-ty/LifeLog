@@ -71,29 +71,34 @@ export function useNativeQuickEntry(
     if (!ready || !port || !state || !projection) return;
     // Recompute only on committed data / minute / locale changes, but clip at
     // the actual publication instant so a just-finished short timer appears now.
-    const view = projection.widgetSnapshot(
-      state,
-      zone,
-      Date.now(),
-      true,
-      {
-        tr,
-        duration,
-        dateTime,
-      },
-      true,
-    );
-    const key = JSON.stringify(view);
-    if (lastPublished.current === key) return;
-    lastPublished.current = key;
-    void port
-      .publish(view)
-      .then(() => {
-        publicationError.current = false;
+    let cancelled = false;
+    void projection
+      .loadWidgetSnapshot(
+        state,
+        zone,
+        Date.now(),
+        true,
+        { tr, duration, dateTime },
+        true,
+      )
+      .then(async (view) => {
+        if (cancelled) return;
+        const key = JSON.stringify(view);
+        if (lastPublished.current === key) return;
+        lastPublished.current = key;
+        try {
+          await port.publish(view);
+          if (!cancelled) publicationError.current = false;
+        } catch (error) {
+          if (lastPublished.current === key) lastPublished.current = '';
+          throw error;
+        }
       })
       .catch(() => {
-        if (lastPublished.current === key) lastPublished.current = '';
-        reportError();
+        if (!cancelled) reportError();
       });
+    return () => {
+      cancelled = true;
+    };
   }, [state, ready, port, projection, zone, minute, tr, duration, dateTime]);
 }

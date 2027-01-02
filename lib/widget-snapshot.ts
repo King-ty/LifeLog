@@ -1,13 +1,14 @@
+import { runInline, type Operation, run } from './operation.ts';
 import { widgetTimers } from './widget-timers.ts';
 import { displayPrivacy } from './display-privacy.ts';
-import { widgetStatistics } from './widget-statistics.ts';
+import { widgetStatisticsProgram } from './widget-statistics.ts';
 import { widgetOverview } from './widget-overview.ts';
 import { widgetHabits } from './widget-habits.ts';
 import type { LocalState } from './local-state.ts';
 import type { WidgetView } from './platform/quick-entry.ts';
 import type { createI18n } from './i18n/index.ts';
 
-export function widgetSnapshot(
+export function* widgetSnapshotProgram(
   state: LocalState,
   zone: string,
   minute: number,
@@ -18,13 +19,13 @@ export function widgetSnapshot(
     dateTime,
   }: Pick<ReturnType<typeof createI18n>, 'tr' | 'duration' | 'dateTime'>,
   includeHabits = false,
-): WidgetView {
+): Operation<WidgetView> {
   const privacy = displayPrivacy(state.widgetSettings?.privacy);
   const hide = privacy === 'private',
     full = privacy === 'full';
   const statistics = hide
     ? undefined
-    : widgetStatistics(
+    : yield* widgetStatisticsProgram(
         state.workspace,
         state.conflicts,
         zone,
@@ -110,4 +111,15 @@ export function widgetSnapshot(
     },
   };
   return view;
+}
+
+export function widgetSnapshot(
+  ...args: Parameters<typeof widgetSnapshotProgram>
+) {
+  return runInline(widgetSnapshotProgram(...args));
+}
+export function loadWidgetSnapshot(
+  ...args: Parameters<typeof widgetSnapshotProgram>
+) {
+  return run(widgetSnapshotProgram(...args));
 }
