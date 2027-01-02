@@ -1,6 +1,5 @@
 import { execute } from './application.ts';
 import { actionRule, type Operations } from './action-engine.ts';
-import { AppError } from './errors.ts';
 
 type Key = keyof Operations;
 type Request = { op: Key; args: Operations[Key][0] };
@@ -28,9 +27,7 @@ export function runInline<T>(program: Operation<T>): T {
   let step = program.next();
   while (!step.done) {
     const { op, args } = step.value;
-    const result = actionRule(op, args);
-    if (result === undefined) throw new AppError('core.command');
-    step = program.next(result);
+    step = program.next(actionRule(op, args));
   }
   return step.value;
 }

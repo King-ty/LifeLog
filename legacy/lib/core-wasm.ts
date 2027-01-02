@@ -1,5 +1,5 @@
-import { setActionEngine } from './action-engine.ts';
-import { wasmActions } from './action-wasm.ts';
+import { setActionEngine } from '../../lib/action-engine.ts';
+import { wasmActions } from '../../lib/action-wasm.ts';
 import { setCalendarEngine } from './calendar-engine.ts';
 import { wasmCalendar } from './calendar-wasm.ts';
 
