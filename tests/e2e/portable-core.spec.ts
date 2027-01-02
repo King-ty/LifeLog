@@ -77,6 +77,7 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
       Array.from(Reflect.get(window, 'observedCoreCalls') as Set<string>),
     );
   await expect.poll(observed).toContain('replicaPolicy');
+  await expect.poll(observed).toContain('agendaPolicy');
   await page.evaluate(() =>
     (Reflect.get(window, 'observedCoreCalls') as Set<string>).clear(),
   );
@@ -85,6 +86,7 @@ test('使用相对地址加载可缓存的 Wasm 核心', async ({ page }) => {
     expect.arrayContaining([
       'rule_run',
       'clock_parse',
+      'entryWrite',
       'coverage',
       'breakdown',
     ]),
