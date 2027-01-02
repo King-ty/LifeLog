@@ -6,7 +6,7 @@ import {
   calendarText,
   calendarNumber,
 } from './calendar-engine.ts';
-import { clearEditedStop, reconcileStops } from './timer-origin.ts';
+import { clearEditedStop } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import { DAY_FEATURE, entryDays, readEntryDay } from './entry-path.ts';
@@ -1753,101 +1753,12 @@ export function* mergeWorkspaceSteps(
     remoteValue: T | undefined,
   ): T | undefined {
     const b = baseValue as Record<string, unknown> | undefined;
-    let l = localValue as Record<string, unknown> | undefined,
+    const l = localValue as Record<string, unknown> | undefined,
       r = remoteValue as Record<string, unknown> | undefined;
     const chosen = mergedRow(collection, id, b, l, r);
-    if (chosen === null)
-      return conflict(collection, id, baseValue, localValue, remoteValue);
-    if (chosen !== undefined) return chosen as T;
-    if (canonical(l) === canonical(r)) return clone(localValue);
-    if (b !== undefined && canonical(l) === canonical(b))
-      return clone(remoteValue);
-    if (b !== undefined && canonical(r) === canonical(b))
-      return clone(localValue);
-    if (l === undefined || r === undefined)
-      return b === undefined
-        ? clone(localValue ?? remoteValue)
-        : conflict(collection, id, baseValue, localValue, remoteValue);
-    if (
-      collection === 'habitLogs' &&
-      !b &&
-      !l.deletedAt &&
-      !r.deletedAt &&
-      /-(day|skip|total)-\d{4}-\d{2}-\d{2}$/.test(id)
-    ) {
-      const logical = (v: Record<string, unknown>) => [
-        v.habitId,
-        v.date,
-        v.status,
-        v.amount,
-        v.note,
-      ];
-      if (canonical(logical(l)) === canonical(logical(r)))
-        return clone(
-          String(l.createdAt) < String(r.createdAt) ||
-            (l.createdAt === r.createdAt &&
-              String(l.createdOnDeviceId) < String(r.createdOnDeviceId))
-            ? localValue
-            : remoteValue,
-        );
-    }
-    if (!b || !!l.deletedAt !== !!r.deletedAt)
-      return conflict(collection, id, baseValue, localValue, remoteValue);
-    if (collection === 'entries') {
-      const pair = reconcileStops(b as Entry, l as Entry, r as Entry);
-      if (pair) [l, r] = pair;
-    }
-    if (collection === 'tasks') {
-      // Dates, instants and reminder anchors form one semantic edit. Do not
-      // splice a new date into another device's reminder or time-zone choice.
-      const keys = [
-        'plannedDate',
-        'plannedAt',
-        'deadlineDate',
-        'deadlineAt',
-        'reminder',
-        'scheduledPlanId',
-      ];
-      const timing = (v: Record<string, unknown>) =>
-        keys.map((key) => v[key] ?? null);
-      if (
-        canonical(timing(l)) !== canonical(timing(b)) &&
-        canonical(timing(r)) !== canonical(timing(b)) &&
-        canonical(timing(l)) !== canonical(timing(r))
-      )
-        return conflict(collection, id, baseValue, localValue, remoteValue);
-    }
-    const merged: Record<string, unknown> = { ...r };
-    let bad = false;
-    for (const k of new Set([
-      ...Object.keys(b),
-      ...Object.keys(l),
-      ...Object.keys(r),
-    ])) {
-      if (k === 'updatedAt') {
-        merged[k] = [l[k], r[k]]
-          .filter((value): value is string => typeof value === 'string')
-          .sort()
-          .at(-1);
-        continue;
-      }
-      if (k === 'tagIds') {
-        const bs = new Set((b[k] as string[] | undefined) || []),
-          ls = new Set((l[k] as string[] | undefined) || []),
-          rs = new Set((r[k] as string[] | undefined) || []);
-        merged[k] = [...new Set([...ls, ...rs])]
-          .filter((t) => !bs.has(t) || (ls.has(t) && rs.has(t)))
-          .sort();
-        continue;
-      }
-      if (canonical(l[k]) === canonical(r[k])) merged[k] = clone(l[k]);
-      else if (canonical(l[k]) === canonical(b[k])) merged[k] = clone(r[k]);
-      else if (canonical(r[k]) === canonical(b[k])) merged[k] = clone(l[k]);
-      else bad = true;
-    }
-    return bad
+    return chosen === null
       ? conflict(collection, id, baseValue, localValue, remoteValue)
-      : (merged as T);
+      : (chosen as T);
   }
   for (const name of [
     'categories',

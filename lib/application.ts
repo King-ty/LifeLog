@@ -1,3 +1,4 @@
+import { installReplicaPolicy } from './replica-policy.ts';
 import type { Operations } from './action-engine.ts';
 import { AppError } from './errors.ts';
 
@@ -61,7 +62,9 @@ export async function initializeApplication(
 ) {
   if (active) throw new AppError('core.command');
   const invoke = await connect(transport, target);
+  const policy = await invoke('replicaPolicy', {});
   if (active) throw new AppError('core.command');
+  installReplicaPolicy(policy);
   active = invoke;
 }
 

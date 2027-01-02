@@ -1,5 +1,4 @@
-import { actionRule } from './action-engine.ts';
-import { replicaEngine } from './replica-engine.ts';
+import { mask, rowSide, fieldSide, keepTag } from './replica-policy.ts';
 import { sameContent } from './content-equal.ts';
 import { reconcileStops } from './timer-origin.ts';
 import { AppError } from './errors.ts';
@@ -10,11 +9,11 @@ export const presence = (item?: { deletedAt?: unknown } | null) =>
   !item ? 0 : item.deletedAt ? 2 : 1;
 
 function compare(base: unknown, local: unknown, remote: unknown) {
-  return {
-    equal: sameContent(local, remote),
-    localUnchanged: sameContent(local, base),
-    remoteUnchanged: sameContent(remote, base),
-  };
+  return mask(
+    sameContent(local, remote),
+    sameContent(local, base),
+    sameContent(remote, base),
+  );
 }
 
 // Some habit actions use the same deterministic identity on two devices.
@@ -40,20 +39,17 @@ const timing = (row: Row) =>
     row.scheduledPlanId,
   ].map((value) => value ?? null);
 
-// null is an actual conflict. undefined asks for the portable reference
-// calculation before any mutation (no core, or a very large extension).
+// null always requires user review.
 export function mergedRow(
   collection: Conflict['collection'],
   id: string,
   base?: Row,
   local?: Row,
   remote?: Row,
-): Row | null | undefined {
-  const engine = replicaEngine();
-  if (!engine) return;
+): Row | null {
   const equal = sameContent(local, remote);
   const localUnchanged = !!base && !equal && sameContent(local, base);
-  const side = engine.choose(
+  const side = rowSide(
     !!base,
     presence(local),
     presence(remote),
@@ -64,8 +60,8 @@ export function mergedRow(
       ? logOrder(id, local, remote)
       : 0,
   );
-  if (side === -1) return structuredClone(local);
-  if (side === 1) return structuredClone(remote);
+  if (side === -1 && local) return structuredClone(local);
+  if (side === 1 && remote) return structuredClone(remote);
   if (side === 0) return null;
   if (side !== 2 || !base || !local || !remote)
     throw new AppError('storage.journal');
@@ -88,21 +84,18 @@ export function mergedRow(
     a = tagSet(left),
     b = tagSet(right);
   const labels = [...new Set([...a, ...b])].sort();
-  const plan = actionRule('mergeFields', {
-    timing:
-      collection === 'tasks'
-        ? compare(timing(base), timing(left), timing(right))
-        : undefined,
-    fields: ordinary.map((k) => compare(base[k], left[k], right[k])),
-    tags: labels.map((tag) => [old.has(tag), a.has(tag), b.has(tag)]),
-  });
-  if (plan == null) return plan;
   if (
-    plan.fields.length !== ordinary.length ||
-    !plan.fields.every((n) => n === 1 || n === -1) ||
-    !plan.tags.every((i) => Number.isInteger(i) && i >= 0 && i < labels.length)
+    collection === 'tasks' &&
+    !fieldSide(compare(timing(base), timing(left), timing(right)))
   )
-    throw new AppError('storage.journal');
+    return null;
+  const fields = ordinary.map((k) =>
+    fieldSide(compare(base[k], left[k], right[k])),
+  );
+  if (fields.includes(0)) return null;
+  const selected = labels.filter((tag) =>
+    keepTag(old.has(tag), a.has(tag), b.has(tag)),
+  );
   // Preserve right-hand insertion order and clone extension values exactly.
   const result: Row = { ...right };
   let position = 0;
@@ -112,10 +105,9 @@ export function mergedRow(
         .filter((v) => typeof v === 'string')
         .sort()
         .at(-1);
-    else if (key === 'tagIds')
-      result[key] = plan.tags.map((index) => labels[index]);
+    else if (key === 'tagIds') result[key] = selected;
     else {
-      const source = plan.fields[position++] === -1 ? left : right;
+      const source = fields[position++] === -1 ? left : right;
       Object.defineProperty(result, key, {
         value: structuredClone(source[key]),
         enumerable: true,
