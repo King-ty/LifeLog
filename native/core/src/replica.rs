@@ -167,6 +167,33 @@ pub fn archive_page(rows: u32, used: u32, bytes: u32) -> i32 {
     }
 }
 
+/// Return the indices that open a new ZIP member. Each length includes
+/// a comma or closing bracket. The caller keeps the JSON and the partial
+/// member across bounded input batches; this function never sees the text.
+pub fn page_breaks(mut rows: u32, mut used: u32, sizes: &[u32]) -> Option<Vec<usize>> {
+    if used == 0 || used > MAX_PART || rows > 512 {
+        return None;
+    }
+    let mut breaks = Vec::new();
+    for (position, &size) in sizes.iter().enumerate() {
+        if size == 0 {
+            return None;
+        }
+        match archive_page(rows, used, size) {
+            0 => {}
+            1 => {
+                breaks.push(position);
+                rows = 0;
+                used = 1;
+            }
+            _ => return None,
+        }
+        rows += 1;
+        used = used.checked_add(size)?;
+    }
+    Some(breaks)
+}
+
 /// Pending count never determines whether a delta is eligible. The host
 /// first verifies repository identity and local index availability.
 #[derive(Deserialize)]
