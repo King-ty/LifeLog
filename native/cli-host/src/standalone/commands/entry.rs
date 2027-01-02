@@ -9,7 +9,14 @@ use super::{
     Args, Reply,
 };
 use jiff::{tz::TimeZone, Timestamp};
-use lifelog_core::{entry, index::utc_day};
+use lifelog_core::{
+    entry,
+    index::utc_day,
+    recording::{
+        timer::{Change, Command},
+        Action, ShortChoice,
+    },
+};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -178,13 +185,79 @@ pub(super) fn resolve(store: &Store, prefix: &str) -> Option<String> {
     id.starts_with(prefix).then(|| id.to_owned())
 }
 
-fn choice(a: &Args) -> Option<Option<&'static str>> {
+fn choice(a: &Args) -> Option<Option<ShortChoice>> {
     match (a.has("keep"), a.has("discard")) {
         (true, true) => None,
-        (true, false) => Some(Some("keep")),
-        (false, true) => Some(Some("discard")),
+        (true, false) => Some(Some(ShortChoice::Keep)),
+        (false, true) => Some(Some(ShortChoice::Discard)),
         _ => Some(None),
     }
+}
+
+/// The shell resolves flags and the Agent binds its approved proposal to a
+/// snapshot. Both submit the same intent and stage a single returned patch.
+pub(super) fn timer_command(
+    view: &View,
+    before: Option<&Value>,
+    fields: Option<Value>,
+    at: &str,
+    zone: &str,
+) -> Option<Command> {
+    let action = match (before.is_some(), fields.is_some()) {
+        (false, true) => Action::Start,
+        (true, true) => Action::Switch,
+        (true, false) => Action::Stop,
+        (false, false) => return None,
+    };
+    let target_id = before.and_then(|row| row["id"].as_str()).map(str::to_owned);
+    let conflict = target_id.as_ref().is_some_and(|id| {
+        view.meta["conflicts"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item["collection"] == "entries" && item["entityId"] == id.as_str())
+        })
+    });
+    Some(Command {
+        action,
+        id: uid(),
+        workspace_id: view.files.get("manifest.json")?["workspaceId"]
+            .as_str()?
+            .to_owned(),
+        device_id: view.meta["deviceId"].as_str()?.to_owned(),
+        at: at.to_owned(),
+        saved_at: at.to_owned(),
+        time_zone: zone.to_owned(),
+        target_id,
+        target: before.cloned(),
+        fields,
+        expected_start: None,
+        short_choice: None,
+        replay: false,
+        expected_idle: false,
+        running: false,
+        conflict,
+    })
+}
+
+pub(super) fn stage_timer(view: &mut View, edit: Change) -> Option<Value> {
+    if !edit.changed {
+        return None;
+    }
+    let answer = edit.created.as_ref().or(edit.stopped.as_ref())?.clone();
+    if let Some(row) = edit.stopped {
+        let old = view
+            .entries
+            .iter_mut()
+            .find(|entry| entry["id"] == row["id"])?;
+        *old = row;
+    }
+    if let Some(row) = edit.created {
+        view.entries.push(row);
+    }
+    if let Some(receipt) = edit.undo {
+        view.meta["entryUndo"] = receipt;
+    }
+    Some(answer)
 }
 
 pub(super) fn record(a: &Args) -> Option<Reply> {
@@ -263,15 +336,6 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
         if a.has("keep") && a.has("discard") {
             return Reply::invalid(a.locale(), "shortChoice");
         }
-        use lifelog_core::recording::{stop, Stop};
-        let ms = now.checked_sub(super::wire::instant(&before["startedAt"])?)?;
-        match stop(ms as f64) {
-            Stop::Reversed => return Some(Reply::storage_error(a.locale(), "timer.reversed")),
-            Stop::Short if !a.has("discard") && !a.has("keep") => {
-                return Reply::invalid(a.locale(), "shortTimer")
-            }
-            _ => {}
-        }
     }
     let answer = match cmd {
         "start" | "add" | "repeat" => {
@@ -289,7 +353,6 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
                     },
                 );
             }
-            let id = uid();
             let mut fields = if let Some(id) = repeat {
                 reusable(v, &id)?
             } else if timer && origin == Some("habit") {
@@ -316,29 +379,46 @@ pub(super) fn record_for(a: &Args, origin: Option<&str>) -> Option<Reply> {
             fields["source"] = json!(if timer { "timer" } else { "manual" });
             fields["startedAt"] = json!(iso(from.unwrap_or(now))?);
             fields["endedAt"] = if timer { Value::Null } else { json!(iso(to?)?) };
-            let mut row = entry::create(&fields, &id, v.meta["deviceId"].as_str()?, &at)?;
-            if let Some(i) = position {
-                let before = &v.entries[i];
-                let stopped = entry::stop_timer(before, &at, &id, &label, true, choice(a)?)?;
-                v.meta["entryUndo"] = entry::switched(
-                    &mut row,
-                    before,
-                    &stopped,
-                    v.files.get("manifest.json")?["workspaceId"].as_str()?,
-                );
-                v.entries[i] = stopped;
+            if timer {
+                let mut command = timer_command(
+                    v,
+                    position.map(|i| &v.entries[i]),
+                    Some(fields),
+                    &at,
+                    &label,
+                )?;
+                command.short_choice = choice(a)?;
+                match command.apply() {
+                    Ok(edit) => stage_timer(v, edit)?,
+                    Err("timer.short") => return Reply::invalid(a.locale(), "shortTimer"),
+                    Err("timer.reversed") => {
+                        return Some(Reply::storage_error(a.locale(), "timer.reversed"))
+                    }
+                    Err(_) => return None,
+                }
+            } else {
+                let row = entry::create(&fields, &uid(), v.meta["deviceId"].as_str()?, &at)?;
+                v.entries.push(row.clone());
+                row
             }
-            v.entries.push(row.clone());
-            row
         }
         "stop" => {
-            let i = position?;
-            let mut row = entry::stop_timer(&v.entries[i], &at, &uid(), &label, false, choice(a)?)?;
-            if row["deletedAt"].is_null() && a.has("text") {
-                row["description"] = json!(string_flag(a, "text"));
+            let mut command = timer_command(v, Some(&v.entries[position?]), None, &at, &label)?;
+            command.short_choice = choice(a)?;
+            let mut edit = match command.apply() {
+                Ok(edit) => edit,
+                Err("timer.short") => return Reply::invalid(a.locale(), "shortTimer"),
+                Err("timer.reversed") => {
+                    return Some(Reply::storage_error(a.locale(), "timer.reversed"))
+                }
+                Err(_) => return None,
+            };
+            if let Some(row) = &mut edit.stopped {
+                if row["deletedAt"].is_null() && a.has("text") {
+                    row["description"] = json!(string_flag(a, "text"));
+                }
             }
-            v.entries[i] = row.clone();
-            row
+            stage_timer(v, edit)?
         }
         "edit" | "delete" | "restore" => {
             let i = position?;

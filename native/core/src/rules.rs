@@ -10,6 +10,9 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Rule {
     Identify,
+    Timer {
+        command: Box<recording::timer::Command>,
+    },
     Transition(Transition),
     Transfer(crate::replica::Transfer),
     Publication(crate::replica::Publication),
@@ -40,6 +43,10 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
             "protocol": 1,
             "target": if cfg!(target_arch = "wasm32") { "wasm" } else { "native" }
         }),
+        Rule::Timer { command } => match command.apply() {
+            Ok(change) => serde_json::to_value(change).ok()?,
+            Err(error) => json!({"error":error}),
+        },
         Rule::Transition(action) => json!(action.plan()),
         Rule::Transfer(facts) => json!(facts.eligible()),
         Rule::Publication(plan) => json!(plan.stage()),

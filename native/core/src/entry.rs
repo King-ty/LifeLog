@@ -3,7 +3,7 @@
 use crate::{
     calendar::{is_future, parse_instant},
     day::valid_id,
-    recording::{links, Transition},
+    recording::links,
 };
 use serde_json::{json, Value};
 
@@ -67,24 +67,15 @@ pub fn update(row: &Value, patch: &Value, at: &str) -> Option<Value> {
     Some(next)
 }
 
-pub fn stop_timer(
+pub(crate) fn apply_stop(
     row: &Value,
     at: &str,
     operation: &str,
     zone: &str,
-    switch: bool,
-    choice: Option<&str>,
+    saved: &str,
+    effect: &str,
 ) -> Option<Value> {
-    let elapsed = parse_instant(at.as_bytes())?
-        .checked_sub(parse_instant(row["startedAt"].as_str()?.as_bytes())?)?;
-    let rule: Transition = serde_json::from_value(json!({
-        "action":if switch{"switch"}else{"stop"},"replay":false,
-        "expectedIdle":false,"running":true,"hasTarget":true,"conflict":false,
-        "present":row["deletedAt"].is_null(),"finished":!row["endedAt"].is_null(),
-        "startChanged":false,"elapsed":elapsed,"shortChoice":choice,
-    }))
-    .ok()?;
-    match rule.plan() {
+    match effect {
         "finish" => {
             let mut ext = row.get("extensions").cloned().unwrap_or_else(|| json!({}));
             ext.as_object_mut()?.insert("lifelog.timerStop".to_string(),json!({
@@ -93,15 +84,20 @@ pub fn stop_timer(
             update(
                 row,
                 &json!({"endedAt":at,"endTimeZone":zone,"extensions":ext}),
-                at,
+                saved,
             )
         }
-        "discard" => update(row, &json!({"deletedAt":at}), at),
+        "discard" => update(row, &json!({"deletedAt":at}), saved),
         _ => None,
     }
 }
 
-pub fn switched(new_entry: &mut Value, before: &Value, stopped: &Value, workspace: &str) -> Value {
+pub(crate) fn switched(
+    new_entry: &mut Value,
+    before: &Value,
+    stopped: &Value,
+    workspace: &str,
+) -> Value {
     new_entry["extensions"]["lifelog.switchedFrom"] = json!({
         "entry":before["id"],"operation":new_entry["id"],"at":new_entry["startedAt"]
     });
@@ -124,8 +120,7 @@ mod tests {
         )
         .unwrap();
         v["extensions"]["opaque"] = json!([1, 2, 3]);
-        assert!(stop_timer(&v, until, "stop-0001", "UTC", false, None).is_none());
-        let result = stop_timer(&v, until, "stop-0001", "UTC", false, Some("keep")).unwrap();
+        let result = apply_stop(&v, until, "stop-0001", "UTC", until, "finish").unwrap();
         assert_eq!(result["extensions"]["lifelog.timerStop"]["end"], until);
         assert_eq!(result["endedAt"], until);
         let changed = update(

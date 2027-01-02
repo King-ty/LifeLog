@@ -1,5 +1,7 @@
 //! Recording decisions never inspect the history or perform a write. The
 //! caller supplies the observed target and persists the result under its lock.
+pub mod timer;
+
 use crate::calendar::MINUTE;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -42,7 +44,7 @@ pub fn index_kind(start: f64, end: f64, deleted: bool) -> u32 {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Start,
@@ -50,7 +52,7 @@ pub enum Action {
     Switch,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ShortChoice {
     Discard,
