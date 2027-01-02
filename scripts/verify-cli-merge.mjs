@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { archiveBlob, readArchive } from '../lib/archive-backup.ts';
-import { mergeWorkspaces } from '../lib/core.ts';
+import { mergeWorkspaces } from '../legacy/lib/merge.ts';
 import { nativeWorkspace } from './fixtures/native-workspace.mjs';
 
 const { root, call, run, portable, state, close } = await nativeWorkspace();

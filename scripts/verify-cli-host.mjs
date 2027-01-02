@@ -1,6 +1,7 @@
 // node --experimental-strip-types scripts/verify-cli-host.mjs
 // Real lifelog-host sidecar + shared TS store/sync/ZIP on isolated folders
 // (ephemeral vault; no API calls).
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';

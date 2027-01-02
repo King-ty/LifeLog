@@ -12,6 +12,8 @@ import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { setReplicaEngine } from '../lib/replica-engine.ts';
 import { wasmReplica } from '../lib/replica-wasm.ts';
 import * as old from '../legacy/lib/transfer.ts';
+import * as priorMerge from '../legacy/lib/merge.ts';
+import * as priorReview from '../legacy/lib/restore-review.ts';
 import { initializeApplication, connect } from '../lib/application.ts';
 import { allowIncremental } from '../lib/transfer.ts';
 import { adjustedWindow } from '../lib/sync-batches.ts';
@@ -19,6 +21,7 @@ import { fileChange, fileChanges, needsStaging } from '../lib/github-upload.ts';
 import { guardRestore, restoreDifferences } from '../lib/restore-review.ts';
 import { writeArchive, readArchive } from '../lib/archive-backup.ts';
 import { entryPlan } from '../lib/entry-upload.ts';
+import { rowSide, installReplicaPolicy } from '../lib/replica-policy.ts';
 import { mergedRow } from '../lib/replica-merge.ts';
 
 const base = mixedWorkspace(1024);
@@ -87,7 +90,11 @@ left.entries.push({
 });
 right.entries.push({ ...clone(right.entries[2]), id: 'fixture-right' });
 const initial = JSON.stringify([base, left, right]);
-async function evaluate(permit, stage) {
+async function evaluate(
+  permit,
+  stage,
+  { mergeWorkspaces, guardRestore, restoreDifferences },
+) {
   const output = mergeWorkspaces(clone(base), clone(left), clone(right));
   const reverse = mergeWorkspaces(clone(base), clone(right), clone(left));
   assert.ok(output.conflicts.some((c) => c.collection === 'tasks'));
@@ -164,7 +171,13 @@ async function evaluate(permit, stage) {
     preview: restoreDifferences(left, restored.workspace),
   };
 }
-const reference = await evaluate(old.allowIncremental, old.needsStaging);
+assert.throws(() => mergedRow('notes', 'unavailable', null, {}, {}), {
+  code: 'core.command',
+});
+const reference = await evaluate(old.allowIncremental, old.needsStaging, {
+  ...priorMerge,
+  ...priorReview,
+});
 const { instance } = await WebAssembly.instantiate(
   await readFile(
     new URL(
@@ -184,11 +197,64 @@ const observedExchange = (message) => {
 };
 setActionEngine(observedExchange);
 await initializeApplication(observedExchange, 'wasm');
-const native = await evaluate(allowIncremental, needsStaging);
+const policy = JSON.parse(exchange('{"op":"replicaPolicy"}'));
+assert.ok(JSON.stringify(policy).length < 2048);
+assert.throws(
+  () => installReplicaPolicy({ ...policy, rows: policy.rows.slice(1) }),
+  { code: 'core.command' },
+);
+assert.throws(
+  () => installReplicaPolicy({ ...policy, review: Array(8).fill(false) }),
+  { code: 'core.command' },
+);
+for (const base of [false, true])
+  for (let l = 0; l < 3; l++)
+    for (let r = 0; r < 3; r++)
+      for (let mask = 0; mask < 8; mask++)
+        for (let log = -1; log <= 1; log++) {
+          const args = [
+            base,
+            l,
+            r,
+            !!(mask & 4),
+            !!(mask & 2),
+            !!(mask & 1),
+            log,
+          ];
+          assert.equal(rowSide(...args), engine.choose(...args));
+        }
+const native = await evaluate(allowIncremental, needsStaging, {
+  mergeWorkspaces,
+  guardRestore,
+  restoreDifferences,
+});
 for (const [key, value] of Object.entries(reference))
   assert.deepEqual(native[key], value, key);
-for (const name of ['transfer', 'publication', 'mergeFields'])
+for (const name of ['transfer', 'publication', 'replicaPolicy'])
   assert.ok(observed.has(name));
+// Payloads exceeding the old frame limit stay local. No entry contents or
+// tag arrays need a call to Rust after the finite policy has been installed.
+const long = { opaque: '中'.repeat(600000) };
+const ids = Array.from({ length: 70000 }, (_, i) => String(i).padStart(8, '0'));
+const baseRow = { extensions: {}, name: 'a', tagIds: [] };
+const previous = setActionEngine(() => {
+  throw new Error('per-row exchange');
+});
+try {
+  const result = mergedRow(
+    'tasks',
+    'isolated',
+    baseRow,
+    { ...baseRow, extensions: long, tagIds: ids },
+    { ...baseRow, name: 'b', tagIds: [ids[0]] },
+  );
+  assert.equal(result.name, 'b');
+  assert.deepEqual(result.extensions, long);
+  assert.notEqual(result.extensions, long);
+  assert.deepEqual(result.tagIds, ids);
+} finally {
+  setActionEngine(previous);
+}
 const log = {
   habitId: 'sample-01',
   status: 'progress',

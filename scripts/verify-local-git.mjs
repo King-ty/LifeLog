@@ -1,6 +1,7 @@
 // node --experimental-strip-types scripts/verify-local-git.mjs
 // End-to-end sync against the real git-cache crate over local folders (bare
 // and non-bare), using synthetic data and an in-memory browser DB.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
