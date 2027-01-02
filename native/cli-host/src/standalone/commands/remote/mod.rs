@@ -1,7 +1,9 @@
 //! Read and change connection metadata through a versioned header. No day
 //! bodies, Git fetch or workspace write transaction is needed for this command.
 mod check;
+mod initial;
 mod receive;
+mod review;
 mod send;
 mod sync;
 mod target;
