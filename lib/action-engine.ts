@@ -104,6 +104,17 @@ export type Operations = {
     },
     { fields: number[]; tags: number[] } | null,
   ];
+  coverage: [
+    {
+      rows: readonly (readonly number[])[];
+      from: number | null;
+      until: number | null;
+      cursor: import('./time-coverage.ts').CoverageCursor | null;
+    },
+    import('./time-coverage.ts').Coverage & {
+      cursor: import('./time-coverage.ts').CoverageCursor;
+    },
+  ];
   breakdown: [
     {
       days: [number, number][];

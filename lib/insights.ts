@@ -1,16 +1,17 @@
+import { runInline, run } from './operation.ts';
 import {
   categoryBreakdown,
   dateKey,
   localInput,
   rangeBounds,
-  report,
+  reportProgram,
   shiftDate,
   type Conflict,
   type Workspace,
 } from './core.ts';
 import { recurringInstant } from './recurrence.ts';
 
-export type InsightReport = ReturnType<typeof report>;
+export type InsightReport = ReturnType<typeof import('./core.ts').report>;
 export type ComparisonMode = 'aligned' | 'full';
 
 /** Calendar-based previous period, with an explicit elapsed-time cutoff. */
@@ -132,7 +133,7 @@ export function comparisonRows(
 }
 
 /** A date-only note remains on its chosen date when the display time zone moves. */
-export function dailyReview(
+export function* dailyReviewProgram(
   w: Workspace,
   date: string,
   zone: string,
@@ -142,7 +143,7 @@ export function dailyReview(
   const excluded = new Set(
     conflicts.filter((c) => c.collection === 'entries').map((c) => c.entityId),
   );
-  const r = report(w, date, date, zone, {
+  const r = yield* reportProgram(w, date, date, zone, {
     excludedIds: [...excluded],
     endAt: now,
   });
@@ -176,4 +177,13 @@ export function dailyReview(
     noteConflicts,
     unrecordedMs: r.unrecordedMs,
   };
+}
+
+export function dailyReview(...args: Parameters<typeof dailyReviewProgram>) {
+  return runInline(dailyReviewProgram(...args));
+}
+export function loadDailyReview(
+  ...args: Parameters<typeof dailyReviewProgram>
+) {
+  return run(dailyReviewProgram(...args));
 }

@@ -1,8 +1,9 @@
+import { runInline, type Operation } from './operation.ts';
 import {
   categoryBreakdown,
   dateKey,
   localInput,
-  report,
+  reportProgram,
   type Conflict,
   type Workspace,
 } from './core.ts';
@@ -47,7 +48,7 @@ export function widgetDuration(
 }
 /** A bounded, read-only projection. Never contains note text or sync credentials.
  * Same category rollup, exclusions and timezone boundaries as in-app reports. */
-export function widgetStatistics(
+export function* widgetStatisticsProgram(
   w: Workspace,
   conflicts: Conflict[],
   zone: string,
@@ -55,9 +56,9 @@ export function widgetStatistics(
   names: { none: string; other: string },
   labels: WidgetStatistics['labels'],
   shortDuration?: (ms: number) => string,
-): WidgetStatistics {
+): Operation<WidgetStatistics> {
   const date = dateKey(now, zone);
-  const r = report(w, date, date, zone, {
+  const r = yield* reportProgram(w, date, date, zone, {
     endAt: now,
     excludedIds: conflicts
       .filter((c) => c.collection === 'entries')
@@ -99,4 +100,10 @@ export function widgetStatistics(
       unit: r.totalMs < 60000 ? (labels.shortUnit ?? labels.unit) : labels.unit,
     },
   };
+}
+
+export function widgetStatistics(
+  ...args: Parameters<typeof widgetStatisticsProgram>
+) {
+  return runInline(widgetStatisticsProgram(...args));
 }

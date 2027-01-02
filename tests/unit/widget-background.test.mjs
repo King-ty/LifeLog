@@ -1,3 +1,4 @@
+import { exchange } from '../../scripts/test-core.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState } from '../../lib/local-state.ts';
@@ -182,6 +183,10 @@ void test('native habit planning replays a stale read and restores the previous 
         read: f.port.read,
         plan(input) {
           const message = JSON.parse(input);
+          if (['coverage', 'breakdown'].includes(message.op)) {
+            assert.equal(committed, 2);
+            return exchange(input);
+          }
           assert.equal(message.op, 'habitLog');
           assert.equal(message.habit, f.request.habitId);
           assert.equal(message.amount, 250);

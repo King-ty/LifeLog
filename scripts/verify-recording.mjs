@@ -211,6 +211,7 @@ function background() {
   const snapshot = encodeDesktopState(state, null);
   let attempts = 0,
     planned = 0,
+    summaries = 0,
     writes = 0,
     fail = false;
   const call = (raw) => {
@@ -225,8 +226,13 @@ function background() {
         version: 'v' + attempts,
       });
     if (req.operation === 'rule') {
-      planned++;
-      assert.equal(JSON.parse(req.message).op, 'timer');
+      const { op } = JSON.parse(req.message);
+      if (op === 'timer') planned++;
+      else {
+        assert.ok(['coverage', 'breakdown'].includes(op));
+        assert.equal(writes, 1);
+        summaries++;
+      }
       assert.ok(!req.message.includes(target.description));
       assert.ok(!req.message.includes(target.id));
       if (fail) throw new Error('Should not be exposed by the adapter');
@@ -241,6 +247,7 @@ function background() {
   const result = JSON.parse(timerBridge(call, request, 'en', 'UTC'));
   assert.equal(result.view.timers.total, 0);
   assert.equal(planned, 2);
+  assert.ok(summaries > 0);
   assert.equal(attempts, 2);
   assert.equal(writes, 1);
   fail = true;

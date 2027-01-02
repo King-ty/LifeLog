@@ -35,7 +35,7 @@ export async function runBackgroundWidget(
     const next = prepareBackgroundWidget(previous, request, port.plan);
     const saved = await port.commit(previous.version, next);
     if (!saved) continue;
-    return backgroundWidgetView(saved, locale, systemZone);
+    return backgroundWidgetView(saved, locale, systemZone, port.plan);
   }
   throw new AppError('storage.busy');
 }
@@ -89,6 +89,7 @@ export function backgroundWidgetView(
   saved: DesktopSnapshot,
   locale: Locale,
   systemZone: string,
+  plan?: Exchange,
 ) {
   const committed = decodeDesktopState(saved, initialState);
   const zone =
@@ -96,13 +97,15 @@ export function backgroundWidgetView(
       ? committed.workspace.preferences.fixedTimeZone
       : systemZone;
   return {
-    ...widgetSnapshot(
-      committed,
-      zone,
-      Date.now(),
-      true,
-      createI18n(locale),
-      true,
+    ...withWidgetRules(plan, () =>
+      widgetSnapshot(
+        committed,
+        zone,
+        Date.now(),
+        true,
+        createI18n(locale),
+        true,
+      ),
     ),
     locale,
   };

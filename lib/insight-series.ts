@@ -1,9 +1,10 @@
+import { runInline, run } from './operation.ts';
 import {
   validDate,
   rangeBounds,
   shiftDate,
   timeLabel,
-  report,
+  reportProgram,
   type Workspace,
   type Entry,
 } from './core.ts';
@@ -199,7 +200,7 @@ export function calendarMonth(year: number, month: number) {
 
 /** Only past matching month/day dates that actually contain archived content.
  * Bucket candidates in one pass; do not rescan the entire archive per year. */
-export function onThisDay(
+export function* onThisDayProgram(
   workspace: Workspace,
   date: string,
   zone: string,
@@ -242,21 +243,30 @@ export function onThisDay(
       n.date.slice(4) === suffix
     )
       bucket(n.date).notes++;
-  return [...buckets]
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([day, value]) => {
-      const r = report(
-        { ...workspace, entries: value.entries },
-        day,
-        day,
-        zone,
-        { endAt: now },
-      );
-      return {
-        date: day,
-        totalMs: r.totalMs,
-        recordCount: r.count,
-        noteCount: value.notes,
-      };
+  const result = [];
+  for (const [day, value] of [...buckets].sort(([a], [b]) =>
+    b.localeCompare(a),
+  )) {
+    const r = yield* reportProgram(
+      { ...workspace, entries: value.entries },
+      day,
+      day,
+      zone,
+      { endAt: now },
+    );
+    result.push({
+      date: day,
+      totalMs: r.totalMs,
+      recordCount: r.count,
+      noteCount: value.notes,
     });
+  }
+  return result;
+}
+
+export function onThisDay(...args: Parameters<typeof onThisDayProgram>) {
+  return runInline(onThisDayProgram(...args));
+}
+export function loadOnThisDay(...args: Parameters<typeof onThisDayProgram>) {
+  return run(onThisDayProgram(...args));
 }

@@ -1,4 +1,5 @@
-import { coverageEngine } from './coverage-engine.ts';
+import { request, runInline, type Operation } from './operation.ts';
+import { AppError } from './errors.ts';
 import type { Entry } from './core.ts';
 
 export type TimeBasis = 'recorded' | 'elapsed' | 'calendar';
@@ -9,45 +10,53 @@ export type Coverage = {
   occupiedMs: number;
 };
 
-/** One sweep over sorted, clipped, half-open intervals. A triple overlap only
- * contributes once to simultaneous time. A running timer covers the tail
- * through the observation instant, but never adds to formal totals. */
-export function intervalCoverage(
+export type CoverageCursor = {
+  right: number | null;
+  shared: number | null;
+  total: number;
+  covered: number;
+  overlap: number;
+  before: number;
+};
+
+// The CLI, Agent and all application targets use the same Rust sweep. Only
+// sorted interval endpoints and a constant-sized cursor cross the boundary.
+export function* coveragePages(
   intervals: readonly (readonly number[])[],
   runningFrom = Infinity,
   observedUntil = runningFrom,
-): Coverage {
-  const engine = coverageEngine();
-  if (engine) return engine(intervals, runningFrom, observedUntil);
-  let totalMs = 0,
-    coveredMs = 0,
-    overlapMs = 0,
-    beforeRunning = 0;
-  let right = -Infinity,
-    sharedRight = -Infinity;
-  for (const [start, end] of intervals) {
-    if (end <= start) continue;
-    totalMs += end - start;
-    const newStart = Math.max(start, right);
-    coveredMs += Math.max(0, end - newStart);
-    beforeRunning += Math.max(0, Math.min(end, runningFrom) - newStart);
-    if (start < right) {
-      const sharedEnd = Math.min(right, end);
-      overlapMs += Math.max(0, sharedEnd - Math.max(start, sharedRight));
-      sharedRight = Math.max(sharedRight, sharedEnd);
+): Operation<Coverage> {
+  let cursor: CoverageCursor | null = null;
+  const capacity = 8192;
+  for (let start = 0; ; start += capacity) {
+    const result: Coverage & { cursor: CoverageCursor } = yield* request(
+      'coverage',
+      {
+        rows: intervals.slice(start, start + capacity),
+        from: Number.isFinite(runningFrom) ? runningFrom : null,
+        until: Number.isFinite(observedUntil) ? observedUntil : null,
+        cursor,
+      },
+    );
+    if (
+      !result?.cursor ||
+      ![
+        result.totalMs,
+        result.coveredMs,
+        result.overlapMs,
+        result.occupiedMs,
+      ].every(Number.isFinite)
+    )
+      throw new AppError('core.command');
+    cursor = result.cursor;
+    if (start + capacity >= intervals.length) {
+      const { totalMs, coveredMs, overlapMs, occupiedMs } = result;
+      return { totalMs, coveredMs, overlapMs, occupiedMs };
     }
-    right = Math.max(right, end);
   }
-  return {
-    totalMs,
-    coveredMs,
-    overlapMs,
-    occupiedMs:
-      beforeRunning +
-      (Number.isFinite(runningFrom)
-        ? Math.max(0, observedUntil - runningFrom)
-        : 0),
-  };
+}
+export function intervalCoverage(...args: Parameters<typeof coveragePages>) {
+  return runInline(coveragePages(...args));
 }
 
 type Period = { totalMs: number; elapsedMs: number; calendarMs: number };

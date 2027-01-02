@@ -1,7 +1,8 @@
 //! A single pass over sorted, clipped [start, end) intervals in milliseconds.
 //! Shared time counts each instant once even if three records overlap.
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Coverage {
     pub total_ms: f64,
     pub covered_ms: f64,
@@ -61,6 +62,65 @@ impl Sweep {
             overlap_ms: self.overlap,
             occupied_ms: self.before_running + running,
         }
+    }
+}
+
+/// Only the two open right edges and four accumulated values cross page
+/// boundaries. No per-client state, process-wide cursor, or entry data survives
+/// a request. A missing edge precedes even the earliest valid timestamp.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Cursor {
+    right: Option<f64>,
+    shared: Option<f64>,
+    total: f64,
+    covered: f64,
+    overlap: f64,
+    before: f64,
+}
+
+#[derive(serde::Deserialize)]
+pub struct Page {
+    rows: Vec<[f64; 2]>,
+    from: Option<f64>,
+    until: Option<f64>,
+    cursor: Option<Cursor>,
+}
+
+#[derive(serde::Serialize)]
+pub struct Summary {
+    #[serde(flatten)]
+    coverage: Coverage,
+    cursor: Cursor,
+}
+
+impl Page {
+    pub fn summarize(self) -> Option<Summary> {
+        if self.rows.len() > 8192 {
+            return None;
+        }
+        let mut sweep = Sweep::new(self.from.unwrap_or(f64::INFINITY));
+        if let Some(cursor) = self.cursor {
+            sweep.right = cursor.right.unwrap_or(f64::NEG_INFINITY);
+            sweep.shared_right = cursor.shared.unwrap_or(f64::NEG_INFINITY);
+            sweep.total = cursor.total;
+            sweep.covered = cursor.covered;
+            sweep.overlap = cursor.overlap;
+            sweep.before_running = cursor.before;
+        }
+        for [start, end] in self.rows {
+            sweep.add(start, end);
+        }
+        Some(Summary {
+            coverage: sweep.finish(self.until.or(self.from).unwrap_or(f64::INFINITY)),
+            cursor: Cursor {
+                right: sweep.right.is_finite().then_some(sweep.right),
+                shared: sweep.shared_right.is_finite().then_some(sweep.shared_right),
+                total: sweep.total,
+                covered: sweep.covered,
+                overlap: sweep.overlap,
+                before: sweep.before_running,
+            },
+        })
     }
 }
 

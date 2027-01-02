@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, NotebookPen, Plus } from 'lucide-react';
 import { dayPortion } from '@/lib/time-coverage';
@@ -7,16 +8,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { shiftDate, timeLabel, validDate, type Entry } from '@/lib/core';
 import { snapshotResult } from '@/lib/snapshot-result';
-import { onThisDay } from '@/lib/insight-series';
-import { dailyReview } from '@/lib/insights';
+import { loadOnThisDay } from '@/lib/insight-series';
+import { loadDailyReview } from '@/lib/insights';
 import { PendingPlans, type PendingActions } from './pending-plans';
 import { DayClock } from '@/components/advanced-insights';
 import type { LocalState } from '@/lib/browser-store';
 
-const reviewOf = snapshotResult(dailyReview);
+const reviewOf = snapshotResult(loadDailyReview);
 const anniversaries = snapshotResult(
   (snapshot: LocalState, date: string, zone: string, now: number) =>
-    onThisDay(
+    loadOnThisDay(
       snapshot.workspace,
       date,
       zone,
@@ -54,17 +55,18 @@ export function DailyReview({
   const [limit, setLimit] = useState(50);
   const [view, setView] = useState('timeline');
   const [historyLimit, setHistoryLimit] = useState(6);
-  const history = anniversaries(state, date, zone, now);
-  const result = useMemo(() => {
-    try {
-      return {
-        value: reviewOf(state.workspace, date, zone, now, state.conflicts),
-        error: '',
-      };
-    } catch (error) {
-      return { value: null, error: message(error) };
-    }
-  }, [state.workspace, state.conflicts, date, zone, now, message]);
+  const read = useMemo(
+    () => async () => {
+      const [value, history] = await Promise.all([
+        reviewOf(state.workspace, date, zone, now, state.conflicts),
+        anniversaries(state, date, zone, now),
+      ]);
+      return { value, history };
+    },
+    [state, date, zone, now],
+  );
+  const result = useApplicationQuery(read);
+  const history = result?.value?.history ?? [];
   const move = (next: string) => {
     if (validDate(next)) {
       setDate(next);
@@ -72,7 +74,7 @@ export function DailyReview({
       setHistoryLimit(6);
     }
   };
-  const value = result.value;
+  const value = result?.value?.value;
   return (
     <div className="daily-review">
       <div className="section-toolbar daily-review-toolbar">
@@ -104,7 +106,9 @@ export function DailyReview({
           {tr('今天')}
         </Button>
       </div>
-      {result.error && <p role="alert">{result.error}</p>}
+      {result && 'error' in result && (
+        <p role="alert">{message(result.error)}</p>
+      )}
       {value && (
         <>
           <section className="panel daily-review-summary">

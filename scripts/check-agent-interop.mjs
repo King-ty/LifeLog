@@ -1,4 +1,5 @@
 // Shared desktop Rust store plus two CLI clients and a disposable local Git remote.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { once } from 'node:events';

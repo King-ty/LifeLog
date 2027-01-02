@@ -1,5 +1,5 @@
 import { applyHabitWidgetRequest } from '../widget-habits.ts';
-import { widgetSnapshot } from '../widget-snapshot.ts';
+import { loadWidgetSnapshot } from '../widget-snapshot.ts';
 import type { LocalState } from '../local-state.ts';
 import type { WidgetRequest } from '../widget-actions.ts';
 import type { createI18n } from '../i18n/index.ts';
@@ -37,8 +37,8 @@ export async function handleHabitWidgetAction(
   }
   // A display refresh failure does not undo a successful transaction. The
   // ordinary publication effect retries; commit-before-ack replay is idempotent.
-  await port
-    .publish(widgetSnapshot(next, zone, Date.now(), true, i18n, true))
+  await loadWidgetSnapshot(next, zone, Date.now(), true, i18n, true)
+    .then((view) => port.publish(view))
     .catch(() => {});
   return true;
 }

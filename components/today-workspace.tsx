@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import {
   useMemo,
   useRef,
@@ -57,7 +58,7 @@ import { EmptyState as Empty } from '@/components/empty-state';
 import { entryDeviceName } from '@/lib/device-settings';
 import {
   rangeBounds,
-  report,
+  loadReport,
   timeLabel,
   shiftDate,
   type Category,
@@ -154,7 +155,7 @@ export function TodayWorkspace({
   manageTemplates: () => void;
   rowActions: (entry: Entry) => ReactNode;
 }) {
-  const { tr, duration, categoryPath, dateTime } = useI18n();
+  const { tr, duration, categoryPath, dateTime, message } = useI18n();
   const wide = useSyncExternalStore(
     subscribeWide,
     wideSnapshot,
@@ -240,9 +241,9 @@ export function TodayWorkspace({
   const [expandedTimers, setExpandedTimers] = useState(false);
   const [showAllGaps, setShowAllGaps] = useState(false);
   const dragStart = useRef<number | null>(null);
-  const todayReport = useMemo(
-    () =>
-      report(w, selectedDate || today, selectedDate || today, zone, {
+  const readToday = useMemo(
+    () => () =>
+      loadReport(w, selectedDate || today, selectedDate || today, zone, {
         endAt: now,
         excludedIds: state.conflicts
           .filter((c) => c.collection === 'entries')
@@ -250,6 +251,8 @@ export function TodayWorkspace({
       }),
     [w, selectedDate, today, zone, state.conflicts, now],
   );
+  const response = useApplicationQuery(readToday);
+  const todayReport = response?.value;
   const dayBounds = useMemo(
     () => rangeBounds(selectedDate || today, selectedDate || today, zone),
     [selectedDate, today, zone],
@@ -278,7 +281,7 @@ export function TodayWorkspace({
     [w.entries, dayBounds, now],
   );
   const [basis, setBasis] = useBasis('home');
-  const distribution = (r: ReturnType<typeof report>) => (
+  const distribution = (r: Awaited<ReturnType<typeof loadReport>>) => (
     <CategoryRanking
       basis={basis}
       setBasis={setBasis}
@@ -393,7 +396,11 @@ export function TodayWorkspace({
           {tr('分类占比')}
         </button>
       </fieldset>
-      {homeView === 'clock' ? (
+      {response && 'error' in response ? (
+        <p role="alert">{message(response.error)}</p>
+      ) : !todayReport ? (
+        <div aria-busy="true" />
+      ) : homeView === 'clock' ? (
         <>
           <DayDial
             key={selectedDate + zone}
@@ -474,16 +481,17 @@ export function TodayWorkspace({
       openTasks={() => openTask()}
     />
   );
-  const stats = isMobile ? null : (
-    <StatCards
-      report={todayReport}
-      labels={[
-        selectedDate === today ? tr('今日已记录') : tr('当日已记录'),
-        tr('记录片段'),
-        tr('时间覆盖'),
-      ]}
-    />
-  );
+  const stats =
+    isMobile || !todayReport ? null : (
+      <StatCards
+        report={todayReport}
+        labels={[
+          selectedDate === today ? tr('今日已记录') : tr('当日已记录'),
+          tr('记录片段'),
+          tr('时间覆盖'),
+        ]}
+      />
+    );
   const review = (
     <Button
       variant="outline"

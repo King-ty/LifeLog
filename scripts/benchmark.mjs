@@ -1,4 +1,5 @@
 // Synthetic data only. Run with node --experimental-strip-types scripts/benchmark.mjs
+import './test-core.mjs';
 import { createWorkspace, report, uid } from '../lib/core.ts';
 import { addTask, taskStats } from '../lib/tasks.ts';
 import { addPlan } from '../lib/plans.ts';

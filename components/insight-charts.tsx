@@ -1,4 +1,5 @@
 'use client';
+import { useApplicationQuery } from '@/hooks/use-application-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
@@ -19,7 +20,7 @@ import {
   categoryBreakdown,
   categoryIncludes,
   rangeBounds,
-  report,
+  loadReport,
   type Entry,
   type Workspace,
 } from '@/lib/core';
@@ -94,48 +95,59 @@ export function InsightCharts({
     setSelection(null);
     setLimit(30);
   }
-  const comparison = useMemo(() => {
-    if (view !== 'comparison')
-      return { range: null, previous: null, error: '' };
-    try {
-      const range = previousPeriod(
-        period,
-        current.from,
-        current.to,
-        current.timeZone,
-        now,
-        mode,
-      );
-      const previous = report(
-        workspace,
-        range.from,
-        range.to,
-        current.timeZone,
-        {
-          categoryId: category === 'all' ? undefined : category,
-          tagId: tag === 'all' ? undefined : tag,
-          excludedIds,
-          endAt: range.endAt,
-        },
-      );
-      return { range, previous, error: '' };
-    } catch (error) {
-      return { range: null, previous: null, error: message(error) };
-    }
-  }, [
-    workspace,
-    current.from,
-    current.to,
-    current.timeZone,
-    period,
-    now,
-    mode,
-    category,
-    tag,
-    excludedIds,
-    message,
-    view,
-  ]);
+  const readComparison = useMemo(
+    () => async () => {
+      if (view !== 'comparison')
+        return { range: null, previous: null, error: '' };
+      try {
+        const range = previousPeriod(
+          period,
+          current.from,
+          current.to,
+          current.timeZone,
+          now,
+          mode,
+        );
+        const previous = await loadReport(
+          workspace,
+          range.from,
+          range.to,
+          current.timeZone,
+          {
+            categoryId: category === 'all' ? undefined : category,
+            tagId: tag === 'all' ? undefined : tag,
+            excludedIds,
+            endAt: range.endAt,
+          },
+        );
+        return { range, previous, error: '' };
+      } catch (error) {
+        return { range: null, previous: null, error: message(error) };
+      }
+    },
+    [
+      workspace,
+      current.from,
+      current.to,
+      current.timeZone,
+      period,
+      now,
+      mode,
+      category,
+      tag,
+      excludedIds,
+      message,
+      view,
+    ],
+  );
+  const response = useApplicationQuery(
+    view === 'comparison' ? readComparison : null,
+  );
+  const comparison = response?.value ?? {
+    range: null,
+    previous: null,
+    error: response?.error ? message(response.error) : '',
+  };
   const groups = useMemo(
     () =>
       categoryBreakdown(current).sort(
