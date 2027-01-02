@@ -66,47 +66,14 @@ impl Total {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Budget {
-    project: String,
-    week: String,
-    minutes: Option<f64>,
-    previous: Option<f64>,
-}
-impl Budget {
-    pub fn plan(&self) -> Value {
-        let Some(minutes) = self.minutes.or(self.previous) else {
-            return Value::Null;
-        };
-        json!({"id":format!("{}-week-{}",self.project,self.week),"deleted":self.minutes.is_none(),"minutes":minutes})
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn fractional_limits_and_tombstones() {
+    fn fractional_limits() {
         assert_eq!(level(1. + 1e-9, 1., 1., true), 0);
         assert_eq!(level(1. + 1e-6, 1., 1., true), 1);
         assert_eq!(level(0.999, 1., f64::INFINITY, false), -1);
-        let budget = Budget {
-            project: "p".into(),
-            week: "2024-01-01".into(),
-            minutes: Some(0.),
-            previous: None,
-        };
-        assert_eq!(budget.plan()["deleted"], false);
-        assert_eq!(
-            Budget {
-                minutes: None,
-                previous: Some(0.),
-                ..budget
-            }
-            .plan()["minutes"],
-            0.
-        );
     }
     #[test]
     fn check_in_reuses_the_day_and_resumes_a_skip() {

@@ -37,7 +37,6 @@ enum Rule {
     Recurrence(crate::agenda::Recurrence),
     HabitLog(crate::goals::Log),
     HabitTotal(crate::goals::Total),
-    ProjectBudget(crate::goals::Budget),
     Arrange(crate::organize::Arrange),
     UndoEntries(crate::organize::Undo),
     BulkEdit {
@@ -103,7 +102,6 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::Recurrence(rule) => json!(rule.dates()?),
         Rule::HabitLog(log) => log.plan(),
         Rule::HabitTotal(total) => total.plan(),
-        Rule::ProjectBudget(budget) => budget.plan(),
         Rule::Arrange(plan) => plan.preview(),
         Rule::UndoEntries(plan) => json!(plan.sources()),
         Rule::BulkEdit {

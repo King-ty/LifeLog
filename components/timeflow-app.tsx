@@ -1241,9 +1241,9 @@ export default function TimeFlowApp() {
         setDemo(false);
         setState(saved);
       } else {
-        const { demoWorkspace } = await import('@/lib/demo');
+        const { loadDemoWorkspace } = await import('@/lib/demo');
         const s = initialState();
-        s.workspace = demoWorkspace();
+        s.workspace = await loadDemoWorkspace();
         demoRef.current = true;
         setDemo(true);
         setState(s);

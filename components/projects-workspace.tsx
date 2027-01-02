@@ -1,5 +1,7 @@
 'use client';
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
+import { useApplicationQuery } from '@/hooks/use-application-query';
+import { run as runOperation } from '@/lib/operation';
 import { useMemo, useRef, useState } from 'react';
 import {
   Plus,
@@ -27,11 +29,11 @@ import {
 import { ColorPicker } from '@/components/color-picker';
 import { Field, Picker } from '@/components/timeflow-controls';
 import {
-  addProject,
-  updateProject,
-  setProjectBudget,
+  addProjectProgram,
+  updateProjectProgram,
+  setProjectBudgetProgram,
   projectWeekStart,
-  projectReport,
+  loadProjectReport,
   projectReportCsv,
 } from '@/lib/projects';
 import {
@@ -64,7 +66,7 @@ export function ProjectsWorkspace({
   now: number;
   initialId?: string | null;
   change: (
-    fn: (w: Workspace, s: LocalState) => void,
+    fn: (w: Workspace, s: LocalState) => void | Promise<void>,
     message?: string,
   ) => Promise<unknown>;
   start: (id: string) => Promise<unknown>;
@@ -102,10 +104,12 @@ export function ProjectsWorkspace({
   const to =
     period === 'week' ? shiftDate(from, 6) : end.toISOString().slice(0, 10);
   const minute = Math.floor(now / 60000) * 60000;
-  const report = useMemo(
-    () => projectReport(w, from, to, zone, minute, state.conflicts),
+  const read = useMemo(
+    () => () => loadProjectReport(w, from, to, zone, minute, state.conflicts),
     [w, from, to, zone, minute, state.conflicts],
   );
+  const response = useApplicationQuery(read);
+  const report = response?.value;
   const locked = (id: string) =>
     state.conflicts.some(
       (c) => c.collection === 'projects' && c.entityId === id,
@@ -155,7 +159,7 @@ export function ProjectsWorkspace({
     return rounded;
   }
   async function save() {
-    await change((ws, s) => {
+    await change(async (ws, s) => {
       const input = {
         name: form.name,
         notes: form.notes,
@@ -176,17 +180,25 @@ export function ProjectsWorkspace({
           ) ?? null;
         if (canonical(current) !== canonical(expectedBudget))
           throw new Error(tr('周预算已在其他位置修改，请重新打开'));
-        p = updateProject(ws, editing.id, input);
-      } else p = addProject(ws, input, s.deviceId);
-      setProjectBudget(ws, p.id, week, minutes(form.override), s.deviceId);
+        p = await runOperation(updateProjectProgram(ws, editing.id, input));
+      } else p = await runOperation(addProjectProgram(ws, input, s.deviceId));
+      await runOperation(
+        setProjectBudgetProgram(
+          ws,
+          p.id,
+          week,
+          minutes(form.override),
+          s.deviceId,
+        ),
+      );
     }, tr('长期任务已保存'));
     setEditing(undefined);
   }
   async function patch(p: Project, fields: Partial<Project>) {
-    await change((ws) => {
+    await change(async (ws) => {
       if (canonical(ws.projects.find((x) => x.id === p.id)) !== canonical(p))
         throw new Error(tr('长期任务已在其他位置修改，请重新打开'));
-      updateProject(ws, p.id, fields);
+      await runOperation(updateProjectProgram(ws, p.id, fields));
     }, tr('长期任务已保存'));
   }
   function move(step: number) {
@@ -232,6 +244,12 @@ export function ProjectsWorkspace({
       </div>
     );
   }
+  if (!report)
+    return response && 'error' in response ? (
+      <p role="alert">{message(response.error)}</p>
+    ) : (
+      <section aria-busy="true" />
+    );
   const visible = report.rows.filter(
     (r) =>
       r.project &&

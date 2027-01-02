@@ -12,7 +12,8 @@ import { report as referenceReport } from '../legacy/lib/report.ts';
 import { clone, report as currentReport, shiftDate } from '../lib/core.ts';
 import { expandedPlans, matchesRule } from '../lib/recurrence.ts';
 import { nextTaskDate, taskList } from '../lib/tasks.ts';
-import { projectReport, setProjectBudget } from '../lib/projects.ts';
+import * as oldProjects from '../legacy/lib/projects.ts';
+import * as currentProjects from '../lib/projects.ts';
 import {
   addHabit,
   addHabitLog,
@@ -44,7 +45,7 @@ const source = new URL(
 );
 const { instance } = await WebAssembly.instantiate(await readFile(source));
 
-function run(report) {
+function run(report, { projectReport, setProjectBudget }) {
   const w = clone(base);
   let issued = 0;
   const fake = mock.method(
@@ -202,10 +203,10 @@ function run(report) {
 }
 mock.timers.enable({ apis: ['Date'], now: BENCH_NOW });
 try {
-  const reference = run(referenceReport);
+  const reference = run(referenceReport, oldProjects);
   setCalendarEngine(wasmCalendar(instance));
   setActionEngine(wasmActions(instance));
-  const actual = run(currentReport);
+  const actual = run(currentReport, currentProjects);
   for (const key of Object.keys(reference))
     assert.deepEqual(actual[key], reference[key], key);
   console.log(
