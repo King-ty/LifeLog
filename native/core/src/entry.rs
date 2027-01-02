@@ -84,7 +84,18 @@ pub fn stop_timer(
         "startChanged":false,"elapsed":elapsed,"shortChoice":choice,
     }))
     .ok()?;
-    match rule.plan() {
+    apply_stop(row, at, operation, zone, at, rule.plan())
+}
+
+pub(crate) fn apply_stop(
+    row: &Value,
+    at: &str,
+    operation: &str,
+    zone: &str,
+    saved: &str,
+    effect: &str,
+) -> Option<Value> {
+    match effect {
         "finish" => {
             let mut ext = row.get("extensions").cloned().unwrap_or_else(|| json!({}));
             ext.as_object_mut()?.insert("lifelog.timerStop".to_string(),json!({
@@ -93,10 +104,10 @@ pub fn stop_timer(
             update(
                 row,
                 &json!({"endedAt":at,"endTimeZone":zone,"extensions":ext}),
-                at,
+                saved,
             )
         }
-        "discard" => update(row, &json!({"deletedAt":at}), at),
+        "discard" => update(row, &json!({"deletedAt":at}), saved),
         _ => None,
     }
 }
