@@ -6,6 +6,7 @@ mod initial;
 mod integrate;
 mod receive;
 mod reconcile;
+mod recovery;
 mod review;
 mod send;
 mod sync;

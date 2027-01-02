@@ -128,6 +128,88 @@ impl Store {
         if op == "check" {
             return Ok(Value::Bool(true));
         }
+        if op == "resolvePush" {
+            // A restart may coexist with newer edits. Bind the exact old
+            // receipt to this full inventory, and replace only sync metadata.
+            let mut meta = snapshot.meta;
+            if !meta["syncOwner"].is_string()
+                || meta["syncOwner"] != step["owner"]
+                || !meta["initialUpload"].is_null() && !meta["flight"].is_null()
+            {
+                return Err(INVALID.into());
+            }
+            let first = meta["flight"].is_null();
+            let key = if first { "initialUpload" } else { "flight" };
+            let marker = &meta[key];
+            if !marker["batchId"].as_str().is_some_and(valid_id)
+                || marker["batchId"] != step["batchId"]
+                || marker["remoteKey"] != step["remoteKey"]
+                || !marker["remoteKey"].is_string()
+                || marker["expectedHead"] != step["expectedHead"]
+                || first && !meta["baseline"].is_null()
+                || !first
+                    && (meta["linkedRemoteKey"] != marker["remoteKey"]
+                        || meta["baselineHead"] != marker["expectedHead"])
+            {
+                return Err(INVALID.into());
+            }
+            if step["absent"] != true {
+                let next = &step["meta"];
+                let (id, checksum) = if first {
+                    (&marker["workspaceId"], &marker["checksum"])
+                } else {
+                    (&marker["sent"]["id"], &marker["sent"]["checksum"])
+                };
+                if !id.is_string()
+                    || !checksum.is_string()
+                    || next["baseline"]["id"] != *id
+                    || next["baseline"]["checksum"] != *checksum
+                    || next["baseline"]["kind"] != "timeflow-base-v1"
+                    || !next["baseline"]["originals"].is_object()
+                    || !next["dirty"].is_boolean()
+                    || next["linkedWorkspaceId"] != *id
+                    || next["linkedRemoteKey"] != marker["remoteKey"]
+                    || next["baselineHead"].as_str().is_none_or(str::is_empty)
+                    || next["revision"].as_u64()
+                        != Some(
+                            meta["revision"]
+                                .as_u64()
+                                .and_then(|v| v.checked_add(1))
+                                .ok_or(INVALID)?,
+                        )
+                    || first && marker["publishing"] != true
+                {
+                    return Err(INVALID.into());
+                }
+                for field in [
+                    "linkedRemote",
+                    "linkedRemoteKey",
+                    "linkedWorkspaceId",
+                    "baseline",
+                    "baselineHead",
+                    "revision",
+                    "lastSyncedAt",
+                    "dirty",
+                    "autoBlocked",
+                    "autoBlockedError",
+                    "autoFailures",
+                    "nextAutoAttemptAt",
+                ] {
+                    meta[field] = step["meta"][field].take();
+                }
+                if step["meta"]["pendingEntries"].is_object() {
+                    meta["pendingEntries"] = step["meta"]["pendingEntries"].take();
+                } else {
+                    meta.as_object_mut()
+                        .ok_or(INVALID)?
+                        .remove("pendingEntries");
+                }
+            }
+            meta["flight"] = Value::Null;
+            meta.as_object_mut().ok_or(INVALID)?.remove("initialUpload");
+            self.write_transfer_meta(&meta)?;
+            return Ok(Value::Bool(true));
+        }
         if op == "firstUpload" || op == "confirmFirst" {
             let mut meta = snapshot.meta;
             if !meta["baseline"].is_null()
@@ -632,6 +714,35 @@ mod tests {
         assert_eq!(next["baselineHead"], "head");
         assert!(next.get("initialUpload").is_none());
         assert_eq!(fs::read_to_string(&row).unwrap(), "first");
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn replay_requires_the_same_owner_and_batch_and_never_replaces_user_state() {
+        let dir = std::env::temp_dir().join(format!("ll-receipt-{}", Uuid::new_v4()));
+        let store = Store::new(dir.clone());
+        store.prepare().unwrap();
+        fs::write(store.root.join("manifest.json"), r#"{"workspaceId":"id"}"#).unwrap();
+        let state = store.local().join("state.json");
+        let before = json!({"syncOwner":"retry","revision":4,"deviceId":"original","agentReceipts":{"seq":3},"initialUpload":{"batchId":"first-batch","expectedHead":"","remoteKey":"key","workspaceId":"id","checksum":"proof","publishing":true}});
+        store.atomic(&state, &before.to_string()).unwrap();
+        let stamp = store.inventory(true).unwrap().0.version;
+        let mut step = json!({"op":"resolvePush","id":"transfer-test","owner":"wrong","expected":stamp,"batchId":"first-batch","remoteKey":"key","expectedHead":"",
+            "meta":{"deviceId":"bad","revision":5,"linkedWorkspaceId":"id","linkedRemoteKey":"key","baselineHead":"head","dirty":true,"baseline":{"id":"id","kind":"timeflow-base-v1","checksum":"proof","originals":{"entries/one":null}},"pendingEntries":{"one":5}}});
+        assert!(store.transfer(step.clone()).is_err());
+        step["owner"] = json!("retry");
+        step["batchId"] = json!("other-batch");
+        assert!(store.transfer(step.clone()).is_err());
+        step["batchId"] = json!("first-batch");
+        step["meta"]["baseline"]["checksum"] = json!("bad");
+        assert!(store.transfer(step.clone()).is_err());
+        step["meta"]["baseline"]["checksum"] = json!("proof");
+        assert_eq!(store.transfer(step.clone()).unwrap(), true);
+        assert!(store.transfer(step).unwrap().is_null());
+        let after = store.inventory(true).unwrap().0.meta;
+        assert_eq!(after["deviceId"], "original");
+        assert_eq!(after["agentReceipts"]["seq"], 3);
+        assert_eq!(after["pendingEntries"]["one"], 5);
+        assert!(after["initialUpload"].is_null());
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
