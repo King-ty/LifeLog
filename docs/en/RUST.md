@@ -35,7 +35,7 @@ For the data format, monthly index and recovery journal, see [Architecture](ARCH
 
 ## Starting and replacing the WebAssembly module
 
-The browser and application WebViews load the required core alongside localization. [Startup](../../lib/platform/start-calculations.ts) waits for [ABI checks and probes](../../lib/core-wasm.ts) of the calendar, coverage, action and replica adapters. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
+The browser and application WebViews load the required core alongside localization. [Startup](../../lib/platform/start-calculations.ts) waits for [ABI checks and probes](../../lib/core-wasm.ts) of the calendar and command adapters. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
 
 Run `npm run core:check` to reject incomplete modules on both first load and replacement. `npm run test:core` starts each unit-test process with the built Wasm module and the production adapters. It fails if that module cannot load. Run `npm test` separately for the reference implementation. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
 
@@ -52,7 +52,7 @@ Run `npm run core:check` to reject incomplete modules on both first load and rep
 
 ### Time coverage
 
-The [Wasm adapter](../../lib/coverage-wasm.ts) passes at most 1,024 interval pairs per call. The [native report](../../native/cli-host/src/standalone/commands/report.rs) feeds sorted intervals directly into the same [sweep](../../native/core/src/coverage.rs). Overlapping intervals count once towards covered time, even with three or more entries. Running timers extend occupied time through the observation instant without increasing the formal record total. The caller clips and sorts first.
+The [report adapter](../../lib/time-coverage.ts) sends up to 8,192 interval pairs per command. A six-number cursor carries open intervals and totals across pages. [Foreground requests and native widgets](../../lib/operation.ts) use the same sequence. A failed command rejects the report. The [native report](../../native/cli-host/src/standalone/commands/report.rs) feeds sorted intervals directly into the same [sweep](../../native/core/src/coverage.rs). Overlapping intervals count once towards covered time, even with three or more entries. Running timers extend occupied time through the observation instant without increasing the formal record total. The caller clips and sorts first.
 
 ### Recording and recovery
 
