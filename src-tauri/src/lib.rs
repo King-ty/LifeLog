@@ -130,6 +130,13 @@ async fn workspace_transfer(
 ) -> Result<serde_json::Value, String> {
     store.transfer(step)
 }
+/// Share a single, side-effect-free command channel across WebViews. Only
+/// the store commands below can perform I/O or commit a transaction.
+#[tauri::command]
+async fn core_command(data: String) -> Result<String, &'static str> {
+    lifelog_core::rules::exchange(&data).ok_or("storage.journal")
+}
+
 #[tauri::command]
 async fn workspace_manifest(store: tauri::State<'_, Store>) -> Result<Option<String>, String> {
     store.manifest()
@@ -618,6 +625,7 @@ pub fn run() {
             cli_link::cli_link_ensure,
             cli_link::cli_link_remove,
             workspace_transfer,
+            core_command,
             workspace_manifest,
             workspace_read,
             workspace_commit,

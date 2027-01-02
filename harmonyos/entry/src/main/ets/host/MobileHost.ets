@@ -1,3 +1,4 @@
+import core from 'liblifelog_core.so';
 import { common } from '@kit.AbilityKit';
 import { certificateManager } from '@kit.DeviceCertificateKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
@@ -174,6 +175,7 @@ export class MobileHost {
       case 'reminder_ack_open_request': this.openReminders = false; return null;
       case 'network_status': return this.network.refresh();
       case 'app_background': await this.context.moveAbilityToBackground(); return null;
+      case 'core_command': return core.decide(args.data);
       case 'workspace_catalog': return this.store.catalog(args.rebuild);
       case 'workspace_index_page': return this.store.indexPage(args.stamp, args.month, args.offset);
       case 'workspace_index': return this.store.index(args.stamp, args.month, args.body);
