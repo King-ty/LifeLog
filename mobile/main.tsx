@@ -1,3 +1,4 @@
+import { nativeCommand } from '../lib/platform/native-application';
 import { createRoot } from 'react-dom/client';
 import { checkStartupUpgrade } from '../components/workspace-upgrade';
 import TimeFlowApp from '../components/timeflow-app';
@@ -22,7 +23,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
-  if (!(await requireCore(tr))) return;
+  if (!(await requireCore(tr, nativeCommand))) return;
   await checkStartupUpgrade();
   const platform = getPlatform();
   const status = document.getElementById('startup-status')!;

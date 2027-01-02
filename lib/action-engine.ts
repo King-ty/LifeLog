@@ -50,7 +50,7 @@ export type Transfer = {
   sending: boolean;
   dirty: boolean;
 };
-type Operations = {
+export type Operations = {
   transfer: [Transfer, boolean];
   publication: [{ paths: number; bytes: number }, boolean];
   mergeFields: [

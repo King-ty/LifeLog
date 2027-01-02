@@ -1,3 +1,4 @@
+import { nativeCommand } from '../lib/platform/native-application';
 import { createI18n } from '../lib/i18n';
 import { loadLocaleCatalog } from '../lib/i18n/load-locale';
 import { browserLanguage } from '../lib/i18n/locale';
@@ -20,7 +21,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
-  if (!(await requireCore(tr))) return;
+  if (!(await requireCore(tr, nativeCommand))) return;
   await checkStartupUpgrade();
   const host = getPlatform().host;
   if (host) {

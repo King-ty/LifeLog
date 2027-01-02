@@ -18,4 +18,5 @@ export function installCore(instance: WebAssembly.Instance) {
   setCalendarEngine(calendar);
   setCoverageEngine(coverage);
   setActionEngine(actions);
+  return actions;
 }

@@ -17,7 +17,7 @@ async function main() {
   const { locale } = browserLanguage();
   await loadLocaleCatalog(locale).catch(() => {});
   const { tr } = createI18n(locale);
-  if (!(await requireCore(tr))) return;
+  if (!(await requireCore(tr, 'wasm'))) return;
   await checkStartupUpgrade();
   createRoot(document.getElementById('root')!).render(
     <LanguageProvider>

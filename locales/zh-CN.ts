@@ -17,6 +17,7 @@ function catalog<const Rows extends readonly Source[]>(rows: Rows) {
 
 // Never translate stored user content.
 export const zhCN = catalog([
+  'LifeLog 核心无法处理这次操作。请重新加载应用后重试。',
   '无法加载 LifeLog 核心。请重试。',
   '该日期或时间不存在，请重新选择',
   '用法：backup list / create / export ID --output FILE.zip / restore ID',

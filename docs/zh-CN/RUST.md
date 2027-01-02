@@ -16,6 +16,12 @@
 | [小组件](WIDGETS.md)                                                                       | 小组件宿主同步调用规则接口，无需等待网页视图。                               | 宿主核对快照版本并完成事务。                                                                 |
 | [源码 CLI](../../cli/lifelog.mjs)                                                          | 开发时使用 TypeScript 做对照。                                               | 每次调用只有一个写入方。独立 CLI 不会把失败的命令转给 Node.js。                              |
 
+## 前端命令接口
+
+[应用调用接口](../../lib/application.ts)先确认 Rust 编译目标与协议版本，再接受命令。Web 构建调用 Wasm，安装版通过[原生适配器](../../lib/platform/native-application.ts)向 Tauri 或 ArkWeb 提交同一份 JSON。命令失败就停止处理，界面不会显示原生错误详情。
+
+[Rust 命令分发](../../native/core/src/rules.rs)只接收传入的数据，不能打开工作区或提交修改。运行 `npm run desktop:test` 验证原生调用，使用 `npm run core:check` 验证浏览器适配器。迁移期间原有的同步显示计算仍使用 Wasm。
+
 ## 跟踪一次改动
 
 假设用户在 **UTC+08:00 补记 2026 年 5 月 1 日 00:30 开始的活动**。界面显示 5 月 1 日，实际保存的起点是 UTC 4 月 30 日 16:30。

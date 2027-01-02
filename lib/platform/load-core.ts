@@ -2,5 +2,5 @@ import initialize from '../../native/core/target/wasm32-unknown-unknown/release/
 import { installCore } from '../core-wasm';
 
 export async function loadCore() {
-  installCore(await initialize());
+  return installCore(await initialize());
 }

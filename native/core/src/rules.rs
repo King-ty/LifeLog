@@ -9,6 +9,7 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Rule {
+    Identify,
     Transition(Transition),
     Transfer(crate::replica::Transfer),
     Publication(crate::replica::Publication),
@@ -35,6 +36,10 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         return None;
     }
     Some(match serde_json::from_slice(message).ok()? {
+        Rule::Identify => json!({
+            "protocol": 1,
+            "target": if cfg!(target_arch = "wasm32") { "wasm" } else { "native" }
+        }),
         Rule::Transition(action) => json!(action.plan()),
         Rule::Transfer(facts) => json!(facts.eligible()),
         Rule::Publication(plan) => json!(plan.stage()),
@@ -62,6 +67,15 @@ pub fn exchange(message: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn application_protocol_reports_the_linked_target() {
+        assert_eq!(
+            evaluate(br#"{"op":"identify"}"#),
+            Some(json!({"protocol":1,"target":"native"}))
+        );
+        assert!(exchange(r#"{"op":"commit","data":"unknown"}"#).is_none());
+    }
+
     #[test]
     fn reject_unknown_or_partial_requests() {
         assert_eq!(evaluate(br#"{"op":"transition"}"#), None);

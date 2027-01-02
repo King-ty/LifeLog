@@ -143,6 +143,7 @@ pub fn run() {
             crate::archives::archive_choose,
             crate::archives::archive_read,
             crate::workspace_transfer,
+            crate::core_command,
             crate::workspace_manifest,
             crate::workspace_read,
             crate::workspace_commit,

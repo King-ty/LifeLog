@@ -4,6 +4,7 @@ import { wasmCoverage } from '../lib/coverage-wasm.ts';
 import { hasActionEngine, setActionEngine } from '../lib/action-engine.ts';
 import { calendarEngine } from '../lib/calendar-engine.ts';
 import { replicaEngine } from '../lib/replica-engine.ts';
+import { connect } from '../lib/application.ts';
 import { installCore } from '../lib/core-wasm.ts';
 import { coverageEngine, setCoverageEngine } from '../lib/coverage-engine.ts';
 import { intervalCoverage } from '../lib/time-coverage.ts';
@@ -163,7 +164,11 @@ function checkRejectedModules() {
     refuse({ ...core, [key]: () => 0 });
   }
 }
-installCore(instance);
+const exchange = installCore(instance);
+await assert.rejects(connect(exchange, 'native'));
+const application = await connect(exchange, 'wasm');
+assert.equal(await application('publication', { paths: 1, bytes: 1 }), false);
+assert.equal(await application('publication', { paths: 101, bytes: 1 }), true);
 assert.ok(
   calendarEngine() && replicaEngine() && coverageEngine() && hasActionEngine(),
 );
