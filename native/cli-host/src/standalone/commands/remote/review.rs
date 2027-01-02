@@ -2,8 +2,10 @@
 use super::{super::archive, sync::Session, Args, Result};
 use std::io::{self, IsTerminal, Write};
 
+#[derive(Clone, Copy)]
 pub enum Action {
     Init,
+    Upgrade,
     Upload,
     Merge,
 }
@@ -11,6 +13,8 @@ pub fn ask(s: &Session<'_>, args: &Args, action: Action) -> Result<String> {
     let target = &s.target.label;
     let en = args.locale() == "en";
     let note = match (action, en) {
+        (Action::Upgrade, true) => format!("Convert repository layout at {target}"),
+        (Action::Upgrade, false) => format!("转换远端仓库布局（{target}）"),
         (Action::Init, true) => {
             format!("Initialize sync repository at {target} and write first commit")
         }
@@ -40,6 +44,10 @@ pub fn ask(s: &Session<'_>, args: &Args, action: Action) -> Result<String> {
             return Err(STOP.into());
         }
     }
-    archive::protect(args, s.store).ok_or("file.backupInvalid")??;
+    // A layout conversion only rewrites the reviewed repository. Any
+    // following merge must still take its own requested local safety copy.
+    if !matches!(action, Action::Upgrade) {
+        archive::protect(args, s.store).ok_or("file.backupInvalid")??;
+    }
     Ok(note)
 }

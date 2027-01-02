@@ -48,12 +48,14 @@ pub fn verify(s: &Session<'_>, h: Header, args: &Args) -> Result<Value> {
     }
     let id = &source.files["manifest.json"]["workspaceId"];
     let (tip, root) = s.git.fetch()?.ok_or(UNVERIFIED)?;
-    let live = tree::snapshot(&s.git, &root)?;
-    if live.files["manifest.json"]["workspaceId"] != *id {
+    let live = tree::inspect_layout(&s.git, &root)?;
+    if live.data.files["manifest.json"]["workspaceId"] != *id {
         if !args.has("merge-workspace") {
             return Err("cli.mergeWorkspaceRequired".into());
         }
-        return integrate::join(s, &source, args, &tip, live);
+        let change = super::upgrade::ensure(s, &source, args, &tip, &live)?;
+        let out = integrate::join(s, &source, args, &change.head, live.data)?;
+        return change.reviewed(out);
     }
     if m["linkedWorkspaceId"] != *id
         || !m["linkedRemoteKey"]
@@ -63,17 +65,17 @@ pub fn verify(s: &Session<'_>, h: Header, args: &Args) -> Result<Value> {
         return Err(UNVERIFIED.into());
     }
     let saved = m["baselineHead"].as_str().ok_or(UNVERIFIED)?;
-    let confirmed = if saved == tip {
-        live
+    let previous = if saved == tip {
+        None
     } else {
-        drop(live);
         let prior = s.git.root(saved).map_err(|_| UNVERIFIED)?;
-        tree::snapshot(&s.git, &prior).map_err(|_| UNVERIFIED)?
+        Some(tree::inspect_layout(&s.git, &prior).map_err(|_| UNVERIFIED)?)
     };
+    let confirmed = &previous.as_ref().unwrap_or(&live).data;
     let current = merge::materialize(&source)?;
     let local =
         reconcile::expand(&source.files, &current, &m["baseline"]).map_err(|_| UNVERIFIED)?;
-    if !equivalent(&local, &confirmed)? {
+    if !equivalent(&local, confirmed)? {
         return Err(UNVERIFIED.into());
     }
     drop(local);
@@ -81,7 +83,8 @@ pub fn verify(s: &Session<'_>, h: Header, args: &Args) -> Result<Value> {
     let mut next = s.linked(&source, packed, saved)?;
     next["dirty"] = json!(integrate::changed(&next["baseline"])?);
     install::pending(&mut next)?;
-    if s.git.fetch()?.as_ref().map(|v|&v.0)!=Some(&tip)
+    let change = super::upgrade::ensure(s, &source, args, &tip, &live)?;
+    if s.git.fetch()?.as_ref().map(|v|&v.0)!=Some(&change.head)
         || source.step(json!({"op":"verifyLink","expected":source.version,"portable":m["linkedRemoteKey"],"meta":next}))? != true {
         return Err(CHANGED.into());
     }
@@ -92,5 +95,5 @@ pub fn verify(s: &Session<'_>, h: Header, args: &Args) -> Result<Value> {
     {
         return Err(CHANGED.into());
     }
-    super::sync::direct(s, refreshed, args)?.ok_or_else(|| CHANGED.into())
+    change.reviewed(super::sync::direct(s, refreshed, args)?.ok_or(CHANGED)?)
 }

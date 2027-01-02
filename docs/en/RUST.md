@@ -200,6 +200,12 @@ Restoring a ZIP clears the destination and any prior upload approval. Reconnecti
 
 Run `node --experimental-strip-types scripts/verify-cli-reconnect.mjs <binary>` to exercise a changed branch, a mismatched commit, an unapproved upload and a new target with local Git.
 
+### Convert an older repository
+
+During manual sync a repository with one record per file can be converted after review. The conversion reads only the remote commit, groups by UTC start date and removes only the validated old paths in the same commit. Local edits join separately. Duplicate IDs, mixed layouts, changed branches and stale reviews stop the conversion. A backup may also point to a historical commit in the old layout. Checking that commit does not change it.
+
+Run `node --experimental-strip-types scripts/verify-cli-upgrade.mjs <binary>` to compare the converted tree to the reference codec, including a deletion, a running timer, an unrelated file and a follow-up merge.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
