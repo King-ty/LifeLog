@@ -68,3 +68,34 @@ jobs:
         run: node --experimental-strip-types scripts/verify-cli-host.mjs
       - name: Exercise the shared-backend lifelog CLI shell end-to-end
         run: node --experimental-strip-types scripts/verify-lifelog-cli.mjs
+      - name: Build the Linux WebKit desktop client for manual acceptance
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 gnome-keyring
+          npx tauri build --debug --no-bundle -- --locked
+          npm run build:check -- dist-desktop
+      - name: Check desktop and CLI writes with an isolated Linux keyring
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 5
+        run: |
+          export HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          dbus-run-session -- xvfb-run -a bash scripts/smoke-linux.sh
+
+  macos-desktop:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Run the native WebView, keychain and CLI integration
+        run: node scripts/smoke-macos.mjs
