@@ -6,11 +6,7 @@ export {
   addEntryProgram,
   updateEntryProgram,
 } from './entry-commands.ts';
-import {
-  calendarEngine,
-  calendarText,
-  calendarNumber,
-} from './calendar-engine.ts';
+import { wallStatus, minuteUnit } from './time-policy.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import { DAY_FEATURE, entryDays, readEntryDay } from './entry-path.ts';
@@ -393,11 +389,6 @@ export function timeLabel(instant: string | number | Date, zone: string) {
   return p.hour + ':' + p.minute;
 }
 export function shiftDate(date: string, days: number) {
-  const core = calendarEngine();
-  if (core && /^\d{4}-\d{2}-\d{2}$/.test(date) && days === (days | 0)) {
-    const shifted = core.shift(calendarNumber(date), days);
-    if (shifted) return calendarText(shifted, '-');
-  }
   const d = new Date(date + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -427,20 +418,6 @@ export function zonedInputToISO(value: string, zone: string): string {
   for (const hours of [-36, -24, -12, 0, 12, 24, 36]) {
     offsets.add(offsetAt(nominal + hours * 3600000));
   }
-  const core = calendarEngine();
-  if (
-    core &&
-    new Date(nominal).toISOString().slice(0, 19) ===
-      (value.length === 16 ? value + ':00' : value)
-  ) {
-    const pairs: number[] = [];
-    for (const offset of offsets) {
-      pairs.push(offset, offsetAt(nominal - offset));
-    }
-    const resolved = core.resolve(nominal, pairs);
-    if (Number.isFinite(resolved)) return new Date(resolved).toISOString();
-    return invalidWallTime(resolved === Infinity);
-  }
   const matches = [...offsets]
     .map((offset) => nominal - offset)
     .filter(
@@ -448,7 +425,8 @@ export function zonedInputToISO(value: string, zone: string): string {
         localInput(t, zone) === expected &&
         parts(t, zone).second === String(sec).padStart(2, '0'),
     );
-  if (matches.length !== 1) return invalidWallTime(matches.length > 0);
+  const status = wallStatus(matches.length);
+  if (status !== 'accept') return invalidWallTime(status === 'ambiguous');
   return new Date(matches[0]).toISOString();
 }
 function invalidWallTime(overlap: boolean): never {
@@ -479,8 +457,7 @@ export type DurationParts =
   | { kind: 'subMinute' }
   | { kind: 'minutes'; hours: number; minutes: number };
 export function durationParts(ms: number): DurationParts {
-  const total =
-    calendarEngine()?.minutes(ms) ?? (ms <= 0 ? -1 : Math.round(ms / 60000));
+  const total = ms <= 0 ? -1 : Math.round(ms / minuteUnit());
   if (total < 0) return { kind: 'zero' };
   if (total === 0) return { kind: 'subMinute' };
   return {
@@ -643,8 +620,6 @@ export function validateStoredEntry(
 export function validDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     return false;
-  const core = calendarEngine();
-  if (core) return !!core.shift(calendarNumber(value), 0);
   return (
     Number.isFinite(Date.parse(value + 'T12:00:00Z')) &&
     new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) === value

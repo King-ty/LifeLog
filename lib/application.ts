@@ -1,3 +1,4 @@
+import { checkedClock, installClock } from './time-policy.ts';
 import { checkedAgenda, installAgenda } from './agenda-policy.ts';
 import { installReplicaPolicy } from './replica-policy.ts';
 import type { Operations } from './action-engine.ts';
@@ -63,14 +64,17 @@ export async function initializeApplication(
 ) {
   if (active) throw new AppError('core.command');
   const invoke = await connect(transport, target);
-  const [policy, schedule] = await Promise.all([
+  const [policy, schedule, timing] = await Promise.all([
     invoke('replicaPolicy', {}),
     invoke('agendaPolicy', {}),
+    invoke('clockPolicy', {}),
   ]);
   const agenda = checkedAgenda(schedule);
+  const clock = checkedClock(timing);
   if (active) throw new AppError('core.command');
   installReplicaPolicy(policy);
   installAgenda(agenda);
+  installClock(clock);
   active = invoke;
 }
 

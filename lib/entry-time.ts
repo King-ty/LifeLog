@@ -1,15 +1,12 @@
-import { calendarEngine } from './calendar-engine.ts';
+import { isFuture, minuteUnit, spanCode } from './time-policy.ts';
 import type { Entry } from './core.ts';
-
-export const MIN_ENTRY_MS = 60_000;
-export const CLOCK_TOLERANCE_MS = 60_000;
 
 export function clockAhead(
   entry: Pick<Entry, 'startedAt' | 'endedAt'>,
   now: number,
 ) {
   const end = Date.parse(entry.endedAt ?? entry.startedAt);
-  return calendarEngine()?.ahead(end, now) ?? end > now + CLOCK_TOLERANCE_MS;
+  return isFuture(end, now);
 }
 
 /** Null follows the current civil day, including changes to the report zone. */
@@ -18,9 +15,8 @@ export function selectedDay(pinned: string | null, today: string) {
 }
 
 export function floorMinute(ms: number) {
-  return (
-    calendarEngine()?.floor(ms) ?? Math.floor(ms / MIN_ENTRY_MS) * MIN_ENTRY_MS
-  );
+  const minute = minuteUnit();
+  return Math.floor(ms / minute) * minute;
 }
 
 /** All active entries, stable newest-first order across devices. */
@@ -57,13 +53,7 @@ export function planTimerStop(
   atMs: number,
 ): TimerStopPlan {
   const elapsedMs = atMs - Date.parse(entry.startedAt);
-  const span =
-    calendarEngine()?.span(elapsedMs) ??
-    (!Number.isFinite(elapsedMs) || elapsedMs < 0
-      ? -1
-      : elapsedMs < MIN_ENTRY_MS
-        ? 1
-        : 2);
+  const span = spanCode(elapsedMs);
   if (span < 0) return { kind: 'invalid' };
   const endedAt = new Date(atMs).toISOString();
   return span < 2

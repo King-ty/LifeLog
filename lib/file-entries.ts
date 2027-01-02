@@ -1,4 +1,4 @@
-import { calendarEngine, calendarNumber } from './calendar-engine.ts';
+import { indexKind, monthWindow, overlaps } from './time-policy.ts';
 import { originalChanges, rememberOriginals } from './merge-base.ts';
 import {
   clone,
@@ -65,15 +65,7 @@ export function indexEntryAt(catalog: FileCatalog, entry: Entry, day: string) {
   catalog.count++;
   const start = Date.parse(entry.startedAt),
     end = entry.endedAt ? Date.parse(entry.endedAt) : null;
-  const kind =
-    calendarEngine()?.index(start, end ?? Infinity, !!entry.deletedAt) ??
-    (end === null
-      ? entry.deletedAt
-        ? 1
-        : 2
-      : Number(
-          Math.floor(start / 86400000) !== Math.floor((end - 1) / 86400000),
-        ));
+  const kind = indexKind(start, end, !!entry.deletedAt);
   if (kind) catalog.exceptions[entry.id] = [folder, start, end, kind === 2];
   const index = membership.get(catalog);
   if (index) ((index[folder] ??= {})[date] ??= []).push(entry.id);
@@ -191,30 +183,28 @@ export function selectFiles(
   const days = new Set<string>();
   if (ids.size)
     for (const entry of known) if (ids.delete(entry.id)) days.add(dayOf(entry));
-  const engine = calendarEngine();
   const range = scope.range;
   if (range) {
     const first = utcDay(range.start),
       last = utcDay(range.end - 1);
-    const firstCode = calendarNumber(first),
-      lastCode = calendarNumber(last);
+    const firstCode = Number(first.replaceAll('/', '')),
+      lastCode = Number(last.replaceAll('/', ''));
     for (const folder of Object.keys(catalog.months)) {
       if (folder < first.slice(0, 7) || folder > last.slice(0, 7)) continue;
-      const mask = engine?.month(calendarNumber(folder), firstCode, lastCode);
+      const mask = monthWindow(
+        Number(folder.replace('/', '')),
+        firstCode,
+        lastCode,
+      );
       if (mask === 0) continue;
-      if (
-        mask !== undefined
-          ? mask === -1
-          : first <= folder + '/01' && last >= folder + '/31'
-      ) {
+      if (mask === -1) {
         folders.push(folder);
         continue;
       }
       for (const [n, count] of catalog.counts[folder].entries()) {
         if (!count) continue;
         const day = folder + '/' + String(n + 1).padStart(2, '0');
-        if (mask !== undefined ? mask & (1 << n) : day >= first && day <= last)
-          days.add(day);
+        if (mask & (1 << n)) days.add(day);
       }
     }
   }
@@ -224,16 +214,7 @@ export function selectFiles(
     if (
       ids.delete(id) ||
       (active && scope.running) ||
-      (range &&
-        (engine?.overlaps(
-          start,
-          end ?? Infinity,
-          active,
-          range.start,
-          range.end,
-        ) ??
-          (start < range.end &&
-            (end ?? (active ? Infinity : start + 1)) > range.start)))
+      (range && overlaps(start, end, active, range.start, range.end))
     )
       if (!folders.includes(folder)) days.add(utcDay(start));
   }

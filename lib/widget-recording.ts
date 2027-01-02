@@ -42,6 +42,8 @@ export function recordWidgetTimer(
     }
     throw new AppError('storage.busy');
   }
+  // Selection of the first catalog already needs the native clock rules.
+  withWidgetRules(rules, () => undefined);
   let invalid = new Set<string>();
   let rebuild = false;
   for (let attempt = 0; attempt < 8; attempt++) {

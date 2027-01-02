@@ -1,3 +1,4 @@
+import { prepareWidgetClock } from './time-policy.ts';
 import { prepareWidgetAgenda } from './agenda-policy.ts';
 import { AppError } from './errors.ts';
 import { setActionEngine, type Exchange } from './action-engine.ts';
@@ -19,6 +20,7 @@ export function withWidgetRules<T>(
   });
   try {
     prepareWidgetAgenda();
+    prepareWidgetClock();
     return apply();
   } catch (error) {
     if (
