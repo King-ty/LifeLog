@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useApplicationQuery } from '@/hooks/use-application-query';
 import {
   useMemo,
@@ -33,7 +34,7 @@ import {
   useModuleLayout,
 } from '@/components/module-layout';
 import { PlanSuggestions } from './plan-suggestions';
-import { linkEntry } from '@/lib/plan-links';
+import { linkEntryProgram } from '@/lib/plan-links';
 import { planList } from '@/lib/plans';
 import { createPortal } from 'react-dom';
 import { MobileHomeActions } from '@/components/mobile-home-actions';
@@ -866,12 +867,14 @@ export function TodayWorkspace({
                 void action(async () => {
                   await timer.flushRunningDraft();
                   await change(
-                    (ws, s) => {
+                    async (ws, s) => {
                       if (ws.manifest.workspaceId !== w.manifest.workspaceId)
                         throw new Error(
                           tr('所选记录已变化，请重新打开整理窗口'),
                         );
-                      linkEntry(ws, active, plan, s.conflicts);
+                      await runOperation(
+                        linkEntryProgram(ws, active, plan, s.conflicts),
+                      );
                     },
                     plan ? tr('已关联日程') : tr('已解除日程关联'),
                     false,

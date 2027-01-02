@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useMemo, useState } from 'react';
 import {
   CalendarClock,
@@ -13,7 +14,7 @@ import { Input } from './ui/input';
 import { dateKey, timeLabel, type Entry, type Plan } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import type { WorkspaceChange } from '@/lib/entry-transaction';
-import { linkEntry } from '@/lib/plan-links';
+import { linkEntryProgram } from '@/lib/plan-links';
 import { setPlanOutcome } from '@/lib/plans';
 import {
   checkPendingPlan,
@@ -128,10 +129,10 @@ export function PendingPlans({
     setBusy(true);
     try {
       await change(
-        (w, s) => {
+        async (w, s) => {
           checkPendingPlan(w, p, zone, s.conflicts);
           if (typeof choice === 'string') setPlanOutcome(w, p.id, choice);
-          else linkEntry(w, choice, p, s.conflicts);
+          else await runOperation(linkEntryProgram(w, choice, p, s.conflicts));
         },
         choice === 'completed'
           ? tr('本次日程已完成，实际计时保持独立')
