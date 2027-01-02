@@ -1,24 +1,17 @@
 // node --experimental-strip-types scripts/verify-lifelog-cli.mjs
 // End-to-end shared-backend lifelog CLI smoke over an isolated folder & vault.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-execFileSync(
-  'cargo',
-  ['build', '--locked', '--manifest-path', 'native/cli-host/Cargo.toml'],
-  { stdio: 'inherit' },
-);
-const hostBin = resolve(
-  'native/cli-host/target/debug',
-  process.platform === 'win32' ? 'lifelog-host.exe' : 'lifelog-host',
-);
+// A clean checkout may have only the RPC test host, or no binaries at all.
+import './build-dev-cli.mjs';
+
 const root = mkdtempSync(join(tmpdir(), 'lifelog-cli-shell-'));
 const env = {
   ...process.env,
-  LIFELOG_HOST_BIN: hostBin,
   LIFELOG_HOST_EPHEMERAL_VAULT: '1',
   TIMEFLOW_LANG: 'en',
 };
