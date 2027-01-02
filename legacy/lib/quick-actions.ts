@@ -11,7 +11,7 @@ import {
   type EntryInput,
 } from '../../lib/core.ts';
 import { addNote } from '../../lib/notes.ts';
-import { MIN_ENTRY_MS, type ShortChoice } from '../../lib/entry-time.ts';
+import { MIN_ENTRY_MS, type ShortChoice } from './entry-time.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { LocalState } from '../../lib/local-state.ts';
 

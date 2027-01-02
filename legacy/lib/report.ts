@@ -1,9 +1,5 @@
-import {
-  rangeBounds,
-  shiftDate,
-  categoryIncludes,
-  type Workspace,
-} from '../../lib/core.ts';
+import { rangeBounds } from './clock.ts';
+import { shiftDate, categoryIncludes, type Workspace } from '../../lib/core.ts';
 import { intervalCoverage } from './time-coverage.ts';
 
 export function report(

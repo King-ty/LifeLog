@@ -1,6 +1,6 @@
+import { rangeBounds } from './clock.ts';
 import {
   clone,
-  rangeBounds,
   shiftDate,
   uid,
   validDate,
