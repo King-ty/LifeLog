@@ -83,10 +83,9 @@ test('核心未就绪时拒绝打开工作区，重试加载后可正常记录',
     if (sessionStorage.getItem('core-disabled')) return;
     sessionStorage.setItem('core-disabled', 'once');
     Object.defineProperty(window, 'WebAssembly', { value: undefined });
-    const open = IDBFactory.prototype.open;
-    IDBFactory.prototype.open = function (...args: Parameters<typeof open>) {
+    IDBFactory.prototype.open = () => {
       sessionStorage.setItem('opened-before-core', 'yes');
-      return open.apply(this, args);
+      throw new Error('unexpected_storage_access');
     };
   });
   await page.clock.install({ time: new Date('2026-09-21T10:00:00+08:00') });

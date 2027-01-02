@@ -1,5 +1,7 @@
 import type { zhCN } from './zh-CN.ts';
 export const en = {
+  '无法加载 LifeLog 核心。请重试。':
+    'LifeLog could not load its core. Please try again.',
   '该日期或时间不存在，请重新选择':
     'This date or time does not exist. Choose another one.',
   '用法：backup list / create / export ID --output FILE.zip / restore ID':

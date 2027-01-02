@@ -12,7 +12,7 @@ import { AppError } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
-import '../lib/platform/start-calculations';
+import { requireCore } from '../lib/platform/start-calculations';
 initTheme();
 
 const initialLocale = browserLanguage().locale;
@@ -22,6 +22,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
+  if (!(await requireCore(tr))) return;
   await checkStartupUpgrade();
   const platform = getPlatform();
   const status = document.getElementById('startup-status')!;

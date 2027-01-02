@@ -8,7 +8,7 @@ import { checkStartupUpgrade } from '../components/workspace-upgrade';
 import TimeFlowApp from '../components/timeflow-app';
 import { initTheme } from '../lib/theme';
 import '../app/globals.css';
-import '../lib/platform/start-calculations';
+import { requireCore } from '../lib/platform/start-calculations';
 initTheme();
 import { bootstrapDesktopCredential } from '../lib/github-credential';
 import { getPlatform } from '../lib/platform';
@@ -20,6 +20,7 @@ async function startupI18n() {
 }
 async function main() {
   const { tr } = await startupI18n();
+  if (!(await requireCore(tr))) return;
   await checkStartupUpgrade();
   const host = getPlatform().host;
   if (host) {
