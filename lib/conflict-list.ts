@@ -35,10 +35,21 @@ export function conflictTitle(conflict: Conflict) {
   return conflict.entityId.slice(0, 8);
 }
 
+// JSON member order is incidental. Keep the familiar note summary order
+// across native serializers and restored files, including future fields.
+const noteSummary = ['date', 'text', 'deletedAt'];
+function noteRank(field: string) {
+  const index = noteSummary.indexOf(field);
+  return index < 0 ? noteSummary.length : index;
+}
+
 export function conflictDifferences(conflict: Conflict) {
   const local = conflict.local as Record<string, unknown> | null;
   const remote = conflict.remote as Record<string, unknown> | null;
-  return reviewFields(conflict).filter(
+  const different = reviewFields(conflict).filter(
     (field) => canonical(local?.[field]) !== canonical(remote?.[field]),
   );
+  return conflict.collection === 'notes'
+    ? different.sort((a, b) => noteRank(a) - noteRank(b))
+    : different;
 }
