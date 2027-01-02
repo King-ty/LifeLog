@@ -35,6 +35,8 @@ For the data format, monthly index and recovery journal, see [Architecture](ARCH
 
 ## Starting and replacing the WebAssembly module
 
+The [Web build](../../scripts/build-core.mjs) runs Cargo and the pinned Binaryen optimizer from `npm ci`. It leaves Cargo's output untouched and validates a separate file in `native/core/target/web/`. The Web entry and the comparison scripts both load that file. Run `npm run core:build` after editing Rust. Installed clients ship neither the optimizer nor the Web module.
+
 Only the browser loads a same-origin WebAssembly asset. [Startup](../../lib/platform/start-calculations.ts) waits for the [command probe](../../lib/action-wasm.ts) and the expected target and policy tables. Missing or incompatible modules stop startup before checking upgrades, reading credentials or opening any workspace. Retry reloads the application.
 
 Run `npm run core:check` to test rejection of incomplete modules and compare the Rust commands with isolated references. Both `npm test` and `npm run test:core` load the real module in each unit-test process. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
