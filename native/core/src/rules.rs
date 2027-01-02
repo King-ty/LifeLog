@@ -10,6 +10,7 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Rule {
     Identify,
+    ReplicaPolicy,
     Timer {
         command: Box<recording::timer::Command>,
     },
@@ -39,6 +40,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         return None;
     }
     Some(match serde_json::from_slice(message).ok()? {
+        Rule::ReplicaPolicy => crate::replica::decisions(),
         Rule::Identify => json!({
             "protocol": 1,
             "target": if cfg!(target_arch = "wasm32") { "wasm" } else { "native" }
