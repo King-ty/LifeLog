@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { widgetBoundary } from './runtime-boundary.mjs';
 import { fileURLToPath } from 'node:url';
 await build({
   entryPoints: [
@@ -11,6 +12,7 @@ await build({
     ),
   ),
   bundle: true,
+  plugins: [widgetBoundary],
   format: 'esm',
   platform: 'neutral',
   target: 'es2021',

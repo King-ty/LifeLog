@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -33,6 +33,11 @@ void test('candidate gate rejects stale versions, missing lazy chunks, damaged b
     await writeFile(join(dir, 'entry.js'), code);
     await write(asset(code));
     assert.equal((await checkBuild(dir, 'candidate')).chunks, 1);
+    const reference = join(dir, 'legacy');
+    await mkdir(reference);
+    await writeFile(join(reference, 'unused.js'), '');
+    await assert.rejects(checkBuild(dir, 'candidate'), /legacy/);
+    await rm(reference, { recursive: true });
     await assert.rejects(checkBuild(dir, 'new-version'), /version must match/);
     await write({ ...asset(code), dynamicImports: ['missing.js'] });
     await assert.rejects(

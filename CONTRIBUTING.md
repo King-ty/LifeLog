@@ -29,6 +29,8 @@ Run `npm run docs:check` to check pairs, language links and local references. CI
 
 ## Code conventions
 
+Keep replaced implementations in `legacy/` for explicit comparison tests. Production code and CLI metadata must never import that directory. Run `npm run platform:check` to check source dependencies. Frontend and widget builds also reject resolved legacy modules. Keep independent regression cases with synthetic inputs and expected results so they continue to work after the reference code is removed.
+
 Use `getPlatform()` for storage, networking, files, credentials and lifecycle services. Reuse shared business transactions, compare-and-swap checks, recovery and conflict handling. Keep `release-candidate.json`, platform version mappings, application IDs and data compatibility in sync. Check generated assets with `npm run build:check` for each target.
 
 ## Localization
