@@ -26,7 +26,7 @@ Tauri 生成项目位于 `src-tauri/gen`，前端分别位于 `dist-web`、`dist
 
 [元数据生成器](../../scripts/build-cli-contract.mjs)在构建时读取共用的帮助、协议和翻译。[独立 CLI](../../native/cli-host/src/standalone/main.rs) 将命令与共享后端编译成一个 Rust 可执行文件，不含脚本引擎。用 Cargo 直接构建 `standalone` 功能时，先执行 `node --experimental-strip-types scripts/build-cli-contract.mjs`。使用 npm 构建时会自动完成这一步。请在目标系统构建。macOS 通用包先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 安装两种架构，再运行 `node scripts/bundle-gui-cli.mjs macos`。Windows 使用 `node scripts/bundle-gui-cli.mjs windows`。Debian 或 Ubuntu 需安装 `pkg-config` 和 `libdbus-1-dev` 用于系统钥匙串。
 
-独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行时，先执行 `cargo build --locked --manifest-path native/cli-host/Cargo.toml` 构建宿主，再运行 `npm run cli -- help`。原生代码变更后请重新构建宿主。源码 CLI 优先选择当前工程中修改时间较新的 debug 或 release 宿主。使用 `LIFELOG_HOST_BIN` 或 `--host-bin` 可明确指定宿主。独立 CLI 自带宿主。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
+独立 CLI 可选 `macos-arm64`、`macos-x64`、`linux-x64`、`windows-x64`。从源码运行 `npm run cli -- help` 会构建同一份 Rust 可执行程序的调试版本，然后转交参数和输入输出流。需要反复调用时，改动后执行一次 `npm run cli:dev-build`，再运行 `node cli/lifelog.mjs help`。找不到可执行程序时命令会直接失败。原 TypeScript 实现留在 `legacy/cli/` 供测试使用。产物位于 `outputs/releases/<版本>/cli/`。同目录下的 `README.txt` 提供中英文试用命令，在空目录中操作。通过 [Skill 自检](AGENT-SKILL.md)确认当前客户端能找到 CLI，再单独验证工作区授权和读写。
 
 - [Android／iOS 宿主](../../native/README.md)
 - [iOS 构建和系统卡片](../../native/ios/README.md)
