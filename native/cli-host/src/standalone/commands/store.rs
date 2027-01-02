@@ -39,6 +39,30 @@ pub fn present(root: &Path) -> bool {
     .iter()
     .any(|p| root.join(p).symlink_metadata().is_ok_and(|s| s.is_file()))
 }
+// Use the benchmark's operation labels. Never log a target, branch, file,
+// credential or arbitrary command text, even for a malformed request.
+fn trace_label<'a>(operation: &'a str, args: &Value) -> &'a str {
+    if operation != "git_cache" {
+        return operation;
+    }
+    match args
+        .pointer("/operation/command/op")
+        .and_then(Value::as_str)
+    {
+        Some("size") => "git_cache:size",
+        Some("clear") => "git_cache:clear",
+        Some("inspect") => "git_cache:inspect",
+        Some("initTarget") => "git_cache:initTarget",
+        Some("fetch") => "git_cache:fetch",
+        Some("commit") => "git_cache:commit",
+        Some("tree") => "git_cache:tree",
+        Some("blobs") => "git_cache:blobs",
+        Some("stage") => "git_cache:stage",
+        Some("push") => "git_cache:push",
+        _ => operation,
+    }
+}
+
 impl Store {
     pub fn open(args: &Args) -> Option<Self> {
         let root = args.root()?;
@@ -62,7 +86,7 @@ impl Store {
     }
     pub fn call(&self, operation: &str, args: Value) -> Result<Value, String> {
         if self.trace {
-            eprintln!("[lifelog-host] -> {operation}");
+            eprintln!("[lifelog-host] -> {}", trace_label(operation, &args));
         }
         self.host.call(operation, args).map_err(|e| {
             // The shared native store has two older human-readable lock
@@ -388,4 +412,22 @@ pub(super) fn validate_rows(files: &BTreeMap<String, Value>, entries: &[Value]) 
     }
 
     Some(())
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    #[test]
+    fn traces_are_fixed_labels_only() {
+        let mut input = json!({"operation":{
+            "target":{"branch":"private-branch"},
+            "command":{"op":"push","token":"synthetic-only"}
+        }});
+        assert_eq!(trace_label("git_cache", &input), "git_cache:push");
+        assert_eq!(trace_label("workspace_read", &input), "workspace_read");
+        input["operation"]["command"]["op"] = json!("push\nprivate-branch");
+        assert_eq!(trace_label("git_cache", &input), "git_cache");
+        assert_eq!(trace_label("git_cache", &Value::Null), "git_cache");
+    }
 }

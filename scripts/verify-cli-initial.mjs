@@ -52,7 +52,11 @@ for (const lang of ['en', 'zh-CN']) {
     result(run('sync', '--backup', taken, '--yes'), false);
     assert.equal(await readFile(taken, 'utf8'), 'protected');
     await assertUntouched();
-    const start = result(invoke(lang, 'sync', '--backup', dest, '--yes'));
+    const first = invoke(lang, 'sync', '--backup', dest, '--yes');
+    const start = result(first);
+    assert.match(first.stderr, /-> git_cache:stage\b/);
+    assert.equal((first.stderr.match(/-> git_cache:push\b/g) ?? []).length, 1);
+    assert.ok(!first.stderr.includes(root));
     assert.match(start.head, /^[a-f0-9]{40}$/);
     assert.equal(start.reviewed.length, 1);
     assert.match(
