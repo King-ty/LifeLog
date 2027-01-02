@@ -15,6 +15,7 @@ enum Rule {
     ClockPolicy,
     CatalogCreate(crate::catalog::Create),
     CatalogEdit(crate::catalog::Edit),
+    TaskCompletion(crate::agenda::task::Completion),
     BudgetEdit(crate::catalog::BudgetEdit),
     ArchiveBatch {
         rows: u32,
@@ -85,6 +86,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
     Some(match serde_json::from_slice(message).ok()? {
         Rule::CatalogCreate(c) => json!(c.apply()?),
         Rule::CatalogEdit(c) => c.apply()?,
+        Rule::TaskCompletion(c) => c.apply()?,
         Rule::BudgetEdit(b) => b.apply()?,
         Rule::ArchiveBatch { rows, used, sizes } => {
             json!(crate::replica::page_breaks(rows, used, &sizes))

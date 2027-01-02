@@ -125,15 +125,12 @@ fn shifted(incoming: &Value, day: Date) -> Option<Value> {
     }
     Some(json!({"at":wire::iso(next.as_millisecond())?,"timeZone":incoming["timeZone"]}))
 }
-fn following(t: &Value, instant: &Value, on: Date, reminder: &Value) -> Option<Value> {
-    let mut next = t.clone();
+fn shifted_times(t: &Value, instant: &Value, on: Date) -> Option<Value> {
+    let mut next = json!({});
     let offset = date(t["plannedDate"].as_str()?)?.until(on).ok()?;
     next["plannedDate"] = json!(on.to_string());
     if !instant.is_null() {
         next["plannedAt"] = shifted(instant, on)?;
-    }
-    if !t["scheduledPlanId"].is_null() {
-        next["scheduledPlanId"] = Value::Null;
     }
     if let Some(text) = t["deadlineDate"].as_str() {
         let day = date(text)?.checked_add(offset).ok()?;
@@ -149,32 +146,22 @@ fn following(t: &Value, instant: &Value, on: Date, reminder: &Value) -> Option<V
             .checked_add(offset)
             .ok()?;
         next["reminder"] = shifted(before, day)?;
-        next["reminder"]["basis"] = json!("custom");
-    } else if t["reminder"].is_null() && !reminder.is_null() && !instant.is_null() {
-        next["reminder"] = json!({"basis":"planned","minutesBefore":reminder["minutesBefore"]});
     }
     Some(next)
 }
-fn complete(c: &Input<'_>, v: &mut View, t: &mut Value) -> Option<()> {
-    t["completedAt"] = json!(c.at);
+fn candidate(c: &Input<'_>, v: &View, t: &Value) -> Option<Option<Value>> {
     let r = &t["recurrence"];
     if r.is_null() || !t["nextTaskId"].is_null() {
-        return Some(());
+        return Some(None);
     }
     let zone = TimeZone::get(r["timeZone"].as_str()?).ok()?;
     let anchor = date(r["anchorDate"].as_str()?)?;
     let instant = point(v, t);
-    let mut after =
-        local_day(wire::instant(&t["completedAt"])?, &zone)?.max(date(t["plannedDate"].as_str()?)?);
+    let mut day =
+        local_day(wire::instant(&json!(c.at))?, &zone)?.max(date(t["plannedDate"].as_str()?)?);
     if !instant.is_null() {
-        after = after.max(local_day(wire::instant(&instant["at"])?, &zone)?);
+        day = day.max(local_day(wire::instant(&instant["at"])?, &zone)?);
     }
-    let reminder = slot(v, t)
-        .map(|p| p["reminder"].clone())
-        .unwrap_or_default();
-    let index = r["index"].as_u64()?.checked_add(1)?;
-    let id = format!("{}-n-{index}", r["seriesId"].as_str()?);
-    let mut day = after;
     for _ in 0..366 {
         day = day.tomorrow().ok()?;
         if r["until"]
@@ -183,24 +170,30 @@ fn complete(c: &Input<'_>, v: &mut View, t: &mut Value) -> Option<()> {
         {
             break;
         }
-        if !occurrences::matches(r, anchor, day)? {
-            continue;
+        if occurrences::matches(r, anchor, day)? {
+            if let Some(times) = shifted_times(t, &instant, day) {
+                return Some(Some(times));
+            }
         }
-        let Some(mut next) = following(t, &instant, day, &reminder) else {
-            continue;
-        };
+    }
+    Some(None)
+}
+
+fn complete(c: &Input<'_>, v: &mut View, t: &mut Value) -> Option<()> {
+    let result=lifelog_core::agenda::task::Completion{
+        task:json!({"recurrence":t["recurrence"],"reminder":t["reminder"],"nextTaskId":t["nextTaskId"],"scheduledPlanId":t["scheduledPlanId"]}),
+        at:c.at.to_owned(),
+        shifted:candidate(c,v,t)?,
+        minutes:slot(v,t).and_then(|p|p["reminder"]["minutesBefore"].as_u64()),
+    }.apply()?;
+    if let Some(id) = result["next"]["id"].as_str() {
         if !v.files.contains_key(&format!("tasks/{id}.json")) {
-            next["recurrence"]["index"] = json!(index);
-            merge(
-                &mut next,
-                json!({"id":id,"createdAt":c.at,"updatedAt":c.at,"nextTaskId":null,"completedAt":null}),
-            )?;
+            let mut next = t.clone();
+            merge(&mut next, result["next"].clone())?;
             subjects::put(v, "tasks", next)?;
         }
-        t["nextTaskId"] = json!(id);
-        break;
     }
-    Some(())
+    merge(t, result["current"].clone())
 }
 pub(super) fn write(c: &Input<'_>, v: &mut View) -> Option<Value> {
     if c.op == "add" {

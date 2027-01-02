@@ -1,5 +1,6 @@
 //! Calendar recurrence works on civil dates, never elapsed 24-hour blocks.
 //! An adapter still decides whether a local wall time exists in its zone.
+pub mod task;
 use crate::calendar::{pack, unpack};
 use chrono::{Datelike, NaiveDate};
 use serde::Deserialize;
