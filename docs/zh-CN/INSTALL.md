@@ -4,7 +4,7 @@
 
 [下载安装包](https://github.com/King-ty/LifeLog/releases) · [命令行](#cli) · [备份与恢复](#备份与恢复) · [日文件迁移](#日文件迁移)
 
-**打开已有数据前先核对版本。** [v0.4.1 正式版](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1) 使用 JSON 备份和逐条文件，CLI 不支持 ZIP 恢复、`migrate-paths` 或 `agent`。本文还介绍 `main` 面向 v0.5.0 开发的功能。版本号相同时，请同时核对发布标签、构建提交和 CLI 帮助。
+**转换数据前先核对所有客户端的版本。** [v0.4.1](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1) 使用逐条文件和 JSON 备份。v0.5.0 引入日文件、ZIP 恢复以及 `migrate-paths` 和 `agent` 命令。旧版无法读取转换后的工作区。如果网页或应用商店版本仍为 v0.4.1，请勿将它连接到已转换的仓库。仅凭版本号无法区分构建时，请核对发布标签、构建提交和 CLI 帮助。
 
 ## 先保存数据
 
@@ -53,7 +53,7 @@
 3. 在新应用恢复兼容的 ZIP，核对记录、习惯、随记与离线状态。需要同步时重新连接个人数据仓库。备份不包含访问令牌。
 4. 重新添加桌面小组件；如需提醒，在提醒页按权限教程开启通知和闹钟／提醒权限。厂商的后台限制设置可按实际需要开启。
 
-发布页不一定单独附带证书文件。使用 Android SDK 的 `apksigner verify --print-certs FILE.apk` 核验签名。v0.4.1 的签名证书 SHA-256 指纹如下。
+发布页不一定单独附带证书文件。使用 Android SDK 的 `apksigner verify --print-certs FILE.apk` 核验签名。v0.4.1 与 v0.5.0 使用同一签名证书，SHA-256 指纹如下。
 
 ```
 19601d017e13151fa90cddb95b94798ca6409698d24e0891d01d2fbfce2f455e
