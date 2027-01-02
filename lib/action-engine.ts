@@ -160,6 +160,23 @@ export type Operations = {
     },
     number[],
   ];
+  habitGoal: [
+    {
+      start: string;
+      today: string;
+      goals: import('./habit-types.ts').HabitGoal[];
+      next: Omit<import('./habit-types.ts').HabitGoal, 'effectiveFrom'>;
+    },
+    import('./habit-types.ts').HabitGoal[],
+  ];
+  habitPause: [
+    {
+      day: string;
+      enabled: boolean;
+      pauses: import('./habit-types.ts').Habit['pauses'];
+    },
+    import('./habit-types.ts').Habit['pauses'],
+  ];
   habitLog: [
     {
       habit: string;
@@ -168,8 +185,17 @@ export type Operations = {
       skipped: boolean;
       total: boolean;
       amount: number;
+      device: string;
+      at: string;
+      timeZone: string;
+      requestId?: string;
     },
-    { id: string | null; resume: string | null; amount: number },
+    {
+      resume: string | null;
+      row: Omit<import('./habit-types.ts').HabitLog, 'id' | 'note'> & {
+        id: string | null;
+      };
+    },
   ];
   habitTotal: [
     { check: boolean; amount: number; recorded: number },
@@ -271,8 +297,8 @@ export function actionRule<K extends keyof Operations>(
     if (
       op === 'habitLog' &&
       (!result ||
-        !Number.isFinite(result.amount) ||
-        !(result.id === null || typeof result.id === 'string') ||
+        !Number.isFinite(result.row?.amount) ||
+        !(result.row.id === null || typeof result.row.id === 'string') ||
         !(result.resume === null || typeof result.resume === 'string'))
     )
       throw new Error();

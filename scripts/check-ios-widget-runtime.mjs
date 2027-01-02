@@ -1,3 +1,4 @@
+import './test-core.mjs';
 // Isolated native bridge check. No simulator, signing, account or user data.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

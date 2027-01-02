@@ -1,3 +1,5 @@
+import * as oldHabits from '../legacy/lib/habits.ts';
+import * as currentHabits from '../lib/habits.ts';
 // Use the same in-memory catalog in both passes. Stable host time and UUIDs
 // make the stored records as well as the derived views comparable.
 import { strict as assert } from 'node:assert';
@@ -15,12 +17,9 @@ import { nextTaskDate, taskList } from '../lib/tasks.ts';
 import * as oldProjects from '../legacy/lib/projects.ts';
 import * as currentProjects from '../lib/projects.ts';
 import {
-  addHabit,
-  addHabitLog,
   habitDayVersion,
   habitIndex,
   habitStatistics,
-  setHabitTotal,
   ALL_WEEKDAYS,
 } from '../lib/habits.ts';
 import { goalResult } from '../lib/time-goals.ts';
@@ -45,7 +44,11 @@ const source = new URL(
 );
 const { instance } = await WebAssembly.instantiate(await readFile(source));
 
-function run(report, { projectReport, setProjectBudget }) {
+function run(
+  report,
+  { projectReport, setProjectBudget },
+  { addHabit, addHabitLog, setHabitTotal },
+) {
   const w = clone(base);
   let issued = 0;
   const fake = mock.method(
@@ -203,10 +206,10 @@ function run(report, { projectReport, setProjectBudget }) {
 }
 mock.timers.enable({ apis: ['Date'], now: BENCH_NOW });
 try {
-  const reference = run(referenceReport, oldProjects);
+  const reference = run(referenceReport, oldProjects, oldHabits);
   setCalendarEngine(wasmCalendar(instance));
   setActionEngine(wasmActions(instance));
-  const actual = run(currentReport, currentProjects);
+  const actual = run(currentReport, currentProjects, currentHabits);
   for (const key of Object.keys(reference))
     assert.deepEqual(actual[key], reference[key], key);
   console.log(
