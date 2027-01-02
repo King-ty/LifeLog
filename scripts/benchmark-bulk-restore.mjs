@@ -1,4 +1,5 @@
 // Each native process owns a fresh temporary workspace. No user data or remote.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

@@ -1,4 +1,5 @@
 // Offline preparation only: never launches apps, installs packages or connects Git.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, lstat } from 'node:fs/promises';
