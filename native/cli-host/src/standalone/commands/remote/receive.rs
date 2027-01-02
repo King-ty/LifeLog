@@ -1,9 +1,9 @@
-//! Prove and install only changed UTC days. Equal subtree IDs prune entire
+//! Verify and install only changed catalog objects and UTC days. Equal subtree IDs prune entire
 //! years and months. A missing record is not an instruction to delete it.
 use super::{
     super::{
         store::{validate_rows, Index, View},
-        transfer::{path_of, BASE},
+        transfer::{check_files, path_of, Files, BASE},
     },
     sync::{now, receipt, Session, CHANGED},
     transport::{Git, INVALID},
@@ -15,7 +15,7 @@ use lifelog_core::{
     day::day_path,
     file_version::Update,
     index::Selection,
-    json::day_file,
+    json::{data_file, day_file},
 };
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
@@ -27,6 +27,7 @@ struct Delta {
     old: Listing,
     new: Listing,
     paths: BTreeSet<String>,
+    catalog: BTreeSet<String>,
 }
 fn children(git: &Git<'_>, prefix: &str, root: Option<&str>) -> Result<Listing> {
     match root {
@@ -56,14 +57,16 @@ fn changed(git: &Git<'_>, prev: &str, tree: &str) -> Result<Option<Delta>> {
             if oid(&a) == oid(&b) {
                 continue;
             }
-            if !path.starts_with("entries/") && path != "entries" {
-                return Ok(None);
-            }
             if a.as_ref().or(b.as_ref()).is_some_and(|n| n.directory) {
                 dirs.push((format!("{path}/"), oid(&a), oid(&b)));
             } else {
-                if !day_path(&path) {
-                    return Err(INVALID.into());
+                if day_path(&path) {
+                    result.paths.insert(path.clone());
+                } else {
+                    if b.is_none() {
+                        return Err(INVALID.into());
+                    }
+                    result.catalog.insert(path.clone());
                 }
                 if let Some(n) = a {
                     result.old.insert(path.clone(), n);
@@ -75,12 +78,8 @@ fn changed(git: &Git<'_>, prev: &str, tree: &str) -> Result<Option<Delta>> {
                     }
                     result.new.insert(path.clone(), n);
                 }
-                result.paths.insert(path);
             }
         }
-    }
-    if result.new.is_empty() {
-        return Ok(None);
     }
     Ok(Some(result))
 }
@@ -96,6 +95,58 @@ fn days(rows: &[Value]) -> Result<BTreeMap<String, Vec<Value>>> {
     }
     Ok(days)
 }
+fn same_blob(text: &str, node: &Node) -> bool {
+    let mut hash = Sha1::new();
+    hash.update(format!("blob {}\0", text.len()));
+    hash.update(text.as_bytes());
+    format!("{:x}", hash.finalize()) == node.oid
+}
+
+/// No existing entity can disappear, and links from unchanged days must
+/// stay valid. A duration habit may still be referenced outside this pull.
+fn catalog(delta: &Delta, old: &Files, additions: Files) -> Result<Option<Files>> {
+    let mut files = old.clone();
+    for (path, row) in additions {
+        match (old.get(&path), delta.old.get(&path)) {
+            (None, None) => {}
+            (Some(prior), Some(body)) => {
+                if !same_blob(&data_file(prior).ok_or(BASE)?, body) {
+                    return Ok(None);
+                }
+                if path.starts_with("habits/") && prior["kind"] != row["kind"] {
+                    return Ok(None);
+                }
+            }
+            _ => return Err(BASE.into()),
+        }
+        if let Some((_, file)) = path.split_once('/') {
+            if file.strip_suffix(".json") != row["id"].as_str() {
+                return Err(INVALID.into());
+            }
+        }
+        files.insert(path, row);
+    }
+    let a = &old["manifest.json"];
+    let b = &files["manifest.json"];
+    if a["workspaceId"] != b["workspaceId"] {
+        return Ok(None);
+    }
+    if !a["requiredFeatures"]
+        .as_array()
+        .ok_or(BASE)?
+        .iter()
+        .all(|v| {
+            b["requiredFeatures"]
+                .as_array()
+                .is_some_and(|next| next.contains(v))
+        })
+    {
+        return Ok(None);
+    }
+    check_files(&files).map_err(|_| INVALID)?;
+    Ok(Some(files))
+}
+
 fn agrees(delta: &Delta, rows: &[Value]) -> Result<bool> {
     let old = days(rows)?;
     for path in &delta.paths {
@@ -103,10 +154,7 @@ fn agrees(delta: &Delta, rows: &[Value]) -> Result<bool> {
         match (old.get(path), prior) {
             (Some(current), Some(node)) => {
                 let text = day_file(current).ok_or(BASE)?;
-                let mut body = Sha1::new();
-                body.update(format!("blob {}\0", text.len()));
-                body.update(text.as_bytes());
-                if format!("{:x}", body.finalize()) != node.oid {
+                if !same_blob(&text, node) {
                     return Ok(false);
                 }
             }
@@ -162,7 +210,15 @@ fn install(s: &Session<'_>, m: &Value, head: &str, delta: Delta) -> Result<Optio
         selection.folders = months.clone();
     }
     let mut incoming = vec![];
+    let mut updates = Files::new();
     tree::visit(&s.git, &delta.new, |name, body| {
+        if delta.catalog.contains(name) {
+            updates.insert(
+                name.into(),
+                serde_json::from_str(body).map_err(|_| INVALID)?,
+            );
+            return Ok(());
+        }
         for row in tree::day(name, body)? {
             if !selection
                 .ids
@@ -190,7 +246,10 @@ fn install(s: &Session<'_>, m: &Value, head: &str, delta: Delta) -> Result<Optio
         return Ok(None);
     }
     let next = keep(&delta, &current.entries, &incoming, None)?;
-    validate_rows(&current.files, &next).ok_or(INVALID)?;
+    let Some(files) = catalog(&delta, &current.files, updates)? else {
+        return Ok(None);
+    };
+    validate_rows(&files, &next).ok_or(INVALID)?;
     let base = m["baseline"]["checksum"].as_str().ok_or(BASE)?;
     let mut version = Update::open(base, &current.files).ok_or(BASE)?;
     let mut pages = vec![];
@@ -225,10 +284,12 @@ fn install(s: &Session<'_>, m: &Value, head: &str, delta: Delta) -> Result<Optio
     }
     let mut patch =
         changes::prepare(&index.catalog, &shards, &current.entries, &next).ok_or(BASE)?;
-    if patch.originals.is_empty() {
-        return Ok(None);
-    }
     patch.files.extend(current.anchors);
+    if !delta.catalog.is_empty() {
+        for (path, body) in version.catalog(&current.files, &files).ok_or(BASE)? {
+            patch.files.insert(path, body.ok_or(INVALID)?);
+        }
+    }
     let checksum = version.finish(patch.index.count).ok_or(BASE)?;
     let at = now()?;
     let request = json!({"patch":{

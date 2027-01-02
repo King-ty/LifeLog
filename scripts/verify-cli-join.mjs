@@ -93,6 +93,7 @@ try {
   assert.equal(checked(peer.run('sync')).head, after.head);
   const other = source.run('sync', '--yes');
   assert.equal(other.status, 0, other.stderr);
+  assert.match(other.stderr, /\[lifelog-cli\] native/);
   assert.equal(JSON.parse(other.stdout).head, after.head);
   assert.deepEqual(await source.portable(), result);
   console.log(
