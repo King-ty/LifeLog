@@ -15,10 +15,15 @@ import {
 } from '../../lib/browser-store';
 import { mixedWorkspace } from '../fixtures/mixed-workspace.mjs';
 import { getPlatform } from '../../lib/platform';
-import { updateEntry, workspaceFingerprint, report } from '../../lib/core';
+import { workspaceFingerprint, loadReport } from '../../lib/core';
+import { updateEntryProgram } from '../../lib/entry-commands';
+import { run } from '../../lib/operation';
+import { initializeApplication } from '../../lib/application';
+import { loadCore } from '../../lib/platform/load-core';
 import { buildSearchIndex, searchWorkspace } from '../../lib/workspace-search';
 import { expandedPlans } from '../../lib/recurrence';
 import '../../app/globals.css';
+await initializeApplication(await loadCore(), 'wasm');
 const platform = getPlatform();
 platform.fetch = async (url, options) => {
   const helper = (
@@ -53,10 +58,10 @@ platform.workspace.read = async () => {
 platform.workspace.transact = async (fn, opts) => {
   const t = performance.now();
   try {
-    return await originalTransact((s) => {
+    return await originalTransact(async (s) => {
       const c = performance.now();
       try {
-        return fn(s);
+        return await fn(s);
       } finally {
         track('callbacks', performance.now() - c);
       }
@@ -113,7 +118,11 @@ button('Measure storage and recovery', async () => {
     await measure('read', readState);
     await measure('save', () =>
       mutateWorkspace((w) =>
-        updateEntry(w, w.entries[1].id, { description: 'QA saved ' + i }),
+        run(
+          updateEntryProgram(w, w.entries[1].id, {
+            description: 'QA saved ' + i,
+          }),
+        ),
       ),
     );
   }
@@ -122,7 +131,11 @@ button('Measure storage and recovery', async () => {
     fingerprint = workspaceFingerprint(before.workspace);
   await measure('backup', () => platform.workspace.backups.create());
   await mutateWorkspace((w) =>
-    updateEntry(w, w.entries[1].id, { description: 'QA before restore' }),
+    run(
+      updateEntryProgram(w, w.entries[1].id, {
+        description: 'QA before restore',
+      }),
+    ),
   );
   await measure('restore', () =>
     transact((s) => restoreBackupState(s, raw), { forceBackup: true }),
@@ -209,7 +222,7 @@ button('Start 2-hour stability run', async () => {
             w.entries.length !== count
           )
             throw Error('Synthetic workspace changed; stability run stopped');
-          updateEntry(w, entryId, { description });
+          return run(updateEntryProgram(w, entryId, { description }));
         }),
       );
       const read = await measure(result.readMs, readState);
@@ -225,7 +238,7 @@ button('Start 2-hour stability run', async () => {
         throw Error('Latest record edit was not persisted');
       result.cycles++;
       if (result.cycles % 6 === 1) {
-        const monthly = report(
+        const monthly = await loadReport(
           read.workspace,
           '2026-08-01',
           '2026-08-31',
