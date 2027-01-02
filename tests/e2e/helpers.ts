@@ -1,4 +1,11 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+// Node prepares synthetic archives and fake remotes before opening the page.
+// Import once per worker, after Playwright has built the Web artifact. The
+// browser still boots its own module, including in startup failure scenarios.
+test.beforeAll(async () => {
+  await import('../../scripts/test-core.mjs');
+});
 
 /** Fixed "today" (Asia/Shanghai, a Monday) used by openApp's clock and date
  * helpers, so a daily series starting today fills the whole week view. */
