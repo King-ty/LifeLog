@@ -54,3 +54,34 @@ impl Change {
         })
     }
 }
+
+/// Validate the host's civil anchor and absolute duration without sending
+/// a schedule's description, linked entries or stored exceptions.
+#[derive(Deserialize)]
+pub struct Template {
+    pub slot: bool,
+    pub first: u32,
+    pub until: Option<u32>,
+    pub duration: Option<i64>,
+}
+
+impl Template {
+    pub fn check(&self) -> &'static str {
+        if self.slot {
+            "slot"
+        } else if unpack(self.first).is_none()
+            || self
+                .until
+                .is_some_and(|last| unpack(last).is_none() || last < self.first)
+        {
+            "date"
+        } else if self
+            .duration
+            .is_some_and(|ms| !(1..=366 * 86_400_000).contains(&ms))
+        {
+            "span"
+        } else {
+            "ok"
+        }
+    }
+}

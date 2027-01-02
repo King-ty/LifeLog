@@ -70,17 +70,23 @@ pub(super) fn each(
     Some(())
 }
 fn check_until(s: &Value, rule: &Value) -> Option<()> {
-    if let Some(raw) = rule["until"].as_str() {
-        if date(raw)? < occurrences::anchor(&s["schedule"])? {
-            return None;
-        }
-    }
-    Some(())
+    let schedule = &s["schedule"];
+    let bounds = lifelog_core::agenda::series::Template {
+        slot: s["extensions"]["taskSchedule"] == true,
+        first: occurrences::date_number(occurrences::anchor(schedule)?),
+        until: match rule["until"].as_str() {
+            Some(raw) => Some(occurrences::date_number(date(raw)?)),
+            None => None,
+        },
+        duration: if schedule["kind"] == "timed" {
+            Some(wire::instant(&schedule["end"])?.checked_sub(wire::instant(&schedule["start"])?)?)
+        } else {
+            None
+        },
+    };
+    (bounds.check() == "ok").then_some(())
 }
 pub(super) fn create(v: &mut View, mut template: Value, rule: Value) -> Option<Value> {
-    if template["extensions"]["taskSchedule"] == true {
-        return None;
-    }
     check_until(&template, &rule)?;
     let map = template.as_object_mut()?;
     map.remove("occurrence");

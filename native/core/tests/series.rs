@@ -38,3 +38,20 @@ fn series_and_exception_displacements_are_civil_days() {
         json!({"kind":"revise","days":-2})
     );
 }
+#[test]
+fn a_linked_slot_cannot_become_a_series_and_duration_limits_are_inclusive() {
+    use lifelog_core::agenda::series::Template;
+    let mut s = Template {
+        slot: false,
+        first: 20240229,
+        until: Some(20240229),
+        duration: Some(366 * 86_400_000),
+    };
+    assert_eq!(s.check(), "ok");
+    s.duration = Some(366 * 86_400_000 + 1);
+    assert_eq!(s.check(), "span");
+    s.until = Some(20240228);
+    assert_eq!(s.check(), "date");
+    s.slot = true;
+    assert_eq!(s.check(), "slot");
+}
