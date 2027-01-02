@@ -17,6 +17,7 @@ pub struct Store {
     host: Host,
     pub root: PathBuf,
     trace: bool,
+    last_lock: super::diagnostics::LastLock,
 }
 #[derive(Clone)]
 pub struct View {
@@ -69,7 +70,12 @@ impl Store {
         if !present(&root) {
             return None;
         }
-        Self::at(root)
+        Self::for_command(args, root)
+    }
+    pub fn for_command(args: &Args, root: PathBuf) -> Option<Self> {
+        let mut store = Self::at(root)?;
+        store.last_lock = args.last_lock.clone();
+        Some(store)
     }
     pub fn at(root: PathBuf) -> Option<Self> {
         let host = Host::new(
@@ -81,6 +87,7 @@ impl Store {
         Some(Self {
             host,
             root,
+            last_lock: Default::default(),
             trace: env::var("LIFELOG_HOST_TRACE").as_deref() == Ok("1"),
         })
     }
@@ -88,7 +95,7 @@ impl Store {
         if self.trace {
             eprintln!("[lifelog-host] -> {}", trace_label(operation, &args));
         }
-        self.host.call(operation, args).map_err(|e| {
+        let result = self.host.call(operation, args).map_err(|e| {
             // The shared native store has two older human-readable lock
             // errors. Convert them at the host boundary, never in the UI.
             if e.starts_with("另一个同步任务正在运行") {
@@ -98,7 +105,9 @@ impl Store {
             } else {
                 e
             }
-        })
+        });
+        self.last_lock.record(&result);
+        result
     }
 
     /// A second agent may be delivering the same request. Wait only before

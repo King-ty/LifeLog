@@ -304,8 +304,11 @@ void test('CLI respects a live native lock and safely reclaims a confirmed dead 
     await writeFile(join(lockPath, 'pid'), String(process.pid));
     const token = uid();
     await writeFile(join(lockPath, 'token'), token);
-    assert.equal(cli(path, ['status'], false).status, 3);
-    assert.notEqual(
+    const status = cli(path, ['status'], false);
+    assert.equal(status.status, 3);
+    assert.equal(JSON.parse(status.stderr).code, 'storage.locked');
+    assert.ok(!status.stderr.includes(path) && !status.stderr.includes(token));
+    assert.equal(
       cli(
         path,
         [
@@ -317,7 +320,7 @@ void test('CLI respects a live native lock and safely reclaims a confirmed dead 
         ],
         false,
       ).status,
-      0,
+      3,
     );
     assert.equal(await readFile(join(lockPath, 'token'), 'utf8'), token);
     const dead = spawnSync(

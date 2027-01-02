@@ -11,6 +11,7 @@ pub(super) struct Args {
     // None denotes a valueless option. A supplied string "true" is distinct.
     flags: BTreeMap<String, Option<String>>,
     duplicate: bool,
+    pub(super) last_lock: super::diagnostics::LastLock,
 }
 impl Args {
     pub fn parse(values: impl IntoIterator<Item = String>) -> Self {

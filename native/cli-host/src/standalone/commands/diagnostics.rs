@@ -1,6 +1,25 @@
 //! Error replies depend only on validated option names, known protocol
 //! codes and local state. Never echo user input, paths or provider text.
 use super::{store, Args, Reply};
+use std::{cell::Cell, rc::Rc};
+
+/// A command can be routed through several option-returning projections.
+/// Keep only the terminal lock failure for this invocation, never a raw host
+/// error. A successful call, including a successful lease retry, clears it.
+#[derive(Default, Clone)]
+pub(super) struct LastLock(Rc<Cell<Option<&'static str>>>);
+
+impl LastLock {
+    pub(super) fn record(&self, result: &Result<serde_json::Value, String>) {
+        self.0.set(match result.as_ref().err().map(String::as_str) {
+            Some("storage.busy") => Some("storage.busy"),
+            Some("storage.locked") => Some("storage.locked"),
+            Some("sync.busy") => Some("sync.busy"),
+            Some("sync.nativeBusy") => Some("sync.nativeBusy"),
+            _ => None,
+        });
+    }
+}
 
 /// Older projection helpers return None for an unreadable snapshot or an
 /// invalid draft. This boundary only formats an error. It must not retry
@@ -8,6 +27,13 @@ use super::{store, Args, Reply};
 pub(super) fn rejected(a: &Args) -> Option<Reply> {
     let lang = a.locale();
     let cmd = a.command();
+    if let Some(code) = a.last_lock.0.get() {
+        return if cmd == "agent" {
+            Reply::failure(lang, "busy")
+        } else {
+            Some(Reply::storage_error(lang, code))
+        };
+    }
     if cmd == "agent" {
         return Reply::failure(lang, "storage");
     }
