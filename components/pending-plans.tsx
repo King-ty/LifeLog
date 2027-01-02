@@ -15,7 +15,7 @@ import { dateKey, timeLabel, type Entry, type Plan } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import type { WorkspaceChange } from '@/lib/entry-transaction';
 import { linkEntryProgram } from '@/lib/plan-links';
-import { setPlanOutcome } from '@/lib/plans';
+import { setPlanOutcomeProgram } from '@/lib/plans';
 import {
   checkPendingPlan,
   linkCandidates,
@@ -131,7 +131,8 @@ export function PendingPlans({
       await change(
         async (w, s) => {
           checkPendingPlan(w, p, zone, s.conflicts);
-          if (typeof choice === 'string') setPlanOutcome(w, p.id, choice);
+          if (typeof choice === 'string')
+            await runOperation(setPlanOutcomeProgram(w, p.id, choice));
           else await runOperation(linkEntryProgram(w, choice, p, s.conflicts));
         },
         choice === 'completed'

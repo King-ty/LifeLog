@@ -1,11 +1,12 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useI18n } from '@/components/i18n-provider';
 import { useState } from 'react';
 import { Check, SkipForward, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { canonical, type Plan, type Workspace } from '@/lib/core';
 import { getPlan } from '@/lib/recurrence';
-import { setPlanOutcome } from '@/lib/plans';
+import { setPlanOutcomeProgram } from '@/lib/plans';
 import type { LocalState } from '@/lib/browser-store';
 
 export function PlanOutcomeActions({
@@ -16,7 +17,7 @@ export function PlanOutcomeActions({
   plan: Plan;
   disabled?: boolean;
   change: (
-    fn: (w: Workspace, s: LocalState) => void,
+    fn: (w: Workspace, s: LocalState) => void | Promise<void>,
     message?: string,
   ) => Promise<unknown>;
 }) {
@@ -29,7 +30,7 @@ export function PlanOutcomeActions({
     setError('');
     try {
       await change(
-        (w, s) => {
+        async (w, s) => {
           if (
             s.conflicts.some(
               (c) =>
@@ -41,7 +42,7 @@ export function PlanOutcomeActions({
             throw new Error(tr('请先解决这个日程的同步冲突'));
           if (canonical(getPlan(w, plan.id)) !== canonical(plan))
             throw new Error(tr('日程已修改，请重新打开后操作'));
-          setPlanOutcome(w, plan.id, status);
+          await runOperation(setPlanOutcomeProgram(w, plan.id, status));
         },
         status === 'completed'
           ? tr('本次日程已完成，实际计时保持独立')

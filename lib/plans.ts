@@ -1,4 +1,6 @@
-import { runInline, type Operation } from './operation.ts';
+import { createSubject, editSubject } from './catalog-commands.ts';
+import { AppError } from './errors.ts';
+import { request, runInline, type Operation } from './operation.ts';
 import { weekday } from './agenda-dates.ts';
 import {
   expandedPlans,
@@ -9,7 +11,6 @@ import {
 } from './recurrence.ts';
 import {
   addEntryProgram,
-  clone,
   ensureTags,
   uid,
   validatePlan,
@@ -37,57 +38,65 @@ export type PlanInput = Pick<Plan, 'title' | 'schedule'> &
     tags?: string[];
   };
 
-export function addPlan(w: Workspace, input: PlanInput, deviceId: string) {
-  const at = new Date().toISOString();
-  const p: Plan = {
-    schemaVersion: 1,
-    id: uid(),
-    title: input.title.trim(),
-    notes: input.notes || '',
-    schedule: clone(input.schedule),
-    taskId: input.taskId || null,
-    ...(input.habitId ? { habitId: input.habitId } : {}),
-    projectId:
-      input.projectId !== undefined
-        ? input.projectId
-        : (w.tasks.find((t) => t.id === input.taskId)?.projectId ?? null),
-    categoryId: input.categoryId || null,
-    tagIds: ensureTags(w, input.tags || []),
-    createdAt: at,
-    updatedAt: at,
-    createdOnDeviceId: deviceId,
-    deletedAt: null,
-    extensions: {},
-    ...(input.reminder ? { reminder: clone(input.reminder) } : {}),
-  };
-  validatePlan(p, w);
+export function* addPlanProgram(
+  w: Workspace,
+  input: PlanInput,
+  deviceId: string,
+  id: string = uid(),
+): Operation<Plan> {
+  const draft = { ...w, tags: [...w.tags] };
+  const { row, feature } = yield* createSubject(
+    {
+      collection: 'plans',
+      id,
+      at: new Date().toISOString(),
+      device: deviceId,
+      fields: {
+        title: input.title,
+        notes: input.notes || '',
+        schedule: input.schedule,
+        taskId: input.taskId || null,
+        ...(input.habitId ? { habitId: input.habitId } : {}),
+        projectId:
+          input.projectId !== undefined
+            ? input.projectId
+            : (w.tasks.find((t) => t.id === input.taskId)?.projectId ?? null),
+        categoryId: input.categoryId || null,
+        tagIds: ensureTags(draft, input.tags || []),
+        ...(input.reminder ? { reminder: input.reminder } : {}),
+      },
+    },
+    (row) => validatePlan(row, draft),
+  );
+  w.tags = draft.tags;
   w.plans ??= [];
-  w.plans.push(p);
-  if (!w.manifest.requiredFeatures.includes('plans-v1'))
-    w.manifest.requiredFeatures.push('plans-v1');
+  w.plans.push(row);
+  if (!w.manifest.requiredFeatures.includes(feature))
+    w.manifest.requiredFeatures.push(feature);
   enablePlanFeatures(w);
-  return p;
+  return row;
 }
 
-export function updatePlan(w: Workspace, id: string, patch: Partial<Plan>) {
-  materializePlan(w, id);
+export function* updatePlanProgram(
+  w: Workspace,
+  id: string,
+  patch: Partial<Plan>,
+): Operation<Plan> {
   const index = w.plans.findIndex((p) => p.id === id);
-  if (index < 0) throw new Error('日程不存在');
-  const previous = w.plans[index];
-  const p = {
-    ...previous,
-    ...clone(patch),
-    id,
-    schemaVersion: previous.schemaVersion,
-    createdAt: previous.createdAt,
-    createdOnDeviceId: previous.createdOnDeviceId,
-    updatedAt: new Date().toISOString(),
-  };
-  if (previous.extensions.taskSchedule && p.taskId !== previous.taskId)
-    throw new Error('待办关联的安排无效');
-  p.title = p.title.trim();
-  validatePlan(p, w);
-  w.plans[index] = p;
+  const previous = index < 0 ? getPlan(w, id) : w.plans[index];
+  if (!previous || previous.id !== id) throw new Error('日程不存在');
+  const p = yield* editSubject(
+    previous,
+    patch,
+    new Date().toISOString(),
+    (row) => {
+      if (previous.extensions.taskSchedule && row.taskId !== previous.taskId)
+        throw new Error('待办关联的安排无效');
+      validatePlan(row, w);
+    },
+  );
+  if (index < 0) w.plans.push(p);
+  else w.plans[index] = p;
   enablePlanFeatures(w);
   return p;
 }
@@ -107,50 +116,54 @@ export function* arrangeTaskProgram(
     (p) => p.id === task.scheduledPlanId && !p.deletedAt,
   );
   if (existing) throw new Error('待办已安排时段，请编辑原日程');
-  // Two offline devices arranging the same task must create candidates for
-  // one block, never two apparently independent appointments.
-  const id = ('task-slot-' + task.id).slice(0, 80);
+  const { schedule } = input;
+  const slot = yield* request('planSlot', {
+    task: { id: taskId, plannedAt: task.plannedAt, reminder: task.reminder },
+    schedule,
+    day:
+      schedule.kind === 'timed'
+        ? dateKey(schedule.start, schedule.timeZone)
+        : schedule.startDate,
+  });
+  if (!slot?.id || slot.task?.scheduledPlanId !== slot.id)
+    throw new AppError('core.command');
+  const { id } = slot;
   const previous = w.plans.find((p) => p.id === id);
   if (
     previous &&
     (previous.taskId !== task.id || !previous.extensions.taskSchedule)
   )
     throw new Error('待办关联的安排无效');
+  // The plan and its task link are one edit, including a revived tombstone.
+  const draft = {
+    ...w,
+    plans: [...w.plans],
+    tasks: [...w.tasks],
+    tags: [...w.tags],
+    manifest: {
+      ...w.manifest,
+      requiredFeatures: [...w.manifest.requiredFeatures],
+    },
+  };
   const fields = {
     ...input,
     taskId,
-    reminder:
-      input.reminder !== undefined
-        ? input.reminder
-        : task.reminder?.basis === 'planned'
-          ? {
-              minutesBefore: task.reminder.minutesBefore,
-              timeZone:
-                input.schedule.kind === 'timed'
-                  ? input.schedule.timeZone
-                  : task.plannedAt!.timeZone,
-            }
-          : null,
+    reminder: input.reminder !== undefined ? input.reminder : slot.reminder,
   };
   const plan = previous
-    ? updatePlan(w, id, {
+    ? yield* updatePlanProgram(draft, id, {
         ...fields,
-        tagIds: ensureTags(w, input.tags || []),
+        tagIds: ensureTags(draft, input.tags || []),
         deletedAt: null,
         outcome: null,
       })
-    : addPlan(w, fields, deviceId);
-  if (!previous) plan.id = id;
-  plan.extensions.taskSchedule = true;
-  yield* updateTaskProgram(w, taskId, {
-    plannedAt: null,
-    plannedDate:
-      plan.schedule.kind === 'timed'
-        ? dateKey(plan.schedule.start, plan.schedule.timeZone)
-        : plan.schedule.startDate,
-    scheduledPlanId: plan.id,
-    ...(task.reminder?.basis === 'planned' ? { reminder: null } : {}),
-  });
+    : yield* addPlanProgram(draft, fields, deviceId, id);
+  plan.extensions = { ...plan.extensions, taskSchedule: true };
+  yield* updateTaskProgram(draft, taskId, slot.task);
+  w.plans = draft.plans;
+  w.tasks = draft.tasks;
+  w.tags = draft.tags;
+  w.manifest.requiredFeatures = draft.manifest.requiredFeatures;
   return plan;
 }
 
@@ -178,15 +191,17 @@ export function* recordPlanProgram(
   );
 }
 
-export function setPlanOutcome(
+export function* setPlanOutcomeProgram(
   w: Workspace,
   id: string,
   status: 'completed' | 'skipped' | null,
   at = new Date().toISOString(),
-) {
+): Operation<Plan> {
   const plan = getPlan(w, id);
   if (!plan || plan.deletedAt) throw new Error('日程已取消或不存在');
-  return updatePlan(w, id, { outcome: status ? { status, at } : null });
+  return yield* updatePlanProgram(w, id, {
+    outcome: status ? { status, at } : null,
+  });
 }
 
 export function weekStart(date: string) {
@@ -425,4 +440,16 @@ export function recordPlan(...args: Parameters<typeof recordPlanProgram>) {
 
 export function arrangeTask(...args: Parameters<typeof arrangeTaskProgram>) {
   return runInline(arrangeTaskProgram(...args));
+}
+
+export function addPlan(...args: Parameters<typeof addPlanProgram>) {
+  return runInline(addPlanProgram(...args));
+}
+export function updatePlan(...args: Parameters<typeof updatePlanProgram>) {
+  return runInline(updatePlanProgram(...args));
+}
+export function setPlanOutcome(
+  ...args: Parameters<typeof setPlanOutcomeProgram>
+) {
+  return runInline(setPlanOutcomeProgram(...args));
 }

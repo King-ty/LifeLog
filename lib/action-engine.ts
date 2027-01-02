@@ -224,6 +224,21 @@ export type Operations = {
     { check: boolean; amount: number; recorded: number },
     { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
   ];
+  planSlot: [
+    {
+      task: Pick<import('./core.ts').Task, 'id' | 'plannedAt' | 'reminder'>;
+      schedule: import('./core.ts').PlanSchedule;
+      day: string;
+    },
+    {
+      id: string;
+      task: Pick<
+        import('./core.ts').Task,
+        'scheduledPlanId' | 'plannedDate' | 'plannedAt' | 'reminder'
+      >;
+      reminder: import('./core.ts').Plan['reminder'];
+    },
+  ];
   taskCompletion: [
     import('./tasks.ts').Completion,
     {

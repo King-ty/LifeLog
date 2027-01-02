@@ -16,6 +16,11 @@ enum Rule {
     CatalogCreate(crate::catalog::Create),
     CatalogEdit(crate::catalog::Edit),
     TaskCompletion(crate::agenda::task::Completion),
+    PlanSlot {
+        task: Value,
+        schedule: Value,
+        day: String,
+    },
     BudgetEdit(crate::catalog::BudgetEdit),
     ArchiveBatch {
         rows: u32,
@@ -87,6 +92,11 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::CatalogCreate(c) => json!(c.apply()?),
         Rule::CatalogEdit(c) => c.apply()?,
         Rule::TaskCompletion(c) => c.apply()?,
+        Rule::PlanSlot {
+            task,
+            schedule,
+            day,
+        } => crate::agenda::plan::slot(&task, &schedule, &day)?,
         Rule::BudgetEdit(b) => b.apply()?,
         Rule::ArchiveBatch { rows, used, sizes } => {
             json!(crate::replica::page_breaks(rows, used, &sizes))

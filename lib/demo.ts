@@ -10,7 +10,7 @@ import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
 import { addTaskProgram, updateTaskProgram } from './tasks.ts';
 import { addNoteProgram } from './notes.ts';
 import { createSeries, occurrence, materializePlan } from './recurrence.ts';
-import { addPlan } from './plans.ts';
+import { addPlanProgram } from './plans.ts';
 import {
   dateKey,
   shiftDate,
@@ -150,7 +150,7 @@ function* demoProgram(): Operation<Workspace> {
     end: zonedInputToISO(day + 'T' + to, zone),
     timeZone: zone,
   });
-  addPlan(
+  yield* addPlanProgram(
     w,
     {
       title: '梳理下一版界面',
@@ -161,7 +161,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addPlan(
+  yield* addPlanProgram(
     w,
     {
       title: '项目讨论',
@@ -171,7 +171,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addPlan(
+  yield* addPlanProgram(
     w,
     {
       title: '阅读与整理笔记',
@@ -181,7 +181,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addPlan(
+  yield* addPlanProgram(
     w,
     {
       title: '周末短途出行',
@@ -195,7 +195,7 @@ function* demoProgram(): Operation<Workspace> {
     device,
   );
   const lastDesign = designEntries.at(-1)!;
-  const practiced = addPlan(
+  const practiced = yield* addPlanProgram(
     w,
     {
       title: '界面设计实践',
@@ -211,7 +211,7 @@ function* demoProgram(): Operation<Workspace> {
     device,
   );
   lastDesign.planId = practiced.id;
-  const recurring = addPlan(
+  const recurring = yield* addPlanProgram(
     w,
     {
       title: '晨间阅读 · 重复日程示例',
