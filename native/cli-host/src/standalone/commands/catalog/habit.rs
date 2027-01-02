@@ -116,30 +116,14 @@ fn proposed(c: &Input<'_>, previous: &Value) -> Option<Value> {
     Some(result)
 }
 fn edit_goal(c: &Input<'_>, h: &mut Value) -> Option<()> {
-    let mut old = h["goals"].as_array()?.last()?.clone();
-    let mut next = proposed(c, &old)?;
-    old.as_object_mut()?.remove("effectiveFrom");
-    if next == old {
-        return Some(());
-    }
-    let day = c.day()?;
-    let start = date(h["startDate"].as_str()?)?;
-    let effective = if day < start {
-        start
-    } else if goal(h, &day.to_string())?["period"] == "week" {
-        week(day)?.checked_add(jiff::Span::new().days(7)).ok()?
-    } else {
-        day.tomorrow().ok()?
-    }
-    .to_string();
-    next["effectiveFrom"] = json!(effective);
-    let goals = h["goals"].as_array_mut()?;
-    goals.retain(|g| {
-        g["effectiveFrom"]
-            .as_str()
-            .is_some_and(|d| d < effective.as_str())
-    });
-    goals.push(next);
+    let goals = h["goals"].as_array()?;
+    let proposal = lifelog_core::habit::Goal {
+        start: h["startDate"].as_str()?.to_owned(),
+        today: c.day()?.to_string(),
+        next: proposed(c, goals.last()?)?,
+        goals: goals.clone(),
+    };
+    h["goals"] = Value::Array(proposal.apply()?);
     Some(())
 }
 fn input(c: &Input<'_>, v: &mut View, fields: &mut Value) -> Option<()> {
@@ -174,14 +158,7 @@ fn create(c: &Input<'_>, v: &mut View) -> Option<Value> {
     let mut target = proposed(c, &Value::Null)?;
     target["effectiveFrom"] = json!(day);
     let kind = c.string("kind", "check");
-    let unit = match kind.as_str() {
-        "duration" => "minutes".into(),
-        "check" => "times".into(),
-        "quantity" => c.string("unit", "times"),
-        _ => return None,
-    };
-    let mut fields =
-        json!({"goals":[target],"startDate":day,"kind":kind,"unit":unit,"name":c.arg?});
+    let mut fields = json!({"goals":[target],"startDate":day,"kind":kind,"unit":c.string("unit","times"),"name":c.arg?});
     input(c, v, &mut fields)?;
     let h = subjects::new(v, "habits", fields, &entry::uid(), &c.at)?;
     declare(v, &h)?;
@@ -205,16 +182,12 @@ fn editable(v: &View, h: &Value) -> Option<()> {
     Some(())
 }
 fn pause(h: &mut Value, day: Date, enable: bool) -> Option<()> {
-    let periods = h["pauses"].as_array_mut()?;
-    let position = periods.iter().position(|p| p["to"].is_null());
-    match (enable, position) {
-        (true, None) => periods.push(json!({"from":day.to_string(),"to":null})),
-        (false, Some(i)) if day <= date(periods[i]["from"].as_str()?)? => {
-            periods.remove(i);
-        }
-        (false, Some(i)) => periods[i]["to"] = json!(day.yesterday().ok()?.to_string()),
-        _ => {}
-    }
+    let edit = lifelog_core::habit::Pause {
+        day: day.to_string(),
+        enabled: enable,
+        pauses: h["pauses"].as_array()?.clone(),
+    };
+    h["pauses"] = Value::Array(edit.apply()?);
     Some(())
 }
 pub(super) fn matches(v: &View, row: &Value, h: &Value, target: &Value) -> bool {

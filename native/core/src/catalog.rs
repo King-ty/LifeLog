@@ -58,6 +58,18 @@ impl Create {
             _ => return None,
         };
         base.as_object_mut()?.extend(fields.as_object()?.clone());
+        if collection == "habits" {
+            match base["kind"].as_str()? {
+                "duration" => base["unit"] = json!("minutes"),
+                "check" => base["unit"] = json!("times"),
+                "quantity" => {}
+                _ => return None,
+            }
+            let start = base["startDate"].clone();
+            if let Some(first) = base["goals"].as_array_mut()?.first_mut() {
+                first.as_object_mut()?.insert("effectiveFrom".into(), start);
+            }
+        }
         base["id"] = json!(id);
         base["schemaVersion"] = json!(1);
         base["createdOnDeviceId"] = json!(device);
@@ -94,6 +106,12 @@ impl Edit {
         let mut row = self.original;
         let target = row.as_object_mut()?;
         for (key, value) in self.patch.as_object()? {
+            if target.contains_key("kind")
+                && target.contains_key("goals")
+                && matches!(key.as_str(), "kind" | "unit" | "startDate")
+            {
+                continue;
+            }
             if !matches!(
                 key.as_str(),
                 "id" | "createdAt" | "createdOnDeviceId" | "schemaVersion" | "updatedAt"

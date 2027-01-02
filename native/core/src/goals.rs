@@ -47,6 +47,31 @@ impl Log {
     }
 }
 
+/// The caller allocates an ID only for a new additive entry. Stable check,
+/// skip and total IDs take priority over a replayable request identifier.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteLog {
+    #[serde(flatten)]
+    log: Log,
+    device: String,
+    at: String,
+    time_zone: String,
+    request_id: Option<String>,
+}
+impl WriteLog {
+    pub fn apply(&self) -> Value {
+        let plan = self.log.plan();
+        let id = plan["id"].as_str().or(self.request_id.as_deref());
+        json!({
+            "resume":plan["resume"],
+            "row":{"schemaVersion":1,"id":id,"habitId":self.log.habit,"date":self.log.day,"timeZone":self.time_zone,
+              "status":if self.log.skipped{"skipped"}else{"progress"},"amount":plan["amount"],
+              "deletedAt":null,"updatedAt":self.at,"createdAt":self.at,"createdOnDeviceId":self.device}
+        })
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Total {
     check: bool,
