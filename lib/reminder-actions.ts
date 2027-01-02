@@ -2,7 +2,7 @@ import { run, runInline, type Operation } from './operation.ts';
 import type { LocalState } from './local-state.ts';
 import type { ReminderItem, ReminderLedger } from './reminders.ts';
 import { reminderItemsProgram } from './reminders.ts';
-import { completeTask } from './tasks.ts';
+import { completeTaskProgram } from './tasks.ts';
 
 export type NativeReminderAction = {
   id: string;
@@ -42,7 +42,11 @@ export function* completeReminderTaskProgram(
     state.conflicts,
   )).find((r) => r.key === action.key && r.taskId === action.taskId);
   if (!item) return false;
-  completeTask(state.workspace, task.id, new Date(action.at).toISOString());
+  yield* completeTaskProgram(
+    state.workspace,
+    task.id,
+    new Date(action.at).toISOString(),
+  );
   return true;
 }
 

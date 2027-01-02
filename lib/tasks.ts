@@ -1,4 +1,6 @@
-import { runInline, type Operation } from './operation.ts';
+import { createSubject, editSubject } from './catalog-commands.ts';
+import { AppError } from './errors.ts';
+import { request, runInline, type Operation } from './operation.ts';
 import { taskInView } from './agenda-policy.ts';
 import { recurrenceDates } from './agenda-dates.ts';
 import {
@@ -41,46 +43,52 @@ export type TaskInput = Pick<Task, 'title'> &
     >
   > & { tags?: string[]; repeat?: RecurrenceRule | null; timeZone?: string };
 
-export function addTask(w: Workspace, input: TaskInput, deviceId: string) {
+export function* addTaskProgram(
+  w: Workspace,
+  input: TaskInput,
+  deviceId: string,
+): Operation<Task> {
   const at = new Date().toISOString();
-  const task: Task = {
-    schemaVersion: 1,
-    id: uid(),
-    title: input.title.trim(),
+  const id = uid();
+  const draft = { ...w, tags: [...w.tags] };
+  const fields: Partial<Task> = {
+    title: input.title,
     notes: input.notes || '',
     projectId: input.projectId || null,
     categoryId: input.categoryId || null,
-    tagIds: ensureTags(w, input.tags || []),
+    tagIds: ensureTags(draft, input.tags || []),
     plannedDate: input.plannedDate || null,
     deadlineDate: input.deadlineDate || null,
     estimateMinutes: input.estimateMinutes ?? null,
-    completedAt: null,
-    deletedAt: null,
-    createdAt: at,
-    updatedAt: at,
-    createdOnDeviceId: deviceId,
-    extensions: {},
-    ...(input.plannedAt ? { plannedAt: clone(input.plannedAt) } : {}),
-    ...(input.deadlineAt ? { deadlineAt: clone(input.deadlineAt) } : {}),
-    ...(input.reminder ? { reminder: clone(input.reminder) } : {}),
+    ...(input.plannedAt ? { plannedAt: input.plannedAt } : {}),
+    ...(input.deadlineAt ? { deadlineAt: input.deadlineAt } : {}),
+    ...(input.reminder ? { reminder: input.reminder } : {}),
   };
   if (input.repeat)
-    task.recurrence = {
+    fields.recurrence = {
       ...input.repeat,
       seriesId: uid(),
       index: 0,
-      anchorDate: task.plannedDate || '',
+      anchorDate: fields.plannedDate || '',
       timeZone: input.timeZone || systemZone(),
     };
-  validateTask(task, w);
+  const { row: task, feature } = yield* createSubject(
+    { collection: 'tasks', id, at, device: deviceId, fields },
+    (row) => validateTask(row, draft),
+  );
+  w.tags = draft.tags;
   w.tasks ??= [];
   w.tasks.push(task);
   enableTaskFeatures(w);
-  if (!w.manifest.requiredFeatures.includes('tasks-v1'))
-    w.manifest.requiredFeatures.push('tasks-v1');
+  if (!w.manifest.requiredFeatures.includes(feature))
+    w.manifest.requiredFeatures.push(feature);
   return task;
 }
-export function updateTask(w: Workspace, id: string, patch: Partial<Task>) {
+export function* updateTaskProgram(
+  w: Workspace,
+  id: string,
+  patch: Partial<Task>,
+): Operation<Task> {
   const index = w.tasks.findIndex((t) => t.id === id);
   if (index < 0) throw new Error('任务不存在');
   const previous = w.tasks[index];
@@ -91,16 +99,7 @@ export function updateTask(w: Workspace, id: string, patch: Partial<Task>) {
         patch.plannedDate !== previous.plannedDate))
   )
     throw new Error('待办已安排时段，请编辑原日程');
-  const next = {
-    ...previous,
-    ...clone(patch),
-    id,
-    createdAt: previous.createdAt,
-    schemaVersion: previous.schemaVersion,
-    createdOnDeviceId: previous.createdOnDeviceId,
-    updatedAt: new Date().toISOString(),
-  };
-  next.title = next.title.trim();
+  const changes = clone(patch);
   // A cancelled block must not prevent choosing a fresh point/date.
   if (
     previous.scheduledPlanId &&
@@ -108,28 +107,38 @@ export function updateTask(w: Workspace, id: string, patch: Partial<Task>) {
     (patch.plannedAt !== undefined || patch.plannedDate !== undefined) &&
     patch.scheduledPlanId === undefined
   )
-    next.scheduledPlanId = null;
+    changes.scheduledPlanId = null;
   for (const [day, field] of [
     ['plannedDate', 'plannedAt'],
     ['deadlineDate', 'deadlineAt'],
   ] as const) {
-    if (patch[day] !== undefined && patch[field] === undefined && next[field]) {
-      const moved = next[day]
-        ? moveTaskInstant(next[field]!, next[day]!)
+    if (
+      patch[day] !== undefined &&
+      patch[field] === undefined &&
+      previous[field]
+    ) {
+      const moved = patch[day]
+        ? moveTaskInstant(previous[field]!, patch[day]!)
         : null;
-      if (next[day] && !moved)
+      if (patch[day] && !moved)
         throw new Error('该日期的当地时间不存在，请另选时间');
-      next[field] = moved;
+      changes[field] = moved;
     }
   }
+  const prepared = { ...previous, ...changes };
   if (
-    (next.reminder?.basis === 'planned' && !next.plannedAt) ||
-    (next.reminder?.basis === 'deadline' && !next.deadlineAt)
+    (prepared.reminder?.basis === 'planned' && !prepared.plannedAt) ||
+    (prepared.reminder?.basis === 'deadline' && !prepared.deadlineAt)
   ) {
     if (patch.reminder) throw new Error('请先设置提醒对应的具体时刻');
-    next.reminder = null;
+    changes.reminder = null;
   }
-  validateTask(next, w);
+  const next = yield* editSubject(
+    previous,
+    changes,
+    new Date().toISOString(),
+    (row) => validateTask(row, w),
+  );
   w.tasks[index] = next;
   enableTaskFeatures(w);
   return next;
@@ -148,17 +157,17 @@ function enableTaskFeatures(w: Workspace) {
   )
     w.manifest.requiredFeatures.push('recurring-tasks-v1');
 }
-export function setTaskRepeat(
+export function* setTaskRepeatProgram(
   w: Workspace,
   id: string,
   rule: RecurrenceRule | null,
   timeZone = systemZone(),
-) {
+): Operation<Task> {
   const t = w.tasks.find((t) => t.id === id);
   if (!t) throw new Error('任务不存在');
   if (t.nextTaskId)
     throw new Error('下一次任务已生成，请在下一次任务中修改重复规则');
-  return updateTask(w, id, {
+  return yield* updateTaskProgram(w, id, {
     recurrence: rule
       ? {
           ...rule,
@@ -215,12 +224,48 @@ function validNextTaskTimes(
     )
   );
 }
+type Shifted = Pick<
+  Task,
+  'plannedDate' | 'plannedAt' | 'deadlineDate' | 'deadlineAt'
+> & { reminder?: import('./core.ts').TaskInstant | null };
+export type Completion = {
+  task: Pick<
+    Task,
+    'recurrence' | 'reminder' | 'scheduledPlanId' | 'nextTaskId'
+  >;
+  at: string;
+  shifted: Shifted | null;
+  minutes?: number;
+};
+
+function shiftedTimes(
+  task: Task,
+  date: string,
+  instant: Task['plannedAt'],
+): Shifted {
+  const shift = taskDateShift(task, date);
+  const deadlineDate = task.deadlineDate
+    ? shiftDate(task.deadlineDate, shift)
+    : null;
+  const result: Shifted = { plannedDate: date, deadlineDate };
+  if (instant) result.plannedAt = moveTaskInstant(instant, date);
+  if (task.deadlineAt && deadlineDate)
+    result.deadlineAt = moveTaskInstant(task.deadlineAt, deadlineDate);
+  if (task.reminder?.basis === 'custom') {
+    const value = task.reminder;
+    result.reminder = moveTaskInstant(
+      value,
+      shiftDate(dateKey(value.at, value.timeZone), shift),
+    );
+  }
+  return result;
+}
 /** Completing never stops a timer or changes recorded effort. IDs are stable across devices. */
-export function completeTask(
+export function* completeTaskProgram(
   w: Workspace,
   id: string,
   at = new Date().toISOString(),
-) {
+): Operation<Task> {
   const task = w.tasks.find((t) => t.id === id && !t.deletedAt);
   if (!task) throw new Error('任务已删除或不存在');
   if (!Number.isFinite(Date.parse(at))) throw new Error('完成时间无效');
@@ -228,51 +273,30 @@ export function completeTask(
   const instant = taskInstant(w, task);
   const plan = taskPlan(w, task);
   const date = task.nextTaskId ? null : nextTaskDate(task, at, instant);
-  let nextId = task.nextTaskId;
-  if (date && task.recurrence) {
-    nextId = `${task.recurrence.seriesId}-n-${task.recurrence.index + 1}`;
-    if (!w.tasks.some((t) => t.id === nextId)) {
-      const shift = taskDateShift(task, date);
-      const next: Task = {
-        ...clone(task),
-        id: nextId,
-        plannedDate: date,
-        ...(instant ? { plannedAt: moveTaskInstant(instant, date) } : {}),
-        ...(task.scheduledPlanId ? { scheduledPlanId: null } : {}),
-        deadlineDate: task.deadlineDate
-          ? shiftDate(task.deadlineDate, shift)
-          : null,
-        recurrence: { ...task.recurrence, index: task.recurrence.index + 1 },
-        nextTaskId: null,
-        completedAt: null,
-        createdAt: at,
-        updatedAt: at,
-      };
-      if (next.deadlineAt && next.deadlineDate) {
-        next.deadlineAt = moveTaskInstant(next.deadlineAt, next.deadlineDate);
-        if (!next.deadlineAt)
-          throw new Error('该日期的当地时间不存在，请另选时间');
-      }
-      if (next.reminder?.basis === 'custom') {
-        const moved = moveTaskInstant(
-          next.reminder,
-          shiftDate(dateKey(next.reminder.at, next.reminder.timeZone), shift),
-        );
-        if (!moved) throw new Error('该日期的当地时间不存在，请另选时间');
-        next.reminder = { basis: 'custom', ...moved };
-      } else if (!next.reminder && plan?.reminder && instant)
-        next.reminder = {
-          basis: 'planned',
-          minutesBefore: plan.reminder.minutesBefore,
-        };
-      validateTask(next, w);
-      w.tasks.push(next);
-    }
-  }
-  return updateTask(w, id, {
-    completedAt: at,
-    ...(nextId ? { nextTaskId: nextId } : {}),
+  const { recurrence, reminder, scheduledPlanId, nextTaskId } = task;
+  const result = yield* request('taskCompletion', {
+    task: { recurrence, reminder, scheduledPlanId, nextTaskId },
+    at,
+    shifted: date ? shiftedTimes(task, date, instant) : null,
+    minutes: plan?.reminder?.minutesBefore,
   });
+  if (
+    result?.current?.completedAt !== at ||
+    (result.next &&
+      (!result.next.id || result.next.id !== result.current.nextTaskId))
+  )
+    throw new AppError('core.command');
+  let next: Task | undefined;
+  if (result.next && !w.tasks.some((t) => t.id === result.next?.id)) {
+    next = { ...clone(task), ...result.next };
+    validateTask(next, w);
+  }
+  // Validate the link against both rows. A failed second command must not
+  // leave an orphan successor in a widget or retried foreground edit.
+  const draft = next ? { ...w, tasks: [...w.tasks, next] } : w;
+  const completed = yield* updateTaskProgram(draft, id, result.current);
+  if (next) w.tasks = draft.tasks;
+  return completed;
 }
 export function* recordTaskProgram(
   w: Workspace,
@@ -402,4 +426,19 @@ export function completedToday(
 
 export function recordTask(...args: Parameters<typeof recordTaskProgram>) {
   return runInline(recordTaskProgram(...args));
+}
+
+export function addTask(...args: Parameters<typeof addTaskProgram>) {
+  return runInline(addTaskProgram(...args));
+}
+export function updateTask(...args: Parameters<typeof updateTaskProgram>) {
+  return runInline(updateTaskProgram(...args));
+}
+export function setTaskRepeat(
+  ...args: Parameters<typeof setTaskRepeatProgram>
+) {
+  return runInline(setTaskRepeatProgram(...args));
+}
+export function completeTask(...args: Parameters<typeof completeTaskProgram>) {
+  return runInline(completeTaskProgram(...args));
 }

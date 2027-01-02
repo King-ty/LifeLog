@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { useI18n } from '@/components/i18n-provider';
 import { requestQuickCategory } from '@/lib/quick-category';
@@ -38,10 +39,10 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CategoryIcon, Picker, Field } from '@/components/timeflow-controls';
 import {
-  addTask,
-  updateTask,
-  completeTask,
-  setTaskRepeat,
+  addTaskProgram,
+  updateTaskProgram,
+  completeTaskProgram,
+  setTaskRepeatProgram,
   nextTaskDate,
   taskList,
   taskStats,
@@ -89,7 +90,7 @@ type Props = {
   displayStart?: string;
   compact?: boolean;
   change: (
-    fn: (w: Workspace, s: LocalState) => void,
+    fn: (w: Workspace, s: LocalState) => unknown,
     message?: string,
   ) => Promise<unknown>;
   startTask: (id: string) => Promise<unknown>;
@@ -276,13 +277,16 @@ export function TasksWorkspace({
         ? nextTaskDate(task, fields.completedAt, taskInstant(w, task))
         : null;
     await change(
-      (ws) => {
+      async (ws) => {
         if (
           canonical(ws.tasks.find((t) => t.id === task.id)) !== canonical(task)
         )
           throw new Error(tr('任务已在其他位置修改，请重新打开后操作'));
-        if (fields.completedAt) completeTask(ws, task.id, fields.completedAt);
-        else updateTask(ws, task.id, fields);
+        if (fields.completedAt)
+          await runOperation(
+            completeTaskProgram(ws, task.id, fields.completedAt),
+          );
+        else await runOperation(updateTaskProgram(ws, task.id, fields));
       },
       nextDate
         ? tr('任务已完成，下一次已安排到 {{value0}}', { value0: nextDate })
@@ -293,7 +297,7 @@ export function TasksWorkspace({
     setForm((current) => changeTaskTimeFields(current, kind, value));
   }
   async function save() {
-    await change((ws, s) => {
+    await change(async (ws, s) => {
       const linked = editing ? taskPlan(ws, editing) : undefined;
       const plannedAt = linked
         ? null
@@ -371,27 +375,33 @@ export function TasksWorkspace({
             tr('任务已在其他位置修改，请关闭后重新打开，避免覆盖'),
           );
         const { tags, ...fields } = input;
-        updateTask(ws, editing.id, {
-          ...fields,
-          ...(!repeat ? { recurrence: null } : {}),
-          tagIds: ensureTags(ws, tags),
-        });
+        await runOperation(
+          updateTaskProgram(ws, editing.id, {
+            ...fields,
+            ...(!repeat ? { recurrence: null } : {}),
+            tagIds: ensureTags(ws, tags),
+          }),
+        );
         if (
           form.repeat !== (editing.recurrence?.frequency || 'none') ||
           form.until !== (editing.recurrence?.until || '') ||
           (repeat && input.plannedDate !== editing.plannedDate)
         )
-          setTaskRepeat(
-            ws,
-            editing.id,
-            repeat,
-            plannedAt?.timeZone || editing.recurrence?.timeZone || zone,
+          await runOperation(
+            setTaskRepeatProgram(
+              ws,
+              editing.id,
+              repeat,
+              plannedAt?.timeZone || editing.recurrence?.timeZone || zone,
+            ),
           );
       } else
-        addTask(
-          ws,
-          { ...input, repeat, timeZone: plannedAt?.timeZone || zone },
-          s.deviceId,
+        await runOperation(
+          addTaskProgram(
+            ws,
+            { ...input, repeat, timeZone: plannedAt?.timeZone || zone },
+            s.deviceId,
+          ),
         );
     }, tr('任务已保存'));
     if (!editing) {
@@ -677,15 +687,17 @@ export function TasksWorkspace({
             e.preventDefault();
             void run(async () => {
               await change(
-                (ws, s) =>
-                  addTask(
-                    ws,
-                    {
-                      title: quickTitle,
-                      plannedDate: effectiveView === 'today' ? today : null,
-                      deadlineDate: effectiveView === 'today' ? today : null,
-                    },
-                    s.deviceId,
+                async (ws, s) =>
+                  await runOperation(
+                    addTaskProgram(
+                      ws,
+                      {
+                        title: quickTitle,
+                        plannedDate: effectiveView === 'today' ? today : null,
+                        deadlineDate: effectiveView === 'today' ? today : null,
+                      },
+                      s.deviceId,
+                    ),
                   ),
                 tr('已添加任务'),
               );

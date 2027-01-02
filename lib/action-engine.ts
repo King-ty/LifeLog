@@ -224,6 +224,13 @@ export type Operations = {
     { check: boolean; amount: number; recorded: number },
     { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
   ];
+  taskCompletion: [
+    import('./tasks.ts').Completion,
+    {
+      current: Pick<import('./core.ts').Task, 'completedAt' | 'nextTaskId'>;
+      next: Partial<import('./core.ts').Task> | null;
+    },
+  ];
   catalogCreate: [
     import('./catalog-commands.ts').Create,
     { row: Record<string, unknown>; feature: string },

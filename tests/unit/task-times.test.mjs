@@ -10,7 +10,12 @@ import {
   mergeWorkspaces,
   localInput,
 } from '../../lib/core.ts';
-import { addTask, updateTask, completeTask, taskList } from '../../lib/tasks.ts';
+import {
+  addTask,
+  updateTask,
+  completeTask,
+  taskList,
+} from '../../lib/tasks.ts';
 import {
   taskTimeInput,
   taskDate,
@@ -370,5 +375,34 @@ void test('repeating timed tasks advance beyond a moved block and skip nonexiste
     completeTask(n.w, n.task.id, '2026-03-07T12:00:00Z');
     assert.equal(n.w.tasks[1].plannedDate, '2026-03-09');
     validateWorkspace(n.w);
+  }
+});
+
+void test('failed task commands leave tags and the entire recurring pair unchanged', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const { w, task } = fixture({
+    repeat: { frequency: 'daily', until: null },
+    timeZone: zone,
+  });
+  const before = clone(w);
+  const calls = [];
+  const previous = setActionEngine((raw) => {
+    const { op } = JSON.parse(raw);
+    calls.push(op);
+    return op === 'taskCompletion' ? exchange(raw) : null;
+  });
+  try {
+    assert.throws(() => completeTask(w, task.id, '2026-09-21T08:00:00Z'), {
+      code: 'storage.journal',
+    });
+    assert.throws(
+      () => addTask(w, { title: 'Synthetic', tags: ['uncommitted'] }, uid()),
+      { code: 'storage.journal' },
+    );
+    assert.deepEqual(calls, ['taskCompletion', 'catalogEdit', 'catalogCreate']);
+    assert.deepEqual(w, before);
+  } finally {
+    setActionEngine(previous);
   }
 });
