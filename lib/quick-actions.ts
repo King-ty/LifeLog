@@ -1,15 +1,20 @@
-import { actionRule, type Effect, type Transition } from './action-engine.ts';
-import { stoppedExtensions, switchedExtensions } from './timer-origin.ts';
+import { actionRule } from './action-engine.ts';
+import { execute } from './application.ts';
+import {
+  materializeTimer,
+  type TimerCommand,
+  type TimerResult,
+} from './timer-command.ts';
 import {
   addEntry,
-  updateEntry,
+  validateEntry,
   clone,
   type Entry,
   type Workspace,
   type EntryInput,
 } from './core.ts';
 import { addNote } from './notes.ts';
-import { MIN_ENTRY_MS, type ShortChoice } from './entry-time.ts';
+import { type ShortChoice } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import type { LocalState } from './local-state.ts';
 
@@ -27,41 +32,18 @@ export type QuickAction = Identity &
     | { kind: 'note'; date: string; text: string }
   );
 
-// Retain the reference planner during the cross-platform comparison. The
-// storage adapter supplies only the current target and replay observations.
-export function planTransition(input: Transition): Effect {
-  return actionRule('transition', input) ?? referenceTransition(input);
-}
+type TimerState = Pick<LocalState, 'deviceId' | 'conflicts' | 'entryUndo'>;
+type Create = (ws: Workspace, at: string) => Entry;
+type QuickResult = { id: string; changed: boolean };
 
-export function referenceTransition(input: Transition): Effect {
-  if (input.action !== 'stop' && input.replay) return 'replay';
-  if (input.action === 'start')
-    return input.expectedIdle && input.running ? 'timer.stale' : 'create';
-  if (!input.hasTarget)
-    return input.action === 'switch' ? 'noTarget' : 'timer.stale';
-  if (input.conflict) return 'conflict';
-  if (!input.present) return 'missing';
-  if (input.action === 'stop' && input.finished) return 'replay';
-  if (input.finished || input.startChanged) return 'timer.stale';
-  const elapsed = input.elapsed;
-  if (elapsed === null || !Number.isFinite(elapsed) || elapsed < 0)
-    return 'timer.reversed';
-  if (elapsed >= MIN_ENTRY_MS) return 'finish';
-  if (!input.shortChoice) return 'timer.short';
-  if (input.shortChoice === 'discard') return 'discard';
-  return elapsed === 0 ? 'timer.reversed' : 'finish';
-}
-
-/** Call inside the existing latest-state transaction, never on a cached snapshot.
- * A creation operation's UUID is its entity ID, so a retried request does not
- * create another entry, even after restart or after the original was deleted.
- */
-export function applyQuickAction(
+function prepare(
   w: Workspace,
-  state: Pick<LocalState, 'deviceId' | 'conflicts' | 'entryUndo'>,
+  state: TimerState,
   action: QuickAction,
-  create?: (ws: Workspace, at: string) => Entry,
-) {
+  create?: Create,
+):
+  | QuickResult
+  | { command: TimerCommand; finish: (response: TimerResult) => QuickResult } {
   if (w.manifest.workspaceId !== action.workspaceId)
     throw new Error('工作区已变化，请重新打开快捷记录');
   if (
@@ -87,51 +69,9 @@ export function applyQuickAction(
   const target = w.entries[targetIndex];
   const at = action.kind === 'stop' ? action.at : action.input.startedAt;
   const zone = action.kind === 'stop' ? action.timeZone : action.input.timeZone;
-  const expectedIdle = action.kind === 'start' && !!action.expectedIdle;
-  const elapsed = target ? Date.parse(at) - Date.parse(target.startedAt) : NaN;
-  const effect = planTransition({
-    action: action.kind,
-    replay: action.kind !== 'stop' && w.entries.some((e) => e.id === action.id),
-    expectedIdle,
-    running: expectedIdle && w.entries.some((e) => !e.deletedAt && !e.endedAt),
-    hasTarget: !!stopId,
-    conflict:
-      !!stopId &&
-      state.conflicts.some(
-        (c) => c.collection === 'entries' && c.entityId === stopId,
-      ),
-    present: !!target && !target.deletedAt,
-    finished: !!target?.endedAt,
-    startChanged:
-      !!action.expectedStart && action.expectedStart !== target?.startedAt,
-    elapsed: Number.isFinite(elapsed) ? elapsed : null,
-    shortChoice: action.shortChoice,
-  });
-  switch (effect) {
-    case 'replay':
-      return {
-        id: action.kind === 'stop' ? target.id : action.id,
-        changed: false,
-      };
-    case 'noTarget':
-      throw new Error('当前没有正在计时的记录');
-    case 'conflict':
-      throw new Error('此记录存在未解决冲突，请先在数据与设置中选择版本');
-    case 'missing':
-      throw new Error('记录不存在');
-    case 'timer.stale':
-    case 'timer.short':
-    case 'timer.reversed':
-      throw new AppError(effect);
-    case 'create':
-    case 'discard':
-    case 'finish':
-      break;
-    default:
-      throw new AppError('storage.journal');
-  }
-  // Keep the old record and all new tags isolated until the second half of
-  // the switch has also passed validation. Never copy the historical list.
+
+  const replay =
+    action.kind !== 'stop' && w.entries.some((e) => e.id === action.id);
   const next: Workspace = {
     ...w,
     entries: target ? [target] : [],
@@ -142,50 +82,101 @@ export function applyQuickAction(
       requiredFeatures: [...w.manifest.requiredFeatures],
     },
   };
-  let stopped: Entry | undefined;
-  if (target) {
-    if (effect === 'discard') {
-      stopped = updateEntry(next, target.id, { deletedAt: at });
-    } else {
-      const endedAt = new Date(Date.parse(at)).toISOString();
-      stopped = updateEntry(next, target.id, {
-        endedAt,
-        endTimeZone: zone,
-        extensions: stoppedExtensions(target, action.id, endedAt, zone),
-      });
-    }
-  }
-  let created: Entry | undefined;
-  if (action.kind !== 'stop') {
+  let draft: Entry | undefined;
+  if (!replay && action.kind !== 'stop') {
     if (action.input.endedAt) throw new Error('快捷计时必须从进行中开始');
-    created = create
+    draft = create
       ? create(next, at)
       : addEntry(
           next,
           { ...action.input, startedAt: at, endedAt: null, source: 'timer' },
           state.deviceId,
         );
-    if (created.endedAt || created.deletedAt || created.startedAt !== at)
+    if (draft.endedAt || draft.deletedAt || draft.startedAt !== at)
       throw new AppError('timer.stale');
-    created.id = action.id;
-    if (target) created.extensions = switchedExtensions(created, target);
   }
-  if (stopped && created) {
-    state.entryUndo = {
-      kind: 'switch',
-      workspaceId: action.workspaceId,
-      at,
-      before: [clone(target)],
-      after: clone([stopped, created]),
-    };
-  }
-  if (stopped) w.entries[targetIndex] = stopped;
-  if (created) w.entries.push(created);
-  if (w.tags.length !== next.tags.length) w.tags = next.tags;
-  if (w.plans.length !== next.plans.length) w.plans = next.plans;
-  if (
-    w.manifest.requiredFeatures.length !== next.manifest.requiredFeatures.length
-  )
-    w.manifest = next.manifest;
-  return { id: created?.id ?? target.id, changed: true };
+  const selected = 'previous';
+  const command: TimerCommand = {
+    action: action.kind,
+    id: action.id,
+    workspaceId: action.workspaceId,
+    deviceId: state.deviceId,
+    at,
+    savedAt: new Date().toISOString(),
+    timeZone: zone,
+    replay,
+    expectedStart: action.expectedStart,
+    shortChoice: action.shortChoice,
+    expectedIdle: action.expectedIdle,
+    running:
+      !!action.expectedIdle &&
+      w.entries.some((e) => !e.deletedAt && !e.endedAt),
+    conflict:
+      !!stopId &&
+      state.conflicts.some(
+        (c) => c.collection === 'entries' && c.entityId === stopId,
+      ),
+    targetId: stopId ? selected : undefined,
+    target: target && {
+      id: selected,
+      startedAt: target.startedAt,
+      endedAt: target.endedAt,
+      deletedAt: target.deletedAt,
+    },
+    fields: draft && {
+      categoryId: draft.categoryId,
+      tagIds: [],
+      planId: draft.planId,
+      taskId: draft.taskId,
+      projectId: draft.projectId,
+      habitId: draft.habitId,
+      source: draft.source,
+    },
+  };
+  return {
+    command,
+    finish(response) {
+      const edit = materializeTimer(command, response, target, draft);
+      if (!edit.changed) return edit;
+      if (edit.ended) validateEntry(edit.ended, next);
+      if (edit.started) validateEntry(edit.started, next);
+      if (edit.undo) state.entryUndo = clone(edit.undo);
+      if (edit.ended) w.entries[targetIndex] = edit.ended;
+      if (edit.started) w.entries.push(edit.started);
+      if (w.tags.length !== next.tags.length) w.tags = next.tags;
+      if (w.plans.length !== next.plans.length) w.plans = next.plans;
+      if (
+        w.manifest.requiredFeatures.length !==
+        next.manifest.requiredFeatures.length
+      )
+        w.manifest = next.manifest;
+      return { id: edit.id, changed: true };
+    },
+  };
+}
+
+// Native card engines expose synchronous calls. The GUI can cross an async
+// bridge, but both paths use the same projection, command and receipt.
+export function applyQuickAction(
+  w: Workspace,
+  state: TimerState,
+  action: QuickAction,
+  create?: Create,
+) {
+  const pending = prepare(w, state, action, create);
+  if (!('command' in pending)) return pending;
+  const response = actionRule('timer', { command: pending.command });
+  if (!response) throw new AppError('core.command');
+  return pending.finish(response);
+}
+
+export async function runQuickAction(
+  w: Workspace,
+  state: TimerState,
+  action: QuickAction,
+  create?: Create,
+) {
+  const pending = prepare(w, state, action, create);
+  if (!('command' in pending)) return pending;
+  return pending.finish(await execute('timer', { command: pending.command }));
 }

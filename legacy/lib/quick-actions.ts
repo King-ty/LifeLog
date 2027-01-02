@@ -1,5 +1,8 @@
-import { actionRule, type Effect, type Transition } from '../../lib/action-engine.ts';
-import { stoppedExtensions, switchedExtensions } from '../../lib/timer-origin.ts';
+import type { Effect, Transition } from '../../lib/action-engine.ts';
+import {
+  stoppedExtensions,
+  switchedExtensions,
+} from '../../lib/timer-origin.ts';
 import {
   addEntry,
   updateEntry,
@@ -30,7 +33,7 @@ export type QuickAction = Identity &
 // Retain the reference planner during the cross-platform comparison. The
 // storage adapter supplies only the current target and replay observations.
 export function planTransition(input: Transition): Effect {
-  return actionRule('transition', input) ?? referenceTransition(input);
+  return referenceTransition(input);
 }
 
 export function referenceTransition(input: Transition): Effect {

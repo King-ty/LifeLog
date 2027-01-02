@@ -1,7 +1,7 @@
 import { AppError } from './errors.ts';
 import { localShortcuts } from './display-privacy.ts';
 import { startTemplate } from './reusable-activity.ts';
-import { applyQuickAction } from './quick-actions.ts';
+import { applyQuickAction, runQuickAction } from './quick-actions.ts';
 import type { LocalState } from './local-state.ts';
 
 export type WidgetRequest = {
@@ -42,6 +42,21 @@ export type WidgetRequest = {
 /** Run in the same latest-state transaction as ordinary app edits. The widget
  * carries only an operation identity/target, never a workspace to overwrite. */
 export function applyWidgetRequest(state: LocalState, request: WidgetRequest) {
+  return dispatch(state, request, applyQuickAction);
+}
+
+export async function runWidgetRequest(
+  state: LocalState,
+  request: WidgetRequest,
+) {
+  return dispatch(state, request, runQuickAction);
+}
+
+function dispatch<T>(
+  state: LocalState,
+  request: WidgetRequest,
+  apply: (...args: Parameters<typeof applyQuickAction>) => T,
+) {
   const w = state.workspace;
   if (request.kind !== 'start' && request.kind !== 'stop') return;
   if (request.workspaceId !== w.manifest.workspaceId)
@@ -83,7 +98,7 @@ export function applyWidgetRequest(state: LocalState, request: WidgetRequest) {
         ))
     )
       throw new AppError('timer.stale');
-    return applyQuickAction(
+    return apply(
       w,
       state,
       {
@@ -115,7 +130,7 @@ export function applyWidgetRequest(state: LocalState, request: WidgetRequest) {
   // Old single-timer shortcuts cannot authorize a cross-device stop.
   if (entry.createdOnDeviceId !== state.deviceId && !request.expectedStart)
     throw new AppError('timer.stale');
-  return applyQuickAction(w, state, {
+  return apply(w, state, {
     id: request.id,
     workspaceId: request.workspaceId,
     kind: 'stop',

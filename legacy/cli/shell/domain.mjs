@@ -19,7 +19,7 @@ import { addPlan, planOverlaps, recordPlan } from '../../../lib/plans.ts';
 import { getPlan } from '../../../lib/recurrence.ts';
 import { ALL_WEEKDAYS } from '../../../lib/habits.ts';
 import { planTimerStop, runningTimers } from '../../../lib/entry-time.ts';
-import { applyQuickAction } from '../../../lib/quick-actions.ts';
+import { applyQuickAction } from '../../lib/quick-actions.ts';
 import { AppError } from '../../../lib/errors.ts';
 
 /** Pure domain helpers (ported from the legacy CLI without fs/git/storage deps). */

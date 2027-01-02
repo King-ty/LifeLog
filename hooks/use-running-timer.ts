@@ -11,7 +11,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { uid, type Entry, type Workspace } from '@/lib/core';
 import type { LocalState } from '@/lib/local-state';
 import { getPlatform } from '@/lib/platform';
-import { applyQuickAction, type QuickAction } from '@/lib/quick-actions';
+import { runQuickAction, type QuickAction } from '@/lib/quick-actions';
 import { recordTask } from '@/lib/tasks';
 import { savedSegment, type SavedSegment } from '@/lib/plan-completion';
 import { recordPlan } from '@/lib/plans';
@@ -273,7 +273,7 @@ export function useRunningTimer({
           : tr('已开始计时，记录已保存到本机');
     const saved = await change(
       (ws, s) => {
-        applyQuickAction(
+        return runQuickAction(
           ws,
           s,
           command,

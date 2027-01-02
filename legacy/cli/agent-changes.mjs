@@ -6,7 +6,7 @@ import {
   updateEntry,
   validDate,
 } from '../../lib/core.ts';
-import { applyQuickAction } from '../../lib/quick-actions.ts';
+import { applyQuickAction } from '../lib/quick-actions.ts';
 import { planTimerStop, runningTimers, clockAhead } from '../../lib/entry-time.ts';
 import { addPlan, planOverlaps, recordPlan } from '../../lib/plans.ts';
 import { getPlan } from '../../lib/recurrence.ts';
