@@ -287,3 +287,56 @@ void test('native commits wait for a local command and discard its draft on fail
   await assert.rejects(edit, /rejected command/);
   assert.deepEqual(operations, ['workspace_read']);
 });
+
+void test('a malformed timer receipt cannot replace private fields or commit half a switch', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const w = createWorkspace();
+  const s = state();
+  const first = start(w, { extensions: { external: { intact: true } } });
+  applyQuickAction(w, s, first);
+  const next = {
+    ...start(w, { startedAt: '2026-09-01T10:00:00.000Z' }),
+    kind: 'switch',
+    stopId: first.id,
+  };
+  const before = clone({ w, s });
+  for (const damage of [
+    (reply) => {
+      delete reply.stopped;
+    },
+    (reply) => {
+      reply.created.createdOnDeviceId = 'different-device';
+    },
+    (reply) => {
+      reply.stopped.endedAt = null;
+    },
+    (reply) => {
+      reply.undo.workspaceId = 'different-workspace';
+    },
+  ]) {
+    const previous = setActionEngine((raw) => {
+      const result = exchange(raw);
+      if (JSON.parse(raw).op !== 'timer') return result;
+      const reply = JSON.parse(result);
+      damage(reply);
+      return JSON.stringify(reply);
+    });
+    try {
+      assert.throws(() => applyQuickAction(w, s, next), {
+        code: 'core.command',
+      });
+      assert.deepEqual({ w, s }, before);
+    } finally {
+      setActionEngine(previous);
+    }
+  }
+  const { runQuickAction } = await import('../../lib/quick-actions.ts');
+  await runQuickAction(w, s, next);
+  assert.equal(w.entries.length, 2);
+  assert.equal(w.entries[0].extensions.external.intact, true);
+  assert.equal(w.entries[0].description, first.input.description);
+  assert.equal(w.entries[1].extensions['lifelog.switchedFrom'].entry, first.id);
+  assert.deepEqual(s.entryUndo.before, before.w.entries);
+  assert.deepEqual(s.entryUndo.after, w.entries);
+});

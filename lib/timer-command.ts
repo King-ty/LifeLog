@@ -91,11 +91,21 @@ export function materializeTimer(
     (stopped &&
       (!previous ||
         stopped.id !== command.targetId ||
-        stopped.startedAt !== previous.startedAt)) ||
+        stopped.startedAt !== previous.startedAt ||
+        stopped.updatedAt !== command.savedAt ||
+        (stopped.deletedAt
+          ? stopped.deletedAt !== command.at || stopped.endedAt !== null
+          : !stopped.endedAt ||
+            Date.parse(stopped.endedAt) !== Date.parse(command.at) ||
+            stopped.endTimeZone !== command.timeZone))) ||
     (created &&
       (!draft ||
         created.id !== command.id ||
         created.startedAt !== command.at ||
+        created.createdAt !== command.savedAt ||
+        created.updatedAt !== command.savedAt ||
+        created.createdOnDeviceId !== command.deviceId ||
+        created.startTimeZone !== command.timeZone ||
         created.endedAt ||
         created.deletedAt)) ||
     (undo &&
@@ -119,7 +129,15 @@ export function materializeTimer(
         throw new AppError('core.command');
       extensions['lifelog.timerStop'] = { ...proof, entry: previous.id };
     }
-    ended = { ...previous, ...stopped, id: previous.id, extensions };
+    ended = {
+      ...previous,
+      updatedAt: stopped.updatedAt,
+      deletedAt: stopped.deletedAt,
+      ...(stopped.deletedAt
+        ? {}
+        : { endedAt: stopped.endedAt, endTimeZone: stopped.endTimeZone }),
+      extensions,
+    };
   }
   let started: Entry | undefined;
   if (created && draft) {
