@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { EditorDialog, EditorCancel } from '@/components/editor-dialog';
 import { ProjectPicker } from '@/components/project-picker';
 import { DateTimeField } from '@/components/date-time-field';
@@ -37,7 +38,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CategoryIcon, Field, Picker } from '@/components/timeflow-controls';
-import { completeTask, updateTask } from '@/lib/tasks';
+import { completeTaskProgram, updateTaskProgram } from '@/lib/tasks';
 import { calendarMonth, dateOnlyCalendarTasks } from '@/lib/calendar-month';
 import { taskInstant, taskPlan } from '@/lib/task-time';
 import { PlanOutcomeActions } from '@/components/plan-outcome-actions';
@@ -65,7 +66,7 @@ import {
 } from '@/lib/schedule-time-form';
 import {
   addPlan,
-  arrangeTask,
+  arrangeTaskProgram,
   calendarDates,
   calendarDay,
   calendarItems,
@@ -112,7 +113,7 @@ type Props = {
   initialCreate?: boolean;
   initialDate?: string;
   change: (
-    fn: (w: Workspace, s: LocalState) => void,
+    fn: (w: Workspace, s: LocalState) => unknown,
     message?: string,
   ) => Promise<unknown>;
   startPlan: (id: string) => Promise<unknown>;
@@ -585,7 +586,7 @@ export function CalendarWorkspace({
       planOverlaps(raw, schedule, zone, editing?.id).length
     )
       throw new Error(tr('与已有日程重叠；可调整时间，或勾选允许重叠后保存'));
-    await change((ws, local) => {
+    await change(async (ws, local) => {
       if (
         timeChanged &&
         !allowOverlap &&
@@ -646,7 +647,9 @@ export function CalendarWorkspace({
         }
       } else {
         const p = initialTaskId
-          ? arrangeTask(ws, initialTaskId, input, local.deviceId)
+          ? await runOperation(
+              arrangeTaskProgram(ws, initialTaskId, input, local.deviceId),
+            )
           : addPlan(ws, input, local.deviceId);
         if (repeat !== 'none') {
           createSeries(ws, p, { frequency: repeat, until: until || null });
@@ -730,13 +733,16 @@ export function CalendarWorkspace({
   }
   async function toggleTask(task: Task) {
     await change(
-      (ws) => {
+      async (ws) => {
         if (
           canonical(ws.tasks.find((t) => t.id === task.id)) !== canonical(task)
         )
           throw new Error(tr('任务已在其他位置修改，请重新打开后操作'));
-        if (task.completedAt) updateTask(ws, task.id, { completedAt: null });
-        else completeTask(ws, task.id);
+        if (task.completedAt)
+          await runOperation(
+            updateTaskProgram(ws, task.id, { completedAt: null }),
+          );
+        else await runOperation(completeTaskProgram(ws, task.id));
       },
       task.completedAt ? tr('任务已重新打开') : tr('任务已完成，计时记录保留'),
     );
