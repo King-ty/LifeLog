@@ -56,6 +56,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - name: Build the Web core for the hybrid Git and storage fixtures
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npm run core:build
       - name: Exercise Git and API handoff against a disposable loopback repository
         run: node --experimental-strip-types scripts/verify-native-git.mjs
       - name: Exercise local-folder Git sync through the shared orchestrator

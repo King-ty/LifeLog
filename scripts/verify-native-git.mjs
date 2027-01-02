@@ -1,5 +1,6 @@
 // node --experimental-strip-types scripts/verify-native-git.mjs
 // Real Git smart HTTP on loopback, synthetic JSON and an in-memory browser DB.
+import './test-core.mjs';
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

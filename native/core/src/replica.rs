@@ -2,6 +2,9 @@
 //! stable IDs, field equality, receipts and page sizes enter these decisions.
 use serde::{Deserialize, Serialize};
 
+mod policy;
+pub(crate) use policy::decisions;
+
 pub const LOCAL: i32 = -1;
 pub const CONFLICT: i32 = 0;
 pub const REMOTE: i32 = 1;

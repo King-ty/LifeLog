@@ -1,4 +1,4 @@
-import { replicaEngine } from './replica-engine.ts';
+import { blobChange } from './replica-policy.ts';
 import {
   encodeDataFile,
   uid,
@@ -95,9 +95,7 @@ export function entryPlan() {
       if (old) existing.add(path);
       const content = next ? encodeDataFile(next) : undefined;
       const equal = !!old && !!next && encodeDataFile(old) === content;
-      const decision =
-        replicaEngine()?.blob(!!old, !!next, equal) ??
-        (!next ? (old ? -1 : 0) : equal ? 0 : 1);
+      const decision = blobChange(!!old, !!next, equal);
       if (decision < 0) changes.push(fileChange(path));
       if (decision > 0) changes.push(fileChange(path, content));
     },

@@ -51,6 +51,10 @@ export type Transfer = {
   dirty: boolean;
 };
 export type Operations = {
+  replicaPolicy: [
+    Record<string, never>,
+    import('./replica-policy.ts').ReplicaPolicy,
+  ];
   timer: [
     { command: import('./timer-command.ts').TimerCommand },
     import('./timer-command.ts').TimerResult,

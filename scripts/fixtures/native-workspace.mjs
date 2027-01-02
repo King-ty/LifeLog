@@ -1,5 +1,7 @@
 // Exercise packaged commands against the portable file codec.
 // All input and output files live in a fresh temporary directory.
+// The comparison client needs the same initialized Rust rules as the GUI.
+import '../test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-import { replicaEngine } from './replica-engine.ts';
+import { restoreChange, reviewCode } from './replica-policy.ts';
 import { presence } from './replica-merge.ts';
 import { requireComplete, type Conflict, type Workspace } from './core.ts';
 import { sameContent, sameWorkspaceContent } from './content-equal.ts';
@@ -10,17 +10,8 @@ export type RestoreKind = 'added' | 'changed' | 'removed';
 export function restoreKind(c: Conflict): RestoreKind {
   const current = c.local as { deletedAt?: string } | null;
   const incoming = c.remote as { deletedAt?: string } | null;
-  const kind = replicaEngine()?.restoreKind(
-    presence(current),
-    presence(incoming),
-  );
-  if (kind !== undefined)
-    return kind < 0 ? 'removed' : kind > 0 ? 'added' : 'changed';
-  if (!current) return 'added';
-  if (!incoming) return 'removed';
-  if (current.deletedAt && !incoming.deletedAt) return 'added';
-  if (!current.deletedAt && incoming.deletedAt) return 'removed';
-  return 'changed';
+  const kind = restoreChange(presence(current), presence(incoming));
+  return kind < 0 ? 'removed' : kind > 0 ? 'added' : 'changed';
 }
 
 // Compare by stable identity in a single pass. The conflict UI is read-only
@@ -85,9 +76,7 @@ export function guardRestore(original: LocalState, current: LocalState) {
         current.workspace.manifest.workspaceId ||
       !sameWorkspaceContent(original.workspace, current.workspace) ||
       !sameContent(original.conflicts, current.conflicts));
-  const blocked =
-    replicaEngine()?.review(incomplete, busy, stale) ??
-    (incomplete ? 1 : busy ? 2 : stale ? 3 : 0);
+  const blocked = reviewCode(incomplete, busy, stale);
   if (blocked === 1) throw new AppError('storage.incomplete');
   if (blocked === 2) throw new AppError('sync.busy');
   if (blocked) throw new AppError('backup.staleReview');
