@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -63,5 +63,16 @@ void test('candidate gate rejects stale versions, missing lazy chunks, damaged b
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+void test('native hosts do not grant script access to WebAssembly', async () => {
+  for (const name of ['src-tauri/tauri.conf.json', 'mobile/index.html']) {
+    const source = await readFile(
+      new URL('../../' + name, import.meta.url),
+      'utf8',
+    );
+    assert.match(source, /script-src 'self';/);
+    assert.doesNotMatch(source, /'(?:wasm-)?unsafe-eval'/);
   }
 });
