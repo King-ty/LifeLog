@@ -24,6 +24,13 @@ pub fn ask(s: &Session<'_>, args: &Args, action: Action) -> Result<String> {
         (Action::Upload, true) => format!("Upload local records to {target}"),
         (Action::Upload, false) => format!("将本机记录上传至 {target}"),
     };
+    let note = match (s.git.visibility()?, en) {
+        ("public", true) => format!("{note} (public repository)"),
+        ("public", false) => format!("{note}（公开仓库）"),
+        ("unknown", true) => format!("{note} (repository visibility unknown)"),
+        ("unknown", false) => format!("{note}（无法确认仓库可见性）"),
+        _ => note,
+    };
     if !args.has("yes") {
         const STOP: &str = "review.cancelled";
         let (input, mut output) = (io::stdin(), io::stderr());

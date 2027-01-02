@@ -179,3 +179,5 @@ fn an_old_head_outside_the_local_cache_reads_its_own_tree() {
     let git = Git::simulated(&store, provider);
     assert_eq!(git.root(&"1".repeat(40)).unwrap(), "2".repeat(40));
 }
+mod divergence;
+mod publication;

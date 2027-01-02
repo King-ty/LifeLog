@@ -76,7 +76,7 @@ pub fn finish(
     m["syncOwner"] = Value::Null;
     install::pending(&mut m)?;
     if note.is_some() {
-        m["approvedTarget"] = json!({"key":s.target.key,"visibility":"local"});
+        m["approvedTarget"] = s.approval()?;
     }
     install::guarded(
         source,
@@ -141,7 +141,7 @@ pub fn join(
     merge::combine(&mut m, conflicts)?;
     let note = if must_review {
         Some(review::ask(s, args, Action::Merge)?)
-    } else if changed(&m["baseline"])? && m["approvedTarget"]["key"] != s.target.key {
+    } else if changed(&m["baseline"])? && s.review_needed(&m)? {
         Some(review::ask(s, args, Action::Upload)?)
     } else {
         None

@@ -215,11 +215,11 @@ pub fn sync(s: &Session<'_>, h: Header, args: &Args) -> Result<Value> {
     }
     let mut note = None;
     if push {
-        let approval = json!({"key":s.target.key,"visibility":"local"});
-        if m["approvedTarget"] != approval {
+        let approval = s.approval()?;
+        if s.review_needed(m)? {
             note = Some(review::ask(s, args, Action::Upload)?);
-            next["approvedTarget"] = approval;
         }
+        next["approvedTarget"] = approval;
         next["flight"] = stage(s, &head, &remote, &sent, delta)?;
     }
     let batch = next["flight"]["batchId"]

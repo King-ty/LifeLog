@@ -43,8 +43,15 @@ impl<'a> Git<'a> {
                 let (provider, rest) = t.key.split_once(':').ok_or(BAD)?;
                 let (name, _) = rest.split_once(':').ok_or(BAD)?;
                 let (owner, repo) = name.split_once('/').ok_or(BAD)?;
-                let saved = credentials(store)?;
                 secret = supplied(args, false);
+                if args.command() == "sync"
+                    && !secret.is_empty()
+                    && args.has("remember")
+                    && matches!(args.get("remember"), Some("true") | None)
+                {
+                    super::save(store, &t.key, &secret)?;
+                }
+                let saved = credentials(store)?;
                 if secret.is_empty() {
                     secret = token(&saved, &t.key)
                         .ok_or("sync.tokenRequired")?
@@ -71,8 +78,36 @@ impl<'a> Git<'a> {
         }
         Ok(())
     }
+    pub fn visibility(&self) -> Result<&'static str> {
+        self.valid()?;
+        match &self.api {
+            None => Ok("local"),
+            Some(api) => api.connect(&self.secret, &|| self.valid()).visibility(),
+        }
+    }
+    pub fn gitee(&self) -> bool {
+        self.api.as_ref().is_some_and(|a| a.gitee)
+    }
+    pub fn prepare(&self) -> Result<()> {
+        if let Some(api) = self.api.as_ref().filter(|a| a.posting.get() == Some(true)) {
+            api.connect(&self.secret, &|| self.valid()).prepare()?;
+        }
+        Ok(())
+    }
     pub fn call(&self, command: Value) -> Result<Value> {
         if let Some(api) = &self.api {
+            if matches!(command["op"].as_str(), Some("stage" | "push")) {
+                self.valid()?;
+                if command["op"] == "stage" && command["first"] == true {
+                    api.posting.set(Some(api.reading.get()));
+                }
+                if api.posting.get().ok_or("sync.uploadInvalid")? {
+                    return api.connect(&self.secret, &|| self.valid()).write(command);
+                }
+                let result = self.native(command)?;
+                self.valid()?;
+                return Ok(result);
+            }
             if matches!(
                 command["op"].as_str(),
                 Some("fetch" | "commit" | "tree" | "blobs")
@@ -82,7 +117,11 @@ impl<'a> Git<'a> {
                     if let Ok(data) = self.native(command.clone()) {
                         return Ok(data);
                     }
-                    api.reading.set(true);
+                    // A missing historical object can be a shallow boundary.
+                    // Keep native publication when the live ref was fetched.
+                    if command["op"] == "fetch" {
+                        api.reading.set(true);
+                    }
                 }
                 return api.connect(&self.secret, &|| self.valid()).read(&command);
             }

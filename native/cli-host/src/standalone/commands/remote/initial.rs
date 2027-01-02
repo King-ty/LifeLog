@@ -25,13 +25,13 @@ pub fn fresh(m: &Value) -> bool {
         && m["initialUpload"].is_null()
 }
 
-fn publish(s: &Session<'_>, source: &Transfer<'_>) -> Result<Value> {
+fn publish(s: &Session<'_>, source: &Transfer<'_>, expected: &str) -> Result<Value> {
     let batch = Uuid::new_v4().to_string();
     let id = source.files["manifest.json"]["workspaceId"]
         .as_str()
         .ok_or(INVALID)?;
     let mut version = FileVersion::new(&source.files).ok_or(INVALID)?;
-    let mut stage = Stage::new(&s.git, "", &batch, false);
+    let mut stage = Stage::new(&s.git, expected, &batch, false);
     for (path, row) in &source.files {
         stage.add(path, Some(data_file(row).ok_or(INVALID)?))?;
     }
@@ -43,14 +43,14 @@ fn publish(s: &Session<'_>, source: &Transfer<'_>) -> Result<Value> {
     })?;
     stage.finish()?;
     let checksum = version.encode().ok_or(INVALID)?;
-    let marker = json!({"batchId":batch,"expectedHead":"","workspaceId":id,
+    let marker = json!({"batchId":batch,"expectedHead":expected,"workspaceId":id,
                        "remoteKey":s.target.key,"checksum":checksum,"publishing":true});
     let stamp = source.step(json!({"op":"firstUpload","expected":source.version,
                                    "status":{"initialUpload":marker}}))?;
     if !stamp.is_string() {
         return Err(CHANGED.into());
     }
-    let head = send::push(&s.git, "", &batch)?;
+    let head = send::push(&s.git, expected, &batch)?;
     let packed = json!({"kind":"timeflow-base-v1","id":id,"checksum":checksum,"originals":{}});
     let m = s.linked(source, packed, &head)?;
     if !source
@@ -63,6 +63,19 @@ fn publish(s: &Session<'_>, source: &Transfer<'_>) -> Result<Value> {
 }
 
 pub fn first(s: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
+    if s.target.hosted() {
+        let (head, root) = s.git.fetch()?.ok_or("sync.notFound")?;
+        let paths = super::tree::list(&s.git, "", &root)?;
+        if paths.contains_key("manifest.json") {
+            return super::download::download(s, h, args);
+        }
+        // Providers require an existing branch. A README or unrelated files
+        // are fine, but do not overwrite a damaged, unrecognised workspace.
+        if !paths.is_empty() {
+            return Err("sync.foreignRepository".into());
+        }
+        return upload(s, h, args, false, &head);
+    }
     let inspection = s.git.call(json!({"op":"inspect"}))?;
     let init = match inspection["state"].as_str() {
         Some("empty-dir") => true,
@@ -72,9 +85,18 @@ pub fn first(s: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
         Some("ours") => return super::download::download(s, h, args),
         _ => return Err("sync.gitUnavailable".into()),
     };
-    let approval = json!({"key":s.target.key,"visibility":"local"});
+    upload(s, h, args, init, "")
+}
+fn upload(
+    s: &Session<'_>,
+    h: Header,
+    args: &Args,
+    init: bool,
+    expected: &str,
+) -> Result<Option<Value>> {
+    let approval = s.approval()?;
     let mut notes = vec![];
-    if init || h.meta["approvedTarget"] != approval {
+    if init || s.review_needed(&h.meta)? {
         let why = if s.target.hosted() {
             Action::Upload
         } else {
@@ -90,10 +112,16 @@ pub fn first(s: &Session<'_>, h: Header, args: &Args) -> Result<Option<Value>> {
         {
             return Err("sync.branchStateChanged".into());
         }
-        if s.git.fetch()?.is_some() {
+        if s.git
+            .fetch()?
+            .as_ref()
+            .map(|v| v.0.as_str())
+            .unwrap_or_default()
+            != expected
+        {
             return Err("sync.branchStateChanged".into());
         }
-        publish(s, source)
+        publish(s, source, expected)
     })?;
     if !notes.is_empty() {
         result["reviewed"] = json!(notes);
