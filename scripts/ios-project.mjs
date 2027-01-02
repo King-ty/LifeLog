@@ -1,3 +1,11 @@
+// A standalone widget build can leave just its generated support bundle.
+// Never regenerate a partial Xcode project that may contain local settings.
+export function needsIosInit(entries) {
+  return entries.every(
+    (name) => name === 'WidgetSupport' || name === '.DS_Store',
+  );
+}
+
 // Refresh generated projects as well as new ones: Tauri init only runs once.
 export function updateIosProject(source, config) {
   if (

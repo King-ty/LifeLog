@@ -1,9 +1,9 @@
-import { access, readFile, writeFile, cp, mkdir } from 'node:fs/promises';
+import { access, readFile, readdir, writeFile, cp, mkdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { updateIosWidgetsProject } from './ios-widgets-project.mjs';
-import { updateIosProject } from './ios-project.mjs';
+import { needsIosInit, updateIosProject } from './ios-project.mjs';
 import { updateAndroidLabels } from './android-project.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,7 +35,12 @@ const generated = join(
   'src-tauri/gen',
   target === 'ios' ? 'apple' : target,
 );
-if (!(await exists(generated))) run([target, 'init', '--ci']);
+if (
+  !(await exists(generated)) ||
+  (target === 'ios' && needsIosInit(await readdir(generated)))
+) {
+  run([target, 'init', '--ci']);
+}
 // Keep the same brand on both platforms; iOS icons must have an opaque background.
 run(['icon', 'public/icon-mobile.json', '--output', 'src-tauri/icons/mobile']);
 if (target === 'android') {
