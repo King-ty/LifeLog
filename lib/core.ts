@@ -10,7 +10,8 @@ import { clearEditedStop } from './timer-origin.ts';
 import { clockAhead } from './entry-time.ts';
 import { AppError } from './errors.ts';
 import { DAY_FEATURE, entryDays, readEntryDay } from './entry-path.ts';
-import { intervalCoverage } from './time-coverage.ts';
+import { coveragePages } from './time-coverage.ts';
+import { run, runInline } from './operation.ts';
 import type { Habit, HabitLog } from './habit-types.ts';
 import { validateHabit, validateHabitLog } from './habit-validation.ts';
 export type { Habit, HabitLog, HabitGoal } from './habit-types.ts';
@@ -1345,7 +1346,7 @@ export function categoryIncludes(
   }
   return false;
 }
-export function report(
+function* reportProgram(
   w: Workspace,
   from: string,
   to: string,
@@ -1417,7 +1418,7 @@ export function report(
       Math.min(bounds.end, Date.parse(e.endedAt!)),
     ])
     .sort((a, b) => a[0] - b[0]);
-  const { coveredMs, overlapMs, totalMs, occupiedMs } = intervalCoverage(
+  const { coveredMs, overlapMs, totalMs, occupiedMs } = yield* coveragePages(
     intervals,
     runningFrom,
     bounds.end,
@@ -1425,12 +1426,8 @@ export function report(
   const elapsedMs = bounds.end - bounds.start;
   const categories = w.categories.map((c) => ({ ...c, totalMs: 0 }));
   const tags = w.tags.map((t) => ({ ...t, totalMs: 0 }));
-  const categoriesById = new Map(categories.map((c) => [c.id, c]));
-  const tagsById = new Map(tags.map((t) => [t.id, t]));
-  const roots = new Map<string, string>();
-  let uncategorizedMs = 0;
   const taskTotals = new Map<string, number>();
-  const sum = sumReportPages(
+  const uncategorizedMs = yield* sumReportPages(
     entries,
     bounds,
     dayBounds,
@@ -1439,72 +1436,6 @@ export function report(
     daily,
     taskTotals,
   );
-  if (sum !== undefined) uncategorizedMs = sum;
-  else {
-    // A projected page can still be too large if it contains many tags.
-    // Discard partial counters before using the reference pass.
-    for (const c of categories) c.totalMs = 0;
-    for (const t of tags) t.totalMs = 0;
-    for (const d of daily) {
-      d.totalMs = 0;
-      d.categoryTotals = {};
-    }
-    taskTotals.clear();
-    for (const e of entries) {
-      const ms =
-        Math.min(bounds.end, Date.parse(e.endedAt!)) -
-        Math.max(bounds.start, Date.parse(e.startedAt));
-      if (e.taskId)
-        taskTotals.set(e.taskId, (taskTotals.get(e.taskId) || 0) + ms);
-      const entryStart = Math.max(bounds.start, Date.parse(e.startedAt));
-      const entryEnd = Math.min(bounds.end, Date.parse(e.endedAt!));
-      let root = roots.get(e.categoryId || 'none');
-      if (!root) {
-        let ancestor = categoriesById.get(e.categoryId || '');
-        const visited = new Set<string>();
-        root = 'none';
-        while (ancestor && !visited.has(ancestor.id)) {
-          visited.add(ancestor.id);
-          root = ancestor.id;
-          ancestor = categoriesById.get(ancestor.parentId || '');
-        }
-        roots.set(e.categoryId || 'none', root);
-      }
-      let low = 0,
-        high = dayBounds.length;
-      while (low < high) {
-        const mid = (low + high) >>> 1;
-        if (dayBounds[mid].end <= entryStart) low = mid + 1;
-        else high = mid;
-      }
-      for (
-        let i = low;
-        i < daily.length && dayBounds[i].start < entryEnd;
-        i++
-      ) {
-        const portion = Math.max(
-          0,
-          Math.min(dayBounds[i].end, entryEnd) -
-            Math.max(dayBounds[i].start, entryStart),
-        );
-        daily[i].totalMs += portion;
-        daily[i].categoryTotals[root] =
-          (daily[i].categoryTotals[root] || 0) + portion;
-      }
-      let c = categoriesById.get(e.categoryId || '');
-      if (!c) uncategorizedMs += ms;
-      const seen = new Set<string>();
-      while (c && !seen.has(c.id)) {
-        seen.add(c.id);
-        c.totalMs += ms;
-        c = categoriesById.get(c.parentId || '');
-      }
-      for (const id of e.tagIds) {
-        const t = tagsById.get(id);
-        if (t) t.totalMs += ms;
-      }
-    }
-  }
   return {
     from,
     to,
@@ -1539,6 +1470,12 @@ export function report(
       .filter((t) => t.totalMs > 0)
       .sort((a, b) => b.totalMs - a.totalMs),
   };
+}
+export function report(...args: Parameters<typeof reportProgram>) {
+  return runInline(reportProgram(...args));
+}
+export function loadReport(...args: Parameters<typeof reportProgram>) {
+  return run(reportProgram(...args));
 }
 export function categoryBreakdown(r: ReturnType<typeof report>) {
   return [

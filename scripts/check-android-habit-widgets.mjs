@@ -1,4 +1,5 @@
 // Dedicated debug application ID only; never target a phone or the ordinary LifeLog package.
+import './test-core.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

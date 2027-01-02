@@ -1,4 +1,5 @@
 // node --experimental-strip-types scripts/benchmark-mixed.mjs [1000,10000,50000] [samples]
+import './test-core.mjs';
 import os from 'node:os';
 import { mixedWorkspace, BENCH_NOW } from './fixtures/mixed-workspace.mjs';
 import {

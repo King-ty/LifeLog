@@ -1,5 +1,6 @@
 // node --experimental-strip-types scripts/benchmark-cli-query.mjs [count] [samples] [source entry]
 // Uses only a freshly created synthetic workspace and removes it afterward.
+import './test-core.mjs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';

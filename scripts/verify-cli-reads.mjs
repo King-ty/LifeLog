@@ -1,5 +1,6 @@
 // Compare the packaged program against the source rules, with a disposable
 // catalog. No account, checkout, runtime installation or external Git remote.
+import './test-core.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

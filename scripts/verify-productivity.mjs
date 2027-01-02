@@ -6,11 +6,10 @@ import { mock } from 'node:test';
 import { mixedWorkspace, BENCH_NOW } from './fixtures/mixed-workspace.mjs';
 import { setActionEngine } from '../lib/action-engine.ts';
 import { setCalendarEngine } from '../lib/calendar-engine.ts';
-import { setCoverageEngine } from '../lib/coverage-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
-import { wasmCoverage } from '../lib/coverage-wasm.ts';
-import { clone, report, shiftDate } from '../lib/core.ts';
+import { report as referenceReport } from '../legacy/lib/report.ts';
+import { clone, report as currentReport, shiftDate } from '../lib/core.ts';
 import { expandedPlans, matchesRule } from '../lib/recurrence.ts';
 import { nextTaskDate, taskList } from '../lib/tasks.ts';
 import { projectReport, setProjectBudget } from '../lib/projects.ts';
@@ -45,7 +44,7 @@ const source = new URL(
 );
 const { instance } = await WebAssembly.instantiate(await readFile(source));
 
-function run() {
+function run(report) {
   const w = clone(base);
   let issued = 0;
   const fake = mock.method(
@@ -203,11 +202,10 @@ function run() {
 }
 mock.timers.enable({ apis: ['Date'], now: BENCH_NOW });
 try {
-  const reference = run();
+  const reference = run(referenceReport);
   setCalendarEngine(wasmCalendar(instance));
-  setCoverageEngine(wasmCoverage(instance));
   setActionEngine(wasmActions(instance));
-  const actual = run();
+  const actual = run(currentReport);
   for (const key of Object.keys(reference))
     assert.deepEqual(actual[key], reference[key], key);
   console.log(
