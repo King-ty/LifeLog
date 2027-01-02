@@ -107,7 +107,7 @@ void test('split preserves endpoints, total duration, metadata and tombstones; n
       { ...encoded, version: '1', path: '/test' },
       initialState,
     );
-  undoEntryEdit(reopened.workspace, reopened);
+  await undoEntryEdit(reopened.workspace, reopened);
   assert.equal(live(reopened.workspace).length, 1);
   assert.equal(live(reopened.workspace)[0].id, before.id);
   assert.equal(total(reopened.workspace), 7200000);
@@ -167,7 +167,7 @@ void test('DST split and merge use absolute instants and retain endpoint time zo
   assert.equal(merged[0].startedAt, e.startedAt);
   assert.equal(merged[0].endedAt, e.endedAt);
   validateWorkspace(w);
-  undoEntryEdit(w, s);
+  await undoEntryEdit(w, s);
   assert.equal(live(w).length, 2);
   assert.equal(total(w), 3600000);
 });
@@ -206,7 +206,7 @@ void test('bulk category/tag add, remove, replace and undo never change times an
     false,
   );
   const restored = JSON.parse(JSON.stringify(s));
-  undoEntryEdit(restored.workspace, restored);
+  await undoEntryEdit(restored.workspace, restored);
   assert.equal(live(restored.workspace)[0].categoryId, e.categoryId);
   assert.equal(live(restored.workspace)[0].tagIds.length, 1);
   await organizeEntries(w, s, {
@@ -222,7 +222,7 @@ void test('bulk category/tag add, remove, replace and undo never change times an
   });
   assert.equal(live(w)[0].tagIds.length, 0);
   live(w)[0].description = 'Changed after edit';
-  assert.throws(() => undoEntryEdit(w, s), /已有修改/);
+  await assert.rejects(() => undoEntryEdit(w, s), /已有修改/);
   assert.equal(live(w)[0].description, 'Changed after edit');
 });
 void test('selection limits and invalid bulk input do not leave partial tag changes', async () => {
@@ -302,7 +302,7 @@ void test('undo versus editing a resulting piece is grouped, and changed candida
   const base = clone(w),
     remote = clone(w);
   live(remote)[0].description = 'New remote text';
-  undoEntryEdit(w, s);
+  await undoEntryEdit(w, s);
   const merged = mergeWorkspaces(base, w, remote);
   s.workspace = merged.workspace;
   s.conflicts = merged.conflicts;

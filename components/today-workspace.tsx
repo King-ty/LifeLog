@@ -968,7 +968,7 @@ export function TodayWorkspace({
                       s.entryUndo.at !== state.entryUndo?.at
                     )
                       throw new Error(tr('当前计时已变化，请重新选择'));
-                    undoEntryEdit(ws, s);
+                    return undoEntryEdit(ws, s);
                   }, tr('已撤销切换'));
                 })
               }

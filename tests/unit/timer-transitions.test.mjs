@@ -61,7 +61,7 @@ void test('time rounding uses raw totals, serialized timer and text-only edits p
   assert.equal(total, 178000);
   assert.equal(duration(total), '3 分钟');
 });
-void test('parallel timers across devices, stale explicit targets, rollback and undo stay scoped', () => {
+void test('parallel timers across devices, stale explicit targets, rollback and undo stay scoped', async () => {
   const s = initialState(),
     a = begin(s),
     b = begin(s, 'Music');
@@ -83,7 +83,7 @@ void test('parallel timers across devices, stale explicit targets, rollback and 
   assert.deepEqual(w, after);
   assert.equal(w.entries.find((e) => e.id === a.id).endedAt, iso(75));
   stop(other, c.id, 92);
-  undoEntryEdit(w, other);
+  await undoEntryEdit(w, other);
   assert.deepEqual(
     new Set(
       w.entries.filter((e) => !e.deletedAt && !e.endedAt).map((e) => e.id),
@@ -93,7 +93,7 @@ void test('parallel timers across devices, stale explicit targets, rollback and 
   assert.ok(w.entries.find((e) => e.id === op.id).deletedAt);
   const second = begin(other, 'Meet', 109, b.id);
   updateEntry(w, second.id, { description: 'Changed on another device' });
-  assert.throws(() => undoEntryEdit(w, other), {
+  await assert.rejects(() => undoEntryEdit(w, other), {
     code: 'entryEdit.undoChanged',
   });
   assert.equal(

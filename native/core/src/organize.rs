@@ -218,6 +218,43 @@ pub fn replace(
     Some(after)
 }
 
+/// Snapshot equality is evaluated against the host transaction before this
+/// call. Every affected ID must still be present and free of conflicts.
+/// A missing source means the operation created this row, so undo must
+/// leave a tombstone even when another device already saw the result.
+#[derive(Deserialize)]
+pub struct Undo {
+    pub before: Vec<String>,
+    pub after: Vec<(String, bool, bool)>,
+}
+
+impl Undo {
+    pub fn sources(&self) -> Option<Vec<Option<usize>>> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let sources = self
+            .before
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id, i))
+            .collect::<BTreeMap<_, _>>();
+        if self.after.is_empty() || sources.len() != self.before.len() {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut rows = Vec::with_capacity(self.after.len());
+        for (id, matches, conflict) in &self.after {
+            if !matches || *conflict || !seen.insert(id) {
+                return None;
+            }
+            rows.push(sources.get(id).copied());
+        }
+        self.before
+            .iter()
+            .all(|id| seen.contains(id))
+            .then_some(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

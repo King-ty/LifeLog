@@ -157,7 +157,7 @@ void test('10k upgrade, portable roundtrip and protected restore preserve runnin
     { ...upgraded, version: 'upgraded', path: '/synthetic' },
     initialState,
   );
-  undoEntryEdit(loaded.workspace, loaded);
+  await undoEntryEdit(loaded.workspace, loaded);
   assert.deepEqual(
     loaded.workspace.entries.find((e) => e.id === running.id),
     running,

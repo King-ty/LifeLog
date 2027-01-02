@@ -144,7 +144,7 @@ async function example(
       );
     }
     actual.push(await organizeEntries(w, s, { kind: 'merge', ids }));
-    undoEntryEdit(w, s);
+    await undoEntryEdit(w, s);
     const request = {
       kind: 'switch',
       id: uid(),

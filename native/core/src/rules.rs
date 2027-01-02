@@ -35,6 +35,7 @@ enum Rule {
     HabitTotal(crate::goals::Total),
     ProjectBudget(crate::goals::Budget),
     Arrange(crate::organize::Arrange),
+    UndoEntries(crate::organize::Undo),
     BulkEdit {
         rows: Vec<Value>,
         patch: Value,
@@ -96,6 +97,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::HabitTotal(total) => total.plan(),
         Rule::ProjectBudget(budget) => budget.plan(),
         Rule::Arrange(plan) => plan.preview(),
+        Rule::UndoEntries(plan) => json!(plan.sources()),
         Rule::BulkEdit {
             rows,
             patch,

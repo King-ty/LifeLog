@@ -57,6 +57,10 @@ type EditTarget = Pick<
 >;
 type EditPatch = Pick<Entry, 'id' | 'categoryId' | 'tagIds'>;
 export type Operations = {
+  undoEntries: [
+    { before: string[]; after: [string, boolean, boolean][] },
+    (number | null)[] | null,
+  ];
   replaceEntries: [
     {
       rows: EditTarget[];

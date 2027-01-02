@@ -47,19 +47,24 @@ fn undo(store: &Store, args: &Args, now: i64, at: &str) -> Option<Reply> {
     if v.meta["entryUndo"] != *receipt || expected.is_empty() {
         return None;
     }
+    let conflicts = v.meta["conflicts"].as_array()?;
+    let id = |row: &Value| row["id"].as_str().map(str::to_owned);
+    let undo = organize::Undo {
+        before: originals.iter().map(id).collect::<Option<_>>()?,
+        after: expected
+            .iter()
+            .map(|row| {
+                let conflict = conflicts
+                    .iter()
+                    .any(|c| c["collection"] == "entries" && c["entityId"] == row["id"]);
+                Some((id(row)?, v.entries.contains(row), conflict))
+            })
+            .collect::<Option<_>>()?,
+    };
     let mut restored = Vec::new();
-    for entry in expected {
-        let id = &entry["id"];
-        if !v.entries.contains(entry)
-            || v.meta["conflicts"]
-                .as_array()?
-                .iter()
-                .any(|c| c["collection"] == "entries" && c["entityId"] == *id)
-        {
-            return None;
-        }
-        let mut row = if let Some(old) = originals.iter().find(|e| e["id"] == *id) {
-            old.clone()
+    for (entry, source) in expected.iter().zip(undo.sources()?) {
+        let mut row = if let Some(i) = source {
+            originals.get(i)?.clone()
         } else {
             let mut cleared = entry.clone();
             cleared["deletedAt"] = json!(at);

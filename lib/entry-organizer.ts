@@ -323,31 +323,37 @@ export async function organizeEntries(
   };
   return after.filter((e) => !e.deletedAt);
 }
-export function undoEntryEdit(w: Workspace, state: EditState) {
+export async function undoEntryEdit(w: Workspace, state: EditState) {
   const undo = state.entryUndo;
   if (!undo || undo.workspaceId !== w.manifest.workspaceId)
     throw new AppError('entryEdit.noUndo');
   const index = new Map(w.entries.map((e) => [e.id, e]));
-  if (
-    undo.after.some((e) => canonical(index.get(e.id)) !== canonical(e)) ||
-    state.conflicts?.some(
-      (c) =>
-        c.collection === 'entries' &&
-        undo.after.some((e) => e.id === c.entityId),
-    )
-  )
-    throw new AppError('entryEdit.undoChanged');
-  const before = new Map(undo.before.map((e) => [e.id, e])),
-    at = new Date().toISOString();
-  const after = new Map(
-    undo.after.map((e) => [
-      e.id,
-      {
-        ...clone(before.get(e.id) || e),
-        updatedAt: at,
-        ...(before.has(e.id) ? {} : { deletedAt: at }),
-      },
+  const sources = await execute('undoEntries', {
+    before: undo.before.map((row) => row.id),
+    after: undo.after.map((row) => [
+      row.id,
+      canonical(index.get(row.id)) === canonical(row),
+      !!state.conflicts?.some(
+        (c) => c.collection === 'entries' && c.entityId === row.id,
+      ),
     ]),
+  });
+  if (sources === null) throw new AppError('entryEdit.undoChanged');
+  if (!Array.isArray(sources) || sources.length !== undo.after.length)
+    throw new AppError('core.command');
+  const at = new Date().toISOString();
+  const after = new Map(
+    undo.after.map((entry, i) => {
+      const src = sources[i];
+      if (src === null)
+        return [
+          entry.id,
+          { ...clone(entry), updatedAt: at, deletedAt: at },
+        ] as const;
+      if (!Number.isInteger(src) || undo.before[src]?.id !== entry.id)
+        throw new AppError('core.command');
+      return [entry.id, { ...clone(undo.before[src]), updatedAt: at }] as const;
+    }),
   );
   for (const e of after.values()) validateEntry(e, w);
   w.entries = w.entries.map((e) => after.get(e.id) || e);

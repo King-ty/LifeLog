@@ -37,3 +37,17 @@ fn structural_edits_use_one_marker_and_preserve_endpoints() {
     edit["outputs"][1] = json!("item-001");
     assert!(change(edit).is_null());
 }
+
+#[test]
+fn undo_restores_sources_and_tombstones_successors_only_as_one_group() {
+    let mut undo = json!({"op":"undoEntries","before":["a","b"],"after":[
+        ["b",true,false],["merged",true,false],["a",true,false]
+    ]});
+    assert_eq!(change(undo.clone()), json!([1, null, 0]));
+    undo["after"][2][2] = json!(true);
+    assert!(change(undo.clone()).is_null());
+    undo["after"][2] = json!(["a", false, false]);
+    assert!(change(undo.clone()).is_null());
+    undo["after"][2] = json!(["b", true, false]);
+    assert!(change(undo).is_null());
+}

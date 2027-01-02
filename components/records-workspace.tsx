@@ -190,7 +190,7 @@ export function RecordsWorkspace({
                           '这条记录已在其他位置修改，请关闭后重新打开，避免覆盖',
                         ),
                       );
-                    undoEntryEdit(ws, s);
+                    return undoEntryEdit(ws, s);
                   },
                   tr('已撤销上次整理'),
                   false,
