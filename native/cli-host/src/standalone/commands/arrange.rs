@@ -97,21 +97,7 @@ fn modify(view: &mut View, rows: &[Value], request: &Value, at: &str) -> Option<
     } else {
         serde_json::from_value(tag_ids(view, &names.join(","), at)?).ok()?
     };
-    let mut changed = false;
-    let mut next = rows.to_vec();
-    for row in &mut next {
-        let previous = row.clone();
-        if let Some(category) = request.get("categoryId") {
-            row["categoryId"] = category.clone();
-        }
-        if let Some(mode) = mode {
-            let current = serde_json::from_value(row["tagIds"].clone()).ok()?;
-            row["tagIds"] = organize::tags(mode, current, selected.clone())?;
-        }
-        changed |= previous != *row;
-        row["updatedAt"] = json!(at);
-    }
-    changed.then_some(next)
+    organize::bulk(rows, request, &selected, at)
 }
 
 pub(super) fn organize(args: &Args) -> Option<Reply> {

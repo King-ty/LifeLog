@@ -35,6 +35,20 @@ enum Rule {
     HabitTotal(crate::goals::Total),
     ProjectBudget(crate::goals::Budget),
     Arrange(crate::organize::Arrange),
+    BulkEdit {
+        rows: Vec<Value>,
+        patch: Value,
+        selected: Vec<String>,
+        at: String,
+    },
+    ReplaceEntries {
+        rows: Vec<Value>,
+        cut: Option<(String, String)>,
+        device: String,
+        at: String,
+        operation: String,
+        outputs: Vec<String>,
+    },
     Tags {
         mode: String,
         current: Vec<String>,
@@ -82,6 +96,33 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::HabitTotal(total) => total.plan(),
         Rule::ProjectBudget(budget) => budget.plan(),
         Rule::Arrange(plan) => plan.preview(),
+        Rule::BulkEdit {
+            rows,
+            patch,
+            selected,
+            at,
+        } => json!(crate::organize::bulk(&rows, &patch, &selected, &at)),
+        Rule::ReplaceEntries {
+            rows,
+            cut,
+            device,
+            at,
+            operation,
+            outputs,
+        } => {
+            if rows.iter().any(|v| !v.is_object()) {
+                return None;
+            }
+            json!(crate::organize::replace(
+                &rows,
+                cut.as_ref()
+                    .map(|(time, zone)| (time.as_str(), zone.as_str())),
+                &device,
+                &at,
+                &operation,
+                &outputs
+            ))
+        }
         Rule::Tags {
             mode,
             current,

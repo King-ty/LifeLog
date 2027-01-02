@@ -102,6 +102,33 @@ pub fn tags(mode: &str, current: Vec<String>, selected: Vec<String>) -> Option<V
     Some(json!(result))
 }
 
+/// The host resolves names to stable IDs before editing. The handler
+/// owns the patch and stamps the entire selection only if it changes.
+pub fn bulk(rows: &[Value], request: &Value, selected: &[String], at: &str) -> Option<Vec<Value>> {
+    let mode = request["tags"]["mode"].as_str();
+    if !request["tags"].is_null() && mode.is_none() {
+        return None;
+    }
+    let mut changed = false;
+    let mut next = rows.to_vec();
+    for row in &mut next {
+        if !row.is_object() {
+            return None;
+        }
+        let previous = row.clone();
+        if let Some(category) = request.get("categoryId") {
+            row["categoryId"] = category.clone();
+        }
+        if let Some(mode) = mode {
+            let current = serde_json::from_value(row["tagIds"].clone()).ok()?;
+            row["tagIds"] = tags(mode, current, selected.to_vec())?;
+        }
+        changed |= previous != *row;
+        row["updatedAt"] = json!(at);
+    }
+    changed.then_some(next)
+}
+
 /// Ignore the previous structural edit identifier when comparing rows for
 /// a merge. Never ignore arbitrary user extensions.
 pub fn attributes(row: &Value) -> Option<Value> {
