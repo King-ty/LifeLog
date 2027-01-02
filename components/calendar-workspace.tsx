@@ -65,7 +65,7 @@ import {
   type ScheduleTimeFields,
 } from '@/lib/schedule-time-form';
 import {
-  addPlan,
+  addPlanProgram,
   arrangeTaskProgram,
   calendarDates,
   calendarDay,
@@ -650,7 +650,7 @@ export function CalendarWorkspace({
           ? await runOperation(
               arrangeTaskProgram(ws, initialTaskId, input, local.deviceId),
             )
-          : addPlan(ws, input, local.deviceId);
+          : await runOperation(addPlanProgram(ws, input, local.deviceId));
         if (repeat !== 'none') {
           createSeries(ws, p, { frequency: repeat, until: until || null });
           ws.plans = ws.plans.filter((v) => v.id !== p.id);

@@ -137,7 +137,7 @@ import { useRecordsView } from '@/hooks/use-records-view';
 import { TimerDialogs } from '@/components/timer-dialogs';
 import {
   canCompleteSegment,
-  completeSegment,
+  completeSegmentProgram,
   type SavedSegment,
 } from '@/lib/plan-completion';
 import { overtimeTarget } from '@/lib/overtime';
@@ -2147,8 +2147,10 @@ export default function TimeFlowApp() {
                   onClick={() => {
                     const segment = notice.segment!;
                     void action(() =>
-                      change((ws, s) => {
-                        completeSegment(ws, segment, s.conflicts);
+                      change(async (ws, s) => {
+                        await runOperation(
+                          completeSegmentProgram(ws, segment, s.conflicts),
+                        );
                       }, tr('本次日程已完成，实际计时保持独立')),
                     );
                   }}
