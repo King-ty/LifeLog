@@ -2,6 +2,7 @@
 // The two runs own separate workspaces and produce only in-memory archives.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { webCore } from './web-core.mjs';
 import { mixedWorkspace } from './fixtures/mixed-workspace.mjs';
 import { clone, mergeWorkspaces, toFiles } from '../lib/core.ts';
 import { initialState } from '../lib/local-state.ts';
@@ -176,14 +177,7 @@ async function evaluate(
 assert.throws(() => mergedRow('notes', 'unavailable', null, {}, {}), {
   code: 'core.command',
 });
-const { instance } = await WebAssembly.instantiate(
-  await readFile(
-    new URL(
-      '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
-      import.meta.url,
-    ),
-  ),
-);
+const { instance } = await WebAssembly.instantiate(await readFile(webCore));
 const exchange = wasmActions(instance);
 const observed = new Set();
 const observedExchange = (message) => {

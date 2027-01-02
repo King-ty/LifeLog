@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { webCore } from './web-core.mjs';
 import { intervalCoverage as referenceCoverage } from '../legacy/lib/time-coverage.ts';
 import { hasActionEngine, setActionEngine } from '../lib/action-engine.ts';
 import { connect } from '../lib/application.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
 import { intervalCoverage } from '../lib/time-coverage.ts';
 
-const source = new URL(
-  '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
-  import.meta.url,
-);
-const compiled = await WebAssembly.compile(await readFile(source));
+const compiled = await WebAssembly.compile(await readFile(webCore));
 assert.deepEqual(WebAssembly.Module.imports(compiled), []);
 const functions = WebAssembly.Module.exports(compiled)
   .filter(({ kind }) => kind === 'function')

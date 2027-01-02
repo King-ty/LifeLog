@@ -35,6 +35,8 @@
 
 ## WebAssembly 启动和更新
 
+[Web 构建](../../scripts/build-core.mjs)运行 Cargo 和通过 `npm ci` 安装的固定版本 Binaryen 优化器。构建保留 Cargo 原始产物，在 `native/core/target/web/` 单独生成并校验文件。Web 入口和对拍脚本均加载该文件。修改 Rust 后运行 `npm run core:build`。安装版不打包优化器和 Web 模块。
+
 只有浏览器加载同源 WebAssembly 资源。[启动入口](../../lib/platform/start-calculations.ts)等待[命令试算](../../lib/action-wasm.ts)、目标平台和决策表检查通过。核心缺失或不兼容时，应用在检查升级、读取凭据、打开工作区前停止。点击重试可重新加载。
 
 运行 `npm run core:check` 验证接口不完整的模块会被拒绝，并对照隔离的旧实现检查 Rust 命令。`npm test` 和 `npm run test:core` 都会在每个单测进程加载真实模块。将 `LIFELOG_TEST_CLI` 设为已打包程序的绝对路径，可以同时在 CLI 用例里调用这个程序。

@@ -3,6 +3,7 @@ import { addEntry as referenceAdd } from '../legacy/lib/entry-commands.ts';
 // instance. No user workspace, system clock or randomly issued ID is needed.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { webCore } from './web-core.mjs';
 import { mock } from 'node:test';
 import { setActionEngine, actionRule } from '../lib/action-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
@@ -24,11 +25,7 @@ import * as oldOrganizer from '../legacy/lib/entry-organizer.ts';
 import * as organizer from '../lib/entry-organizer.ts';
 import { initializeApplication } from '../lib/application.ts';
 
-const source = new URL(
-  '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
-  import.meta.url,
-);
-const { instance } = await WebAssembly.instantiate(await readFile(source));
+const { instance } = await WebAssembly.instantiate(await readFile(webCore));
 const exchange = wasmActions(instance);
 const effectCases = [];
 for (const action of ['start', 'stop', 'switch']) {

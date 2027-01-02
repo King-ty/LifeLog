@@ -4,6 +4,7 @@ import * as currentHabits from '../lib/habits.ts';
 // make the stored records as well as the derived views comparable.
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
+import { webCore } from './web-core.mjs';
 import { mock } from 'node:test';
 import { mixedWorkspace, BENCH_NOW } from './fixtures/mixed-workspace.mjs';
 import { setActionEngine } from '../lib/action-engine.ts';
@@ -35,11 +36,7 @@ for (const [i, entry] of base.entries.entries()) {
   if (i % 97 === 0) entry.projectId = null;
 }
 const device = 'synthetic-device';
-const source = new URL(
-  '../native/core/target/wasm32-unknown-unknown/release/lifelog_core.wasm',
-  import.meta.url,
-);
-const { instance } = await WebAssembly.instantiate(await readFile(source));
+const { instance } = await WebAssembly.instantiate(await readFile(webCore));
 
 function run(
   report,
