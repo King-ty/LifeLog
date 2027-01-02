@@ -4,7 +4,9 @@
 
 ## Unreleased
 
-Nothing recorded yet.
+- The CLI and Agent commands now run in a native Rust executable. The command names and the on-disk format from v0.5.0 stay the same.
+- The [shared Rust core](docs/en/RUST.md) handles timer transitions, conflict decisions and backup batches. A core startup error blocks workspace access and offers a retry.
+- Existing v0.5.0 workspaces need no data conversion for these changes. The upgrade steps below apply to earlier formats.
 
 ## 0.5.0 — 2027-01-02
 
