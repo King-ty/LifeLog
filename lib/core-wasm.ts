@@ -1,5 +1,3 @@
-import { setReplicaEngine } from './replica-engine.ts';
-import { wasmReplica } from './replica-wasm.ts';
 import { setActionEngine } from './action-engine.ts';
 import { wasmActions } from './action-wasm.ts';
 import { setCalendarEngine } from './calendar-engine.ts';
@@ -13,8 +11,6 @@ export function installCore(instance: WebAssembly.Instance) {
   const coverage = wasmCoverage(instance);
   const actions = wasmActions(instance);
   const calendar = wasmCalendar(instance);
-  const replica = wasmReplica(instance);
-  setReplicaEngine(replica);
   setCalendarEngine(calendar);
   setCoverageEngine(coverage);
   setActionEngine(actions);

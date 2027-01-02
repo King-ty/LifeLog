@@ -9,8 +9,6 @@ import { setActionEngine } from '../lib/action-engine.ts';
 import { wasmActions } from '../lib/action-wasm.ts';
 import { setCalendarEngine } from '../lib/calendar-engine.ts';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
-import { setReplicaEngine } from '../lib/replica-engine.ts';
-import { wasmReplica } from '../lib/replica-wasm.ts';
 import * as old from '../legacy/lib/transfer.ts';
 import * as priorMerge from '../legacy/lib/merge.ts';
 import * as priorReview from '../legacy/lib/restore-review.ts';
@@ -23,7 +21,11 @@ import { fileChange, fileChanges, needsStaging } from '../lib/github-upload.ts';
 import { guardRestore, restoreDifferences } from '../lib/restore-review.ts';
 import { writeArchive, readArchive } from '../lib/archive-backup.ts';
 import { entryPlan } from '../lib/entry-upload.ts';
-import { rowSide, installReplicaPolicy } from '../lib/replica-policy.ts';
+import {
+  blobChange,
+  rowSide,
+  installReplicaPolicy,
+} from '../lib/replica-policy.ts';
 import { mergedRow } from '../lib/replica-merge.ts';
 
 const base = mixedWorkspace(1024);
@@ -184,9 +186,7 @@ const { instance } = await WebAssembly.instantiate(
     ),
   ),
 );
-const engine = wasmReplica(instance);
 setCalendarEngine(wasmCalendar(instance));
-setReplicaEngine(engine);
 const exchange = wasmActions(instance);
 const observed = new Set();
 const observedExchange = (message) => {
@@ -205,6 +205,7 @@ assert.throws(
   () => installReplicaPolicy({ ...policy, review: Array(8).fill(false) }),
   { code: 'core.command' },
 );
+let rowIndex = 0;
 for (const base of [false, true])
   for (let l = 0; l < 3; l++)
     for (let r = 0; r < 3; r++)
@@ -219,7 +220,7 @@ for (const base of [false, true])
             !!(mask & 1),
             log,
           ];
-          assert.equal(rowSide(...args), engine.choose(...args));
+          assert.equal(rowSide(...args), policy.rows[rowIndex++]);
         }
 const reference = await evaluate(old.allowIncremental, old.needsStaging, {
   ...priorMerge,
@@ -304,7 +305,7 @@ for (const [exists, after, equal, decision] of [
   [false, true, false, 1],
   [true, true, false, 1],
 ])
-  assert.equal(engine.blob(exists, after, equal), decision);
+  assert.equal(blobChange(exists, after, equal), decision);
 const malformed = await connect(
   (raw) => (JSON.parse(raw).op === 'identify' ? exchange(raw) : '"false"'),
   'wasm',
