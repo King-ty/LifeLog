@@ -191,11 +191,7 @@ void test('native habit planning replays a stale read and restores the previous 
           assert.equal(message.habit, f.request.habitId);
           assert.equal(message.amount, 250);
           ++planned;
-          return JSON.stringify({
-            id: null,
-            resume: message.habit + '-skip-' + message.day,
-            amount: message.amount,
-          });
+          return exchange(input);
         },
         async commit(expected, next) {
           assert.equal(setActionEngine(guard), guard);

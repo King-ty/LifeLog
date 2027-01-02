@@ -1,4 +1,4 @@
-import { applyHabitWidgetRequest } from '../widget-habits.ts';
+import { runHabitWidgetRequest } from '../widget-habits.ts';
 import { loadWidgetSnapshot } from '../widget-snapshot.ts';
 import type { LocalState } from '../local-state.ts';
 import type { WidgetRequest } from '../widget-actions.ts';
@@ -12,7 +12,7 @@ export async function handleHabitWidgetAction(
     blocked: boolean;
     onError?(message: string): void;
     flush(): Promise<void>;
-    save(apply: (state: LocalState) => void): Promise<LocalState>;
+    save(apply: (state: LocalState) => Promise<void>): Promise<LocalState>;
     port: QuickEntryPort;
     zone: string;
     i18n: Pick<
@@ -27,9 +27,7 @@ export async function handleHabitWidgetAction(
     if (options.blocked)
       throw new Error(i18n.tr('请先保存或关闭当前编辑，再点击桌面快捷入口'));
     await options.flush();
-    next = await options.save((state) =>
-      applyHabitWidgetRequest(state, request),
-    );
+    next = await options.save((state) => runHabitWidgetRequest(state, request));
   } catch (error) {
     await port.acknowledge(request.id, i18n.message(error));
     options.onError?.(i18n.message(error));

@@ -1,4 +1,5 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Archive,
@@ -48,7 +49,7 @@ import {
   type Entry,
 } from '@/lib/core';
 import {
-  addHabitLog,
+  addHabitLogProgram,
   assertHabitEditable,
   habitDay,
   habitDayVersion,
@@ -58,12 +59,12 @@ import {
   habitStatistics,
   habitWeek,
   habitsCsv,
-  pauseHabit,
+  pauseHabitProgram,
   removeHabitLog,
-  setHabitTotal,
+  setHabitTotalProgram,
   startHabit,
-  undoHabitLogs,
-  updateHabit,
+  undoHabitLogsProgram,
+  updateHabitProgram,
   type HabitUndo,
 } from '@/lib/habits';
 import type { LocalState } from '@/lib/local-state';
@@ -121,7 +122,7 @@ function HabitLogEditor({
     setError('');
     try {
       let undo: HabitUndo = [];
-      await change((w, s) => {
+      await change(async (w, s) => {
         const current = assertHabitEditable(w, habit.id, s.conflicts);
         if (canonical(current) !== canonical(habit))
           throw new Error(tr('习惯已在其他位置修改，请重新打开'));
@@ -129,21 +130,25 @@ function HabitLogEditor({
           throw new Error(tr('请输入有效数量'));
         undo =
           mode === 'set'
-            ? setHabitTotal(
-                w,
-                habit.id,
-                date,
-                zone,
-                Number(amount),
-                s.deviceId,
-                expected,
-                note || undefined,
+            ? await runOperation(
+                setHabitTotalProgram(
+                  w,
+                  habit.id,
+                  date,
+                  zone,
+                  Number(amount),
+                  s.deviceId,
+                  expected,
+                  note || undefined,
+                ),
               )
-            : addHabitLog(
-                w,
-                habit.id,
-                { date, timeZone: zone, amount: Number(amount), note },
-                s.deviceId,
+            : await runOperation(
+                addHabitLogProgram(
+                  w,
+                  habit.id,
+                  { date, timeZone: zone, amount: Number(amount), note },
+                  s.deviceId,
+                ),
               );
       }, tr('打卡已保存'));
       onUndo(undo);
@@ -416,7 +421,7 @@ export function HabitsWorkspace({
       return;
     }
     let result: HabitUndo = [];
-    await change((ws, s) => {
+    await change(async (ws, s) => {
       const current = assertHabitEditable(ws, h.id, s.conflicts);
       const previous = ws.habitLogs.find(
         (l) =>
@@ -427,18 +432,20 @@ export function HabitsWorkspace({
       result =
         current.kind === 'check' && previous
           ? removeHabitLog(ws, previous.id)
-          : addHabitLog(
-              ws,
-              h.id,
-              { date: selectedDate, timeZone: zone, amount: current.step },
-              s.deviceId,
+          : await runOperation(
+              addHabitLogProgram(
+                ws,
+                h.id,
+                { date: selectedDate, timeZone: zone, amount: current.step },
+                s.deviceId,
+              ),
             );
     }, tr('打卡已保存'));
     setUndo(result);
   }
   async function skip(h: Habit, target: string) {
     let result: HabitUndo = [];
-    await change((ws, s) => {
+    await change(async (ws, s) => {
       assertHabitEditable(ws, h.id, s.conflicts);
       const existing = ws.habitLogs.find(
         (l) =>
@@ -449,11 +456,13 @@ export function HabitsWorkspace({
       );
       result = existing
         ? removeHabitLog(ws, existing.id)
-        : addHabitLog(
-            ws,
-            h.id,
-            { date: target, timeZone: zone, status: 'skipped' },
-            s.deviceId,
+        : await runOperation(
+            addHabitLogProgram(
+              ws,
+              h.id,
+              { date: target, timeZone: zone, status: 'skipped' },
+              s.deviceId,
+            ),
           );
     }, tr('打卡已保存'));
     setUndo(result);
@@ -462,17 +471,21 @@ export function HabitsWorkspace({
     h: Habit,
     action: 'pause' | 'archive' | 'up' | 'down',
   ) {
-    await change((ws, s) => {
+    await change(async (ws, s) => {
       const current = assertHabitEditable(ws, h.id, s.conflicts);
       if (canonical(current) !== canonical(h))
         throw new Error(tr('习惯已在其他位置修改，请重新打开'));
       if (action === 'pause')
-        pauseHabit(ws, h.id, today, !habitPaused(current, today));
+        await runOperation(
+          pauseHabitProgram(ws, h.id, today, !habitPaused(current, today)),
+        );
       else if (action === 'archive') {
-        pauseHabit(ws, h.id, today, !h.archivedAt);
-        updateHabit(ws, h.id, {
-          archivedAt: h.archivedAt ? null : new Date().toISOString(),
-        });
+        await runOperation(pauseHabitProgram(ws, h.id, today, !h.archivedAt));
+        await runOperation(
+          updateHabitProgram(ws, h.id, {
+            archivedAt: h.archivedAt ? null : new Date().toISOString(),
+          }),
+        );
       } else {
         const at = visible.findIndex((v) => v.id === h.id),
           other = visible[at + (action === 'up' ? -1 : 1)];
@@ -483,7 +496,7 @@ export function HabitsWorkspace({
         [ordered[at], ordered[at + (action === 'up' ? -1 : 1)]] = [other, h];
         for (const [i, item] of ordered.entries()) {
           assertHabitEditable(ws, item.id, s.conflicts);
-          updateHabit(ws, item.id, { order: i });
+          await runOperation(updateHabitProgram(ws, item.id, { order: i }));
         }
       }
     }, tr('习惯已保存'));
@@ -682,10 +695,10 @@ export function HabitsWorkspace({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await change((ws, s) => {
+                await change(async (ws, s) => {
                   for (const c of undo)
                     assertHabitEditable(ws, c.after.habitId, s.conflicts);
-                  undoHabitLogs(ws, undo);
+                  await runOperation(undoHabitLogsProgram(ws, undo));
                 }, tr('已撤销打卡'));
                 setUndo([]);
               })

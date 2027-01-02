@@ -1,5 +1,4 @@
-import { actionRule } from './action-engine.ts';
-import { execute } from './application.ts';
+import { request, runInline, run } from './operation.ts';
 import {
   materializeTimer,
   type TimerCommand,
@@ -157,7 +156,7 @@ function prepare(
 
 // Native card engines expose synchronous calls. The GUI can cross an async
 // bridge, but both paths use the same projection, command and receipt.
-export function applyQuickAction(
+export function* quickActionProgram(
   w: Workspace,
   state: TimerState,
   action: QuickAction,
@@ -165,18 +164,15 @@ export function applyQuickAction(
 ) {
   const pending = prepare(w, state, action, create);
   if (!('command' in pending)) return pending;
-  const response = actionRule('timer', { command: pending.command });
+  const response = yield* request('timer', { command: pending.command });
   if (!response) throw new AppError('core.command');
   return pending.finish(response);
 }
-
-export async function runQuickAction(
-  w: Workspace,
-  state: TimerState,
-  action: QuickAction,
-  create?: Create,
+export function applyQuickAction(
+  ...args: Parameters<typeof quickActionProgram>
 ) {
-  const pending = prepare(w, state, action, create);
-  if (!('command' in pending)) return pending;
-  return pending.finish(await execute('timer', { command: pending.command }));
+  return runInline(quickActionProgram(...args));
+}
+export function runQuickAction(...args: Parameters<typeof quickActionProgram>) {
+  return run(quickActionProgram(...args));
 }
