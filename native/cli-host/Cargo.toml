@@ -54,4 +54,5 @@ standalone = [
 inherits = "release"
 opt-level = "s"
 strip = "symbols"
-codegen-units = 8
+lto = "fat"
+codegen-units = 1
