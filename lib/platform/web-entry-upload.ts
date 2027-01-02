@@ -87,7 +87,7 @@ async function prepare(
   if (
     !header?.sparseBase ||
     !header.hasBaseline ||
-    !allowIncremental({
+    !(await allowIncremental({
       matchingHead: header.baselineHead === options.head,
       matchingRemote: header.linkedRemoteKey === options.key,
       conflicts: !!header.conflicts.length,
@@ -98,7 +98,7 @@ async function prepare(
       enabled: header.autoSync !== false,
       sending: true,
       dirty: !!header.dirty,
-    })
+    }))
   )
     return null;
   const current = await readView(tx, Date.now());
@@ -367,7 +367,7 @@ async function receiveDays(
     )
       return null;
     const current = await readView(tx, Date.now(), true);
-    if (!current || !currentBase(delta, current)) return null;
+    if (!current || !(await currentBase(delta, current))) return null;
     const metrics = baseSummary(base.checksum);
     if (
       !metrics ||
