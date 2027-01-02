@@ -7,7 +7,7 @@ import {
 } from './core.ts';
 import { run, runInline, type Operation } from './operation.ts';
 import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
-import { addTask, updateTask } from './tasks.ts';
+import { addTaskProgram, updateTaskProgram } from './tasks.ts';
 import { addNoteProgram } from './notes.ts';
 import { createSeries, occurrence, materializePlan } from './recurrence.ts';
 import { addPlan } from './plans.ts';
@@ -50,7 +50,7 @@ function* demoProgram(): Operation<Workspace> {
     }
   }
   const today = dateKey(now, systemZone());
-  const design = addTask(
+  const design = yield* addTaskProgram(
     w,
     {
       title: '完善 LifeLog 界面设计',
@@ -66,7 +66,7 @@ function* demoProgram(): Operation<Workspace> {
     .filter((e) => e.description === activities[1][0])
     .slice(-2);
   for (const e of designEntries) e.taskId = design.id;
-  addTask(
+  yield* addTaskProgram(
     w,
     {
       title: '整理明天要读的论文',
@@ -79,7 +79,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addTask(
+  yield* addTaskProgram(
     w,
     {
       title: '完成阅读笔记',
@@ -91,7 +91,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addTask(
+  yield* addTaskProgram(
     w,
     {
       title: '预约本周运动时间',
@@ -100,7 +100,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  addTask(
+  yield* addTaskProgram(
     w,
     {
       title: '试试每周一次的时间复盘',
@@ -108,7 +108,7 @@ function* demoProgram(): Operation<Workspace> {
     },
     device,
   );
-  const walk = addTask(
+  const walk = yield* addTaskProgram(
     w,
     {
       title: '散步并听一期播客',
@@ -121,7 +121,9 @@ function* demoProgram(): Operation<Workspace> {
   );
   w.entries.filter((e) => e.description === activities[2][0]).at(-1)!.taskId =
     walk.id;
-  updateTask(w, walk.id, { completedAt: new Date(now).toISOString() });
+  yield* updateTaskProgram(w, walk.id, {
+    completedAt: new Date(now).toISOString(),
+  });
   yield* addNoteProgram(
     w,
     today,

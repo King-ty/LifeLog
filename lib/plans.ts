@@ -25,7 +25,7 @@ import {
   type Task,
 } from './core.ts';
 import { entryEffort } from './effort.ts';
-import { updateTask } from './tasks.ts';
+import { updateTaskProgram } from './tasks.ts';
 
 export type PlanInput = Pick<Plan, 'title' | 'schedule'> &
   Partial<
@@ -93,12 +93,12 @@ export function updatePlan(w: Workspace, id: string, patch: Partial<Plan>) {
 }
 
 /** Replace a task point with one linked block, preserving task identity/history. */
-export function arrangeTask(
+export function* arrangeTaskProgram(
   w: Workspace,
   taskId: string,
   input: PlanInput,
   deviceId: string,
-) {
+): Operation<Plan> {
   const task = w.tasks.find(
     (t) => t.id === taskId && !t.deletedAt && !t.completedAt,
   );
@@ -142,7 +142,7 @@ export function arrangeTask(
     : addPlan(w, fields, deviceId);
   if (!previous) plan.id = id;
   plan.extensions.taskSchedule = true;
-  updateTask(w, taskId, {
+  yield* updateTaskProgram(w, taskId, {
     plannedAt: null,
     plannedDate:
       plan.schedule.kind === 'timed'
@@ -421,4 +421,8 @@ export function layoutDay(items: CalendarItem[], start: number, end: number) {
 
 export function recordPlan(...args: Parameters<typeof recordPlanProgram>) {
   return runInline(recordPlanProgram(...args));
+}
+
+export function arrangeTask(...args: Parameters<typeof arrangeTaskProgram>) {
+  return runInline(arrangeTaskProgram(...args));
 }
