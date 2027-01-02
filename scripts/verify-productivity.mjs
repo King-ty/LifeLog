@@ -16,13 +16,9 @@ import { expandedPlans, matchesRule } from '../lib/recurrence.ts';
 import { nextTaskDate, taskList } from '../lib/tasks.ts';
 import * as oldProjects from '../legacy/lib/projects.ts';
 import * as currentProjects from '../lib/projects.ts';
-import {
-  habitDayVersion,
-  habitIndex,
-  habitStatistics,
-  ALL_WEEKDAYS,
-} from '../lib/habits.ts';
-import { goalResult } from '../lib/time-goals.ts';
+import { ALL_WEEKDAYS } from '../lib/habits.ts';
+import { goalResult as referenceLevel } from '../legacy/lib/time-goals.ts';
+import { goalResult as currentLevel } from '../lib/time-goals.ts';
 
 const base = mixedWorkspace(4096);
 base.categories[1].parentId = base.categories[0].id;
@@ -47,7 +43,15 @@ const { instance } = await WebAssembly.instantiate(await readFile(source));
 function run(
   report,
   { projectReport, setProjectBudget },
-  { addHabit, addHabitLog, setHabitTotal },
+  {
+    addHabit,
+    addHabitLog,
+    setHabitTotal,
+    habitDayVersion,
+    habitIndex,
+    habitStatistics,
+  },
+  goalResult,
 ) {
   const w = clone(base);
   let issued = 0;
@@ -206,10 +210,20 @@ function run(
 }
 mock.timers.enable({ apis: ['Date'], now: BENCH_NOW });
 try {
-  const reference = run(referenceReport, oldProjects, oldHabits);
+  const reference = run(
+    referenceReport,
+    oldProjects,
+    oldHabits,
+    referenceLevel,
+  );
   setCalendarEngine(wasmCalendar(instance));
   setActionEngine(wasmActions(instance));
-  const actual = run(currentReport, currentProjects, currentHabits);
+  const actual = run(
+    currentReport,
+    currentProjects,
+    currentHabits,
+    currentLevel,
+  );
   for (const key of Object.keys(reference))
     assert.deepEqual(actual[key], reference[key], key);
   console.log(
