@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { checkBuild } from '../../scripts/check-build.mjs';
 
@@ -66,9 +67,9 @@ void test('candidate gate rejects stale versions, missing lazy chunks, damaged b
   }
 });
 
-void test('native hosts do not grant script access to WebAssembly', async () => {
+void test('native hosts do not grant script access to WebAssembly', () => {
   for (const name of ['src-tauri/tauri.conf.json', 'mobile/index.html']) {
-    const source = await readFile(
+    const source = readFileSync(
       new URL('../../' + name, import.meta.url),
       'utf8',
     );
