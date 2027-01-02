@@ -1,6 +1,5 @@
-import { calendarEngine } from './calendar-engine.ts';
+import { chooseStop } from './time-policy.ts';
 import type { Entry } from './core.ts';
-import { CLOCK_TOLERANCE_MS } from './entry-time.ts';
 
 const stopKey = 'lifelog.timerStop';
 const switchKey = 'lifelog.switchedFrom';
@@ -67,13 +66,7 @@ export function reconcileStops(base: Entry, left: Entry, right: Entry) {
   const diff = Date.parse(left.endedAt!) - Date.parse(right.endedAt!);
   const key = (entry: Entry) => (entry.extensions[stopKey] as Stop).operation;
   const leftFirst = key(left) < key(right);
-  const choice =
-    calendarEngine()?.choose(diff, leftFirst) ??
-    (Math.abs(diff) > CLOCK_TOLERANCE_MS
-      ? 0
-      : diff < 0 || (diff === 0 && leftFirst)
-        ? -1
-        : 1);
+  const choice = chooseStop(diff, leftFirst);
   if (!choice) return;
   const chosen = choice < 0 ? left : right;
   const normalize = (e: Entry) => ({

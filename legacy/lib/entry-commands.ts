@@ -1,7 +1,9 @@
+import { clockAhead } from './entry-time.ts';
+import { AppError } from '../../lib/errors.ts';
 import {
   uid,
   ensureTags,
-  validateEntry,
+  validateStoredEntry,
   type Entry,
   type Workspace,
   type EntryInput,
@@ -76,4 +78,11 @@ export function updateEntry(w: Workspace, id: string, patch: Partial<Entry>) {
   validateEntry(next, w);
   w.entries[index] = next;
   return next;
+}
+export function validateEntry(e: Entry, w: Workspace) {
+  validateStoredEntry(e, w);
+  if (clockAhead(e, Date.now())) {
+    if (!e.endedAt) throw new AppError('entry.futureStart');
+    throw new Error('实际记录的结束时间不能在未来');
+  }
 }

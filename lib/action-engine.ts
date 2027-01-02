@@ -86,6 +86,7 @@ export type Operations = {
     number[] | null,
   ];
   window: [{ size: number; rows: number; elapsed: number | null }, number];
+  clockPolicy: [Record<string, never>, import('./time-policy.ts').ClockPolicy];
   agendaPolicy: [
     Record<string, never>,
     import('./agenda-policy.ts').AgendaPolicy,

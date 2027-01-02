@@ -18,7 +18,10 @@ import {
 } from '../legacy/lib/quick-actions.ts';
 import { applyQuickAction } from '../lib/quick-actions.ts';
 import { planTimerStop } from '../lib/entry-time.ts';
-import { buildFileCatalog, selectFiles } from '../lib/file-entries.ts';
+import * as files from '../lib/file-entries.ts';
+import * as oldFiles from '../legacy/lib/file-entries.ts';
+import { planTimerStop as previousStop } from '../legacy/lib/entry-time.ts';
+import { monthWindow, chooseStop } from '../lib/time-policy.ts';
 import * as oldOrganizer from '../legacy/lib/entry-organizer.ts';
 import * as organizer from '../lib/entry-organizer.ts';
 import { initializeApplication } from '../lib/application.ts';
@@ -59,6 +62,8 @@ async function example(
   addEntry,
   applyQuickAction,
   { entryEditPreview, organizeEntries, undoEntryEdit },
+  { buildFileCatalog, selectFiles },
+  planTimerStop,
 ) {
   let issued = 0;
   const fake = mock.method(globalThis.crypto, 'randomUUID', () => {
@@ -209,7 +214,7 @@ function background() {
     at: new Date(instant).toISOString(),
     timeZone: 'UTC',
   });
-  const catalog = JSON.stringify(buildFileCatalog(w));
+  const catalog = JSON.stringify(files.buildFileCatalog(w));
   const snapshot = encodeDesktopState(state, null);
   let attempts = 0,
     planned = 0,
@@ -262,12 +267,18 @@ function background() {
 
 mock.timers.enable({ apis: ['Date'], now: instant + 86400000 });
 try {
-  const expected = await example(referenceAdd, original, oldOrganizer);
+  const expected = await example(
+    referenceAdd,
+    original,
+    oldOrganizer,
+    oldFiles,
+    previousStop,
+  );
   await initializeApplication(exchange, 'wasm');
   setCalendarEngine(clock);
   setActionEngine(exchange);
   assert.deepEqual(
-    await example(addEntry, applyQuickAction, organizer),
+    await example(addEntry, applyQuickAction, organizer, files, planTimerStop),
     expected,
   );
   background();
@@ -284,14 +295,14 @@ try {
     tags,
   );
   assert.equal(clock.parse('2025-01-31T23:59:59.500Z'), instant);
-  assert.equal(clock.month(202401, 20240131, 20240201), 1 << 30);
-  assert.equal(clock.month(202402, 20240131, 20240301), -1);
-  assert.equal(clock.month(202403, 20240131, 20240301), 1);
-  assert.equal(clock.month(202404, 20240131, 20240301), 0);
-  assert.equal(clock.choose(60001, true), 0);
-  assert.equal(clock.choose(-60000, false), -1);
-  assert.equal(clock.choose(0, true), -1);
-  assert.equal(clock.choose(0, false), 1);
+  assert.equal(monthWindow(202401, 20240131, 20240201), 1 << 30);
+  assert.equal(monthWindow(202402, 20240131, 20240301), -1);
+  assert.equal(monthWindow(202403, 20240131, 20240301), 1);
+  assert.equal(monthWindow(202404, 20240131, 20240301), 0);
+  assert.equal(chooseStop(60001, true), 0);
+  assert.equal(chooseStop(-60000, false), -1);
+  assert.equal(chooseStop(0, true), -1);
+  assert.equal(chooseStop(0, false), 1);
   console.log(
     'Recording agrees on ' +
       effectCases.length +

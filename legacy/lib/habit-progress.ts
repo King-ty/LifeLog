@@ -1,7 +1,7 @@
 /// <reference lib="es2023.array" />
+import { rangeBounds } from './clock.ts';
 import {
   dateKey,
-  rangeBounds,
   shiftDate,
   validDate,
   type Workspace,

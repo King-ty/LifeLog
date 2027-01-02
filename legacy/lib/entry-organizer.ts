@@ -1,10 +1,10 @@
+import { validateEntry } from './entry-commands.ts';
 import { startActivity } from '../../lib/reusable-activity.ts';
 import {
   canonical,
   clone,
   ensureTags,
   uid,
-  validateEntry,
   type Entry,
   type Workspace,
   type Conflict,

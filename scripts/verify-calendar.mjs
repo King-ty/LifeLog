@@ -2,7 +2,10 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { setCalendarEngine } from '../lib/calendar-engine.ts';
+import * as referenceClock from '../legacy/lib/clock.ts';
 import { entryPath, validDay, utcDay } from '../lib/entry-path.ts';
+import { initializeApplication } from '../lib/application.ts';
+import { wasmActions } from '../lib/action-wasm.ts';
 import {
   durationParts,
   rangeBounds,
@@ -60,7 +63,18 @@ function outcome(callback) {
     return { error: error.message };
   }
 }
-function sample() {
+function sample({
+  entryPath,
+  validDay,
+  utcDay,
+  durationParts,
+  rangeBounds,
+  shiftDate,
+  validDate,
+  zonedInputToISO,
+  clockAhead,
+  floorMinute,
+}) {
   return {
     paths: instants.map(entryPath),
     dates: [
@@ -102,9 +116,21 @@ function sample() {
     ),
   };
 }
-const reference = sample();
+const reference = sample(referenceClock);
+await initializeApplication(wasmActions(instance), 'wasm');
 setCalendarEngine(core);
-const actual = sample();
+const actual = sample({
+  entryPath,
+  validDay,
+  utcDay,
+  durationParts,
+  rangeBounds,
+  shiftDate,
+  validDate,
+  zonedInputToISO,
+  clockAhead,
+  floorMinute,
+});
 assert.deepEqual(actual, reference);
 assert.deepEqual(
   actual.bounds.map(({ start, end }) => (end - start) / 3600000),
