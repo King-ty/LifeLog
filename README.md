@@ -8,7 +8,7 @@ LifeLog is a local-first time tracker, planner, and journal. It works offline wi
 
 **[Try online](https://king-ty.github.io/LifeLog/) · [Download](https://github.com/King-ty/LifeLog/releases) · [AppGallery](https://appgallery.huawei.com/app/C6917616652333600505)**
 
-> **Development version (`main`).** This guide and its screenshots show work toward v0.5.0. [Latest stable release](https://github.com/King-ty/LifeLog/releases/latest) · [v0.4.1 notes](https://github.com/King-ty/LifeLog/releases/tag/v0.4.1). The v0.4.1 apps and web build use JSON backups. Daily files, ZIP restore and the agent protocol require newer code. [Read before upgrading](docs/en/INSTALL.md).
+> **This guide follows `main`.** [Latest stable release](https://github.com/King-ty/LifeLog/releases/latest) · [Changelog](CHANGELOG.md). Starting with v0.5.0, LifeLog groups entries by day and restores ZIP backups. If you use v0.4.1, [back up your data and upgrade every client](docs/en/INSTALL.md) before converting a shared repository. Check the web and app store versions separately.
 
 <p align="center">
   <a href="docs/screenshots/time-dial.en.png"><img src="docs/screenshots/time-dial.en.png" width="32%" alt="Day clock showing a reading timer at 27 minutes and two overlapping morning activities"></a>

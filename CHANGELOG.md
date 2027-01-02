@@ -6,9 +6,9 @@
 
 Nothing recorded yet.
 
-## 0.5.0 — in preparation
+## 0.5.0 — 2027-01-02
 
-Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a branch shared by several devices. This version has not been released.
+**Before upgrading**, [export a backup and update every client](docs/en/INSTALL.md) that uses the same repository. Local and remote upgrades require separate confirmation. Older clients cannot read the new format.
 
 ### Recording, goals and interface
 
@@ -38,6 +38,8 @@ Read the [upgrade guide](docs/en/INSTALL.md) before converting a workspace or a 
 
 - Clean Android arm64 builds now use the NDK's LLVM archive indexer when compiling OpenSSL, including on NDKs without the GNU tool name.
 - HarmonyOS now delivers large replies through a message port and prepares date files in small batches to prevent freezes during restore. Native Git errors reach the app and users can recover an unresponsive ArkWeb page. Android loads system certificates for native Git and starts on affected ARM64 emulator images. Mobile startup reads less history. The iOS widget storage build now runs in CI.
+- On iOS, credential reads and writes now run independently of notification scheduling. A pending notification query no longer delays access to saved credentials.
+- Local storage publishes a complete write lock in one step so an interruption cannot leave a partial lock. The CLI counts linked time on both sides of UTC midnight when editing a past day's habit total.
 - The [test plan](docs/testing/ACCEPTANCE.md) records checks on Chromium, Firefox, WebKit, macOS, Linux and Windows, including an in-place Windows upgrade from 0.4.1. Android, iOS and HarmonyOS tests used emulators or simulators, including GitHub sync with synthetic records.
 - Physical mobile devices, live Gitee accounts and macOS system folder picker interaction remain unverified in this round. Guide updates are available in English and Simplified Chinese.
 
