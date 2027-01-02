@@ -56,9 +56,9 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 ## 原生命令读取
 
-[独立 CLI](../../native/cli-host/src/standalone/commands/mod.rs) 在启动内嵌解释器之前判断原生实现能否处理命令。构建时复用源码 CLI 的双语帮助、选项、能力和错误码。读取命令使用同一宿主存储。Agent 查询上下文时使用同一把同步锁，计算相同的工作区标识和记录版本。
+[独立 CLI](../../native/cli-host/src/standalone/commands/mod.rs) 从输入校验到返回结果都使用 Rust。[构建元数据](../../scripts/build-cli-contract.mjs)只包含帮助、选项、Agent 协议、工作区默认值和本地化文案。开发时可单独运行 Node.js 对照入口。独立版本不会把失败或部分完成的请求交给它重试。读取命令使用同一宿主存储。Agent 查询上下文时使用同一把同步锁，计算相同的工作区标识和记录版本。
 
-[索引读取](../../native/core/src/index.rs)核对月、日计数，查找更早开始的跨日记录和进行中的计时。指定日期的列表或报表只选择涉及的 UTC 日文件。无筛选列表返回全部匹配记录。物理计数包含删除标记，因此状态命令逐月统计有效记录。文件宿主在读取每个月时复查同一版本。暂未支持的情况沿用原有诊断路径。命令开始写入后不能切换实现。
+[索引读取](../../native/core/src/index.rs)核对月、日计数，查找更早开始的跨日记录和进行中的计时。指定日期的列表或报表只选择涉及的 UTC 日文件。无筛选列表返回全部匹配记录。物理计数包含删除标记，因此状态命令逐月统计有效记录。文件宿主在读取每个月时复查同一版本。
 
 针对打包后的程序运行 `node --experimental-strip-types scripts/verify-cli-reads.mjs PATH_TO_EXECUTABLE`。[对照测试](../../scripts/verify-cli-reads.mjs)确认实际运行了原生路径，并和源码规则比较列表及报表，包括 23 小时和 25 小时的当地日期。测试使用临时合成工作区，检查正常读取不会打开凭证或整库快照。
 
@@ -76,7 +76,7 @@ LifeLog 把确定性的数据规则与 React 界面、各端系统服务分开�
 
 [准备变更](../../native/core/src/changes.rs)时须读全受影响 UTC 日文件里的其他记录。跨日移动时核对起点和终点。旧 ID 必须以原记录或删除标记保留。只有拿到完整月份才能重建缺失的月份索引。存储宿主在写入事务日志前再次比较索引和所选文件版本。一旦提交写入，即使没有收到确认或发生存储错误，命令也不会切换到另一套实现重复执行。
 
-运行 `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-writes.mjs)与应用的数据编码逐字节比对日文件，核实每个月的成员列表。它还验证只预览不写入、切换、撤销、拆分、合并、批量标签和损坏偏好设置下的拒绝写入。指定写前导出备份的命令仍走兼容路径。
+运行 `node --experimental-strip-types scripts/verify-cli-writes.mjs PATH_TO_EXECUTABLE`。[测试](../../scripts/verify-cli-writes.mjs)与应用的数据编码逐字节比对日文件，核实每个月的成员列表。它还验证只预览不写入、切换、撤销、拆分、合并、批量标签和损坏偏好设置下的拒绝写入。如果用户指定写入前先导出备份，CLI 必须等导出成功才提交更改。
 
 ## Agent 互操作
 

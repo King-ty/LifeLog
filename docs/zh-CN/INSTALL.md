@@ -88,7 +88,7 @@ TestFlight／App Store 发布需要 Apple Developer Program、分发签名及相
 
 macOS（通用版）与 Windows 图形安装包已自带 `lifelog` 命令（见上方对应章节）；Linux 以单独安装 CLI 为主。以下说明基于发行页产物的单独安装方式。
 
-从 v0.5.0 起，单个可执行文件已包含 CLI、运行时、文件存储与同步引擎。根据系统选择 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`。本机命令可在桌面应用关闭时离线使用。Linux 用系统 D-Bus 和 Secret Service 保存凭据。
+从 v0.5.0 起，单个可执行文件已包含 CLI、文件存储与同步引擎。根据系统选择 `lifelog-macos-arm64`、`lifelog-macos-x64`、`lifelog-linux-x64` 或 `lifelog-windows-x64.exe`。本机命令可在桌面应用关闭时离线使用。Linux 用系统 D-Bus 和 Secret Service 保存凭据。
 
 单装脚本（推荐，macOS／Linux／Windows 均提供）会校验发行页 SHA-256，自动复用默认工作区与系统钥匙串，且不改动工作区数据或凭据：
 

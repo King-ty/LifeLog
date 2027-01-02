@@ -19,11 +19,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 
-# Only the self-contained CLI embeds the script engine and HTTP adapter.
-rquickjs = { version = "=0.15.0", optional = true }
+# Command, provider and archive dependencies of the standalone executable.
 base64 = { version = "0.22", optional = true }
+# Select the Rust compression backend for zip/deflate-flate2.
 flate2 = { version = "1.1", optional = true }
-getrandom = { version = "0.4", optional = true }
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"], optional = true }
 jiff = { version = "0.2", features = ["tzdb-bundle-always"], optional = true }
 sha1 = { version = "0.10", optional = true }
@@ -47,19 +46,12 @@ required-features = ["standalone"]
 
 [features]
 standalone = [
-    "dep:rquickjs", "dep:base64", "dep:flate2", "dep:getrandom", "dep:jiff",
+    "dep:base64", "dep:flate2", "dep:jiff",
     "dep:icu_normalizer", "dep:sha1", "dep:ureq", "dep:url", "dep:uuid", "dep:zip", "dep:tempfile",
 ]
-
-[build-dependencies]
-rquickjs = { version = "=0.15.0", optional = true }
 
 [profile.compact]
 inherits = "release"
 opt-level = "s"
 strip = "symbols"
 codegen-units = 8
-
-# Keep the interpreter hot loop optimized, even in the size-oriented build.
-[profile.compact.package.rquickjs-sys]
-opt-level = 3

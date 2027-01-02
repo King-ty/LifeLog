@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import './bundle-cli-source.mjs';
 
 export const targets = {
   'linux-x64': 'x86_64-unknown-linux-gnu',
@@ -67,8 +66,15 @@ function buildEnv() {
   }
   return env;
 }
-function checkPaths(binary) {
+function checkBinary(binary) {
   const bytes = readFileSync(binary);
+  // Catch stale cross-target artifacts from a pre-migration build.
+  if (
+    bytes.includes('rquickjs') ||
+    ['__environment', '__session', '__tick'].every((key) => bytes.includes(key))
+  ) {
+    throw new Error('The standalone CLI contains a legacy command runtime');
+  }
   for (const [root, alias] of [...roots].reverse()) {
     for (const path of new Set([root, root.replaceAll('\\', '/')])) {
       for (const encoding of ['utf8', 'utf16le']) {
@@ -76,8 +82,9 @@ function checkPaths(binary) {
         if (at < 0) continue;
         // Describe only known origins in public logs, never the path itself.
         const tail = bytes.subarray(at, at + 480).toString(encoding);
-        const kind =
-          /quickjs|libgit2|openssl|libssh2|registry|\.rs\b|\.c\b/i.exec(tail);
+        const kind = /libgit2|openssl|libssh2|registry|\.rs\b|\.c\b/i.exec(
+          tail,
+        );
         throw new Error(
           `CLI contains an absolute build path (${alias}, ${encoding}, ${kind?.[0] || 'other'})`,
         );
@@ -93,6 +100,11 @@ export function buildCliExecutable(target, outfile, { testHost = false } = {}) {
   const triple = target === host ? null : targets[target];
   if (testHost && triple)
     throw new Error('CLI tests require the native target');
+  run(
+    process.execPath,
+    ['--experimental-strip-types', 'scripts/build-cli-contract.mjs'],
+    'CLI metadata',
+  );
   const cargo = process.env.CARGO || 'cargo';
   const options = [
     '--profile',
@@ -110,14 +122,14 @@ export function buildCliExecutable(target, outfile, { testHost = false } = {}) {
   run(cargo, ['build', ...options], `CLI build (${target})`, env);
   // Changing the path-remapping flags between build and test invalidates
   // every dependency, including the native libraries, on a cold CI runner.
-  if (testHost) run(cargo, ['test', ...options], 'Embedded CLI tests', env);
+  if (testHost) run(cargo, ['test', ...options], 'Native CLI tests', env);
   const binary = resolve(
     process.env.CARGO_TARGET_DIR || 'native/cli-host/target',
     ...(triple ? [triple] : []),
     'compact',
     isWindowsTarget(target) ? 'lifelog.exe' : 'lifelog',
   );
-  checkPaths(binary);
+  checkBinary(binary);
   copyFileSync(binary, outfile);
   console.log(`lifelog-${target} ${statSync(outfile).size} bytes`);
   return outfile;

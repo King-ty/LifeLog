@@ -2,8 +2,8 @@
 //! Preview and confirmation evaluate the same immutable proposal separately.
 use super::super::{entry::uid, transaction::Transaction};
 use super::{
-    contract, digest, instant, ledger, need, text, trial, valid, window, wire, Answer, Code, Defer,
-    Error, Session,
+    contract, digest, instant, ledger, need, text, trial, valid, window, wire, Answer, Code, Error,
+    Session, Storage,
 };
 use jiff::{tz::TimeZone, Timestamp};
 use lifelog_core::{
@@ -20,7 +20,7 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
     let mut normalized = vec![];
     let mut running = false;
     let mut ranges = vec![];
-    let links = contract()["links"].as_object().ok_or(Defer)?;
+    let links = contract()["links"].as_object().ok_or(Storage)?;
     let operations = &contract()["operations"];
     for value in items {
         let op = value["op"].as_str().ok_or(Code("invalid_request"))?;
@@ -74,7 +74,7 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
         running |= matches!(op, "start" | "stop" | "switch");
         for k in ["from", "to"] {
             if let Some(v) = item.get(k) {
-                item[k] = json!(wire::iso(instant(v, &s.zone)?).ok_or(Defer)?);
+                item[k] = json!(wire::iso(instant(v, &s.zone)?).ok_or(Storage)?);
             }
         }
         if matches!(op, "add" | "plan.add") {
@@ -94,10 +94,10 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
                         .any(|k| item.get(*k).is_some()),
             )?;
             let old = instant(&item["startedAt"], &s.zone)?;
-            item["startedAt"] = json!(wire::iso(old).ok_or(Defer)?);
+            item["startedAt"] = json!(wire::iso(old).ok_or(Storage)?);
             if !item.get("endedAt").is_some_and(Value::is_null) {
                 item["endedAt"] =
-                    json!(wire::iso(instant(&item["endedAt"], &s.zone)?).ok_or(Defer)?);
+                    json!(wire::iso(instant(&item["endedAt"], &s.zone)?).ok_or(Storage)?);
             }
             ranges.push((old, old + 1));
             let a = wire::instant(&item["from"]).unwrap_or(old);
@@ -117,16 +117,16 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
         }
         normalized.push(item);
     }
-    let mut scope = s.index.catalog.select(None, running).ok_or(Defer)?;
+    let mut scope = s.index.catalog.select(None, running).ok_or(Storage)?;
     if running {
-        scope.days.insert(utc_day(now).ok_or(Defer)?);
+        scope.days.insert(utc_day(now).ok_or(Storage)?);
     }
     for range in ranges {
         // The overlap reader selects existing files only. A new UTC day
         // inside a populated month still needs the destination checkpoint
         // so that the sparse transaction preserves all unselected siblings.
-        scope.days.insert(utc_day(range.0).ok_or(Defer)?);
-        let part = s.index.catalog.select(Some(range), false).ok_or(Defer)?;
+        scope.days.insert(utc_day(range.0).ok_or(Storage)?);
+        let part = s.index.catalog.select(Some(range), false).ok_or(Storage)?;
         scope.days.extend(part.days);
         scope.folders.extend(part.folders);
     }
@@ -135,7 +135,7 @@ fn prepare(s: &Session<'_>, source: &Value, now: i64) -> Answer<(Value, Selectio
 
 fn local(ms: i64, zone: &TimeZone) -> Answer<String> {
     let time = Timestamp::from_millisecond(ms)
-        .map_err(|_| Defer)?
+        .map_err(|_| Storage)?
         .to_zoned(zone.clone());
     let fraction = if ms.rem_euclid(1000) == 0 {
         String::new()
@@ -177,17 +177,17 @@ pub(super) fn process(s: Session<'_>, request: &Value) -> Answer {
     };
     let (items, scope) = prepare(&s, &request["items"], at)?;
     let book = ledger(&s.basic.meta);
-    let seq = book["sequence"].as_u64().ok_or(Defer)?;
+    let seq = book["sequence"].as_u64().ok_or(Storage)?;
     let mut proposal = if apply {
         need(items == request["items"], "stale")?;
         let mut v = request.clone();
-        v.as_object_mut().ok_or(Defer)?.remove("review");
+        v.as_object_mut().ok_or(Storage)?.remove("review");
         v
     } else {
         json!({"workspace":request["workspace"],"requestId":format!("{seq}.{}",uid()),
-            "timeZone":s.name,"at":wire::iso(at).ok_or(Defer)?,"items":items})
+            "timeZone":s.name,"at":wire::iso(at).ok_or(Storage)?,"items":items})
     };
-    let mut tx = Transaction::open(s.store, s.index, scope).ok_or(Defer)?;
+    let mut tx = Transaction::open(s.store, s.index, scope).ok_or(Storage)?;
     let (source, draft) = tx.pair();
     need(
         source.meta["revision"] == s.basic.meta["revision"] && ledger(&source.meta) == book,
@@ -196,7 +196,7 @@ pub(super) fn process(s: Session<'_>, request: &Value) -> Answer {
     let outcome = trial::simulate(source, draft, &proposal, s.now);
     let trial = match outcome {
         Err(Code("conflict")) => return Err(Code("conflict")),
-        Err(Defer) => return Err(Defer),
+        Err(Storage) => return Err(Storage),
         Err(_) if apply => return Err(Code("stale")),
         other => other?,
     };
@@ -217,8 +217,8 @@ pub(super) fn process(s: Session<'_>, request: &Value) -> Answer {
     need(request["review"] == trial.review, "stale")?;
     let receipt =
         json!({"requestId":request["requestId"],"hash":digest(request)?,"results":trial.results});
-    draft.meta["agentReceipts"] = append(book, receipt, window() as usize).ok_or(Defer)?;
-    let patch = tx.prepare().ok_or(Defer)?;
+    draft.meta["agentReceipts"] = append(book, receipt, window() as usize).ok_or(Storage)?;
+    let patch = tx.prepare().ok_or(Storage)?;
     // From this point, an uncertain outcome must only be checked through the
     // original receipt. Never fall through and execute the request twice.
     match tx.submit(patch) {

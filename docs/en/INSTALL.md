@@ -66,7 +66,7 @@ Find LifeLog in [AppGallery](https://appgallery.huawei.com/app/C6917616652333600
 
 macOS (universal) and Windows installers already bundle the `lifelog` command (see those sections above); on Linux install the CLI directly. The steps below cover standalone installs from release assets.
 
-Starting with v0.5.0, one executable contains the CLI, runtime, file store and sync engine. Choose `lifelog-macos-arm64`, `lifelog-macos-x64`, `lifelog-linux-x64` or `lifelog-windows-x64.exe` for your system. Local commands work offline with the desktop app closed. Linux uses the system D-Bus service and Secret Service for saved credentials.
+Starting with v0.5.0, one executable contains the CLI, file store and sync engine. Choose `lifelog-macos-arm64`, `lifelog-macos-x64`, `lifelog-linux-x64` or `lifelog-windows-x64.exe` for your system. Local commands work offline with the desktop app closed. Linux uses the system D-Bus service and Secret Service for saved credentials.
 
 Single-install scripts (recommended; available for macOS, Linux and Windows) verify published SHA-256 digests, reuse the default workspace and OS keychain, and never modify workspace data or credentials:
 

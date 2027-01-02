@@ -18,12 +18,12 @@ use std::io::{self, IsTerminal, Read};
 
 #[derive(Debug)]
 enum Error {
-    // Only read-only code can yield to the compatibility implementation.
-    Defer,
+    // No reply can include raw storage or user-supplied text.
+    Storage,
     Code(&'static str),
     Details(&'static str, Value),
 }
-use Error::{Code, Defer};
+use Error::{Code, Storage};
 type Answer<T = Value> = Result<T, Error>;
 impl From<&'static str> for Error {
     fn from(code: &'static str) -> Self {
@@ -41,11 +41,11 @@ fn valid(ok: bool) -> Answer<()> {
     need(ok, "invalid_request")
 }
 fn digest(value: &Value) -> Answer<String> {
-    wire::digest(value).ok_or(Defer)
+    wire::digest(value).ok_or(Storage)
 }
 fn workspace(view: &View) -> Answer<String> {
     let hash = digest(&json!([
-        view.files.get("manifest.json").ok_or(Defer)?["workspaceId"],
+        view.files.get("manifest.json").ok_or(Storage)?["workspaceId"],
         view.meta["deviceId"]
     ]))?;
     Ok(hash[..24].to_string())
@@ -58,7 +58,11 @@ fn window() -> u64 {
 fn check_ledger(view: &View, request: &Value, commit: bool) -> Answer<Option<Value>> {
     valid(text(&request["requestId"]))?;
     let book = ledger(&view.meta);
-    let receipt = previous(&book, request["requestId"].as_str().ok_or(Defer)?, window())?;
+    let receipt = previous(
+        &book,
+        request["requestId"].as_str().ok_or(Storage)?,
+        window(),
+    )?;
     if let Some(row) = receipt {
         if commit {
             need(row["hash"] == digest(request)?, "stale")?;
@@ -82,15 +86,15 @@ struct Session<'a> {
 
 fn execute(args: &Args, store: &Store, input: &Value) -> Answer {
     let now = Timestamp::now().as_millisecond();
-    let index = store.index().ok_or(Defer)?;
-    let basic = store.view(&index, &Selection::default()).ok_or(Defer)?;
-    let preferences = basic.files.get("preferences.json").ok_or(Defer)?;
+    let index = store.index().ok_or(Storage)?;
+    let basic = store.view(&index, &Selection::default()).ok_or(Storage)?;
+    let preferences = basic.files.get("preferences.json").ok_or(Storage)?;
     let name = if args.has("timezone") {
         args.get("timezone").ok_or(Code("invalid_time"))?.to_owned()
     } else if preferences["timezoneMode"] == "fixed" {
         preferences["fixedTimeZone"]
             .as_str()
-            .ok_or(Defer)?
+            .ok_or(Storage)?
             .to_owned()
     } else {
         wire::system_zone()
@@ -169,8 +173,8 @@ fn call(args: &Args, raw: &[u8]) -> Answer {
         _ => &input,
     };
     valid(text(&request["workspace"]))?;
-    need(present(&args.root().ok_or(Defer)?), "uninitialized")?;
-    let store = Store::open(args).ok_or(Defer)?;
+    need(present(&args.root().ok_or(Storage)?), "uninitialized")?;
+    let store = Store::open(args).ok_or(Storage)?;
     let token = store.agent_lease().map_err(Code)?;
     let result = execute(args, &store, &input);
     // Store::drop also owns the lease on exit. Never replay a possibly
@@ -187,10 +191,7 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
         Ok(payload) => Reply::agent(payload),
         Err(Code(code)) => Reply::failure(args.locale(), code),
         Err(Error::Details(code, details)) => Reply::agent_error(args.locale(), code, details),
-        Err(Defer) => {
-            crate::files::retain_input(raw);
-            None
-        }
+        Err(Storage) => Reply::failure(args.locale(), "storage"),
     }
 }
 fn instant(value: &Value, zone: &TimeZone) -> Answer<i64> {
