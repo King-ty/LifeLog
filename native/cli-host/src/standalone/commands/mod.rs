@@ -96,6 +96,11 @@ impl Reply {
         })
     }
     fn storage_error(locale: &str, code: &str) -> Self {
+        let status = code
+            .strip_prefix("sync.http#")
+            .and_then(|value| value.parse::<u16>().ok())
+            .filter(|n| (100..600).contains(n));
+        let code = if status.is_some() { "sync.http" } else { code };
         let messages = &contract()["diagnostics"][locale];
         let safe = if messages[code].is_string() {
             code
@@ -103,7 +108,7 @@ impl Reply {
             "storage.journal"
         };
         Self {
-            body: json!({"code":safe,"error":messages[safe]}).to_string(),
+            body: json!({"code":safe,"error":messages[safe].as_str().unwrap_or_default().replace("{status}",&status.map(|v|v.to_string()).unwrap_or_default())}).to_string(),
             code: if matches!(safe, "sync.conflictScope" | "sync.conflicts") {
                 6
             } else if matches!(safe, "storage.busy" | "sync.busy" | "sync.nativeBusy") {

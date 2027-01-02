@@ -206,6 +206,12 @@ During manual sync a repository with one record per file can be converted after 
 
 Run `node --experimental-strip-types scripts/verify-cli-upgrade.mjs <binary>` to compare the converted tree to the reference codec, including a deletion, a running timer, an unrelated file and a follow-up merge.
 
+### Read hosted Git objects
+
+An explicit repository check can recover a missing hosted commit through the configured provider API when the native cache is shallow. HTTPS requests are restricted to the configured GitHub or Gitee API, with no redirects. A credential change interrupts the request. The reader checks response shape and blob identity and refuses truncated trees. Plain Git URLs and local repositories never enter this path.
+
+The CLI host tests use simulated, in-process provider responses and verify missing history, branch encoding, invalid objects, failed authentication, rate limits and redaction. They do not establish live account access.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

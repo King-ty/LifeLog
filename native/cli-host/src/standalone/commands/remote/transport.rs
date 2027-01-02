@@ -1,6 +1,6 @@
 //! Repository and token are scoped to one command. Never put either in a
 //! diagnostic. Git-only endpoints do not even issue a vault request.
-use super::{credentials, supplied, target::Target, token, Args, Result, Store, BAD};
+use super::{api::Api, credentials, supplied, target::Target, token, Args, Result, Store, BAD};
 use serde_json::{json, Value};
 pub const INVALID: &str = "sync.invalidSnapshot";
 pub fn locked<T>(store: &Store, task: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -28,6 +28,7 @@ pub struct Git<'a> {
     destination: Value,
     lease: Option<Value>,
     secret: String,
+    api: Option<Api>,
 }
 impl<'a> Git<'a> {
     pub fn open(store: &'a Store, t: &Target, args: &Args) -> Result<Self> {
@@ -53,7 +54,9 @@ impl<'a> Git<'a> {
                 json!({"provider":provider,"owner":owner,"repo":repo,"branch":branch})
             }
         };
+        let api = t.hosted().then(|| Api::new(&destination)).transpose()?;
         Ok(Self {
+            api,
             store,
             destination,
             lease,
@@ -68,7 +71,25 @@ impl<'a> Git<'a> {
         }
         Ok(())
     }
-    pub fn call(&self, mut command: Value) -> Result<Value> {
+    pub fn call(&self, command: Value) -> Result<Value> {
+        if let Some(api) = &self.api {
+            if matches!(
+                command["op"].as_str(),
+                Some("fetch" | "commit" | "tree" | "blobs")
+            ) {
+                self.valid()?;
+                if !api.reading.get() {
+                    if let Ok(data) = self.native(command.clone()) {
+                        return Ok(data);
+                    }
+                    api.reading.set(true);
+                }
+                return api.connect(&self.secret, &|| self.valid()).read(&command);
+            }
+        }
+        self.native(command)
+    }
+    fn native(&self, mut command: Value) -> Result<Value> {
         if matches!(command["op"].as_str(), Some("fetch" | "push")) {
             self.valid()?;
             command["token"] = json!(self.secret);
@@ -95,5 +116,20 @@ impl<'a> Git<'a> {
             .as_str()
             .map(str::to_owned)
             .ok_or(INVALID.into())
+    }
+}
+
+// The fake has no network destination or credential lease. Native cache
+// reads necessarily miss, exercising the identical fallback decision.
+#[cfg(test)]
+impl<'a> Git<'a> {
+    pub fn simulated(store: &'a Store, api: Api) -> Self {
+        Self {
+            store,
+            destination: Value::Null,
+            api: Some(api),
+            lease: None,
+            secret: "ephemeral".into(),
+        }
     }
 }
