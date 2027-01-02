@@ -12,7 +12,7 @@ import {
   type Workspace,
 } from '../../lib/core.ts';
 import { taskOverdue } from '../../lib/task-time.ts';
-import { expandedPlans } from '../../lib/recurrence.ts';
+import { expandedPlans } from './recurrence.ts';
 
 export type ProjectInput = Pick<Project, 'name'> &
   Partial<
