@@ -25,6 +25,9 @@ enum Rule {
         rows: u32,
         elapsed: Option<f64>,
     },
+    EntryWrite {
+        command: crate::entry::Write,
+    },
     Timer {
         command: Box<recording::timer::Command>,
     },
@@ -100,6 +103,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
             "protocol": 1,
             "target": if cfg!(target_arch = "wasm32") { "wasm" } else { "native" }
         }),
+        Rule::EntryWrite { command } => command.apply()?,
         Rule::Timer { command } => match command.apply() {
             Ok(change) => serde_json::to_value(change).ok()?,
             Err(error) => json!({"error":error}),
