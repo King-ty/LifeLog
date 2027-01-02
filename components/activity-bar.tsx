@@ -12,8 +12,8 @@ import {
   type Suggestion,
 } from '@/lib/activity-suggestions';
 import {
-  startActivity,
-  startTemplate,
+  startActivityProgram,
+  startTemplateProgram,
   type Activity,
 } from '@/lib/reusable-activity';
 import { useI18n } from './i18n-provider';
@@ -66,12 +66,19 @@ export async function beginActivity(
 ) {
   if ('template' in option)
     return begin((ws, s, at) =>
-      startTemplate(ws, option.template, s.deviceId, zone, at, s.conflicts),
+      startTemplateProgram(
+        ws,
+        option.template,
+        s.deviceId,
+        zone,
+        at,
+        s.conflicts,
+      ),
     );
   const { suggestion } = option;
   return begin(
     (ws, s, at, original) =>
-      startActivity(
+      startActivityProgram(
         ws,
         suggestionSource(original, suggestion, s.conflicts, Date.parse(at)),
         s.deviceId,

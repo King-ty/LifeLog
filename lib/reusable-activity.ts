@@ -1,5 +1,6 @@
+import { runInline, type Operation } from './operation.ts';
 import {
-  addEntry,
+  addEntryProgram,
   type Conflict,
   type Entry,
   type Workspace,
@@ -67,16 +68,16 @@ export function reusableActivity(
   };
 }
 
-export function startActivity(
+export function* startActivityProgram(
   w: Workspace,
   source: Source,
   deviceId: string,
   timeZone: string,
   startedAt: string,
   conflicts: Conflict[] = [],
-) {
+): Operation<Entry> {
   const { tagIds, habitId, ...fields } = reusableActivity(w, source, conflicts);
-  const entry = addEntry(
+  const entry = yield* addEntryProgram(
     w,
     {
       ...fields,
@@ -94,15 +95,15 @@ export function startActivity(
   return entry;
 }
 
-export function startTemplate(
+export function* startTemplateProgram(
   w: Workspace,
   expected: ActivityTemplate,
   deviceId: string,
   timeZone: string,
   startedAt: string,
   conflicts: Conflict[] = [],
-) {
-  return startActivity(
+): Operation<Entry> {
+  return yield* startActivityProgram(
     w,
     currentTemplate(w, expected, conflicts),
     deviceId,
@@ -110,4 +111,15 @@ export function startTemplate(
     startedAt,
     conflicts,
   );
+}
+
+export function startActivity(
+  ...args: Parameters<typeof startActivityProgram>
+) {
+  return runInline(startActivityProgram(...args));
+}
+export function startTemplate(
+  ...args: Parameters<typeof startTemplateProgram>
+) {
+  return runInline(startTemplateProgram(...args));
 }

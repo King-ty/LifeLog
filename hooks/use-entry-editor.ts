@@ -1,13 +1,14 @@
 'use client';
+import { run as runOperation } from '@/lib/operation';
 import { useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import {
-  addEntry,
+  addEntryProgram,
   canonical,
   clone,
   ensureTags,
   localInput,
-  updateEntry,
+  updateEntryProgram,
   type Entry,
   type Plan,
   type Workspace,
@@ -26,7 +27,7 @@ import { getPlan, materializePlan } from '@/lib/recurrence';
 import { tagNames } from '@/lib/tag-names';
 import {
   adjacentEntries,
-  editWithNeighbors,
+  editWithNeighborsProgram,
   linkedEntries,
   overlapRows,
   type Neighbors,
@@ -263,7 +264,7 @@ export function useEntryEditor({
           tr('这段时间已有记录；请调整时间，或勾选“允许重叠记录”后保存。'),
         );
       const result = await change(
-        (ws, s) => {
+        async (ws, s) => {
           const overlap = overlapDetails(
             overlapRows(ws.entries, links),
             Date.parse(from),
@@ -299,36 +300,10 @@ export function useEntryEditor({
               throw new Error(
                 tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
               );
-            saved = editWithNeighbors(
-              ws,
-              editing,
-              {
-                projectId:
-                  entryForm.projectId === 'none' ? null : entryForm.projectId,
-                description: entryForm.description,
-                taskId: entryForm.taskId === 'none' ? null : entryForm.taskId,
-                planId: entryForm.planId === 'none' ? null : entryForm.planId,
-                habitId:
-                  entryForm.habitId === 'none' ? null : entryForm.habitId,
-                startedAt: from,
-                endedAt: to,
-                startTimeZone: startChanged ? formZone : editing.startTimeZone,
-                endTimeZone: to
-                  ? endChanged
-                    ? formZone
-                    : editing.endTimeZone
-                  : null,
-                categoryId:
-                  entryForm.categoryId === 'none' ? null : entryForm.categoryId,
-                tagIds: ensureTags(ws, tagNames(entryForm.tags)),
-              },
-              links,
-              s.conflicts,
-            );
-          } else
-            saved = [
-              addEntry(
+            saved = await runOperation(
+              editWithNeighborsProgram(
                 ws,
+                editing,
                 {
                   projectId:
                     entryForm.projectId === 'none' ? null : entryForm.projectId,
@@ -339,14 +314,52 @@ export function useEntryEditor({
                     entryForm.habitId === 'none' ? null : entryForm.habitId,
                   startedAt: from,
                   endedAt: to,
-                  timeZone: formZone,
+                  startTimeZone: startChanged
+                    ? formZone
+                    : editing.startTimeZone,
+                  endTimeZone: to
+                    ? endChanged
+                      ? formZone
+                      : editing.endTimeZone
+                    : null,
                   categoryId:
                     entryForm.categoryId === 'none'
                       ? null
                       : entryForm.categoryId,
-                  tags: tagNames(entryForm.tags),
+                  tagIds: ensureTags(ws, tagNames(entryForm.tags)),
                 },
-                s.deviceId,
+                links,
+                s.conflicts,
+              ),
+            );
+          } else
+            saved = [
+              await runOperation(
+                addEntryProgram(
+                  ws,
+                  {
+                    projectId:
+                      entryForm.projectId === 'none'
+                        ? null
+                        : entryForm.projectId,
+                    description: entryForm.description,
+                    taskId:
+                      entryForm.taskId === 'none' ? null : entryForm.taskId,
+                    planId:
+                      entryForm.planId === 'none' ? null : entryForm.planId,
+                    habitId:
+                      entryForm.habitId === 'none' ? null : entryForm.habitId,
+                    startedAt: from,
+                    endedAt: to,
+                    timeZone: formZone,
+                    categoryId:
+                      entryForm.categoryId === 'none'
+                        ? null
+                        : entryForm.categoryId,
+                    tags: tagNames(entryForm.tags),
+                  },
+                  s.deviceId,
+                ),
               ),
             ];
           s.entryUndo = {
@@ -407,13 +420,15 @@ export function useEntryEditor({
       if (!editing) return;
       try {
         await change(
-          (ws) => {
+          async (ws) => {
             const current = ws.entries.find((e) => e.id === editing.id);
             if (canonical(current) !== canonical(editing))
               throw new Error(
                 tr('这条记录已在其他位置修改，请关闭后重新打开，避免覆盖'),
               );
-            updateEntry(ws, editing.id, { deletedAt: null });
+            await runOperation(
+              updateEntryProgram(ws, editing.id, { deletedAt: null }),
+            );
           },
           tr('记录已恢复'),
           false,

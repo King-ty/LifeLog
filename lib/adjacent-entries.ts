@@ -1,6 +1,7 @@
+import { runInline, type Operation } from './operation.ts';
 import {
   canonical,
-  updateEntry,
+  updateEntryProgram,
   type Entry,
   type Conflict,
   type Workspace,
@@ -50,14 +51,15 @@ export function overlapRows(entries: Entry[], links: Neighbors) {
 
 // Called inside the entry transaction. Stage every new endpoint before
 // replacing any row, so a validation error leaves the entire group intact.
-export function editWithNeighbors(
+export function* editWithNeighborsProgram(
   w: Workspace,
   target: Entry,
   patch: Partial<Entry>,
   links: Neighbors,
   conflicts: Conflict[],
-) {
-  if (!links.previous && !links.next) return [updateEntry(w, target.id, patch)];
+): Operation<Entry[]> {
+  if (!links.previous && !links.next)
+    return [yield* updateEntryProgram(w, target.id, patch)];
   const before = [target, ...linkedEntries(links)];
   const current = adjacentEntries(w.entries, target);
   for (const side of ['previous', 'next'] as const) {
@@ -76,16 +78,16 @@ export function editWithNeighbors(
       throw new AppError('entryEdit.conflict');
   }
   const working = { ...w, entries: [...before] };
-  const edited = updateEntry(working, target.id, patch);
+  const edited = yield* updateEntryProgram(working, target.id, patch);
   if (links.previous)
-    updateEntry(working, links.previous.id, {
+    yield* updateEntryProgram(working, links.previous.id, {
       endedAt: edited.startedAt,
       endTimeZone: edited.startTimeZone,
     });
   if (links.next) {
     if (!edited.endedAt || !edited.endTimeZone)
       throw new AppError('entryEdit.changed');
-    updateEntry(working, links.next.id, {
+    yield* updateEntryProgram(working, links.next.id, {
       startedAt: edited.endedAt,
       startTimeZone: edited.endTimeZone,
     });
@@ -94,4 +96,10 @@ export function editWithNeighbors(
     w.entries[at] = working.entries[i];
   });
   return working.entries;
+}
+
+export function editWithNeighbors(
+  ...args: Parameters<typeof editWithNeighborsProgram>
+) {
+  return runInline(editWithNeighborsProgram(...args));
 }

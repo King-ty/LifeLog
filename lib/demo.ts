@@ -1,5 +1,10 @@
 import { addHabitProgram, addHabitLogProgram, ALL_WEEKDAYS } from './habits.ts';
-import { createWorkspace, addEntry, uid, type Workspace } from './core.ts';
+import {
+  createWorkspace,
+  addEntryProgram,
+  uid,
+  type Workspace,
+} from './core.ts';
 import { run, runInline, type Operation } from './operation.ts';
 import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
 import { addTask, updateTask } from './tasks.ts';
@@ -26,9 +31,9 @@ function* demoProgram(): Operation<Workspace> {
   ] as const;
   for (let d = 13; d >= 0; d--) {
     let cursor = now - d * 86400000 - 6 * 3600000;
-    activities.forEach((a, i) => {
+    for (const [i, a] of activities.entries()) {
       const mins = [50, 95, 35, 25, 80][i] + (d % 3) * 5;
-      addEntry(
+      yield* addEntryProgram(
         w,
         {
           description: a[0],
@@ -42,7 +47,7 @@ function* demoProgram(): Operation<Workspace> {
         device,
       );
       cursor += (mins + 12) * 60000;
-    });
+    }
   }
   const today = dateKey(now, systemZone());
   const design = addTask(
@@ -221,7 +226,7 @@ function* demoProgram(): Operation<Workspace> {
   w.plans = w.plans.filter((p) => p.id !== recurring.id);
   const yesterday = occurrence(series, shiftDate(today, -1))!;
   materializePlan(w, yesterday.id);
-  addEntry(
+  yield* addEntryProgram(
     w,
     {
       description: '读完这一章，顺手整理摘记',
@@ -273,7 +278,7 @@ function* demoProgram(): Operation<Workspace> {
     const day = `${Number(today.slice(0, 4)) - years}${today.slice(4)}`;
     if (!validDate(day)) continue;
     const startedAt = zonedInputToISO(`${day}T09:00`, systemZone());
-    addEntry(
+    yield* addEntryProgram(
       w,
       {
         description: '往年今日 · 阅读与整理',

@@ -1,5 +1,6 @@
+import { runInline, type Operation } from './operation.ts';
 import { execute } from './application.ts';
-import { startActivity } from './reusable-activity.ts';
+import { startActivityProgram } from './reusable-activity.ts';
 import {
   canonical,
   clone,
@@ -65,16 +66,16 @@ function selected(
     throw new AppError('entryEdit.changed');
   return rows as Entry[];
 }
-export function repeatEntry(
+export function* repeatEntryProgram(
   w: Workspace,
   id: string,
   deviceId: string,
   timeZone: string,
   at = new Date().toISOString(),
   conflicts: Conflict[] = [],
-) {
+): Operation<Entry> {
   const [e] = selected(w, [id], conflicts);
-  return startActivity(w, e, deviceId, timeZone, at, conflicts);
+  return yield* startActivityProgram(w, e, deviceId, timeZone, at, conflicts);
 }
 function attributes(e: Entry) {
   const extensions = { ...e.extensions };
@@ -358,4 +359,8 @@ export async function undoEntryEdit(w: Workspace, state: EditState) {
   for (const e of after.values()) validateEntry(e, w);
   w.entries = w.entries.map((e) => after.get(e.id) || e);
   state.entryUndo = null;
+}
+
+export function repeatEntry(...args: Parameters<typeof repeatEntryProgram>) {
+  return runInline(repeatEntryProgram(...args));
 }

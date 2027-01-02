@@ -1,3 +1,4 @@
+import { runInline, type Operation } from './operation.ts';
 import { weekday } from './agenda-dates.ts';
 import {
   expandedPlans,
@@ -7,7 +8,7 @@ import {
   type PlanCatalog,
 } from './recurrence.ts';
 import {
-  addEntry,
+  addEntryProgram,
   clone,
   ensureTags,
   uid,
@@ -153,17 +154,17 @@ export function arrangeTask(
   return plan;
 }
 
-export function recordPlan(
+export function* recordPlanProgram(
   w: Workspace,
   id: string,
   input: Omit<EntryInput, 'planId'>,
   deviceId: string,
-) {
+): Operation<Entry> {
   const p = materializePlan(w, id);
   if (!p || p.deletedAt) throw new Error('日程已取消或不存在');
   if (!input.endedAt && p.outcome)
     throw new Error('请先重新打开日程，再开始计时');
-  return addEntry(
+  return yield* addEntryProgram(
     w,
     {
       description: p.title,
@@ -416,4 +417,8 @@ export function layoutDay(items: CalendarItem[], start: number, end: number) {
   }
   finish();
   return clipped;
+}
+
+export function recordPlan(...args: Parameters<typeof recordPlanProgram>) {
+  return runInline(recordPlanProgram(...args));
 }

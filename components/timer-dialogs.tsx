@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { addEntry, timeLabel } from '@/lib/core';
+import { addEntryProgram, timeLabel } from '@/lib/core';
 import { entryDeviceName } from '@/lib/device-settings';
 import type { RunningTimer } from '@/hooks/use-running-timer';
 import type { LocalState } from '@/lib/local-state';
@@ -154,7 +154,7 @@ function TimerComposer({ timer, state, zone, busy, action }: Props) {
             void action(() =>
               timer.launch(
                 (ws, s, at) =>
-                  addEntry(
+                  addEntryProgram(
                     ws,
                     {
                       description,

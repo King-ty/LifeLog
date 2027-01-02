@@ -1,6 +1,7 @@
+import { runInline, type Operation } from './operation.ts';
 import {
   dateKey,
-  updateEntry,
+  updateEntryProgram,
   type Conflict,
   type Entry,
   type Plan,
@@ -125,12 +126,12 @@ export function confirmPlan(
 
 // Link an existing record without inferring any edits to its times, text,
 // task or project. The caller must supply the actual row under the write lock.
-export function linkEntry(
+export function* linkEntryProgram(
   w: Workspace,
   expected: Entry,
   plan: Plan | null,
   conflicts: readonly Conflict[],
-) {
+): Operation<Entry> {
   const current = w.entries.find((e) => e.id === expected.id);
   if (
     !current ||
@@ -144,5 +145,11 @@ export function linkEntry(
   )
     throw new AppError('entryEdit.changed');
   const linked = plan ? confirmPlan(w, plan, conflicts) : null;
-  return updateEntry(w, current.id, { planId: linked?.id || null });
+  return yield* updateEntryProgram(w, current.id, {
+    planId: linked?.id || null,
+  });
+}
+
+export function linkEntry(...args: Parameters<typeof linkEntryProgram>) {
+  return runInline(linkEntryProgram(...args));
 }

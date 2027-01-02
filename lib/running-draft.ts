@@ -1,8 +1,9 @@
+import { runInline, type Operation } from './operation.ts';
 import {
   canonical,
   clone,
   ensureTags,
-  updateEntry,
+  updateEntryProgram,
   uid,
   type Entry,
   type Workspace,
@@ -51,7 +52,10 @@ function draftPatch(ws: Workspace, draft: RunningDraft): Partial<Entry> {
   };
 }
 
-export function applyRunningDraft(ws: Workspace, draft: RunningDraft): Entry {
+export function* applyRunningDraftProgram(
+  ws: Workspace,
+  draft: RunningDraft,
+): Operation<Entry> {
   const current = runningEntry(
     ws,
     draft.id,
@@ -62,19 +66,19 @@ export function applyRunningDraft(ws: Workspace, draft: RunningDraft): Entry {
     draft.expected,
     '记录已在其他位置修改，当前输入未覆盖新版本。请重新编辑记录确认。',
   );
-  return updateEntry(ws, draft.id, draftPatch(ws, draft));
+  return yield* updateEntryProgram(ws, draft.id, draftPatch(ws, draft));
 }
 
-export function discardRunningEntry(
+export function* discardRunningEntryProgram(
   ws: Workspace,
   id: string,
   deletedAt: string,
-): Entry {
+): Operation<Entry> {
   runningEntry(ws, id, '记录已在其他位置结束或删除，请刷新');
-  return updateEntry(ws, id, { deletedAt });
+  return yield* updateEntryProgram(ws, id, { deletedAt });
 }
 
-export function stopRunningEntry(
+export function* stopRunningEntryProgram(
   ws: Workspace,
   id: string,
   options: {
@@ -82,7 +86,7 @@ export function stopRunningEntry(
     endTimeZone: string;
     draft?: RunningDraft | null;
   },
-): Entry {
+): Operation<Entry> {
   const current = runningEntry(ws, id, '记录已在其他位置结束或删除，请刷新');
   const patch: Partial<Entry> = {
     endedAt: options.endedAt,
@@ -103,7 +107,7 @@ export function stopRunningEntry(
     );
     Object.assign(patch, draftPatch(ws, draft));
   }
-  return updateEntry(ws, id, patch);
+  return yield* updateEntryProgram(ws, id, patch);
 }
 
 /**
@@ -125,4 +129,20 @@ export function reconcileRunningDraft(
   )
     return { ...latest, expected: clone(savedEntry) };
   return latest;
+}
+
+export function applyRunningDraft(
+  ...args: Parameters<typeof applyRunningDraftProgram>
+) {
+  return runInline(applyRunningDraftProgram(...args));
+}
+export function discardRunningEntry(
+  ...args: Parameters<typeof discardRunningEntryProgram>
+) {
+  return runInline(discardRunningEntryProgram(...args));
+}
+export function stopRunningEntry(
+  ...args: Parameters<typeof stopRunningEntryProgram>
+) {
+  return runInline(stopRunningEntryProgram(...args));
 }

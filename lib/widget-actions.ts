@@ -1,6 +1,6 @@
 import { AppError } from './errors.ts';
 import { localShortcuts } from './display-privacy.ts';
-import { startTemplate } from './reusable-activity.ts';
+import { startTemplateProgram } from './reusable-activity.ts';
 import { applyQuickAction, runQuickAction } from './quick-actions.ts';
 import type { LocalState } from './local-state.ts';
 
@@ -114,7 +114,7 @@ function dispatch<T>(
       },
       template
         ? (next, at) =>
-            startTemplate(
+            startTemplateProgram(
               next,
               template,
               state.deviceId,

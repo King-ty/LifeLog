@@ -67,7 +67,7 @@ import {
   pauseHabitProgram,
   removeHabitLog,
   setHabitTotalProgram,
-  startHabit,
+  startHabitProgram,
   undoHabitLogsProgram,
   updateHabitProgram,
   type HabitUndo,
@@ -441,7 +441,7 @@ export function HabitsWorkspace({
       else
         await guardStart((ws, s, at) => {
           assertHabitEditable(ws, h.id, s.conflicts);
-          return startHabit(ws, h.id, s.deviceId, zone, at);
+          return startHabitProgram(ws, h.id, s.deviceId, zone, at);
         });
       return;
     }
