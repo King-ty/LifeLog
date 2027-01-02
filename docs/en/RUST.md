@@ -232,6 +232,12 @@ The packaged CLI validates options before opening a workspace. Errors go to stde
 
 An agent may wait up to one minute for the shared sync lock. The wait happens before looking up a receipt or editing a draft. A duplicate request reads the first writer's receipt and returns its original IDs. Never retry the write after a missing acknowledgment. Run `node --experimental-strip-types scripts/verify-cli-diagnostics.mjs <binary>` to check both locales, lock contention and unchanged state after rejections.
 
+## Starting and replacing the WebAssembly module
+
+The browser and application WebViews load one optional asset in the background. [The installer](../../lib/core-wasm.ts) checks the ABI and exercises coverage, action, calendar and replica operations before switching any of them. The calendar checks include a leap-day month mask and a pair of touching intervals. A missing export, incompatible return value or load failure leaves all previously active rules in place. On a cold start this keeps the TypeScript calculations available. No probe reads or writes the workspace.
+
+Run `npm run core:check` to reject incomplete modules on both first load and replacement. `npm run test:core` starts each unit-test process with the built Wasm module and the production adapters. It fails if that module cannot load. Run `npm test` separately for the fallback. Set `LIFELOG_TEST_CLI` to the absolute path of a packaged command to exercise that binary in the CLI fixtures.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.

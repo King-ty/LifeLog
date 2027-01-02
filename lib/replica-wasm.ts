@@ -9,7 +9,7 @@ interface Rules extends WebAssembly.Exports {
 }
 export function wasmReplica(instance: WebAssembly.Instance): ReplicaEngine {
   const core = instance.exports as Rules;
-  return {
+  const engine: ReplicaEngine = {
     choose: core.replica_choose,
     blob: core.replica_blob,
     window: core.replica_window,
@@ -17,4 +17,15 @@ export function wasmReplica(instance: WebAssembly.Instance): ReplicaEngine {
     review: core.replica_review,
     archivePage: core.replica_archive_page,
   };
+  if (
+    engine.choose(true, 1, 2, false, false, false, 0) !== 0 ||
+    engine.choose(true, 1, 2, false, true, false, 0) !== 1 ||
+    engine.blob(true, false, false) !== -1 ||
+    engine.window(64, 64, 2) !== 72 ||
+    engine.restoreKind(2, 1) !== 1 ||
+    engine.review(false, false, true) !== 3 ||
+    engine.archivePage(0, 1, 16777216) !== -1
+  )
+    throw new Error('lifelog_replica');
+  return engine;
 }
