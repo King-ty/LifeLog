@@ -46,7 +46,8 @@ try {
     join(reference, 'node_modules'),
     'junction',
   );
-  const before = await compareWorkspace(modules(reference));
+  const old = await compareWorkspace(modules(reference));
+  const before = old.observations;
   const { instance } = await WebAssembly.instantiate(await readFile(webCore));
   const invoke = wasmActions(instance);
   const operations = new Set();
@@ -56,7 +57,12 @@ try {
   };
   await initializeApplication(exchange, 'wasm');
   setActionEngine(exchange);
-  const after = await compareWorkspace(modules(root));
+  const candidate = await compareWorkspace(modules(root));
+  const after = candidate.observations;
+  // ZIP container timestamps and compression are not part of the contract.
+  // Decode both directions and compare the exact UTF-8 files from the writer.
+  assert.deepEqual(await candidate.readFiles(old.archive), old.snapshot);
+  assert.deepEqual(await old.readFiles(candidate.archive), candidate.snapshot);
   assert.deepEqual(Object.keys(after), Object.keys(before));
   for (const key of Object.keys(before)) {
     try {
@@ -65,11 +71,35 @@ try {
       throw new Error('v0.5.0 differential failed at ' + key, { cause });
     }
   }
+  // Fail if the client starts satisfying the same assertions without Rust.
+  for (const name of [
+    'identify',
+    'entryWrite',
+    'timer',
+    'bulkEdit',
+    'undoEntries',
+    'taskCompletion',
+    'planSlot',
+    'seriesChange',
+    'habitProgress',
+    'habitGoal',
+    'habitLog',
+    'goalAlerts',
+    'catalogEdit',
+    'budgetEdit',
+    'projectReview',
+    'coverage',
+    'archiveBatch',
+    'window',
+    'publication',
+    'replicaPolicy',
+  ])
+    assert.ok(operations.has(name), 'Missing Rust operation: ' + name);
   console.log(
     JSON.stringify({
       reference: release,
       checks: Object.keys(before).length,
-      operations: [...operations].sort(),
+      operations: [...operations].sort((a, b) => a.localeCompare(b)),
     }),
   );
 } finally {

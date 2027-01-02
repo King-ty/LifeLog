@@ -21,6 +21,11 @@ export async function compareWorkspace(load) {
   const series = await load('recurrence');
   const habits = await load('habits');
   const progress = await load('habit-progress');
+  const { goalResult } = await load('time-goals');
+  const { goalReminders } = await load('goal-reminders');
+  const { fileChange, needsStaging } = await load('github-upload');
+  const { adjustedWindow } = await load('sync-batches');
+  const { archiveBlob, readArchive } = await load('archive-backup');
   const now = Date.parse('2026-03-09T09:00:00.123Z');
   const at = new Date(now).toISOString();
   const day = '2026-03-08';
@@ -287,6 +292,14 @@ export async function compareWorkspace(load) {
       'completed',
     ])
       record('tasks ' + view, tasks.taskList(w, view, day, { zone }));
+    const future = expanded
+      .filter((p) => p.occurrence?.seriesId === seq.id)
+      .at(-1);
+    record(
+      'future edit',
+      series.editOccurrence(w, future.id, { title: 'Future' }, 'future'),
+    );
+    record('edited series', series.expandedPlans(w, day, '2026-05-02'));
     files('schedule');
     for (const kind of ['check', 'quantity', 'duration']) {
       const h = record(
@@ -308,6 +321,34 @@ export async function compareWorkspace(load) {
         ),
       );
       const input = { date: day, timeZone: zone };
+      record(
+        'revise ' + kind,
+        habits.updateHabit(
+          w,
+          h.id,
+          { name: 'Changed ' + kind },
+          {
+            target: kind === 'check' ? 1 : 20,
+            period: 'day',
+            weekdays: habits.ALL_WEEKDAYS,
+            daysPerWeek: null,
+          },
+          day,
+        ),
+      );
+      record('pause ' + kind, habits.pauseHabit(w, h.id, '2026-02-15', true));
+      record('resume ' + kind, habits.pauseHabit(w, h.id, '2026-02-17', false));
+      if (kind === 'duration') {
+        habits.updateHabit(w, h.id, { progressReminder: true });
+        const running = core.clone(w);
+        const start = '2026-03-09T08:35:00.000Z';
+        habits.startHabit(running, h.id, device, 'UTC', start);
+        for (const delta of [-1, 0, 1])
+          record(
+            'running goal ' + delta,
+            goalReminders(running, Date.parse(start) + 1200000 + delta, 'UTC'),
+          );
+      }
       record(
         'skip ' + kind,
         habits.addHabitLog(w, h.id, { ...input, status: 'skipped' }, device),
@@ -362,6 +403,29 @@ export async function compareWorkspace(load) {
         reminderItems(w, now, region, [], region, true),
       );
     }
+    for (const value of [5, 10, 15, 20, 25]) {
+      record(
+        'range ' + value,
+        goalResult({ bound: 'range', target: 10, upper: 20 }, value),
+      );
+    }
+    for (const ms of [0, 3.99, 4, 8, 12, 12.01, 100]) {
+      for (const size of [1, 16, 256])
+        record(
+          'window ' + size + ' ' + ms,
+          await adjustedWindow(size, size, ms),
+        );
+    }
+    for (const count of [0, 1, 99, 100, 101]) {
+      record(
+        'stage ' + count,
+        await needsStaging(
+          Array.from({ length: count }, (_, idx) =>
+            fileChange('fixture/' + idx, '中'),
+          ),
+        ),
+      );
+    }
     const catalog = record('catalog', buildFileCatalog(w));
     for (const offset of [-1, 0, 1]) {
       const start = Date.parse(split.at) + offset;
@@ -382,7 +446,13 @@ export async function compareWorkspace(load) {
     record('conflict', core.mergeWorkspaces(w, local, remote));
     record('restore preview', restoreDifferences(local, remote));
     record('ids issued', id);
-    return observations;
+    const archive = await archiveBlob(state);
+    const readFiles = async (blob) => {
+      const parsed = await readArchive(blob);
+      return core.toFiles(parsed.workspace);
+    };
+    assert.deepEqual(await readFiles(archive), snapshot);
+    return { observations, archive, readFiles, snapshot };
   } finally {
     ids.mock.restore();
     mock.timers.reset();
