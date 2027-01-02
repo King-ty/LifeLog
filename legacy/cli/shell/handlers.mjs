@@ -32,8 +32,13 @@ import {
   setProjectBudget,
   projectReport,
   projectReportCsv,
-} from '../../../lib/projects.ts';
-import { addNote, updateNote, listNotes, notesText } from '../../../lib/notes.ts';
+} from '../../lib/projects.ts';
+import {
+  addNote,
+  updateNote,
+  listNotes,
+  notesText,
+} from '../../../lib/notes.ts';
 import {
   addPlan,
   arrangeTask,

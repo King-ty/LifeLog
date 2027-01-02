@@ -1,6 +1,7 @@
 import { addHabit, addHabitLog, ALL_WEEKDAYS } from './habits.ts';
 import { createWorkspace, addEntry, uid, type Workspace } from './core.ts';
-import { addProject, setProjectBudget } from './projects.ts';
+import { run, runInline, type Operation } from './operation.ts';
+import { addProjectProgram, setProjectBudgetProgram } from './projects.ts';
 import { addTask, updateTask } from './tasks.ts';
 import { addNote } from './notes.ts';
 import { createSeries, occurrence, materializePlan } from './recurrence.ts';
@@ -12,7 +13,7 @@ import {
   zonedInputToISO,
   validDate,
 } from './core.ts';
-export function demoWorkspace(): Workspace {
+function* demoProgram(): Operation<Workspace> {
   const w = createWorkspace(),
     device = uid(),
     now = Date.now();
@@ -238,7 +239,7 @@ export function demoWorkspace(): Workspace {
     },
     device,
   );
-  const thesis = addProject(
+  const thesis = yield* addProjectProgram(
     w,
     {
       name: '完成论文',
@@ -249,7 +250,7 @@ export function demoWorkspace(): Workspace {
     },
     device,
   );
-  const app = addProject(
+  const app = yield* addProjectProgram(
     w,
     {
       name: '制作 LifeLog',
@@ -260,7 +261,7 @@ export function demoWorkspace(): Workspace {
     },
     device,
   );
-  setProjectBudget(w, thesis.id, today, 600, device);
+  yield* setProjectBudgetProgram(w, thesis.id, today, 600, device);
   for (const collection of [w.entries, w.tasks, w.plans, w.planSeries])
     for (const item of collection) {
       if (item.categoryId === w.categories[0].id) item.projectId = app.id;
@@ -364,4 +365,11 @@ export function demoWorkspace(): Workspace {
       );
   }
   return w;
+}
+
+export function demoWorkspace() {
+  return runInline(demoProgram());
+}
+export function loadDemoWorkspace() {
+  return run(demoProgram());
 }

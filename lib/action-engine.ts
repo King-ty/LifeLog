@@ -129,6 +129,10 @@ export type Operations = {
       unassigned: number;
     },
   ];
+  projectReview: [
+    import('./project-review.ts').ReviewPage,
+    Record<number, import('./project-review.ts').Progress>,
+  ];
   effort: [
     {
       from: number;
@@ -171,14 +175,21 @@ export type Operations = {
     { check: boolean; amount: number; recorded: number },
     { manual: number; create: boolean } | { error: 'belowRecorded' | 'check' },
   ];
-  projectBudget: [
+  catalogCreate: [
+    import('./catalog-commands.ts').Create,
+    { row: Record<string, unknown>; feature: string },
+  ];
+  catalogEdit: [import('./catalog-commands.ts').Edit, Record<string, unknown>];
+  budgetEdit: [
     {
       project: string;
       week: string;
       minutes: number | null;
-      previous?: number;
+      at: string;
+      device: string;
+      previous?: import('./core.ts').ProjectBudget;
     },
-    { id: string; minutes: number; deleted: boolean } | null,
+    import('./core.ts').ProjectBudget | null,
   ];
   arrange: [
     {

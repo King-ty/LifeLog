@@ -7,13 +7,17 @@ import {
   validDate,
 } from '../../lib/core.ts';
 import { applyQuickAction } from '../lib/quick-actions.ts';
-import { planTimerStop, runningTimers, clockAhead } from '../../lib/entry-time.ts';
+import {
+  planTimerStop,
+  runningTimers,
+  clockAhead,
+} from '../../lib/entry-time.ts';
 import { addPlan, planOverlaps, recordPlan } from '../../lib/plans.ts';
 import { getPlan } from '../../lib/recurrence.ts';
 import { addTask, completeTask, recordTask } from '../../lib/tasks.ts';
 import { addHabit, addHabitLog, ALL_WEEKDAYS } from '../../lib/habits.ts';
 import { addNote } from '../../lib/notes.ts';
-import { addProject } from '../../lib/projects.ts';
+import { addProject } from '../lib/projects.ts';
 import {
   RequestError,
   digest,

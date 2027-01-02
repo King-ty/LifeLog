@@ -1,40 +1,39 @@
 //! Project budgets and actual time. Use the application accumulator in pages
 //! small enough to avoid building a second copy of the entire date window.
 use super::*;
-use lifelog_core::analytics::Effort;
+use lifelog_core::{
+    analytics::Effort,
+    project::{Item, Period as Window, Progress},
+};
 
 #[derive(Default)]
 struct Row<'a> {
     project: Option<&'a Value>,
-    budget: Option<&'a Value>,
-    conflict: bool,
-    locked: bool,
+    progress: Progress,
     actual: i64,
     running: i64,
-    planned: i64,
-    all_day: i64,
     entries: i64,
     total: i64,
     active: i64,
-    tasks: i64,
-    completed: i64,
-    in_range: i64,
-    overdue: i64,
-    estimate: i64,
 }
 impl Row<'_> {
     fn summary(&self) -> Value {
-        json!({"actualMs":self.actual,"runningMs":self.running,"plannedMs":self.planned,
-      "completedInPeriod":self.in_range,"overdueTasks":self.overdue})
+        json!({"actualMs":self.actual,"runningMs":self.running,"plannedMs":self.progress.planned_ms,
+      "completedInPeriod":self.progress.completed_in_period,"overdueTasks":self.progress.overdue_tasks})
     }
     fn value(&self) -> Value {
-        let project = self.project.unwrap_or(&Value::Null);
-        json!({"project":project,"actualMs":self.actual,"runningMs":self.running,"plannedMs":self.planned,
-     "allDayPlans":self.all_day,"entryCount":self.entries,"totalActualMs":self.total,"totalRunningMs":self.active,
-     "taskCount":self.tasks,"completedTasks":self.completed,"completedInPeriod":self.in_range,
-     "overdueTasks":self.overdue,"taskEstimateMs":self.estimate,
-     "totalBudgetMinutes":if self.locked{&Value::Null}else{&project["totalBudgetMinutes"]},
-     "weeklyBudgetMinutes":self.budget,"budgetConflict":self.conflict})
+        let p = &self.progress;
+        let budget = p.budget.as_ref();
+        json!({
+            "project":self.project,"actualMs":self.actual,"runningMs":self.running,
+            "entryCount":self.entries,"totalActualMs":self.total,"totalRunningMs":self.active,
+            "plannedMs":p.planned_ms,"allDayPlans":p.all_day_plans,"taskCount":p.task_count,
+            "completedTasks":p.completed_tasks,"completedInPeriod":p.completed_in_period,
+            "overdueTasks":p.overdue_tasks,"taskEstimateMs":p.task_estimate_ms,
+            "totalBudgetMinutes":budget.and_then(|b|b.total_budget_minutes),
+            "weeklyBudgetMinutes":budget.and_then(|b|b.weekly_budget_minutes),
+            "budgetConflict":budget.is_some_and(|b|b.budget_conflict)
+        })
     }
     fn append(&self, file: &mut Csv, p: &Period) -> Option<()> {
         let r = self.value();
@@ -49,16 +48,16 @@ impl Row<'_> {
             cost,
             minutes(&r["plannedMs"])?,
             minutes(&r["runningMs"])?,
-            self.budget,
-            self.budget.and_then(Value::as_f64).map(|v| v - cost),
+            r["weeklyBudgetMinutes"],
+            r["weeklyBudgetMinutes"].as_f64().map(|v| v - cost),
             minutes(&r["totalActualMs"])?,
             r["totalBudgetMinutes"],
-            self.tasks,
-            self.completed,
-            self.in_range,
-            self.overdue,
-            self.all_day,
-            i32::from(self.conflict)
+            self.progress.task_count,
+            self.progress.completed_tasks,
+            self.progress.completed_in_period,
+            self.progress.overdue_tasks,
+            self.progress.all_day_plans,
+            i32::from(r["budgetConflict"] == true)
         ]))
     }
 }
@@ -89,6 +88,16 @@ pub(super) fn run(
     let weekly = week(p.from)? == p.from && shift(p.from, 6)? == p.to;
     let from = p.from.to_string();
     let to = p.to.to_string();
+    let cutoff = p.now.min(p.end - 1);
+    let period = Window {
+        from: from.clone(),
+        to: to.clone(),
+        start: p.start,
+        end: p.end,
+        cutoff,
+        today: local_day(cutoff, &p.zone)?.to_string(),
+        weekly,
+    };
     let mut budgets = BTreeMap::new();
     for (path, b) in &v.files {
         if path.starts_with("project-budgets/") && b["weekStart"] == from {
@@ -104,23 +113,23 @@ pub(super) fn run(
         let id = item["id"].as_str()?;
         let b = budgets.get(id);
         let locked = blocked.has("projects", &item["id"]);
-        let conflict =
-            locked || (weekly && b.is_some_and(|x| blocked.has("projectBudgets", &x["id"])));
-        let budget = if weekly && !conflict {
-            Some(
-                b.filter(|x| x["deletedAt"].is_null())
-                    .map(|x| &x["minutes"])
-                    .unwrap_or(&item["defaultWeeklyBudgetMinutes"]),
-            )
-        } else {
-            None
-        };
+        let mut progress = Progress::default();
+        progress.add(
+            &period,
+            Item::Budget {
+                locked,
+                conflict: b.is_some_and(|x| blocked.has("projectBudgets", &x["id"])),
+                total: item["totalBudgetMinutes"].as_i64(),
+                default: item["defaultWeeklyBudgetMinutes"].as_i64(),
+                weekly: b
+                    .filter(|x| x["deletedAt"].is_null())
+                    .and_then(|x| x["minutes"].as_i64()),
+            },
+        )?;
         positions.insert(id, rows.len());
         rows.push(Row {
             project: Some(item),
-            budget,
-            conflict,
-            locked,
+            progress,
             ..Row::default()
         });
     }
@@ -162,18 +171,16 @@ pub(super) fn run(
         }
         let r = &mut rows[pos(item)];
         let s = &item["schedule"];
-        if s["kind"] == "timed" {
-            r.planned += (wire::instant(&s["end"])?.min(p.end)
-                - wire::instant(&s["start"])?.max(p.start))
-            .max(0);
-        } else if s["startDate"].as_str()? <= to.as_str() && s["endDate"].as_str()? > from.as_str()
-        {
-            r.all_day += 1;
-        }
-        Some(())
+        let event = if s["kind"] == "timed" {
+            Item::Timed(wire::instant(&s["start"])?, wire::instant(&s["end"])?)
+        } else {
+            Item::AllDay(
+                s["startDate"].as_str()?.to_owned(),
+                s["endDate"].as_str()?.to_owned(),
+            )
+        };
+        r.progress.add(&period, event)
     })?;
-    let cut = p.now.min(p.end - 1);
-    let day = local_day(cut, &p.zone)?.to_string();
     for (path, t) in &v.files {
         if !path.starts_with("tasks/")
             || !t["deletedAt"].is_null()
@@ -182,24 +189,15 @@ pub(super) fn run(
             continue;
         }
         let r = &mut rows[pos(t)];
-        r.tasks += 1;
-        r.estimate = r.estimate.checked_add(
-            t["estimateMinutes"]
-                .as_i64()
-                .unwrap_or(0)
-                .checked_mul(60000)?,
+        r.progress.add(
+            &period,
+            Item::Task {
+                estimate: t["estimateMinutes"].as_i64().unwrap_or(0),
+                completed: wire::instant(&t["completedAt"]),
+                deadline: wire::instant(&t["deadlineAt"]["at"]),
+                date: t["deadlineDate"].as_str().map(str::to_owned),
+            },
         )?;
-        if let Some(time) = wire::instant(&t["completedAt"]) {
-            r.completed += 1;
-            if time >= p.start && time < p.end {
-                r.in_range += 1;
-            }
-        } else if wire::instant(&t["deadlineAt"]["at"])
-            .map(|time| time < cut)
-            .unwrap_or_else(|| t["deadlineDate"].as_str().is_some_and(|d| d < day.as_str()))
-        {
-            r.overdue += 1;
-        }
     }
     if let Some(arg) = c.arg {
         let item = entry::by_prefix(v, "projects/", arg)?;
@@ -245,9 +243,9 @@ pub(super) fn run(
     for r in &rows {
         total.actual += r.actual;
         total.running += r.running;
-        total.planned += r.planned;
-        total.in_range += r.in_range;
-        total.overdue += r.overdue;
+        total.progress.planned_ms += r.progress.planned_ms;
+        total.progress.completed_in_period += r.progress.completed_in_period;
+        total.progress.overdue_tasks += r.progress.overdue_tasks;
     }
     handle_json(
         json!({"from":from,"to":to,"zone":p.label,"isWeek":weekly,"excludedEntries":excluded,

@@ -1,7 +1,9 @@
-import { actionRule, hasActionEngine } from './action-engine.ts';
+import { createSubject, editSubject } from './catalog-commands.ts';
+import { request, run, runInline } from './operation.ts';
+import { AppError } from './errors.ts';
 import { weekday } from './agenda-dates.ts';
 import {
-  clone,
+  validBudget,
   rangeBounds,
   shiftDate,
   uid,
@@ -10,10 +12,9 @@ import {
   validateProjectBudget,
   type Conflict,
   type Project,
-  type ProjectBudget,
   type Workspace,
 } from './core.ts';
-import { taskOverdue } from './task-time.ts';
+import { reviewProjects } from './project-review.ts';
 import { expandedPlans } from './recurrence.ts';
 
 export type ProjectInput = Pick<Project, 'name'> &
@@ -24,38 +25,37 @@ export type ProjectInput = Pick<Project, 'name'> &
     >
   >;
 
-export function addProject(
+export function* addProjectProgram(
   w: Workspace,
   input: ProjectInput,
   deviceId: string,
 ) {
   const at = new Date().toISOString();
-  const project: Project = {
-    schemaVersion: 1,
-    id: uid(),
-    name: input.name.trim(),
-    notes: input.notes || '',
-    defaultWeeklyBudgetMinutes: input.defaultWeeklyBudgetMinutes ?? null,
-    color: input.color || '#5865ec',
-    totalBudgetMinutes: input.totalBudgetMinutes ?? null,
-    completedAt: null,
-    archivedAt: null,
-    deletedAt: null,
-    createdAt: at,
-    updatedAt: at,
-    createdOnDeviceId: deviceId,
-    extensions: {},
-  };
-  validateProject(project);
+  const { row: project, feature } = yield* createSubject(
+    {
+      collection: 'projects',
+      device: deviceId,
+      at,
+      id: uid(),
+      fields: {
+        name: input.name,
+        notes: input.notes || '',
+        color: input.color || undefined,
+        totalBudgetMinutes: checked(input.totalBudgetMinutes),
+        defaultWeeklyBudgetMinutes: checked(input.defaultWeeklyBudgetMinutes),
+      },
+    },
+    validateProject,
+  );
   w.projects ??= [];
   w.projectBudgets ??= [];
   w.projects.push(project);
-  if (!w.manifest.requiredFeatures.includes('projects-v1'))
-    w.manifest.requiredFeatures.push('projects-v1');
+  if (!w.manifest.requiredFeatures.includes(feature))
+    w.manifest.requiredFeatures.push(feature);
   return project;
 }
 
-export function updateProject(
+export function* updateProjectProgram(
   w: Workspace,
   id: string,
   patch: Partial<Project>,
@@ -63,19 +63,22 @@ export function updateProject(
   const index = w.projects.findIndex((p) => p.id === id);
   if (index < 0) throw new Error('项目不存在');
   const original = w.projects[index];
-  const project = {
-    ...original,
-    ...clone(patch),
-    id,
-    schemaVersion: original.schemaVersion,
-    createdAt: original.createdAt,
-    createdOnDeviceId: original.createdOnDeviceId,
-    updatedAt: new Date().toISOString(),
-  };
-  project.name = project.name.trim();
-  validateProject(project);
+  checked(patch.totalBudgetMinutes);
+  checked(patch.defaultWeeklyBudgetMinutes);
+  const project = yield* editSubject(
+    original,
+    patch,
+    new Date().toISOString(),
+    validateProject,
+  );
   w.projects[index] = project;
   return project;
+}
+
+function checked(n: number | null | undefined) {
+  if (n != null && !validBudget(n))
+    throw new Error('项目名称、颜色、预算或日期无效');
+  return n;
 }
 
 export function projectWeekStart(date: string) {
@@ -84,7 +87,7 @@ export function projectWeekStart(date: string) {
 }
 
 /** One portable entity per project/week. Clearing leaves a tombstone. Zero is a budget. */
-export function setProjectBudget(
+export function* setProjectBudgetProgram(
   w: Workspace,
   projectId: string,
   date: string,
@@ -97,28 +100,25 @@ export function setProjectBudget(
     id = `${projectId}-week-${weekStart}`;
   w.projectBudgets ??= [];
   const previous = w.projectBudgets.find((b) => b.id === id);
-  const plan =
-    minutes === null || Number.isFinite(minutes)
-      ? actionRule('projectBudget', {
-          project: projectId,
-          week: weekStart,
-          minutes,
-          previous: previous?.minutes,
-        })
-      : undefined;
-  if (plan === null || (!previous && minutes === null)) return null;
+  if (minutes !== null && !validBudget(minutes))
+    throw new Error('周预算日期须为周一，时长须为非负整数分钟');
   const at = new Date().toISOString();
-  const budget: ProjectBudget = {
-    schemaVersion: 1,
-    id: plan?.id ?? id,
-    projectId,
-    weekStart,
-    minutes: plan?.minutes ?? minutes ?? previous!.minutes,
-    deletedAt: (plan?.deleted ?? minutes === null) ? at : null,
-    createdAt: previous?.createdAt || at,
-    updatedAt: at,
-    createdOnDeviceId: previous?.createdOnDeviceId || deviceId,
-  };
+  const budget = yield* request('budgetEdit', {
+    project: projectId,
+    week: weekStart,
+    minutes,
+    previous,
+    at,
+    device: deviceId,
+  });
+  if (budget === null && !previous && minutes === null) return null;
+  if (
+    !budget ||
+    budget.id !== id ||
+    budget.updatedAt !== at ||
+    budget.projectId !== projectId
+  )
+    throw new AppError('core.command');
   validateProjectBudget(budget, w);
   if (previous) w.projectBudgets[w.projectBudgets.indexOf(previous)] = budget;
   else w.projectBudgets.push(budget);
@@ -145,7 +145,7 @@ export type ProjectReportRow = {
 };
 
 /** Actual and scheduled time are clipped to the selected local dates, never inferred from task estimates. */
-export function projectReport(
+export function* projectReportProgram(
   w: Workspace,
   from: string,
   to: string,
@@ -163,63 +163,37 @@ export function projectReport(
   const bounds = rangeBounds(from, to, zone);
   const isWeek = from === projectWeekStart(from) && to === shiftDate(from, 6);
   const locked = new Set(conflicts.map((c) => `${c.collection}:${c.entityId}`));
-  const budgets = new Map(
-    (w.projectBudgets || [])
-      .filter((b) => b.weekStart === from)
-      .map((b) => [b.projectId, b]),
-  );
   const rows: ProjectReportRow[] = [...(w.projects || []), null].map(
-    (project) => {
-      const budget = project && budgets.get(project.id);
-      const budgetConflict =
-        !!project &&
-        (locked.has('projects:' + project.id) ||
-          (isWeek && !!budget && locked.has('projectBudgets:' + budget.id)));
-      return {
-        project,
-        actualMs: 0,
-        runningMs: 0,
-        plannedMs: 0,
-        allDayPlans: 0,
-        entryCount: 0,
-        totalActualMs: 0,
-        totalRunningMs: 0,
-        taskCount: 0,
-        completedTasks: 0,
-        completedInPeriod: 0,
-        overdueTasks: 0,
-        taskEstimateMs: 0,
-        totalBudgetMinutes:
-          project && !locked.has('projects:' + project.id)
-            ? project.totalBudgetMinutes
-            : null,
-        weeklyBudgetMinutes:
-          isWeek && project && !budgetConflict
-            ? budget && !budget.deletedAt
-              ? budget.minutes
-              : project.defaultWeeklyBudgetMinutes
-            : null,
-        budgetConflict,
-      };
-    },
+    (project) => ({
+      project,
+      actualMs: 0,
+      runningMs: 0,
+      plannedMs: 0,
+      allDayPlans: 0,
+      entryCount: 0,
+      totalActualMs: 0,
+      totalRunningMs: 0,
+      taskCount: 0,
+      completedTasks: 0,
+      completedInPeriod: 0,
+      overdueTasks: 0,
+      taskEstimateMs: 0,
+      totalBudgetMinutes: null,
+      weeklyBudgetMinutes: null,
+      budgetConflict: false,
+    }),
   );
-  const byId = new Map(rows.map((row) => [row.project?.id || '', row]));
-  const rowFor = (id?: string | null) => byId.get(id || '') || byId.get('')!;
-  const clipped = (start: number, end: number) =>
-    Math.max(0, Math.min(bounds.end, end) - Math.max(bounds.start, start));
   let excludedEntries = 0;
-  const projectIndex = hasActionEngine()
-    ? new Map(rows.map((r, i) => [r.project?.id || '', i]))
-    : undefined;
+  const projectIndex = new Map(rows.map((r, i) => [r.project?.id || '', i]));
   const page: [number, number, number | null][] = [];
-  const flush = () => {
+  function* flush() {
     if (!page.length) return;
-    const totals = actionRule('effort', {
+    const totals = yield* request('effort', {
       rows: page,
       from: bounds.start,
       to: bounds.end,
       now,
-    })!;
+    });
     for (const [index, delta] of Object.entries(totals)) {
       const row = rows[Number(index)];
       row.actualMs += delta.actualMs;
@@ -229,66 +203,31 @@ export function projectReport(
       row.entryCount += delta.entryCount;
     }
     page.length = 0;
-  };
+  }
   for (const entry of w.entries) {
     if (entry.deletedAt) continue;
     if (locked.has('entries:' + entry.id)) {
       excludedEntries++;
       continue;
     }
-    if (projectIndex) {
-      page.push([
-        projectIndex.get(entry.projectId || '') ?? rows.length - 1,
-        Date.parse(entry.startedAt),
-        entry.endedAt ? Date.parse(entry.endedAt) : null,
-      ]);
-      if (page.length === 256) flush();
-      continue;
-    }
-    const row = rowFor(entry.projectId),
-      start = Date.parse(entry.startedAt);
-    const end = entry.endedAt ? Date.parse(entry.endedAt) : now;
-    const ms = Math.max(0, end - start),
-      periodMs = clipped(start, end);
-    if (entry.endedAt) {
-      row.totalActualMs += ms;
-      row.actualMs += periodMs;
-      if (periodMs > 0) row.entryCount++;
-    } else {
-      row.totalRunningMs += ms;
-      row.runningMs += periodMs;
-    }
+    page.push([
+      projectIndex.get(entry.projectId || '') ?? rows.length - 1,
+      Date.parse(entry.startedAt),
+      entry.endedAt ? Date.parse(entry.endedAt) : null,
+    ]);
+    if (page.length === 256) yield* flush();
   }
-  flush();
-  for (const plan of expandedPlans(w, from, to, zone)) {
-    if (
-      plan.deletedAt ||
-      plan.outcome?.status === 'skipped' ||
-      locked.has('plans:' + plan.id) ||
-      (plan.occurrence && locked.has('planSeries:' + plan.occurrence.seriesId))
-    )
-      continue;
-    const row = rowFor(plan.projectId);
-    if (plan.schedule.kind === 'timed')
-      row.plannedMs += clipped(
-        Date.parse(plan.schedule.start),
-        Date.parse(plan.schedule.end),
-      );
-    else if (plan.schedule.startDate <= to && plan.schedule.endDate > from)
-      row.allDayPlans++;
-  }
-  const cutoff = Math.min(now, bounds.end - 1);
-  for (const task of w.tasks) {
-    if (task.deletedAt || locked.has('tasks:' + task.id)) continue;
-    const row = rowFor(task.projectId);
-    row.taskCount++;
-    row.taskEstimateMs += (task.estimateMinutes || 0) * 60000;
-    if (task.completedAt) {
-      row.completedTasks++;
-      const at = Date.parse(task.completedAt);
-      if (at >= bounds.start && at < bounds.end) row.completedInPeriod++;
-    } else if (taskOverdue(task, cutoff, zone)) row.overdueTasks++;
-  }
+  yield* flush();
+  yield* reviewProjects(
+    w,
+    rows,
+    projectIndex,
+    locked,
+    expandedPlans(w, from, to, zone),
+    { from, to, ...bounds, weekly: isWeek },
+    now,
+    zone,
+  );
   rows.sort(
     (a, b) =>
       b.actualMs - a.actualMs ||
@@ -311,6 +250,29 @@ export function projectReport(
   };
 }
 
+export function addProject(...args: Parameters<typeof addProjectProgram>) {
+  return runInline(addProjectProgram(...args));
+}
+export function updateProject(
+  ...args: Parameters<typeof updateProjectProgram>
+) {
+  return runInline(updateProjectProgram(...args));
+}
+export function setProjectBudget(
+  ...args: Parameters<typeof setProjectBudgetProgram>
+) {
+  return runInline(setProjectBudgetProgram(...args));
+}
+export function projectReport(
+  ...args: Parameters<typeof projectReportProgram>
+) {
+  return runInline(projectReportProgram(...args));
+}
+export function loadProjectReport(
+  ...args: Parameters<typeof projectReportProgram>
+) {
+  return run(projectReportProgram(...args));
+}
 export function projectReportCsv(report: ReturnType<typeof projectReport>) {
   const cell = (value: string | number | null | undefined) => {
     const text = String(value ?? '');

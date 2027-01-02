@@ -1,5 +1,5 @@
 use super::*;
-use lifelog_core::goals::Budget;
+use lifelog_core::catalog::BudgetEdit;
 
 fn set_budget(c: &Input<'_>, v: &mut View, row: &Value) -> Option<Value> {
     if !row["deletedAt"].is_null() {
@@ -9,22 +9,22 @@ fn set_budget(c: &Input<'_>, v: &mut View, row: &Value) -> Option<Value> {
     let id = format!("{}-week-{}", row["id"].as_str()?, start);
     let previous = v.files.get(&format!("project-budgets/{id}.json"));
     let minutes = optional_number(c.a.get("minutes")?)?;
-    let plan: Budget = serde_json::from_value(json!({"project":row["id"],"week":start,
-        "minutes":minutes,"previous":previous.map(|b|&b["minutes"])}))
-    .ok()?;
-    let decision = plan.plan();
-    if decision.is_null() {
-        return Some(Value::Null);
+    let record = BudgetEdit {
+        project: row["id"].as_str()?.to_owned(),
+        week: start,
+        minutes: if minutes.is_null() {
+            None
+        } else {
+            Some(minutes.as_u64()?)
+        },
+        previous: previous.cloned(),
+        at: c.at.clone(),
+        device: v.meta["deviceId"].as_str()?.to_owned(),
     }
-    let amount = if minutes.is_null() {
-        previous?["minutes"].clone()
-    } else {
-        minutes
-    };
-    let record = json!({"schemaVersion":1,"id":decision["id"],"projectId":row["id"],"weekStart":start,
-        "minutes":amount,"createdAt":previous.map(|b|b["createdAt"].clone()).unwrap_or_else(||json!(c.at)),
-        "createdOnDeviceId":previous.map(|b|&b["createdOnDeviceId"]).unwrap_or(&v.meta["deviceId"]),
-        "updatedAt":c.at,"deletedAt":if decision["deleted"]==true{json!(c.at)}else{Value::Null}});
+    .apply()?;
+    if record.is_null() {
+        return Some(record);
+    }
     subjects::put(v, "projectBudgets", record)
 }
 pub(super) fn write(c: &Input<'_>, v: &mut View) -> Option<Value> {

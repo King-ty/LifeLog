@@ -11,6 +11,9 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 enum Rule {
     Identify,
     ReplicaPolicy,
+    CatalogCreate(crate::catalog::Create),
+    CatalogEdit(crate::catalog::Edit),
+    BudgetEdit(crate::catalog::BudgetEdit),
     ArchiveBatch {
         rows: u32,
         used: u32,
@@ -31,10 +34,10 @@ enum Rule {
     Coverage(crate::coverage::Page),
     Breakdown(crate::analytics::Breakdown),
     Effort(crate::analytics::Effort),
+    ProjectReview(crate::project::Review),
     Recurrence(crate::agenda::Recurrence),
     HabitLog(crate::goals::Log),
     HabitTotal(crate::goals::Total),
-    ProjectBudget(crate::goals::Budget),
     Arrange(crate::organize::Arrange),
     UndoEntries(crate::organize::Undo),
     BulkEdit {
@@ -66,6 +69,9 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         return None;
     }
     Some(match serde_json::from_slice(message).ok()? {
+        Rule::CatalogCreate(c) => json!(c.apply()?),
+        Rule::CatalogEdit(c) => c.apply()?,
+        Rule::BudgetEdit(b) => b.apply()?,
         Rule::ArchiveBatch { rows, used, sizes } => {
             json!(crate::replica::page_breaks(rows, used, &sizes))
         }
@@ -93,11 +99,11 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
         Rule::MergeFields(values) => json!(values.resolve()),
         Rule::Coverage(page) => json!(page.summarize()?),
         Rule::Breakdown(page) => page.sum()?,
+        Rule::ProjectReview(page) => json!(page.collect()?),
         Rule::Effort(page) => page.sum()?,
         Rule::Recurrence(rule) => json!(rule.dates()?),
         Rule::HabitLog(log) => log.plan(),
         Rule::HabitTotal(total) => total.plan(),
-        Rule::ProjectBudget(budget) => budget.plan(),
         Rule::Arrange(plan) => plan.preview(),
         Rule::UndoEntries(plan) => json!(plan.sources()),
         Rule::BulkEdit {

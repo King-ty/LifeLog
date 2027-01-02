@@ -152,14 +152,8 @@ fn merge(row: &mut Value, fields: Value) -> Option<()> {
     row.as_object_mut()?.extend(fields.as_object()?.clone());
     Some(())
 }
-fn finish(view: &mut View, folder: &str, mut row: Value, at: &str) -> Option<Value> {
-    for field in ["title", "name"] {
-        if let Some(s) = row[field].as_str() {
-            row[field] = json!(s.trim());
-        }
-    }
-    row["updatedAt"] = json!(at);
-    subjects::put(view, folder, row)
+fn finish(view: &mut View, folder: &str, row: Value, at: &str) -> Option<Value> {
+    subjects::put(view, folder, lifelog_core::catalog::finish(row, at)?)
 }
 fn category(c: &Input<'_>, v: &mut View) -> Option<Value> {
     let name = c.arg?;
