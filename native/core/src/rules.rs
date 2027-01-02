@@ -12,6 +12,7 @@ enum Rule {
     Identify,
     ReplicaPolicy,
     AgendaPolicy,
+    ClockPolicy,
     CatalogCreate(crate::catalog::Create),
     CatalogEdit(crate::catalog::Edit),
     BudgetEdit(crate::catalog::BudgetEdit),
@@ -97,6 +98,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
             rows,
             elapsed.unwrap_or(f64::NAN)
         )),
+        Rule::ClockPolicy => crate::clock_policy::decisions(),
         Rule::AgendaPolicy => crate::agenda::decisions(),
         Rule::ReplicaPolicy => crate::replica::decisions(),
         Rule::Identify => json!({

@@ -6,6 +6,7 @@ pub mod analytics;
 pub mod calendar;
 pub mod catalog;
 pub mod changes;
+mod clock_policy;
 pub mod content;
 pub mod coverage;
 pub mod day;
