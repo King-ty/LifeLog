@@ -16,6 +16,12 @@ This guide follows the development branch. The **v0.5.0 comparison baseline** al
 | [Widgets](WIDGETS.md)                                                                                  | The widget host uses a synchronous rule bridge. It does not wait for a WebView.                                   | The host checks the snapshot version and performs the transaction.                                                     |
 | [Source CLI](../../cli/lifelog.mjs)                                                                    | TypeScript is available for development comparisons.                                                              | Each invocation has one writer. The packaged CLI never forwards a failed command to Node.js.                           |
 
+## Frontend command interface
+
+The [application client](../../lib/application.ts) identifies the expected Rust target and protocol before accepting commands. The Web build calls Wasm. Packaged clients send the same JSON through a [native transport](../../lib/platform/native-application.ts) to Tauri or ArkWeb. A failed command stops at that boundary. Raw host errors stay out of the interface.
+
+The [Rust dispatcher](../../native/core/src/rules.rs) only sees the supplied input. It cannot open a workspace or commit a change. Check native dispatch with `npm run desktop:test` and the browser adapter with `npm run core:check`. The earlier synchronous display helpers still use Wasm during migration.
+
 ## Trace a change
 
 Consider a backfill at **00:30 on May 1, 2026 in UTC+08:00**. The display date is May 1. The stored instant is April 30 at 16:30 UTC.
