@@ -1,8 +1,9 @@
+import { runInline, type Operation } from './operation.ts';
 import type { Conflict, Entry, Plan, Workspace } from './core.ts';
 import { sameContent } from './content-equal.ts';
 import { affectedPlan } from './plan-links.ts';
 import { getPlan } from './recurrence.ts';
-import { setPlanOutcome } from './plans.ts';
+import { setPlanOutcomeProgram } from './plans.ts';
 import { AppError } from './errors.ts';
 
 export type SavedSegment = {
@@ -46,12 +47,18 @@ export function canCompleteSegment(
   );
 }
 
-export function completeSegment(
+export function* completeSegmentProgram(
   w: Workspace,
   expected: SavedSegment,
   conflicts: readonly Conflict[],
-) {
+): Operation<Plan> {
   if (!canCompleteSegment(w, expected, conflicts))
     throw new AppError('plan.linkChanged');
-  return setPlanOutcome(w, expected.plan.id, 'completed');
+  return yield* setPlanOutcomeProgram(w, expected.plan.id, 'completed');
+}
+
+export function completeSegment(
+  ...args: Parameters<typeof completeSegmentProgram>
+) {
+  return runInline(completeSegmentProgram(...args));
 }

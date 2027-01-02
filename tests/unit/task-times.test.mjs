@@ -406,3 +406,26 @@ void test('failed task commands leave tags and the entire recurring pair unchang
     setActionEngine(previous);
   }
 });
+
+void test('a rejected task link cannot leave a slot, tag or required feature behind', async () => {
+  const { setActionEngine } = await import('../../lib/action-engine.ts');
+  const { exchange } = await import('../../scripts/test-core.mjs');
+  const { w, task } = fixture();
+  const before = clone(w),
+    calls = [];
+  const previous = setActionEngine((raw) => {
+    const { op } = JSON.parse(raw);
+    calls.push(op);
+    return op === 'catalogEdit' ? null : exchange(raw);
+  });
+  try {
+    assert.throws(
+      () => arrangeTask(w, task.id, { ...block, tags: ['candidate'] }, uid()),
+      { code: 'storage.journal' },
+    );
+    assert.deepEqual(calls, ['planSlot', 'catalogCreate', 'catalogEdit']);
+    assert.deepEqual(w, before);
+  } finally {
+    setActionEngine(previous);
+  }
+});
