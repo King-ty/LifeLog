@@ -15,11 +15,19 @@ pub enum Frequency {
 
 impl Frequency {
     fn matches(self, anchor: NaiveDate, date: NaiveDate) -> bool {
+        self.includes(
+            date.weekday().number_from_monday(),
+            date.weekday() == anchor.weekday(),
+            date.day() == anchor.day(),
+        )
+    }
+
+    fn includes(self, weekday: u32, same_weekday: bool, same_day: bool) -> bool {
         match self {
             Frequency::Daily => true,
-            Frequency::Weekdays => date.weekday().number_from_monday() <= 5,
-            Frequency::Weekly => date.weekday() == anchor.weekday(),
-            Frequency::Monthly => date.day() == anchor.day(),
+            Frequency::Weekdays => weekday <= 5,
+            Frequency::Weekly => same_weekday,
+            Frequency::Monthly => same_day,
         }
     }
 }
@@ -91,6 +99,55 @@ pub fn task_visible(
         3 => true,
         _ => false,
     }
+}
+
+/// Index the finite outcomes once. A host can render a calendar or a task
+/// list synchronously without sending each date or task over IPC.
+pub fn decisions() -> serde_json::Value {
+    let mut recurrence = serde_json::Map::new();
+    for (key, f) in [
+        ("daily", Frequency::Daily),
+        ("weekdays", Frequency::Weekdays),
+        ("weekly", Frequency::Weekly),
+        ("monthly", Frequency::Monthly),
+    ] {
+        let mut rows = Vec::with_capacity(28);
+        for day in 1..=7 {
+            for same_week in [false, true] {
+                for same_day in [false, true] {
+                    rows.push(f.includes(day, same_week, same_day));
+                }
+            }
+        }
+        recurrence.insert(key.into(), serde_json::json!(rows));
+    }
+    // Four ordered input states: absent, past, present, future. The test
+    // clock values are representatives, never workspace dates.
+    let mut tasks = serde_json::Map::new();
+    for (view, key) in ["today", "inbox", "upcoming", "all", "completed", "deleted"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut rows = Vec::with_capacity(64);
+        for deleted in [false, true] {
+            for complete in [false, true] {
+                for planned in 0..4 {
+                    for deadline in 0..4 {
+                        rows.push(task_visible(
+                            view as u32,
+                            deleted,
+                            complete,
+                            planned,
+                            deadline,
+                            2,
+                        ));
+                    }
+                }
+            }
+        }
+        tasks.insert(key.into(), serde_json::json!(rows));
+    }
+    serde_json::json!({"recurrence":recurrence,"tasks":tasks})
 }
 
 #[cfg(test)]

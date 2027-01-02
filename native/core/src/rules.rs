@@ -11,6 +11,7 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 enum Rule {
     Identify,
     ReplicaPolicy,
+    AgendaPolicy,
     CatalogCreate(crate::catalog::Create),
     CatalogEdit(crate::catalog::Edit),
     BudgetEdit(crate::catalog::BudgetEdit),
@@ -93,6 +94,7 @@ pub fn evaluate(message: &[u8]) -> Option<Value> {
             rows,
             elapsed.unwrap_or(f64::NAN)
         )),
+        Rule::AgendaPolicy => crate::agenda::decisions(),
         Rule::ReplicaPolicy => crate::replica::decisions(),
         Rule::Identify => json!({
             "protocol": 1,

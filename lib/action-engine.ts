@@ -86,6 +86,10 @@ export type Operations = {
     number[] | null,
   ];
   window: [{ size: number; rows: number; elapsed: number | null }, number];
+  agendaPolicy: [
+    Record<string, never>,
+    import('./agenda-policy.ts').AgendaPolicy,
+  ];
   replicaPolicy: [
     Record<string, never>,
     import('./replica-policy.ts').ReplicaPolicy,

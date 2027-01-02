@@ -12,8 +12,11 @@ import { wasmActions } from '../lib/action-wasm.ts';
 import { wasmCalendar } from '../lib/calendar-wasm.ts';
 import { report as referenceReport } from '../legacy/lib/report.ts';
 import { clone, report as currentReport, shiftDate } from '../lib/core.ts';
-import { expandedPlans, matchesRule } from '../lib/recurrence.ts';
-import { nextTaskDate, taskList } from '../lib/tasks.ts';
+import * as oldRecurrence from '../legacy/lib/recurrence.ts';
+import * as recurrence from '../lib/recurrence.ts';
+import { initializeApplication } from '../lib/application.ts';
+import * as oldTasks from '../legacy/lib/tasks.ts';
+import * as tasks from '../lib/tasks.ts';
 import * as oldProjects from '../legacy/lib/projects.ts';
 import * as currentProjects from '../lib/projects.ts';
 import { ALL_WEEKDAYS } from '../lib/habits.ts';
@@ -52,6 +55,8 @@ function run(
     habitStatistics,
   },
   goalResult,
+  { expandedPlans, matchesRule },
+  { nextTaskDate, taskList },
 ) {
   const w = clone(base);
   let issued = 0;
@@ -215,14 +220,20 @@ try {
     oldProjects,
     oldHabits,
     referenceLevel,
+    oldRecurrence,
+    oldTasks,
   );
   setCalendarEngine(wasmCalendar(instance));
-  setActionEngine(wasmActions(instance));
+  const exchange = wasmActions(instance);
+  setActionEngine(exchange);
+  await initializeApplication(exchange, 'wasm');
   const actual = run(
     currentReport,
     currentProjects,
     currentHabits,
     currentLevel,
+    recurrence,
+    tasks,
   );
   for (const key of Object.keys(reference))
     assert.deepEqual(actual[key], reference[key], key);

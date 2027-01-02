@@ -1,3 +1,4 @@
+import { checkedAgenda, installAgenda } from './agenda-policy.ts';
 import { installReplicaPolicy } from './replica-policy.ts';
 import type { Operations } from './action-engine.ts';
 import { AppError } from './errors.ts';
@@ -62,9 +63,14 @@ export async function initializeApplication(
 ) {
   if (active) throw new AppError('core.command');
   const invoke = await connect(transport, target);
-  const policy = await invoke('replicaPolicy', {});
+  const [policy, schedule] = await Promise.all([
+    invoke('replicaPolicy', {}),
+    invoke('agendaPolicy', {}),
+  ]);
+  const agenda = checkedAgenda(schedule);
   if (active) throw new AppError('core.command');
   installReplicaPolicy(policy);
+  installAgenda(agenda);
   active = invoke;
 }
 

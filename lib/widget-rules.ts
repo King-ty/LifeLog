@@ -1,3 +1,4 @@
+import { prepareWidgetAgenda } from './agenda-policy.ts';
 import { AppError } from './errors.ts';
 import { setActionEngine, type Exchange } from './action-engine.ts';
 export function withWidgetRules<T>(
@@ -17,6 +18,7 @@ export function withWidgetRules<T>(
     throw new AppError('storage.busy');
   });
   try {
+    prepareWidgetAgenda();
     return apply();
   } catch (error) {
     if (
