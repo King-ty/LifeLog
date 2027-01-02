@@ -1,12 +1,16 @@
 //! Read and change connection metadata through a versioned header. No day
 //! bodies, Git fetch or workspace write transaction is needed for this command.
+mod check;
 mod target;
+mod transport;
+mod tree;
 use super::{
     archive::document,
     store::Store,
     transfer::{Header, Result, Transfer},
     Args, Reply,
 };
+pub(super) use check::check;
 use serde_json::{json, Value};
 use target::Target;
 use uuid::Uuid;

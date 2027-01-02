@@ -105,9 +105,13 @@ impl Pages {
     }
 }
 
-fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> Result<()> {
+/// Accumulate checkpoints and encode one day at a time. Explicit verification
+/// can count canonical bytes without rewriting a single portable file.
+pub fn checkpoints(
+    entries: &Rows,
+    mut visit: impl FnMut(&str, String) -> Result<()>,
+) -> Result<Value> {
     let mut catalog = Catalog::empty();
-    let mut pages = Pages::default();
     let mut months = BTreeMap::new();
     let mut active = Month::empty();
     let mut folder = String::new();
@@ -133,11 +137,7 @@ fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> 
         }
         active.add_day(&folder, day, &rows).ok_or(INVALID)?;
         let body = day_file(&rows).ok_or(INVALID)?;
-        if pages.bytes.saturating_add(body.len()) > 512 * 1024 {
-            pages.put(source)?;
-        }
-        pages.bytes += body.len();
-        pages.pages.insert(path.to_owned(), body);
+        visit(path, body)?;
         Ok(())
     })?;
     flush(&folder, &active)?;
@@ -145,14 +145,27 @@ fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> 
         return Err(INVALID.into());
     }
     catalog.check().ok_or(INVALID)?;
-    drop(seen);
+    Ok(
+        json!({"catalog":serde_json::to_string(&catalog).map_err(|_|INVALID)?,"monthCatalogs":months}),
+    )
+}
+fn staged(source: &Transfer<'_>, files: &Files, entries: &Rows, meta: Value) -> Result<()> {
+    let mut pages = Pages::default();
+    let index = checkpoints(entries, |path, body| {
+        if pages.bytes.saturating_add(body.len()) > 512 * 1024 {
+            pages.put(source)?;
+        }
+        pages.bytes += body.len();
+        pages.pages.insert(path.to_owned(), body);
+        Ok(())
+    })?;
     pages.put(source)?;
     let mut encoded = Map::new();
     for (path, row) in files {
         encoded.insert(path.clone(), Value::String(data_file(row).ok_or(INVALID)?));
     }
     let mut step = json!({"op":"commit","expected":source.version,
-        "entryIndex":{"catalog":serde_json::to_string(&catalog).map_err(|_|INVALID)?,"monthCatalogs":months},
+        "entryIndex":index,
         "parts":pages.checks});
     step["files"] = Value::Object(encoded);
     step["meta"] = meta;

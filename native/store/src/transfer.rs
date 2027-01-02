@@ -294,6 +294,65 @@ impl Store {
             self.write_transfer_meta(&meta)?;
             return Ok(Value::Bool(true));
         }
+        if op == "verified" {
+            // A full explicit check may repair the sparse preimages and
+            // indexes. No edits to portable files, targets or acknowledged
+            // heads are allowed, even when the local file was changed by hand.
+            let mut meta = snapshot.meta;
+            if !meta["syncOwner"].is_null()
+                || !meta["flight"].is_null()
+                || !meta["historyProgress"].is_null()
+                || meta["initialUpload"]["publishing"] == true
+                || meta["recoveryPending"] == true
+            {
+                return Err(INVALID.into());
+            }
+            let index: ImportIndex =
+                serde_json::from_value(step["entryIndex"].take()).map_err(display)?;
+            if !step["meta"].is_null() {
+                let next = &step["meta"];
+                if meta["baseline"]["kind"] != "timeflow-base-v1"
+                    || !meta["baselineHead"].is_string()
+                    || !meta["conflicts"].as_array().is_some_and(Vec::is_empty)
+                    || next["revision"].as_u64()
+                        != Some(
+                            meta["revision"]
+                                .as_u64()
+                                .and_then(|n| n.checked_add(1))
+                                .ok_or(INVALID)?,
+                        )
+                    || next["baseline"]["id"] != meta["baseline"]["id"]
+                    || next["baseline"]["checksum"] != meta["baseline"]["checksum"]
+                    || !next["baseline"]["originals"].is_object()
+                {
+                    return Err(INVALID.into());
+                }
+                for k in [
+                    "revision",
+                    "localRevision",
+                    "baseline",
+                    "dirty",
+                    "autoBlocked",
+                    "autoBlockedError",
+                    "autoFailures",
+                    "nextAutoAttemptAt",
+                ] {
+                    if let Some(v) = next.get(k) {
+                        meta[k] = v.clone();
+                    }
+                }
+                let m = meta.as_object_mut().ok_or(INVALID)?;
+                m.remove("entryUndo");
+                if let Some(v) = next.get("pendingEntries") {
+                    m.insert("pendingEntries".into(), v.clone());
+                } else {
+                    m.remove("pendingEntries");
+                }
+                self.write_transfer_meta(&meta)?;
+            }
+            self.publish_import_index(index);
+            return Ok(Value::Bool(true));
+        }
         if op != "commit" {
             return Err(INVALID.into());
         }

@@ -1,13 +1,13 @@
 use super::transfer::DaySource;
 mod csv;
 pub(super) mod document;
-mod install;
+pub(super) mod install;
 mod legacy;
-mod merge;
+pub(super) mod merge;
 mod reader;
 mod replace;
 mod review;
-mod rows;
+pub(super) mod rows;
 mod schema;
 mod writer;
 

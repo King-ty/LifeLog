@@ -176,6 +176,7 @@ pub(super) fn dispatch() -> Option<Reply> {
         "doctor" | "cache" => workspace::inspect(&args),
         "search" => search::run(&args),
         "conflicts" => conflicts::handle(&args),
+        "check" => remote::check(&args),
         "remote" => remote::handle(&args),
         "report" => report::report(&args),
         "list" => read::list(&args),
