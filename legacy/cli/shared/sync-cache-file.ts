@@ -8,12 +8,12 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BATCH_BYTES, initialWindow } from '../../lib/sync-batches.ts';
+import { BATCH_BYTES, initialWindow } from '../../../lib/sync-batches.ts';
 import {
   budgetedBodies,
   SYNC_CACHE_BYTES,
   type SyncCache,
-} from '../../lib/platform/sync-cache.ts';
+} from '../../../lib/platform/sync-cache.ts';
 
 type StagedBlob = [string, string];
 

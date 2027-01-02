@@ -1,8 +1,8 @@
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ArchiveStage } from '../../lib/archive-backup.ts';
-import { AppError } from '../../lib/errors.ts';
+import type { ArchiveStage } from '../../../lib/archive-backup.ts';
+import { AppError } from '../../../lib/errors.ts';
 
 const keyName = (key: number) => {
   if (!Number.isSafeInteger(key) || key < 0)

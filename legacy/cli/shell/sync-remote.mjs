@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline/promises';
 import { resolve } from 'node:path';
-import { AppError } from '../../lib/errors.ts';
-import { describeRemote, isGitRemote } from '../../lib/remote-target.ts';
-import { githubRemote } from '../../lib/desktop-state.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { describeRemote, isGitRemote } from '../../../lib/remote-target.ts';
+import { githubRemote } from '../../../lib/desktop-state.ts';
 import {
   clearCredentialIfMatch,
   credentialKeyFor,
@@ -129,9 +129,9 @@ export function createRemoteSyncCommands({
     },
     async check() {
       await requireWorkspace(session);
-      const { fullWorkspaceCheck } = await import('../../lib/github.ts');
-      const { readCredential } = await import('../../lib/github-credential.ts');
-      const { remoteKey } = await import('../../lib/browser-store.ts');
+      const { fullWorkspaceCheck } = await import('../../../lib/github.ts');
+      const { readCredential } = await import('../../../lib/github-credential.ts');
+      const { remoteKey } = await import('../../../lib/browser-store.ts');
       const selected = remoteKey((await session.readView()).remote);
       return fullWorkspaceCheck((key) => {
         if (key !== selected) throw new AppError('sync.connectionChanged');

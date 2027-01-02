@@ -4,7 +4,7 @@ import {
   localInput,
   uid,
   validZone,
-} from '../lib/core.ts';
+} from '../../lib/core.ts';
 import { prepare, simulate } from './agent-changes.mjs';
 import { queryResult, queryScope, timers } from './agent-read.mjs';
 import {
@@ -24,7 +24,7 @@ import {
   commands,
   capabilities,
   previewMessage,
-} from './agent-spec.mjs';
+} from '../../cli/agent-spec.mjs';
 const success = (data) => ({ ok: true, protocol: 1, ...data });
 
 // Display only. A repeated wall time can have two different offsets.

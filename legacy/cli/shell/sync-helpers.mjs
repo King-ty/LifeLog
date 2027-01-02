@@ -1,12 +1,12 @@
-import { isGitRemote, remoteIdentityKey } from '../../lib/remote-target.ts';
-import { readCredential } from '../../lib/github-credential.ts';
+import { isGitRemote, remoteIdentityKey } from '../../../lib/remote-target.ts';
+import { readCredential } from '../../../lib/github-credential.ts';
 import {
   saveConnectionCredential,
   saveGithubConnection,
-} from '../../lib/github-connection.ts';
-import { getPlatform } from '../../lib/platform/index.ts';
-import { AppError } from '../../lib/errors.ts';
-import { SyncError } from '../../lib/sync-error.ts';
+} from '../../../lib/github-connection.ts';
+import { getPlatform } from '../../../lib/platform/index.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { SyncError } from '../../../lib/sync-error.ts';
 import { exportWorkspaceZip } from '../shared/backup-ops.ts';
 
 export const credentialKeyFor = (remote) => remoteIdentityKey(remote);
@@ -99,7 +99,7 @@ export async function syncWithReview({
     if (backupDest && request.kind !== 'upgrade')
       await exportWorkspaceZip(session.context, backupDest);
   };
-  const syncGithub = syncGithubImpl ?? (await import('../../lib/github.ts')).syncGithub;
+  const syncGithub = syncGithubImpl ?? (await import('../../../lib/github.ts')).syncGithub;
   if (isGitRemote(remote))
     return cliSyncGuarded(
       syncGithub('', {

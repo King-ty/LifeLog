@@ -1,4 +1,4 @@
-import { AppError } from '../../lib/errors.ts';
+import { AppError } from '../../../lib/errors.ts';
 
 // Reject misspelled options before opening a workspace. Agent commands use
 // their own strict schema and machine-readable error protocol.
@@ -8,7 +8,7 @@ import {
   convertOptions,
   restoreOptions,
   known,
-} from './flags.mjs';
+} from '../../../cli/shell/flags.mjs';
 
 export function checkOptions(pos, flags, duplicate) {
   const [cmd, sub] = pos;

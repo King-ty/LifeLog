@@ -9,7 +9,7 @@ import {
   report,
   shiftDate,
   uid,
-} from '../../lib/core.ts';
+} from '../../../lib/core.ts';
 import {
   addHabit,
   addHabitLog,
@@ -25,40 +25,40 @@ import {
   removeHabitLog,
   assertHabitEditable,
   habitIndex,
-} from '../../lib/habits.ts';
+} from '../../../lib/habits.ts';
 import {
   addProject,
   updateProject,
   setProjectBudget,
   projectReport,
   projectReportCsv,
-} from '../../lib/projects.ts';
-import { addNote, updateNote, listNotes, notesText } from '../../lib/notes.ts';
+} from '../../../lib/projects.ts';
+import { addNote, updateNote, listNotes, notesText } from '../../../lib/notes.ts';
 import {
   addPlan,
   arrangeTask,
   setPlanOutcome,
   planList,
   planStats,
-} from '../../lib/plans.ts';
+} from '../../../lib/plans.ts';
 import {
   createSeries,
   editOccurrence,
   recurrenceNames,
-} from '../../lib/recurrence.ts';
-import { planReview, reviewCsv } from '../../lib/plan-review.ts';
-import { reminderItems } from '../../lib/reminders.ts';
-import { taskList, taskStats } from '../../lib/tasks.ts';
-import { runningTimers } from '../../lib/entry-time.ts';
-import { applyQuickAction } from '../../lib/quick-actions.ts';
-import { resolveEntryGroup } from '../../lib/entry-edit-conflicts.ts';
+} from '../../../lib/recurrence.ts';
+import { planReview, reviewCsv } from '../../../lib/plan-review.ts';
+import { reminderItems } from '../../../lib/reminders.ts';
+import { taskList, taskStats } from '../../../lib/tasks.ts';
+import { runningTimers } from '../../../lib/entry-time.ts';
+import { applyQuickAction } from '../../../lib/quick-actions.ts';
+import { resolveEntryGroup } from '../../../lib/entry-edit-conflicts.ts';
 import {
   repeatEntry,
   organizeEntries,
   undoEntryEdit,
   entryEditPreview,
-} from '../../lib/entry-organizer.ts';
-import { clone, ensureTags } from '../../lib/core.ts';
+} from '../../../lib/entry-organizer.ts';
+import { clone, ensureTags } from '../../../lib/core.ts';
 import {
   boundedRangeView,
   excludedEntryConflicts,

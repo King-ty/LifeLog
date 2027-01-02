@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { mixedWorkspace } from './fixtures/mixed-workspace.mjs';
 import { fromFiles, report, toFiles } from '../lib/core.ts';
 import { capabilities } from '../cli/agent-spec.mjs';
-import { digest } from '../cli/agent-protocol.mjs';
+import { digest } from '../legacy/cli/agent-protocol.mjs';
 
 if (!process.argv[2]) throw Error('Expected a packaged CLI executable');
 const binary = resolve(process.argv[2]);

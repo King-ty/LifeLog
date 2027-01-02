@@ -3,21 +3,21 @@ import { createCliContext, type CliContext } from './cli-platform.ts';
 import { startCliHost } from './host-process.ts';
 import { resolveHostBinary } from './host-resolver.ts';
 import { createScopedReader } from './scoped-read.ts';
-import type { EntryScope } from '../../lib/entry-transaction.ts';
-import type { LocalState } from '../../lib/local-state.ts';
-import type { RemoteConfig } from '../../lib/remote-target.ts';
-import { AppError } from '../../lib/errors.ts';
-import { readRecordingView, readState } from '../../lib/browser-store.ts';
-import { getPlatform } from '../../lib/platform/index.ts';
+import type { EntryScope } from '../../../lib/entry-transaction.ts';
+import type { LocalState } from '../../../lib/local-state.ts';
+import type { RemoteConfig } from '../../../lib/remote-target.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { readRecordingView, readState } from '../../../lib/browser-store.ts';
+import { getPlatform } from '../../../lib/platform/index.ts';
 import {
   saveConnectionCredential,
   saveGithubConnection,
-} from '../../lib/github-connection.ts';
-import { readCredential } from '../../lib/github-credential.ts';
-import { remoteIdentityKey, isGitRemote } from '../../lib/remote-target.ts';
-import { SyncError } from '../../lib/sync-error.ts';
-import type { SyncOptions } from '../../lib/github.ts';
-import type { Entry } from '../../lib/core.ts';
+} from '../../../lib/github-connection.ts';
+import { readCredential } from '../../../lib/github-credential.ts';
+import { remoteIdentityKey, isGitRemote } from '../../../lib/remote-target.ts';
+import { SyncError } from '../../../lib/sync-error.ts';
+import type { SyncOptions } from '../../../lib/github.ts';
+import type { Entry } from '../../../lib/core.ts';
 
 export type CliSessionOptions = {
   dir?: string;
@@ -55,7 +55,7 @@ export type CliSession = {
   /** Full-state transaction for metadata/taxonomy/linking-heavy commands. */
   transact(change: (state: LocalState) => void): Promise<LocalState>;
   backups: {
-    list(): Promise<import('../../lib/local-backup.ts').BackupInfo[]>;
+    list(): Promise<import('../../../lib/local-backup.ts').BackupInfo[]>;
     create(): Promise<void>;
     read(id: string): Promise<string>;
   };
@@ -156,13 +156,13 @@ export async function openCliSession(
       const key = remoteIdentityKey(remote);
       const credential = readCredential(key);
       if (isGitRemote(remote))
-        return (await import('../../lib/github.ts')).syncGithub('', {
+        return (await import('../../../lib/github.ts')).syncGithub('', {
           ...options,
           expectedRemoteKey: key,
         });
       if (!credential.token)
         throw new SyncError('sync.tokenRequired', 'blocked');
-      return (await import('../../lib/github.ts')).syncGithub(
+      return (await import('../../../lib/github.ts')).syncGithub(
         credential.token,
         {
           ...options,

@@ -237,7 +237,7 @@ void test('a large sparse base uses bounded preimage pages and rejects any damag
 
 void test('CLI confirmation preserves the ordered detail digest without paging through entry bodies', async () => {
   const { computeRestoreSummaryCode } =
-    await import('../../cli/shared/backup-ops.ts');
+    await import('../../legacy/cli/shared/backup-ops.ts');
   const incoming = fixture(1042);
   const current = clone(incoming.workspace);
   current.entries = current.entries.slice(0, 4);

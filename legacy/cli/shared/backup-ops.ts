@@ -3,24 +3,24 @@ import { createReadStream } from 'node:fs';
 import { link, mkdir, open, rm, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../lib/errors.ts';
-import { parseBackup } from '../../lib/backup-format.ts';
-import { initialState, type LocalState } from '../../lib/local-state.ts';
-import { previewArchive, backupStreams } from '../../lib/bulk-restore.ts';
+import { AppError } from '../../../lib/errors.ts';
+import { parseBackup } from '../../../lib/backup-format.ts';
+import { initialState, type LocalState } from '../../../lib/local-state.ts';
+import { previewArchive, backupStreams } from '../../../lib/bulk-restore.ts';
 import {
   applyRestore,
   type ProtectBackup,
   type RestorePreview,
-} from '../../lib/restore-workspace.ts';
-import { getPlatform } from '../../lib/platform/index.ts';
-import { restoreKind } from '../../lib/restore-review.ts';
-import { writeArchive, type ArchiveRows } from '../../lib/archive-backup.ts';
+} from '../../../lib/restore-workspace.ts';
+import { getPlatform } from '../../../lib/platform/index.ts';
+import { restoreKind } from '../../../lib/restore-review.ts';
+import { writeArchive, type ArchiveRows } from '../../../lib/archive-backup.ts';
 import {
   storedEntryValidator,
   type Entry,
   type Workspace,
-} from '../../lib/core.ts';
-import { DAY_FEATURE, entryPath } from '../../lib/entry-path.ts';
+} from '../../../lib/core.ts';
+import { DAY_FEATURE, entryPath } from '../../../lib/entry-path.ts';
 import type { CliContext } from './cli-platform.ts';
 import { scanLegacyBackup, spoolRows, type LegacyScan } from './legacy-json.ts';
 
@@ -94,7 +94,7 @@ export async function exportWorkspaceZip(ctx: CliContext, dest: string) {
             backupStreams(source),
           );
         } else {
-          const { readState } = await import('../../lib/browser-store.ts');
+          const { readState } = await import('../../../lib/browser-store.ts');
           const state = await readState({
             withBaseline: true,
             withJoinBackups: true,

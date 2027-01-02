@@ -4,11 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { openCliSession } from '../../cli/shared/session.ts';
+import { openCliSession } from '../../legacy/cli/shared/session.ts';
 import {
   saveSharedConnection,
   syncWithReview,
-} from '../../cli/shell/sync-helpers.mjs';
+} from '../../legacy/cli/shell/sync-helpers.mjs';
 import { readCredential } from '../../lib/github-credential.ts';
 import { remoteIdentityKey } from '../../lib/remote-target.ts';
 

@@ -7,7 +7,7 @@ import {
   scanLegacyBackup,
   scanLegacyBackupText,
   spoolRows,
-} from '../../cli/shared/legacy-json.ts';
+} from '../../legacy/cli/shared/legacy-json.ts';
 
 const sample = {
   format: 'timeflow-backup',
@@ -90,7 +90,7 @@ void test('legacy scanner rejects malformed JSON and trailing data', async () =>
 
 void test('streaming scan keeps alignment across chunk boundaries, escaped quotes and long keys', async () => {
   const { scanLegacyBackupSource } =
-    await import('../../cli/shared/legacy-json.ts');
+    await import('../../legacy/cli/shared/legacy-json.ts');
   const longKey = 'k'.repeat(9000);
   const doc = {
     [longKey]: 'v'.repeat(12000) + ' " \\ 🍅 end',

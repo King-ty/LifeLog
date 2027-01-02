@@ -6,8 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startCliHost } from '../cli/shared/host-process.ts';
-import { createCliContext } from '../cli/shared/cli-platform.ts';
+import { startCliHost } from '../legacy/cli/shared/host-process.ts';
+import { createCliContext } from '../legacy/cli/shared/cli-platform.ts';
 import { addEntry, createWorkspace, clone, uid } from '../lib/core.ts';
 import { readState, transact, workspaceDirty } from '../lib/browser-store.ts';
 import { initialState } from '../lib/browser-store.ts';
@@ -161,7 +161,7 @@ console.log(
 
 // Shared CLI session facade: windowed reads vs historical range/history, scoped writes, shared sync.
 {
-  const { openCliSession } = await import('../cli/shared/session.ts');
+  const { openCliSession } = await import('../legacy/cli/shared/session.ts');
   const { addEntry: addE, uid: makeId } = await import('../lib/core.ts');
   const sdir = join(root, 'session');
   const sess = await openCliSession({
@@ -262,7 +262,7 @@ console.log(
 
 // Backup conversion, exclusive ZIP export and batched (r2-) restore review on the real host.
 {
-  const { openCliSession } = await import('../cli/shared/session.ts');
+  const { openCliSession } = await import('../legacy/cli/shared/session.ts');
   const { localBackup } = await import('../lib/local-backup.ts');
   const { writeFile, readFile } = await import('node:fs/promises');
   const {
@@ -279,7 +279,7 @@ console.log(
     applyRestorePreview,
     assertBackupImportSupported,
     verifyRestoreCode,
-  } = await import('../cli/shared/backup-ops.ts');
+  } = await import('../legacy/cli/shared/backup-ops.ts');
   const { transact: tx } = await import('../lib/browser-store.ts');
   const fill = (w, n, prefix) => {
     for (let i = 0; i < n; i++) {

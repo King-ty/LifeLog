@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { validDate, zonedInputToISO } from '../lib/core.ts';
+import { validDate, zonedInputToISO } from '../../lib/core.ts';
 
-import { errors } from './agent-spec.mjs';
+import { errors } from '../../cli/agent-spec.mjs';
 
 export class RequestError extends Error {
   constructor(code, details) {
