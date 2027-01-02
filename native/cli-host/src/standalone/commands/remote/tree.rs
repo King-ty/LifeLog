@@ -2,7 +2,7 @@
 //! directory levels explicitly and load blob bodies in byte-bounded batches.
 use super::{
     super::{
-        archive::rows::{Builder, Rows},
+        archive::rows::Builder,
         transfer::{self, Files, TABLES},
     },
     transport::{Git, INVALID},
@@ -20,10 +20,7 @@ pub fn blob_oid(bytes: &[u8]) -> String {
     format!("{:x}", hash.finalize())
 }
 
-pub struct Snapshot {
-    pub files: Files,
-    pub rows: Rows,
-}
+pub use super::super::archive::rows::Snapshot;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Folder,

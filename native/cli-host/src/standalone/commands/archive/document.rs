@@ -126,7 +126,7 @@ fn recovery_key(meta: &Value) -> Option<String> {
         .as_str()
         .filter(|s| !s.is_empty())
     {
-        return portable(key).then(|| key.to_owned());
+        return Some(portable_id(key));
     }
     let key = linked(meta);
     if key.as_deref().is_some_and(portable) {

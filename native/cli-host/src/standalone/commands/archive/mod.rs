@@ -5,6 +5,7 @@ pub(super) mod install;
 mod legacy;
 pub(super) mod merge;
 mod reader;
+pub(super) mod receipt;
 mod replace;
 mod review;
 pub(super) mod rows;
@@ -85,16 +86,6 @@ fn publish(
 fn now() -> Result<String> {
     wire::iso(jiff::Timestamp::now().as_millisecond()).ok_or(INVALID.into())
 }
-// Older full snapshots and pending receipts use a different fingerprint.
-// Select the compatibility reader before any output, never after publishing.
-fn compatibility_reader(meta: &Value) -> bool {
-    !meta["flight"].is_null()
-        || (!meta["baseline"].is_null()
-            && !meta["baseline"]["checksum"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("file-months-v2:")))
-}
-
 pub(super) fn protect(args: &Args, store: &Store) -> Option<Result<()>> {
     if !args.has("backup") {
         return Some(Ok(()));
@@ -106,13 +97,13 @@ pub(super) fn protect(args: &Args, store: &Store) -> Option<Result<()>> {
         Ok(t) => t,
         Err(code) => return Some(Err(code)),
     };
-    if compatibility_reader(&source.meta) {
-        return None;
-    }
     Some(save(&source, Path::new(path)).map(|_| ()))
 }
 fn save(source: &Transfer<'_>, path: &Path) -> Result<PathBuf> {
     source.complete()?;
+    if receipt::needed(&source.meta) {
+        return receipt::save(source, path);
+    }
     let base = &source.meta["baseline"];
     let sparse = if base.is_null() {
         None
@@ -181,9 +172,6 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
                 Ok(t) => t,
                 Err(e) => return Some(Reply::storage_error(args.locale(), &e)),
             };
-            if compatibility_reader(&source.meta) {
-                return None;
-            }
             merge::import(&source, args, path)
         }
         ("backup", "list") => store.call("backups_list", json!({})),
@@ -217,9 +205,6 @@ pub(super) fn handle(args: &Args) -> Option<Reply> {
                 Ok(t) => t,
                 Err(code) => return Some(Reply::storage_error(args.locale(), &code)),
             };
-            if format == "zip" && compatibility_reader(&source.meta) {
-                return None;
-            }
             export(args, &source, format)
         }
         _ => return None,

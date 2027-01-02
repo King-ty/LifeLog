@@ -220,6 +220,12 @@ GitHub can stage immutable tree pages and update one ref with the expected paren
 
 The host tests simulate both providers, including a public first upload, concurrent file edits, refusal of oversized Gitee requests and a missing response. These tests do not publish to a live account.
 
+### A backup made during a pending publication
+
+A portable ZIP may contain the previous agreed snapshot, the proposed upload, the local records at that time and newer edits. The CLI verifies and streams those versions independently. After restore it checks the actual commit and batch ID on the selected branch. An already accepted change is acknowledged once. Unsent or later changes still require consent. A different payload with the same batch ID stops recovery.
+
+Run `node --experimental-strip-types scripts/verify-cli-pending-archive.mjs <binary>` to exercise both current and older receipt checksums, a missing acknowledgement, a rejected proof, a later edit and a never-published batch.
+
 ## Check a change
 
 Follow [Build LifeLog](BUILD.md) for setup. Run `npm run core:check` for the Rust tests and a deterministic comparison against the TypeScript implementation. The fixtures include negative instants, nested intervals, page boundaries and 330,000 intervals. The harness verifies the Wasm heap size and checks dispatch through the application function.
